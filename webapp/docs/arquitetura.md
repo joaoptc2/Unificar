@@ -14,9 +14,24 @@ momento o sistema inteiro funciona, metade em PHP, metade em TypeScript.
 > **Migração total (12/12/2026).** O dono decidiu que os dois sistemas não vão
 > atender juntos: tudo é portado e a troca é feita de uma vez, num único dia,
 > com o mesmo banco e a mesma pasta `uploads/`, um período de estabilização e
-> retorno ao PHP possível. A convivência descrita aqui (e no §8) passa a valer
-> só no período de porte e de testes, nunca em produção. O plano está em
+> retorno ao PHP possível (o retorno saiu em 23/12/2026: nota abaixo). A
+> convivência descrita aqui (e no §8) passa a valer só no período de porte e
+> de testes, nunca em produção. O plano está em
 > [`migracao-total.md`](migracao-total.md).
+
+> **Sem prazo de retorno (23/12/2026).** O dono decidiu: "não precisa fazer a
+> portabilidade de forma que o sistema funcione ainda no PHP antigo, a
+> prioridade é migrar tudo para webapp". Depois da virada o app novo é o
+> único dono do banco: nada obriga o PHP a ler o que o Node grava, e esquema
+> e formatos podem mudar quando isso simplificar o porte ou corrigir defeito
+> (§9). Antes da virada, só vai para produção o que o PHP de produção tolera,
+> porque ele continua atendendo até lá. Fica só uma contingência curta
+> (restaurar o retrato da virada e religar o PHP, proposta até a manhã de
+> D+1; plano, §8.12). O PHP continua sendo a especificação nos testes
+> diferenciais até a virada. As frentes já em andamento (etapas 2, 3, 4, 5,
+> 7a, 9 e 10) seguem o princípio anterior até o merge, sem recomeçar, e os
+> documentos de porte delas são ajustados no merge; as próximas (6, 7b, 8,
+> 11 e 12) já usam o novo.
 
 ---
 
@@ -435,8 +450,10 @@ sabe a senha. Nenhum dos dois regrava (L10) hash de senha com NUL — o
 **Segundo fator**: `users.two_factor_secret` lido como está hoje (base32 em
 claro), TOTP de 6 dígitos, 30 s, HMAC-SHA1, janela ±1 (`Totp.php`). Melhoria:
 anti-replay — o último passo aceito por usuário fica no Redis e um código de
-passo igual ou anterior é recusado (script Lua atômico). A cifra do segredo é
-tarefa da F1 (`docs/adr/0002`).
+passo igual ou anterior é recusado (script Lua atômico). A cifra do segredo
+(`docs/adr/0002`) era tarefa da F1 e depois do prazo de retorno; desde
+23/12/2026 pode entrar no dia da virada ou logo depois, só no Node, lendo os
+dois formatos só durante a conversão.
 
 **Auditoria** no formato do `Audit::log`: mesma tabela `audit_log`, mesmas
 colunas e convenções — ação com ponto (`login`, `logout`, `password.change`),
@@ -838,16 +855,35 @@ tratado como contrato.
 
 - **Schema compartilhado**: um MariaDB, as tabelas do PHP. O código novo não
   tem banco próprio.
-- **Migrações só aditivas** e só para tabelas do código novo. **Nenhuma
-  migração altera tabela legada** — não há `drizzle-kit push/migrate` neste
-  repositório. Mudança de estrutura em tabela do PHP continua sendo migração
-  do PHP (`sql/migrations`), revisada como tal.
-- **Nunca mudar o formato de um dado que o PHP ainda lê**: datas como texto
+- **Mudança de esquema só por migração versionada** (`sql/migrations`),
+  revisada como tal e conferida pelo `schema-confere` (abaixo) — não há
+  `drizzle-kit push/migrate` neste repositório. Até 23/12/2026 a regra era
+  "só aditivas, nenhuma altera tabela legada", por causa do retorno ao PHP.
+  Desde então (sem prazo de retorno; plano, §2): **antes da virada**, só vai
+  para produção a migração que o PHP de produção tolera (tabela nova, índice,
+  coluna nova com valor padrão); a que ele não tolera roda **no dia da
+  virada**, com o tempo medido no ensaio, ou logo depois. **Depois da
+  virada**, o app novo é o único dono do banco, e um `ALTER` em tabela legada
+  é permitido quando simplifica o porte ou corrige defeito. Mudar só por
+  mudar, não. **Onde fica cada migração** (plano, §2, item 1): as do porte
+  ficam em `sql/migrations/node/`, que o PHP não lê (o `Migrations::files()`
+  não desce em subpastas) e o executor do Node aplica. Em `sql/migrations`
+  ficam só as que o PHP aplica: as de hoje, as das correções urgentes e a do
+  porte que for antes da virada, espelhada no mesmo commit no `schema.sql`
+  ou no `sql/modules`. Uma migração do dia da virada posta em
+  `sql/migrations` seria aplicada pelo PHP de produção na próxima
+  publicação.
+- **Formatos dos dados**: hoje o app grava como o PHP: datas como texto
   `'AAAA-MM-DD HH:MM:SS'` no fuso -03:00 (o pool usa `dateStrings`; um `Date`
   do JavaScript reinterpretaria o horário no fuso do processo), flags gravadas
   como 0/1 e lidas como o PHP lê (diferente de 0 = verdadeiro, `flag.ts`),
   bcrypt `$2y$12$`, JSON de auditoria como o `json_encode` produz, segredo TOTP
-  como está.
+  como está. Até 23/12/2026 a regra era "nunca mudar o formato de um dado que
+  o PHP ainda lê". Desde então, depois da virada nada disso precisa seguir o
+  PHP; não há obrigação de mudar o que funciona, e o app continua lendo os
+  dados antigos (inclusive os links antigos, pelo tradutor). Formato novo numa
+  coluna que o PHP lê segue a regra do esquema acima: antes da virada, só se
+  o PHP de produção o tolerar.
 - **Conexão como a do PHP** (`packages/db/src/conexao.ts`): utf8mb4 com
   collation `utf8mb4_unicode_ci`; `SET time_zone = '-03:00'` em toda conexão
   nova (a opção `timezone` do mysql2 **não** muda o fuso da sessão do banco —
@@ -864,9 +900,13 @@ tratado como contrato.
 - **Schema Drizzle escrito à mão** e conferido em teste
   (`packages/db/test/schema-confere.test.ts`): para cada tabela declarada,
   mesmas colunas, tipos e nulidade do `information_schema` do banco criado a
-  partir do `sql/` do PHP. O `drizzle-kit pull` 0.31.11 aborta sem mensagem
-  contra o MariaDB 10.11 local (falha ao ler os CHECK `json_valid` de outras
-  tabelas), por isso não é usado.
+  partir do `sql/` do PHP. Desde 23/12/2026 (plano, §2, item 1), quando
+  houver migração em `sql/migrations/node/`, ele roda contra esse banco com
+  elas aplicadas pelo executor do Node; o banco dos diferenciais fica sem
+  elas. No dia da virada ele roda contra o banco de produção, pelo caminho
+  que a etapa 11 definir (plano, §8.11, passo 10). O `drizzle-kit pull`
+  0.31.11 aborta sem mensagem contra o MariaDB 10.11 local (falha ao ler os
+  CHECK `json_valid` de outras tabelas), por isso não é usado.
 - Tabelas declaradas: `users`, `user_groups`, `user_group_members`,
   `permission_grants`, `modules`, `settings`, `audit_log`, `login_attempts`,
   `notifications`, `intra_layouts`, `intra_documents`,
@@ -979,7 +1019,8 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 
 - ~~Ponte de sessão com o PHP (§8)~~ — não será feita: migração total
   (12/12/2026), [`migracao-total.md`](migracao-total.md), §6.
-- Cifra do segredo TOTP (`docs/adr/0002`) e telas de ativar/desativar 2FA.
+- Cifra do segredo TOTP (`docs/adr/0002`; no dia da virada ou logo depois,
+  desde 23/12/2026) e telas de ativar/desativar 2FA.
 - ~~`apps/worker` com BullMQ, quando o primeiro `cron` migrar~~ — substituído
   pelo comando `dist/tarefas.js` (etapa 1, 12/12/2026; §1). A unit modelo e
   um timer por tarefa já estão no `deploy/vps`, instalados desligados até a

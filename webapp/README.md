@@ -12,8 +12,16 @@ A arquitetura, as regras de convivência com o PHP e as decisões estão em
 > ser o destino: o dono decidiu portar tudo e trocar de uma vez, sem período em
 > que PHP e app novo atendem usuários juntos. A convivência descrita aqui vale
 > só durante o porte e os testes; em produção o `/app` fica desligado até o
-> dia da virada. O plano (inventário, ordem, virada, retorno ao PHP e
+> dia da virada. O plano (inventário, ordem, virada, contingência e
 > estimativa) está em [`docs/migracao-total.md`](docs/migracao-total.md).
+
+> **Sem prazo de retorno (23/12/2026).** O dono decidiu que não é preciso
+> manter o PHP funcionando sobre o que o app grava: a prioridade é migrar
+> tudo. Depois da virada o app é o único dono do banco, e esquema e formatos
+> podem mudar por migração versionada quando isso simplificar ou corrigir
+> defeito; antes dela, só vai para produção o que o PHP de produção tolera.
+> O PHP de verdade continua sendo o gabarito dos testes diferenciais até a
+> virada. Regras em [`docs/arquitetura.md`](docs/arquitetura.md), §9.
 
 ## Requisitos
 

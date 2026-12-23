@@ -1049,9 +1049,16 @@ canal sem rastro fora dos dois logs e `X-Forwarded-For $remote_addr`.
 > período com os dois atendendo: o PHP atende sozinho até o dia da virada, e
 > então o Node passa a atender tudo de uma vez, com uma configuração única do
 > Nginx (endereços antigos traduzidos pelo Node, PHP-FPM parado mas instalado
-> durante o prazo de retorno). O bloco do canal de denúncias continua. O plano,
-> com o modo "sem PHP" destes scripts, está em
+> só para a contingência da virada). O bloco do canal de denúncias continua. O
+> plano, com o modo "sem PHP" destes scripts, está em
 > [`webapp/docs/migracao-total.md`](../../webapp/docs/migracao-total.md), §8.
+>
+> **Sem prazo de retorno (23/12/2026).** O dono decidiu que não é preciso
+> manter o PHP funcionando sobre o que o Node grava. Não há mais o retorno R1
+> ("volta com os dados"): fica só a contingência R2 (restaurar o retrato da
+> virada e religar o PHP do commit da virada), proposta até a manhã de D+1
+> (plano, §8.12). Depois dela, só correção para frente, e o PHP sai do
+> servidor (plano, §8.13).
 
 ---
 
@@ -1570,7 +1577,7 @@ tentativa ao ser pega e sai de novo 60 min depois (a espera entre as
 tentativas, XN31) — a entrega é "pelo menos uma vez", não "exatamente uma";
 na 3ª queda com ela em voo, vira falha
 com o código `INTERROMPIDO` (nunca um laço de reenvio) na rodada seguinte do
-Node ou, no retorno ao PHP, pelo `unificar-executor php`.
+Node.
 
 **Três trancas contra a dupla execução** (plano §8.5): o systemd não
 sobrepõe a mesma unit `oneshot`; cada comando pega
@@ -1615,8 +1622,8 @@ que falta, para acrescentar à mão (`sudoedit`).
 sudo unificar-executor                         # estado: executor, timers, PHP-FPM, usuário do PHP travado
 sudo unificar-executor node --confirmar        # virada (§8.5 passos 1 e 4)
 sudo unificar-executor travar-php --confirmar  # virada (§8.5 passo 3; com o PHP-FPM já parado)
-sudo unificar-executor php --confirmar         # retorno R1 (§8.12)
-sudo unificar-executor destravar-php --confirmar
+sudo unificar-executor php --confirmar         # contingência R2 (§8.12), só até D+1
+sudo unificar-executor destravar-php --confirmar   # contingência R2
 ```
 
 O `estado` sai com 1 (e o `provisionar.sh` e o `smoke-test --tarefas`
@@ -1645,12 +1652,24 @@ Node rodava com `node<tab>` e o deploy via `node\t`). Os outros só agem com
   e grava `cron.executor = php`. As pendentes que esperam a próxima
   tentativa do Node (a marca no `reserved_at`, XN31) não precisam de nada: o
   PHP as lê como uma reserva vencida e as pega passados 10 min da falha.
+  Desde 23/12/2026 não há retorno R1: o `php` só é usado na contingência R2,
+  duas vezes. Antes da restauração do retrato da virada, para desligar os
+  timers do Node: o que ele fecha e grava no banco de depois do D é desfeito
+  pela restauração, que volta ao retrato (de antes de o Node rodar a fila).
+  E logo depois da restauração, para gravar `cron.executor = php` no banco
+  restaurado: não se conta com o valor do retrato, que traz `node` se o
+  `node --confirmar` rodou antes dele (aí o `estado` sairia com 1 e um
+  `provisionar.sh` com a etapa systemd desligaria o `unificar-cron.timer`).
 - `destravar-php`: `ACCOUNT UNLOCK`, antes de religar o PHP-FPM e o timer.
+  Na contingência R2 é obrigatório: a trava fica na conta do MariaDB, fora
+  do banco restaurado.
 
 **No dia da virada** (plano §8.11, nesta ordem):
 
 ```bash
-sudo unificar-executor node --confirmar          # passos 2 e 5
+sudo systemctl disable --now unificar-cron.timer # passo 2 (e esperar o unificar-cron.service ficar inativo)
+# passo 3: o retrato (unificar-backup e o dump extra) ANTES de gravar node
+sudo unificar-executor node --confirmar          # passo 5, sempre depois do retrato
 sudo systemctl disable --now php8.4-fpm          # passo 7
 sudo unificar-executor travar-php --confirmar    # passo 7
 # passo 15: a primeira rodada de cada tarefa à mão, olhando o journal
@@ -1663,9 +1682,28 @@ sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp   # liga os t
 sudo unificar-smoke-test --tarefas https://<DOMINIO>
 ```
 
-**Retorno R1** (§8.12): `TAREFAS_NODE=0` no `unificar.env`;
-`unificar-executor php --confirmar`; `unificar-executor destravar-php
---confirmar`; `systemctl enable --now php8.4-fpm unificar-cron.timer`. O
+No passo 6 do dia da virada, guardar também uma cópia 0600 do
+`/etc/unificar/unificar.env` e do `/etc/unificar/publicar.conf` de antes da
+virada (fora da cópia externa; o `backup.sh` não guarda o `unificar.env`),
+ao lado da configuração do Nginx do PHP. A contingência R2 volta essas
+cópias; elas são destruídas na limpeza de D+1.
+
+**Contingência R2** (§8.12; proposta só até a manhã de D+1; o retorno R1
+saiu em 23/12/2026): o banco e os arquivos voltam ao retrato da virada (os
+passos completos, com o tratamento do canal de denúncias e da fila, estão no
+plano) e, do lado destes scripts: `unificar-executor php --confirmar`;
+`systemctl disable --now unificar-webapp`; as cópias do `unificar.env` e do
+`publicar.conf` de antes da virada (`TAREFAS_NODE=0`, modo com PHP); depois
+de restaurar o banco, `unificar-executor php --confirmar` de novo; o
+`provisionar.sh` no modo com PHP nas etapas nginx, systemd, sudoers e
+scripts (a configuração do Nginx salva no dia da virada fica de reserva; a
+etapa systemd religa o `unificar-cron.timer`, que se desliga de novo até o
+fim); `unificar-executor destravar-php --confirmar`; `systemctl enable --now
+php8.4-fpm`; se uma correção publicada depois da virada trocou o código,
+`unificar-publicar --ref <commit da virada> --sem-migracao --sem-webapp
+--sem-backup --sem-smoke` (só agora: antes, o backup e o reload do PHP-FPM
+falhariam, e sem `--sem-webapp` o Node voltaria); por último,
+`systemctl enable --now unificar-cron.timer`. O
 `provisionar.sh` também nunca religa o `unificar-cron.timer` enquanto o
 executor for `node` — nem quando não consegue ler o `cron.executor` (banco
 fora do ar): aí o timer fica como está, com aviso (achado carga1-07).

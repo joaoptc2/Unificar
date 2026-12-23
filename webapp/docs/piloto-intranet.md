@@ -1246,7 +1246,9 @@ documento`, `Layouts de documentos`…, seguidos de " — " e do nome do
 > mapa entra no tradutor único de endereços antigos, aplicado inteiro no dia
 > da virada de todos os módulos (o link público antigo continua redirecionado
 > para sempre). Até lá, o `/app` fica desligado na produção
-> ([`migracao-total.md`](migracao-total.md), §4.7 e §8.7).
+> ([`migracao-total.md`](migracao-total.md), §4.7 e §8.7). Desde 23/12/2026
+> não há prazo de retorno ao PHP: o tradutor responde 302 só enquanto vale a
+> contingência da virada (proposta até a manhã de D+1) e 301 depois.
 
 ### 3.7 Onde mora o código
 
@@ -2902,4 +2904,7 @@ que era só da convivência (18 a 28 h) e somando a etapa da virada (61 a 96 h):
 **225 a 350 h** com duas rodadas de revisão, **286 a 437 h** com a
 verificação independente e a conferência final, **321 a 486 h** com as sondas
 ao vivo em tudo; recomendado **~270 a 420 h**, com o rigor escolhido por tipo
-de módulo.
+de módulo. Com a decisão de 23/12/2026 (sem prazo de retorno ao PHP), o plano
+registra (§11.8) que o que era só do retorno não tem hora separada e só será
+medido na etapa 11; as faixas continuam as mesmas, e a conta em vigor é a do
+§11 do plano.

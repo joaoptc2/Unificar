@@ -10,8 +10,48 @@ fila, tela de auditoria e o tradutor de endereços antigos.
 Etapas desta frente, como nos portes anteriores: **especificar** (este
 documento, os contratos Zod em `packages/shared/src/nucleo/`, o schema
 Drizzle e as dependências), construir (API, tarefas, telas), revisar,
-verificar e fechar. Nada é publicado em produção antes do dia da virada (o
-deploy prepara, não liga).
+verificar e fechar. Nada do app novo é ligado em produção antes do dia da
+virada (o deploy prepara, não liga).
+
+> **Sem prazo de retorno (23/12/2026).** O dono decidiu: "não precisa fazer a
+> portabilidade de forma que o sistema funcione ainda no PHP antigo, a
+> prioridade é migrar tudo para webapp" (plano, §2 e §10, item 1). Não há mais
+> o retorno R1 ("volta com os dados"): depois da virada o app novo é o único
+> dono do banco, e só resta a contingência R2 (restaurar o retrato da virada
+> e religar o PHP), proposta até a manhã de D+1 (plano, §8.12). Esta etapa
+> foi construída e revisada com o princípio anterior; o código funciona sem o
+> PHP e o texto abaixo fica como registro. O que muda na leitura:
+>
+> - "Até o fim do prazo de retorno" (§3.5, §21.1) passa a valer só até a
+>   virada. Depois dela, tabela, coluna ou índice novos entram por migração
+>   versionada conferida pelo `schema-confere`; antes dela, só o que o PHP de
+>   produção tolera. As migrações do porte ficam em `sql/migrations/node/`,
+>   que o PHP não lê; em `sql/migrations` ficam só as que o PHP aplica (as
+>   de hoje, as das correções urgentes e a do porte que for antes da
+>   virada, espelhada no `schema.sql` ou no `sql/modules`). A que o PHP não
+>   tolera roda no dia da virada, a partir da `node/` (plano, §2, item 1).
+> - Em todo o documento, onde o texto fala em "retorno ao PHP", "retorno
+>   R1", "PHP de retorno" ou só "o retorno" no sentido de voltar ao PHP (por
+>   exemplo §3.5, XN15, XN28, §14, §15.2, §16 a §18, §19.3, §20, §21.2, §21.3
+>   e §21.6), era o R1. O `unificar-executor php` continua no `deploy/vps`,
+>   mas só serve à contingência R2. Ele roda antes da restauração (plano,
+>   §8.12, passo 2), sobre o banco de depois do D, e o que fecha e grava ali
+>   é desfeito pelo retrato, que é de antes de o Node rodar a fila: não há
+>   nele marca da espera (XN31) nem pendente com 3 tentativas reservada
+>   (vc-carga-03). Ali, o que importa é desligar os timers do Node. Ele roda
+>   de novo depois da restauração (passo 4), para gravar
+>   `cron.executor = php` no banco restaurado: o retrato pode trazer `node`,
+>   se o `node --confirmar` rodou antes dele. Os testes que provam o caminho
+>   Node → PHP ficam até a etapa 11, que os apaga ou os congela em gabarito
+>   (plano, §5 e §7.4); deixam de ser requisito de produção.
+> - O link das notificações no formato antigo (NC16) continua sendo o que o
+>   `notificar` grava, e o tradutor o lê para sempre. Deixa de ser obrigatório
+>   para o que vier depois da virada. Quem passar a gravar a rota nova muda,
+>   no mesmo commit, a régua do canal de denúncias (§4.7; plano, §4.3).
+> - O 302 da rota pública `/index.php` (§11, etapa 11) vale só enquanto vale a
+>   contingência R2; depois, 301.
+>
+> Nada disso obriga mudar o que já funciona.
 
 Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md)):
 
@@ -904,8 +944,10 @@ executar(contexto) }`, nome `^[a-z][a-z0-9-]{0,39}$`, prefixado pelo slug
 
 ### 3.5 Registro de execução
 
-Sem tabela nova (o esquema não muda até o fim do prazo de retorno, e o Node
-não tem DDL): cada execução que passou pelo executor e pela trava grava
+Sem tabela nova (quando esta etapa foi escrita, o esquema não mudava até o fim
+do prazo de retorno e o Node não tinha DDL; desde 23/12/2026 não há prazo de
+retorno, mas a chave de `settings` funciona e fica): cada execução que passou
+pelo executor e pela trava grava
 **uma** chave de `settings` e **uma** linha no journal. O PHP ignora a chave;
 o checkup do Node (etapa 3) a lê.
 
@@ -934,9 +976,10 @@ o checkup do Node (etapa 3) a lê.
   (só nomes fixos e números).
 - A limpeza grava também, como o PHP, `cleanup.last_run_at` e
   `cleanup.last_run_count` e a auditoria `cleanup.run` (NC42), para a tela de
-  Configurações (etapa 3) e para um retorno ao PHP.
+  Configurações (etapa 3) e, no desenho anterior, para um retorno ao PHP.
 - O Node não grava `cron.last_run_at` nem `cron.sem_isolamento` (são do
-  `cron.php`; no retorno R1 o PHP volta a gravá-las).
+  `cron.php`; na contingência R2 o PHP volta sobre o retrato e o `cron.php`
+  as grava de novo).
 
 ### 3.6 Configuração nova (`config.ts`, `.env.example`, sem segredo)
 
@@ -1104,7 +1147,12 @@ canto) (XN4); (3) nada do denunciante entra em lugar nenhum (o `notificar`
 não recebe usuário de origem; nenhuma auditoria; nenhum log). Uma notificação
 é "do canal" quando `module = 'rh'` e o link começa por
 `index.php?m=rh&page=complaints` — o formato que o PHP grava (NC15) e que o
-porte do RH vai gravar igual durante o prazo de retorno.
+porte do RH grava igual. Desde 23/12/2026 não há prazo de retorno: se o porte
+do RH (etapa 6), ou uma mudança do núcleo, passar a gravar a rota nova nesse
+link, o contrato `LinkFormatoAntigo`, o sino, a régua do canal
+(`LINK_DO_CANAL`, XN4 `criterioDoCanal`/`DO_CANAL`, `ehNotificacaoDoCanal`) e
+os testes do anonimato mudam no mesmo commit, e as notificações já gravadas
+continuam reconhecidas pelo formato antigo (plano, §4.3).
 
 **Revisão, rodada 1 (seg1-01 e seg1-02; XN21).** A hora truncada não
 bastava. (1) O **id** do banco (o `AUTO_INCREMENT` de `notifications`) punha
@@ -1449,8 +1497,9 @@ continua no `wasmagic` de Documentos.
   da comissão fora de toda listagem; as notificações dos módulos sobre o
   `notificar`.
 - **Etapa 11**: a rota pública `/index.php` sobre o mesmo tradutor (302
-  durante o prazo de retorno), o levantamento único dos privilégios (§3.8) e
-  os gabaritos congelados destes diferenciais.
+  enquanto vale a contingência R2, até a manhã de D+1, e 301 depois; até
+  23/12/2026, 302 durante todo o prazo de retorno), o levantamento único dos
+  privilégios (§3.8) e os gabaritos congelados destes diferenciais.
 
 ---
 
@@ -2134,7 +2183,10 @@ sessão do Redis, sem a rede):
 
 O plano das duas consultas é o do PHP (o índice `(user_id, read_at)` da
 tabela legada; as 10 últimas com `filesort`): um índice novo em
-`notifications` mudaria a tabela legada (plano §2) e não entra.
+`notifications` mudaria a tabela legada, o que o plano então não permitia
+(§2), e não entrou. Desde 23/12/2026 (sem prazo de retorno) ele pode entrar
+por migração versionada, até antes da virada, porque o PHP tolera um índice
+novo; a medição não pede.
 **Correção (revisão 2, carga2-03):** a contagem com o filtro do canal (XN4)
 tinha deixado de ser só índice (lia a linha de cada não lida, ~10× a do PHP
 para quem acumula dezenas de milhares); a frase acima só voltou a valer com
@@ -2695,7 +2747,8 @@ O resumo de §15.6 não muda: 56 feitos, 4 com o encaixe pronto, 1 preparado,
   contagem.
 - `README.md` (runbook, §20): a tabela das visões, o parágrafo do prazo
   gravado e o `php` do `unificar-executor`; o plano (§8.12 de
-  `docs/migracao-total.md`) cita o passo no retorno R1.
+  `docs/migracao-total.md`) citava o passo no retorno R1, que saiu em
+  23/12/2026 (fica só a contingência R2).
 
 ### 18.5 Rodada final
 
@@ -3084,8 +3137,11 @@ mantendo a 1ª tentativa rápida. Divergência nova: **XN31** (§5).
   antes de a reserva vencer. Constante, e não variável de ambiente: o mesmo
   valor vale para a tarefa, o "Processar agora" e a tela da etapa 3; para
   mudar, troca-se a constante e publica-se.
-- **Sem coluna nova** (o esquema fica igual até o fim do prazo de retorno de
-  30 dias): a falha que gasta tentativa e não é a 3ª grava `reserved_at` com
+- **Sem coluna nova** (quando decidido, o esquema ficava igual até o fim do
+  prazo de retorno; desde 23/12/2026 não há prazo de retorno, e uma coluna
+  própria para a próxima tentativa poderia entrar por migração versionada,
+  mas a marca funciona, está testada e fica): a falha que gasta tentativa e
+  não é a 3ª grava `reserved_at` com
   o `NOW()` do banco e `reserved_by` nulo — a **marca da última tentativa**. Nenhum
   outro caminho, no PHP ou no Node, deixa `reserved_at` preenchido com
   `reserved_by` nulo. A condição do lote (`condicaoDoLote`, em `fila.ts`):
@@ -3148,6 +3204,12 @@ mantendo a 1ª tentativa rápida. Divergência nova: **XN31** (§5).
   `deploy/vps/README.md` (rede, parada no meio, executor, consulta).
 
 ### 21.2 O PHP, se voltar
+
+> **Desde 23/12/2026** não há retorno R1 (plano, §8.12). Na contingência R2 o
+> PHP volta sobre o retrato tirado antes de o Node rodar a fila: não há marca
+> nem pendente com 3 tentativas reservada. Esta subseção fica como registro
+> do que foi provado (o PHP não trava com a marca), que deixou de ser
+> requisito.
 
 O `MailQueue::process` do PHP reserva `WHERE status = 'pending' AND attempts
 < 3 AND (reserved_at IS NULL OR reserved_at < NOW() - INTERVAL 10 MINUTE)`:

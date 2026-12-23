@@ -3,14 +3,20 @@
 Decisão do dono em 12/12/2026: **"Não precisa coexistir os 2 sistemas ao
 mesmo tempo, vamos fazer a migração total."** Este documento é o plano dessa
 migração: o que falta portar, em que ordem, o que sai do desenho de
-convivência, como testar, como virar de uma vez e como voltar ao PHP se der
-errado.
+convivência, como testar, como virar de uma vez e o que fazer se a virada
+der errado.
+
+Decisão do dono em 23/12/2026: **"não precisa fazer a portabilidade de forma
+que o sistema funcione ainda no PHP antigo, a prioridade é migrar tudo para
+webapp".** Não há prazo de retorno ao PHP. Depois do D, o app novo é o único
+dono do banco (§2, item 1). A única contingência é voltar ao retrato da
+virada até a manhã de D+1 (§8.12); depois, só correção para frente.
 
 Para quem lê:
 
 - **O dono** lê a §1 (o que muda), a §2 (princípios), a §5 (ordem), da §8.10
-  à §8.12 (janela, dia da virada e retorno), a §9 (riscos), a §10 (decisões
-  que são dele) e a §11 (estimativa).
+  à §8.12 (janela, dia da virada e contingência), a §9 (riscos), a §10
+  (decisões que são dele) e a §11 (estimativa).
 - **Quem porta** lê tudo. O inventário (§3) e os serviços do núcleo (§4) são a
   lista de verificação de cada porte; a §6 diz o que deixa de ser feito.
 
@@ -52,8 +58,13 @@ pulasse de um lado para o outro ([`arquitetura.md`](arquitetura.md#8-convivênci
   convivência.
 - **No D**, o PHP para de atender e o app novo passa a atender tudo, de uma
   vez.
-- **O banco, o esquema e a pasta `uploads/` continuam os mesmos.** A virada
-  não migra dados. É isso que deixa o retorno ao PHP barato (§8.12).
+- **O banco e a pasta `uploads/` continuam os mesmos.** A virada não converte
+  dados por si: o app novo lê o banco como o PHP o deixou. No D rodam só as
+  migrações que o PHP não tolera, se o porte tiver alguma (§2, item 1).
+- **Depois do D**, o esquema é do app novo e muda por migração versionada
+  quando isso simplificar ou corrigir defeito. Não há volta ao PHP com os
+  dados: só a contingência da manhã de D+1, que restaura o retrato da virada
+  (§8.12).
 
 | Tema                       | Convivência (até 12/12/2026)                        | Migração total (a partir de agora)                                                       |
 | -------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -64,14 +75,17 @@ pulasse de um lado para o outro ([`arquitetura.md`](arquitetura.md#8-convivênci
 | Rotinas (cron)             | Ficavam no PHP até cada módulo migrar               | Todas no Node antes do D; o `cron.php` desliga no D                                      |
 | E-mail                     | O Node não enviava nada                             | O Node envia tudo (fila, recuperação de senha, alertas)                                  |
 | Defeitos do PHP            | Corrigidos nos dois lados juntos                    | Corrigidos só no app novo; o PHP só recebe o que é urgente                               |
-| Testes de interoperação    | Requisito de produção (um lado grava, o outro abre) | Saem; o que eles provavam vira teste de leitura e conferência no ensaio                  |
+| Testes de interoperação    | Requisito de produção (um lado grava, o outro abre) | Saem; o que eles provavam vira teste de leitura sobre um banco congelado (§6, item 10)   |
 | O que precisa estar pronto | Cada módulo quando quisesse                         | **Tudo**, inclusive a Administração inteira, a parte 2 dos Documentos e todas as rotinas |
+| Esquema e formatos         | Os do PHP, nos dois lados                           | Os do PHP até o D; depois, do app novo, por migração versionada (§2, item 1)             |
+| Volta ao PHP               | Cada módulo podia voltar pelo Nginx                 | Sem prazo de retorno (23/12/2026); só o retrato da virada até a manhã de D+1 (§8.12)     |
 
 Deixa de ser necessário: a ponte de sessão, a virada do Nginx por módulo, o
 redirecionamento por módulo como etapa própria e a interoperação PHP × Node
-como requisito de produção. A convivência continua existindo **só no período
+como requisito de produção. Desde 23/12/2026, também o PHP lendo o que o
+Node grava depois do D. A convivência continua existindo **só no período
 de porte e de testes**: no ambiente de testes, os dois podem rodar lado a lado
-para comparar e para ensaiar o retorno. Em produção, nunca.
+para comparar e para ensaiar a contingência. Em produção, nunca.
 
 **Pré-requisito duro:** tudo portado antes do D. Hoje o Node tem o login e as
 permissões (F0), a Intranet e Documentos parte 1: 21 tabelas no Drizzle,
@@ -92,23 +106,71 @@ backup externo tem cópias recentes e um ensaio de restauração.
 
 ## 2. Princípios
 
-1. **Mesmo banco, mesmo esquema e mesmos formatos até o fim da
-   estabilização.** Nenhuma migração de dados no D. Nenhum `ALTER` em tabela
-   legada no D nem durante o prazo de retorno (proposta: 30 dias). Tabela
-   própria do Node, só aditiva. O app continua gravando no formato que o PHP
-   lê: datas como texto em -03:00, flags 0/1, `DECIMAL` como texto, bcrypt
-   `$2y$12$`, segredo do 2FA em claro, JSON da auditoria igual ao do
-   `json_encode`, tokens de caminho dos arquivos e o link das notificações no
-   formato antigo. É o que mantém o retorno ao PHP possível (§8.12).
-   Correção que exige mudar índice ou coluna de tabela legada (por exemplo a
-   chave única dos lançamentos, DOC4, ou a coluna de referência entre férias
-   e agenda, RH5) entra **antes do D** como migração aditiva que o PHP
-   tolera, pelo mesmo `sql/migrations` e conferida pelo `schema-confere`, ou
-   espera o fim do prazo de retorno.
+1. **Depois do D, o app novo é o único dono do banco** (decisão do dono de
+   23/12/2026). Não há obrigação de manter o PHP lendo o que o Node grava.
+   Esquema e formatos podem mudar quando isso simplificar o porte ou corrigir
+   defeito, sempre por migração versionada, aplicada pelo executor do Node
+   (N11) e conferida pelo `schema-confere`; `ALTER` em tabela legada passa a
+   ser permitido.
+   - **Onde fica cada migração (proposta).** `sql/migrations/` continua só
+     com o que o PHP aplica: as de hoje, as que acompanharem uma correção
+     urgente do PHP (item 4) e a do porte que precisar ir antes do D (próximo
+     ponto). As outras do porte vão para `sql/migrations/node/`. O PHP não
+     enxerga essa subpasta (o `glob` de `Migrations::files()` não desce em
+     subpastas): nem o `publicar.sh`, nem a tela de Atualizações de banco, nem
+     o aviso de pendência no topo, nem o PHP de um R2 aplicam uma migração do
+     D por engano, e o `migrate.php --status` continua sem pendência (§8.1). O
+     executor do Node lê as duas pastas, a de cima primeiro (o que a etapa 3
+     escreve passa a ler também a `node/`, no merge ou na etapa 11).
+   - **Antes do D**, só vai para produção o que o PHP de produção tolera,
+     porque o PHP continua atendendo até o D (item 4; as correções urgentes
+     de segurança, LGPD e perda de dado seguem valendo). O único caminho até
+     a produção antes do D é a publicação do PHP (`publicar.sh`, que roda o
+     `migrate.php`), e publicar o PHP só para levar uma migração do porte é
+     a exceção proposta no item 4. Por isso uma migração do porte só vai
+     antes do D se ficar na pasta de cima, se entrar no mesmo commit também
+     no `schema.sql` ou no `sql/modules` e se os goldens de
+     `tests/caracterizacao` (`verificar.php`) e os diferenciais passarem num
+     banco com ela. O espelho é a convenção do `Migrations.php`: o
+     `install.php` e o `banco-local.php` criam o banco por esses arquivos e
+     só marcam as migrações como aplicadas, sem rodá-las; sem o espelho, os
+     testes rodariam num banco sem a mudança. Senão, ela fica na `node/` e
+     roda **no D**, com o tempo medido no ensaio (§8.9), ou logo depois.
+   - **Bancos de teste.** O `schema.sql` e o `sql/modules` continuam com o
+     esquema do PHP de produção (o de hoje mais as migrações da pasta de
+     cima, espelhadas neles), e o `install.php` e o `banco-local.php` marcam
+     só as migrações da pasta de cima. Antes da primeira migração do porte
+     na pasta de cima entra um teste que compara o esquema criado do `sql/`
+     com o de um banco de antes dela em que a migração foi aplicada:
+     diferença reprova. O banco dos diferenciais (o PHP como
+     especificação, item 2) fica sem as da `node/`; o `schema-confere` roda
+     contra o banco com elas aplicadas pelo executor do Node. Um diferencial
+     cujo ponto uma migração do D muda roda cada lado no seu banco, das
+     mesmas sementes, ou compara com o gabarito congelado (§7.4).
+   - Correção que exige mudar índice ou coluna de tabela legada (por exemplo
+     a chave única dos lançamentos, DOC4, ou a coluna de referência entre
+     férias e agenda, RH5) entra como migração normal: antes do D se o PHP
+     tolerar, senão no D.
+   - **Não há obrigação de mudar formato que funciona.** Os formatos atuais
+     continuam válidos (datas como texto em -03:00, flags 0/1, `DECIMAL` como
+     texto, bcrypt `$2y$12$`, JSON da auditoria igual ao do `json_encode`,
+     tokens de caminho dos arquivos, link das notificações no formato antigo),
+     e o app novo continua lendo os dados antigos, inclusive os links
+     antigos, pelo tradutor (§4.7).
+   - A contingência até a manhã de D+1 (R2, §8.12) restaura o retrato tirado
+     antes das migrações do D e religa o PHP do commit da virada sobre ele.
+     Ela não restringe nada disso, **com uma exceção: o canal de denúncias.**
+     O R2 reinsere no retrato as denúncias feitas depois do D, porque não há
+     como avisar quem denunciou. Até D+1, uma migração do D que mexa em
+     `rh_complaints`, nas mensagens do canal, no resumo da chave ou no
+     caminho dos anexos só entra com a conversão de volta para o formato do
+     retrato, escrita e ensaiada no nível 2 (§8.9). Sem ela, o canal fica até
+     D+1 no formato que o PHP do commit da virada lê.
 2. **O PHP é a especificação nos testes até a virada.** Os diferenciais contra
    o PHP, os goldens de `tests/caracterizacao` e as regressões do PHP
-   continuam valendo durante o porte. Antes de desligar o PHP, o que os testes
-   ainda precisam é congelado em gabaritos, para a suíte rodar sem PHP (§7.4).
+   continuam valendo durante o porte: servem para portar certo, não para o PHP
+   continuar rodando. Antes de desligar o PHP, o que os testes ainda precisam
+   é congelado em gabaritos, para a suíte rodar sem PHP (§7.4).
 3. **Os defeitos do PHP passam a ser corrigidos só no app novo.**
    - Os **13 que o app já corrige** (PD1, PD3, PD4, PD6, PD8, PD10, PD17,
      PD20, PD21, PD22, PD23, PD25 e PD26, pelas divergências X2–X6, X8, X13 e
@@ -131,7 +193,12 @@ backup externo tem cópias recentes e um ensaio de restauração.
 4. **Nenhuma mudança nova no PHP enquanto ele estiver em produção**, além de
    segurança, LGPD ou perda de dado urgentes, sempre com teste e repetidas no
    TypeScript. Isso congela o alvo do porte. Os candidatos achados no
-   levantamento estão na §10, item 5.
+   levantamento estão na §10, item 5. **Exceção proposta (§10, item 4):**
+   publicar o PHP só para levar uma migração do porte que ele tolera (item
+   1), sem mudar código PHP, aprovada pelo dono caso a caso, com o backup do
+   `publicar.sh`, antes do congelamento de T-14 (§8.10) e só com a migração
+   espelhada no `schema.sql` ou no `sql/modules` e aprovada pelos goldens e
+   pelos diferenciais. Sem a aprovação, a migração fica para o D.
 5. **Nunca os dois atendendo em produção.** Nem rotinas rodando nos dois
    lados: a fila de e-mail, os avisos e as preventivas têm um só executor de
    cada vez (§8.5).
@@ -143,14 +210,38 @@ backup externo tem cópias recentes e um ensaio de restauração.
    Cada ponto tem teste próprio (§7.5, §8.9).
 7. **LGPD em todo o caminho.** Saída de script, log do Node, journal das
    rotinas e auditoria sem nome, CPF, data de nascimento ou senha: só ids e
-   contagens. Toda tabela nova entra na classificação do anonimizador. Cópias
-   de dados reais (snapshot da virada, dump extra, sessões e logs do PHP) têm
-   prazo de destruição (§10, item 15).
+   contagens. Toda tabela ou coluna nova ou alterada entra na classificação
+   do anonimizador no mesmo commit que a cria (N14). Cópias de dados reais
+   (snapshot da virada, dump extra, cópia local dos `uploads/`, sessões e
+   logs do PHP) têm prazo de destruição (§10, item 15).
 8. **As regras dos portes anteriores continuam**: ler só as colunas que a tela
    mostra; todo limite do PHP que "derruba só o pedido" vira teto explícito no
    Node; comparar com o mesmo gesto da pessoa; prever na especificação o que a
    SPA precisa e o PHP tem de graça (cancelar envio, duas abas, rede que cai,
    outra pessoa no mesmo navegador).
+
+> **Frentes em andamento (23/12/2026).** Até esta data o item 1 dizia "mesmo
+> banco, mesmo esquema e mesmos formatos até o fim da estabilização": nenhum
+> `ALTER` em tabela legada no D nem durante um prazo de retorno de 30 dias
+> (proposta), e o app gravando no formato que o PHP lê, para o PHP poder
+> voltar com os dados (o antigo R1). As etapas 2, 3, 4, 5, 7a, 9 e 10, cada
+> uma no seu branch `migracao/*`, seguem esse princípio antigo até o merge e
+> não serão reiniciadas: o código delas funciona sem o PHP. Os ajustes nos
+> documentos de porte delas são feitos no merge. As próximas frentes (6 RH,
+> 7b Manutenção parte b, 8 Meu espaço, 11 e 12) já usam o princípio novo.
+> Para elas valem também, sem mudança, os itens 2 a 8: o PHP como
+> especificação até a virada; defeito corrigido só no app, menos os que
+> mudam regra de negócio (os da §10, item 6, e os que a especificação do
+> módulo marcar assim), que esperam o dono; nenhuma mudança no PHP além das
+> urgentes, repetidas no TypeScript; nunca os dois atendendo nem rotina nos
+> dois lados (executor único, §8.5); o anonimato estrutural do canal de
+> denúncias, que está na frente 6, com a exceção do R2 no item 1; e LGPD,
+> com toda tabela ou coluna nova ou alterada na classificação do
+> anonimizador no mesmo commit que a cria (N14). As migrações delas vão para
+> `sql/migrations/node/` e só chegam à produção antes do D pelo caminho do
+> item 1: na pasta de cima, espelhadas no `schema.sql` ou no `sql/modules`,
+> com a exceção do item 4 aprovada pelo dono. Nada do app novo é ligado em
+> produção antes do D.
 
 ---
 
@@ -458,15 +549,19 @@ no topo, `banco-local.php` para testes.
 
 - **Já portado:** leitura do esquema no Drizzle (21 tabelas), conferida pelo
   `schema-confere.test.ts`.
-- **Falta:** o dono do esquema depois da virada. Proposta: um comando do Node
-  que lê os mesmos `sql/migrations` e a mesma `schema_migrations`, com o
+- **Falta:** o dono do esquema depois da virada, que passa a ser só o app
+  novo (§2, item 1). Proposta: um comando do Node que lê `sql/migrations`
+  (as do PHP) e `sql/migrations/node/` (as do porte, que o PHP não enxerga;
+  §2, item 1), com a mesma `schema_migrations` e o
   `split` conferido contra o do PHP por diferencial enquanto o PHP existe; a
   tela e o aviso; o instalador vira etapa do `provisionar.sh` (nunca uma rota
   pública).
 - **Riscos:** tolerar "já existe" esconde divergência (rodar o
   `schema-confere` contra a estrutura da produção antes do D); as migrações
   020–022 podem estar pendentes na produção (aplicar e conferir antes); o
-  Drizzle deixa de ser só leitura em quase todas as tabelas.
+  Drizzle deixa de ser só leitura em quase todas as tabelas; as migrações
+  que o PHP não tolera ficam na `node/` e rodam no D por este executor,
+  depois do retrato da virada (§8.11).
 
 #### N12. Cron e limpeza
 
@@ -516,10 +611,13 @@ as consultas de `sql/consultas`.
   `planejamento-recalcular`, `vacinas-revisar`, `permissoes-revisar`,
   `layouts-css-filtrado` e as consultas). `ambiente-testes` e
   `anonimizar-copia` continuam em PHP de linha de comando **na máquina da
-  TI** até o fim da estabilização (o esquema não muda até lá) e são
-  reescritos em TS depois, com as mesmas marcas e a mesma guarda contra
-  rodar na produção. Toda tabela própria do Node entra na classificação do
-  anonimizador no mesmo commit que a cria.
+  TI** enquanto o esquema for o do PHP. Como o esquema pode mudar já antes
+  do D (migração que o PHP tolera) e livremente depois (§2, item 1), eles
+  precisam ir para TS, ou acompanhar o esquema,
+  antes da primeira mudança de esquema, com as mesmas marcas e a mesma
+  guarda contra rodar na produção. Toda tabela própria do Node, e toda
+  coluna nova ou alterada, entra na classificação do anonimizador no mesmo
+  commit que a cria.
 - **Os outros arquivos de `scripts/`** (o mapa completo está na §3.9):
   `_ambiente.php` vai junto com `ambiente-testes` e `anonimizar-copia`;
   `backup.php`, `restore.php` e `backup_verify.php` são do N7; `migrate.php`
@@ -667,8 +765,9 @@ Cadastro pelo RH, pedido pelo portal (validações, transação com
 
 - **Riscos:** excluir férias apaga da agenda bloqueios de **outras** férias
   (`LIKE` sem os colchetes); a ligação férias–agenda depende do texto do
-  título (no porte, coluna de referência, aditiva); duas tabelas coerentes
-  na mesma transação.
+  título (no porte, coluna de referência, por migração normal: antes do D
+  se o PHP tolerar, senão no D; §2, item 1); duas tabelas coerentes na
+  mesma transação.
 
 #### RH6. Escalas de plantão e agenda
 
@@ -929,7 +1028,8 @@ lógica.
 
 - **Riscos:** a chave única inclui linhas removidas: remover e lançar de novo
   a mesma data dá "Erro ao salvar dados." (corrigir no app, decisão do dono
-  sobre a forma); data validada só com `strtotime`; mensal com campo de data
+  sobre a forma; se a forma mudar o índice, migração normal, §2, item 1);
+  data validada só com `strtotime`; mensal com campo de data
   diária; arredondamentos diferentes entre o valor e as variáveis.
 
 #### DOC5. Importação CSV de lançamentos
@@ -980,8 +1080,9 @@ Para documentos controlados com validade entre hoje e hoje +
 
 - **No Node:** job no agendador, e-mail pela fila, `INSERT` em
   `notifications`; manter o marcador `[doc_id=N]` para não duplicar avisos no
-  dia da virada; link no formato antigo durante o prazo de retorno (o tradutor
-  leva à rota nova); link absoluto com `APP_URL` no e-mail; fuso de São Paulo.
+  dia da virada; link no formato antigo, que o tradutor leva à rota nova (a
+  etapa 2 grava assim; deixou de ser obrigatório, §4.3); link absoluto com
+  `APP_URL` no e-mail; fuso de São Paulo.
 - **Riscos:** sem o porte, os avisos param no D; os gestores recebem títulos
   de documentos de setores que não veem (vazamento entre setores: decidir).
 
@@ -1150,44 +1251,44 @@ moram em `avatars/`, os novos em `emojis/`.
 Lista de conferência: todo arquivo do legado fora de `modules/` tem um item
 do inventário e um destino. Linhas contadas com `wc -l` em 12/12/2026.
 
-| Arquivo                                                                                                                                                                         | Linhas                                     | Item                    | Destino                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `core/controllers/auth.php`                                                                                                                                                     | 806                                        | N1, N5, N8, N15         | Entrada, 2FA, perfil, segurança e "esqueci a senha" (N1); rotas do sino `notifications*` e `notification_open` (N5); `brand_css` e `manifest` (N8); `portal` (N15). Todas as ações entram no tradutor (`m=auth&a=...`)                |
-| `core/controllers/admin.php`                                                                                                                                                    | 1 700                                      | N2, N3, N4, N6, N11–N13 | Usuários, grupos, ficha e módulos (N2); visão geral, painéis e configurações (N3); fila (N4); auditoria (N6); atualizações de banco (N11); prazos da limpeza (N12); checkup e sonda (N13). Também roteia para os controladores abaixo |
-| `core/controllers/admin_mail.php`                                                                                                                                               | 1 310                                      | N4                      | Telas de e-mail no Node                                                                                                                                                                                                               |
-| `core/controllers/admin_appearance.php`                                                                                                                                         | 1 081                                      | N8                      | Tela de aparência no Node                                                                                                                                                                                                             |
-| `core/controllers/admin_backup.php`                                                                                                                                             | 486                                        | N7                      | Conforme a decisão do backup (§10, item 5)                                                                                                                                                                                            |
-| `core/controllers/admin_layouts.php`                                                                                                                                            | 524                                        | N10                     | Já portado                                                                                                                                                                                                                            |
-| `core/controllers/admin_assistente.php`                                                                                                                                         | 219                                        | N9                      | Tela do Node ou corte (§10, item 5)                                                                                                                                                                                                   |
-| `core/src/Auth.php`, `Session.php`, `Totp.php`, `MoodleAuth.php`, `Csrf.php`, `Flash.php`, `RateLimit.php`                                                                      | 562, 95, 83, 138, 69, 22, 238              | N1                      | Quase tudo já portado; falta o que a N1 lista                                                                                                                                                                                         |
-| `core/src/Perms.php`, `Access.php`, `Modules.php`                                                                                                                               | 503, 89, 120                               | N2                      | Leitura portada; gravação e telas na etapa 3                                                                                                                                                                                          |
-| `core/src/AdminPanel.php`, `Settings.php`, `Config.php`, `Https.php`                                                                                                            | 125, 65, 33, 275                           | N3                      | `Https.php` sai (no VPS quem manda é o Nginx); chaves do `config.php` para o `webapp.env`                                                                                                                                             |
-| `core/src/Mailer.php`, `MailerException.php`, `MailQueue.php`, `MailConfig.php`, `MailSecret.php`, `MailTemplate.php`, `MailTester.php`, `MailDiagnostics.php`, `MailInbox.php` | 554, 29, 250, 288, 108, 255, 278, 314, 478 | N4                      | Etapa 1 (envio, fila, cifra, casca) e telas                                                                                                                                                                                           |
-| `core/src/ImapCliente.php`, `Mime.php`                                                                                                                                          | 402, 347                                   | MEU3, N4                | Cliente IMAP e leitura MIME; só o Meu espaço e o teste de recebimento usam (corte possível, §10, item 12)                                                                                                                             |
-| `core/src/Notifications.php`                                                                                                                                                    | 118                                        | N5                      | Serviço `notificar()` e sino                                                                                                                                                                                                          |
-| `core/src/Audit.php`                                                                                                                                                            | 65                                         | N6                      | Gravação já portada                                                                                                                                                                                                                   |
-| `core/src/Backup.php`, `BackupDump.php`, `BackupRestore.php`                                                                                                                    | 2 459, 1 267, 1 811                        | N7                      | Portar 1:1 ou trocar por dump + cópia externa                                                                                                                                                                                         |
-| `core/src/Branding.php`, `Themes.php`, `Tokens.php`                                                                                                                             | 1 151, 248, 349                            | N8                      | Etapa 4                                                                                                                                                                                                                               |
-| `core/src/Assistente.php`                                                                                                                                                       | 364                                        | N9                      | Etapa 8 ou corte                                                                                                                                                                                                                      |
-| `core/src/DocLayout.php`, `HtmlSanitizer.php`, `CssSanitizer.php`                                                                                                               | 913, 353, 482                              | N10                     | Já portados (`packages/documentos`); servem também ao RH (comunicados, cartaz) e à aparência                                                                                                                                          |
-| `core/src/Migrations.php`                                                                                                                                                       | 280                                        | N11                     | Executor de migrações do Node                                                                                                                                                                                                         |
-| `core/src/Cleanup.php`                                                                                                                                                          | 341                                        | N12                     | Rotina de limpeza no Node (§4.2)                                                                                                                                                                                                      |
-| `core/src/HealthCheck.php`, `Exposicao.php`                                                                                                                                     | 905, 665                                   | N13                     | Checkup reescrito; sonda vira `smoke-test --raiz`                                                                                                                                                                                     |
-| `core/src/Layout.php`, `Datas.php`, `DB.php`                                                                                                                                    | 141, 100, 111                              | N15                     | Já portados (`Shell.tsx`, `nucleo/datas.ts`, `packages/db`)                                                                                                                                                                           |
-| `core/views/layout.php`, `bare.php`                                                                                                                                             | 246, 94                                    | N15                     | Já portados                                                                                                                                                                                                                           |
-| `core/views/surfaces.php`, `appearance_preview.php`                                                                                                                             | 178, 197                                   | N8                      | Galeria de superfícies e prévia no app                                                                                                                                                                                                |
-| `core/bootstrap.php`, `core/helpers.php`, `index.php`                                                                                                                           | 390, 138, 107                              | N15                     | Substituídos pelo `servidor.ts`; `/index.php` passa ao tradutor (§8.7)                                                                                                                                                                |
-| `localizar.php`                                                                                                                                                                 | 108                                        | N15                     | Só serve aos três pontos de entrada do PHP; sai com o PHP                                                                                                                                                                             |
-| `cron.php`                                                                                                                                                                      | 337                                        | N12                     | Trocado pelos timers do Node (§4.2); desliga no D (§8.5)                                                                                                                                                                              |
-| `install.php`                                                                                                                                                                   | 338                                        | N11                     | Vira etapa do `provisionar.sh`, nunca rota pública                                                                                                                                                                                    |
-| `assets/core/app.js`, `app.css`, `contrast.js`                                                                                                                                  | 330, 774, 120                              | N15, N5, N8             | Sino, tema e contraste no app                                                                                                                                                                                                         |
-| `assets/core/doc-editor.js`, `doc-editor.css`, `preview.js`                                                                                                                     | 493, 100, 155                              | N10                     | Já portados                                                                                                                                                                                                                           |
-| `scripts/`                                                                                                                                                                      | ≈ 5 300                                    | N4, N7, N8, N11, N14    | Um a um na N14                                                                                                                                                                                                                        |
-| `tests/ambiente`, `tests/caracterizacao`                                                                                                                                        | —                                          | N14, §7.4               | Ficam no repositório enquanto houver código PHP; o staging usa o Moodle falso de `tests/ambiente`                                                                                                                                     |
-| `sql/schema.sql`, `sql/modules`, `sql/migrations`                                                                                                                               | 4 875                                      | N11                     | Continuam a fonte do esquema até o fim do prazo de retorno; depois, o executor do Node                                                                                                                                                |
-| `sql/consultas`, `sql/legacy-migration`                                                                                                                                         | 1 944, 1 154                               | N14, N11                | Consultas rodadas antes do D e arquivadas; `legacy-migration` arquivada (duplicaria dados)                                                                                                                                            |
-| `deploy/vps/systemd/unificar-cron.*`                                                                                                                                            | —                                          | N12                     | Desligado no D, apagado na limpeza (§8.13)                                                                                                                                                                                            |
-| `deploy/vps/systemd/unificar-backup.*`, `unificar-restic-check.*`                                                                                                               | —                                          | N7                      | Ficam: a cópia externa não depende do PHP (o `backup.sh` passa a guardar o `webapp.env` no cofre em vez do `config.php`, §8.8)                                                                                                        |
+| Arquivo                                                                                                                                                                         | Linhas                                     | Item                    | Destino                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/controllers/auth.php`                                                                                                                                                     | 806                                        | N1, N5, N8, N15         | Entrada, 2FA, perfil, segurança e "esqueci a senha" (N1); rotas do sino `notifications*` e `notification_open` (N5); `brand_css` e `manifest` (N8); `portal` (N15). Todas as ações entram no tradutor (`m=auth&a=...`)                              |
+| `core/controllers/admin.php`                                                                                                                                                    | 1 700                                      | N2, N3, N4, N6, N11–N13 | Usuários, grupos, ficha e módulos (N2); visão geral, painéis e configurações (N3); fila (N4); auditoria (N6); atualizações de banco (N11); prazos da limpeza (N12); checkup e sonda (N13). Também roteia para os controladores abaixo               |
+| `core/controllers/admin_mail.php`                                                                                                                                               | 1 310                                      | N4                      | Telas de e-mail no Node                                                                                                                                                                                                                             |
+| `core/controllers/admin_appearance.php`                                                                                                                                         | 1 081                                      | N8                      | Tela de aparência no Node                                                                                                                                                                                                                           |
+| `core/controllers/admin_backup.php`                                                                                                                                             | 486                                        | N7                      | Conforme a decisão do backup (§10, item 5)                                                                                                                                                                                                          |
+| `core/controllers/admin_layouts.php`                                                                                                                                            | 524                                        | N10                     | Já portado                                                                                                                                                                                                                                          |
+| `core/controllers/admin_assistente.php`                                                                                                                                         | 219                                        | N9                      | Tela do Node ou corte (§10, item 5)                                                                                                                                                                                                                 |
+| `core/src/Auth.php`, `Session.php`, `Totp.php`, `MoodleAuth.php`, `Csrf.php`, `Flash.php`, `RateLimit.php`                                                                      | 562, 95, 83, 138, 69, 22, 238              | N1                      | Quase tudo já portado; falta o que a N1 lista                                                                                                                                                                                                       |
+| `core/src/Perms.php`, `Access.php`, `Modules.php`                                                                                                                               | 503, 89, 120                               | N2                      | Leitura portada; gravação e telas na etapa 3                                                                                                                                                                                                        |
+| `core/src/AdminPanel.php`, `Settings.php`, `Config.php`, `Https.php`                                                                                                            | 125, 65, 33, 275                           | N3                      | `Https.php` sai (no VPS quem manda é o Nginx); chaves do `config.php` para o `webapp.env`                                                                                                                                                           |
+| `core/src/Mailer.php`, `MailerException.php`, `MailQueue.php`, `MailConfig.php`, `MailSecret.php`, `MailTemplate.php`, `MailTester.php`, `MailDiagnostics.php`, `MailInbox.php` | 554, 29, 250, 288, 108, 255, 278, 314, 478 | N4                      | Etapa 1 (envio, fila, cifra, casca) e telas                                                                                                                                                                                                         |
+| `core/src/ImapCliente.php`, `Mime.php`                                                                                                                                          | 402, 347                                   | MEU3, N4                | Cliente IMAP e leitura MIME; só o Meu espaço e o teste de recebimento usam (corte possível, §10, item 12)                                                                                                                                           |
+| `core/src/Notifications.php`                                                                                                                                                    | 118                                        | N5                      | Serviço `notificar()` e sino                                                                                                                                                                                                                        |
+| `core/src/Audit.php`                                                                                                                                                            | 65                                         | N6                      | Gravação já portada                                                                                                                                                                                                                                 |
+| `core/src/Backup.php`, `BackupDump.php`, `BackupRestore.php`                                                                                                                    | 2 459, 1 267, 1 811                        | N7                      | Portar 1:1 ou trocar por dump + cópia externa                                                                                                                                                                                                       |
+| `core/src/Branding.php`, `Themes.php`, `Tokens.php`                                                                                                                             | 1 151, 248, 349                            | N8                      | Etapa 4                                                                                                                                                                                                                                             |
+| `core/src/Assistente.php`                                                                                                                                                       | 364                                        | N9                      | Etapa 8 ou corte                                                                                                                                                                                                                                    |
+| `core/src/DocLayout.php`, `HtmlSanitizer.php`, `CssSanitizer.php`                                                                                                               | 913, 353, 482                              | N10                     | Já portados (`packages/documentos`); servem também ao RH (comunicados, cartaz) e à aparência                                                                                                                                                        |
+| `core/src/Migrations.php`                                                                                                                                                       | 280                                        | N11                     | Executor de migrações do Node                                                                                                                                                                                                                       |
+| `core/src/Cleanup.php`                                                                                                                                                          | 341                                        | N12                     | Rotina de limpeza no Node (§4.2)                                                                                                                                                                                                                    |
+| `core/src/HealthCheck.php`, `Exposicao.php`                                                                                                                                     | 905, 665                                   | N13                     | Checkup reescrito; sonda vira `smoke-test --raiz`                                                                                                                                                                                                   |
+| `core/src/Layout.php`, `Datas.php`, `DB.php`                                                                                                                                    | 141, 100, 111                              | N15                     | Já portados (`Shell.tsx`, `nucleo/datas.ts`, `packages/db`)                                                                                                                                                                                         |
+| `core/views/layout.php`, `bare.php`                                                                                                                                             | 246, 94                                    | N15                     | Já portados                                                                                                                                                                                                                                         |
+| `core/views/surfaces.php`, `appearance_preview.php`                                                                                                                             | 178, 197                                   | N8                      | Galeria de superfícies e prévia no app                                                                                                                                                                                                              |
+| `core/bootstrap.php`, `core/helpers.php`, `index.php`                                                                                                                           | 390, 138, 107                              | N15                     | Substituídos pelo `servidor.ts`; `/index.php` passa ao tradutor (§8.7)                                                                                                                                                                              |
+| `localizar.php`                                                                                                                                                                 | 108                                        | N15                     | Só serve aos três pontos de entrada do PHP; sai com o PHP                                                                                                                                                                                           |
+| `cron.php`                                                                                                                                                                      | 337                                        | N12                     | Trocado pelos timers do Node (§4.2); desliga no D (§8.5)                                                                                                                                                                                            |
+| `install.php`                                                                                                                                                                   | 338                                        | N11                     | Vira etapa do `provisionar.sh`, nunca rota pública                                                                                                                                                                                                  |
+| `assets/core/app.js`, `app.css`, `contrast.js`                                                                                                                                  | 330, 774, 120                              | N15, N5, N8             | Sino, tema e contraste no app                                                                                                                                                                                                                       |
+| `assets/core/doc-editor.js`, `doc-editor.css`, `preview.js`                                                                                                                     | 493, 100, 155                              | N10                     | Já portados                                                                                                                                                                                                                                         |
+| `scripts/`                                                                                                                                                                      | ≈ 5 300                                    | N4, N7, N8, N11, N14    | Um a um na N14                                                                                                                                                                                                                                      |
+| `tests/ambiente`, `tests/caracterizacao`                                                                                                                                        | —                                          | N14, §7.4               | Ficam no repositório enquanto houver código PHP; o staging usa o Moodle falso de `tests/ambiente`                                                                                                                                                   |
+| `sql/schema.sql`, `sql/modules`, `sql/migrations`                                                                                                                               | 4 875                                      | N11                     | Continuam a fonte do esquema: até o D aplicados pelo `migrate.php`; a partir do D, pelo executor do Node, que passa a ser o único dono e pode mudar o esquema; as migrações do porte ficam em `sql/migrations/node/`, que o PHP não lê (§2, item 1) |
+| `sql/consultas`, `sql/legacy-migration`                                                                                                                                         | 1 944, 1 154                               | N14, N11                | Consultas rodadas antes do D e arquivadas; `legacy-migration` arquivada (duplicaria dados)                                                                                                                                                          |
+| `deploy/vps/systemd/unificar-cron.*`                                                                                                                                            | —                                          | N12                     | Desligado no D, apagado na limpeza (§8.13)                                                                                                                                                                                                          |
+| `deploy/vps/systemd/unificar-backup.*`, `unificar-restic-check.*`                                                                                                               | —                                          | N7                      | Ficam: a cópia externa não depende do PHP (o `backup.sh` passa a guardar o `webapp.env` no cofre em vez do `config.php`, §8.8)                                                                                                                      |
 
 ---
 
@@ -1236,7 +1337,9 @@ está no banco).
 - **Executor único:** `settings` `cron.executor` = `php` ou `node`; os comandos
   do Node só rodam com `node`. Do lado do PHP, a trava no D é o `ACCOUNT LOCK`
   do usuário do banco do PHP (o `cron.php` não conecta), sem mexer no código
-  PHP (§8.5).
+  PHP (§8.5). Serve enquanto o PHP está em produção e à contingência até
+  D+1. Na limpeza sai o script do `deploy/vps`; a chave `cron.executor`
+  (valor `node`) fica, porque o comando do Node só roda com ela (§8.13).
 - **Cadência:** módulos de hora em hora, como hoje (mantém as deduplicações de
   24 h e 7 dias); limpeza e backup, diários; fila de e-mail a cada 5 min, se o
   dono aprovar. A sonda de exposição vira um timer diário do
@@ -1262,7 +1365,7 @@ Rotinas que existem hoje, todas com destino:
 | Backup agendado (`Backup::runScheduled`) e retenção dos pacotes        | 1ª rodada depois da hora marcada   | Pacote `.tar.gz` interno, diários/semanais/mensais                                                                         | Conforme a decisão do N7; se ficar o dump + cópia externa, sai                                   |
 | Limpeza (`Cleanup::run`, 9 alvos)                                      | Cada rodada, se ligada             | Apaga o que passou do prazo, em lotes, com piso                                                                            | Diária, depois do backup; mesmos prazos e pisos                                                  |
 | Sonda de exposição (`Exposicao::testar`)                               | A cada 20 h                        | Arquivo-isca nas pastas internas, tenta baixar pela URL                                                                    | Timer diário do `smoke-test --raiz`                                                              |
-| Marcas `cron.last_run_at` e `cron.sem_isolamento`                      | Cada rodada                        | O checkup lê                                                                                                               | O checkup do Node lê o registro das próprias rotinas; o PHP de retorno volta a gravar as marcas  |
+| Marcas `cron.last_run_at` e `cron.sem_isolamento`                      | Cada rodada                        | O checkup lê                                                                                                               | O checkup do Node lê o registro das próprias rotinas; as marcas do PHP deixam de ser gravadas    |
 | Documentos `cron/check_expiring.php`                                   | De hora em hora                    | Aviso e e-mail de vencendo (24 h) e vencidos (segundas, 7 dias), dedupe por `[doc_id=N]`                                   | Etapa 2 (DOC9)                                                                                   |
 | Manutenção `cron/run.php`                                              | De hora em hora                    | OS dos planos vencidos, alertas de calibração, estoque baixo, limpeza das lidas, códigos em lote; um e-mail por aviso novo | Etapa 7 (MAN4), com reivindicação atômica e trava                                                |
 | RH `cron/check_birthdays.php`                                          | De hora em hora                    | Aviso diário de aniversariantes                                                                                            | Etapa 6 (RH13)                                                                                   |
@@ -1283,9 +1386,20 @@ Rotinas que existem hoje, todas com destino:
   `settings`, os avisos no canto e os ouvintes por módulo.
 - Tela geral de notificações; abrir marca como lida e só redireciona para rota
   interna.
-- Link gravado **no formato antigo** durante o prazo de retorno (o PHP de
-  retorno entende), traduzido na hora de mostrar (§4.7); depois do prazo,
-  passa à rota nova.
+- Links: o tradutor traduz na hora de mostrar todo link gravado no formato
+  antigo (§4.7), inclusive os de antes do D, para sempre. Gravar no formato
+  antigo deixou de ser obrigatório (decisão de 23/12/2026): o núcleo e as
+  etapas em andamento gravam assim (NC16), e passar a gravar a rota nova é
+  opcional, quando simplificar. Não há obrigação de mudar. Quem fizer a
+  troca primeiro (a etapa 6, se o porte do RH mudar o link do canal, como
+  diz o [`porte-nucleo.md`](porte-nucleo.md#47-denúncias-no-sino), §4.7, ou
+  uma mudança do núcleo) muda num commit só o contrato `LinkFormatoAntigo`,
+  o sino **e a régua que reconhece o canal de denúncias** (`LINK_DO_CANAL`,
+  `criterioDoCanal`/`DO_CANAL` e `ehNotificacaoDoCanal`), com os testes do
+  anonimato. Sem a régua, a notificação do canal com o link novo deixaria
+  de ter a hora truncada, ganharia aviso de canto e o `notificar` deixaria
+  de recusá-la (§2, item 6). As já gravadas continuam reconhecidas pelo
+  formato antigo.
 - **Denúncias:** hora truncada, sem anúncio em tempo real, nunca quem
   denunciou.
 
@@ -1339,21 +1453,21 @@ primeiro por um módulo pequeno antes do grande; os módulos maiores e de mais
 risco começam cedo, para os problemas aparecerem com tempo. Como ninguém usa o
 app antes do D, a ordem não muda nada para os usuários: só para o risco.
 
-| Etapa | O que                                                                                                                                                                                                                                                                         | Por quê                                                                                                                                                              | Linhas (≈)                      |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| 0     | Preparação: produção no VPS (se ainda não), PHP congelado, `/app` desligado em produção, itens "remover agora" da §6, regra nova de correção                                                                                                                                  | Sem isso, o alvo do porte se move e a produção pode ficar em convivência sem querer                                                                                  | —                               |
-| 1     | Serviços do núcleo: notificações e sino, uploads, tarefas agendadas, e-mail e fila, tela de auditoria, base do tradutor                                                                                                                                                       | Todo módulo que falta depende deles (§4)                                                                                                                             | 5 900                           |
-| 2     | **Documentos parte 2**, incluindo agora o **aviso automático de vencimento e os e-mails** (DOC2–DOC9)                                                                                                                                                                         | Primeiro uso do agendador e da fila num módulo pequeno e conhecido (tabelas e foco de setor da parte 1); fecha o primeiro módulo 100% no app, sem itens externos     | 6 100                           |
-| 3     | Conta e Administração: recuperação de senha, perfil, 2FA, usuários, grupos, ficha de permissões, módulos, configurações, migrações, checkup, backup                                                                                                                           | O RH grava contas e concessões (acesso dos funcionários); sem isso ninguém administra no D                                                                           | 4 400 (10 400 com o backup 1:1) |
-| 4     | Aparência, marca e portal (N8, N15)                                                                                                                                                                                                                                           | O cartaz do RH, a etiqueta da manutenção e a casca do e-mail usam os Tokens. Pode correr em paralelo com a etapa 5                                                   | 4 700                           |
-| 5     | Enfermagem/CCIH                                                                                                                                                                                                                                                               | Pequena, sem arquivo nem rotina, regras clínicas com golden: treina o padrão LGPD (auditoria só com ids) antes do RH                                                 | 2 700                           |
-| 6     | **RH**, em três partes: (a) base, funcionários, acessos e ficha; (b) vencimentos, férias, escalas e agenda, vacinação; (c) Minha Área, canal de denúncias, comunicados e pesquisas, recrutamento, onboarding, aniversariantes, dashboard                                      | O maior e mais arriscado (LGPD, saúde, anonimato); depende de 1, 3 e 4. A parte (c) termina com a revisão de segurança própria do canal                              | 21 400                          |
-| 7     | Manutenção, em duas partes: (a) base, equipamentos, OS e páginas públicas; (b) preventivas e rotina, estoque, limpeza, painéis                                                                                                                                                | Rotina com reivindicação atômica, páginas públicas com limite de taxa, QR impressos (tradutor). Só depende da etapa 1; pode trocar de lugar com o RH se o RH atrasar | 11 400                          |
-| 8     | Meu espaço e Assistente (MEU1–MEU4, N9)                                                                                                                                                                                                                                       | Reaproveita o componente de perguntas das pesquisas do RH; o e-mail pessoal e o Assistente dependem de decisão do dono                                               | 4 200                           |
-| 9     | Planejamento                                                                                                                                                                                                                                                                  | Usa papel, PDF e notificações já prontos; o editor de diagramas é o maior risco técnico                                                                              | 8 400                           |
-| 10    | Comunicação (chat)                                                                                                                                                                                                                                                            | Nenhum módulo depende dele; tempo real e presença no Redis. Pode trocar de lugar com o Planejamento                                                                  | 7 200                           |
-| 11    | Preparação da virada: tradutor completo, modo sem PHP do `deploy/vps` (com o Node instalado na produção sem publicar, §8.1), Nginx sem PHP, levantamento único dos privilégios, gabaritos congelados, conferências de dados, roteiro dos testadores consolidado, ensaio geral | O mapa depende das rotas de todos os módulos; o ensaio só faz sentido com tudo portado (§8)                                                                          | —                               |
-| 12    | Virada (D) e estabilização (proposta: 30 dias), depois a limpeza                                                                                                                                                                                                              | §8.10 a §8.12                                                                                                                                                        | —                               |
+| Etapa | O que                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Por quê                                                                                                                                                              | Linhas (≈)                      |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| 0     | Preparação: produção no VPS (se ainda não), PHP congelado, `/app` desligado em produção, itens "remover agora" da §6, regra nova de correção                                                                                                                                                                                                                                                                                                                           | Sem isso, o alvo do porte se move e a produção pode ficar em convivência sem querer                                                                                  | —                               |
+| 1     | Serviços do núcleo: notificações e sino, uploads, tarefas agendadas, e-mail e fila, tela de auditoria, base do tradutor                                                                                                                                                                                                                                                                                                                                                | Todo módulo que falta depende deles (§4)                                                                                                                             | 5 900                           |
+| 2     | **Documentos parte 2**, incluindo agora o **aviso automático de vencimento e os e-mails** (DOC2–DOC9)                                                                                                                                                                                                                                                                                                                                                                  | Primeiro uso do agendador e da fila num módulo pequeno e conhecido (tabelas e foco de setor da parte 1); fecha o primeiro módulo 100% no app, sem itens externos     | 6 100                           |
+| 3     | Conta e Administração: recuperação de senha, perfil, 2FA, usuários, grupos, ficha de permissões, módulos, configurações, migrações, checkup, backup                                                                                                                                                                                                                                                                                                                    | O RH grava contas e concessões (acesso dos funcionários); sem isso ninguém administra no D                                                                           | 4 400 (10 400 com o backup 1:1) |
+| 4     | Aparência, marca e portal (N8, N15)                                                                                                                                                                                                                                                                                                                                                                                                                                    | O cartaz do RH, a etiqueta da manutenção e a casca do e-mail usam os Tokens. Pode correr em paralelo com a etapa 5                                                   | 4 700                           |
+| 5     | Enfermagem/CCIH                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pequena, sem arquivo nem rotina, regras clínicas com golden: treina o padrão LGPD (auditoria só com ids) antes do RH                                                 | 2 700                           |
+| 6     | **RH**, em três partes: (a) base, funcionários, acessos e ficha; (b) vencimentos, férias, escalas e agenda, vacinação; (c) Minha Área, canal de denúncias, comunicados e pesquisas, recrutamento, onboarding, aniversariantes, dashboard                                                                                                                                                                                                                               | O maior e mais arriscado (LGPD, saúde, anonimato); depende de 1, 3 e 4. A parte (c) termina com a revisão de segurança própria do canal                              | 21 400                          |
+| 7     | Manutenção, em duas partes: (a) base, equipamentos, OS e páginas públicas; (b) preventivas e rotina, estoque, limpeza, painéis                                                                                                                                                                                                                                                                                                                                         | Rotina com reivindicação atômica, páginas públicas com limite de taxa, QR impressos (tradutor). Só depende da etapa 1; pode trocar de lugar com o RH se o RH atrasar | 11 400                          |
+| 8     | Meu espaço e Assistente (MEU1–MEU4, N9)                                                                                                                                                                                                                                                                                                                                                                                                                                | Reaproveita o componente de perguntas das pesquisas do RH; o e-mail pessoal e o Assistente dependem de decisão do dono                                               | 4 200                           |
+| 9     | Planejamento                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Usa papel, PDF e notificações já prontos; o editor de diagramas é o maior risco técnico                                                                              | 8 400                           |
+| 10    | Comunicação (chat)                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Nenhum módulo depende dele; tempo real e presença no Redis. Pode trocar de lugar com o Planejamento                                                                  | 7 200                           |
+| 11    | Preparação da virada: tradutor completo, modo sem PHP do `deploy/vps` (com o Node instalado na produção sem publicar, §8.1), Nginx sem PHP, levantamento único dos privilégios, gabaritos congelados, conferências de dados, lista das migrações do D com o tempo de cada uma, o `schema-confere` rodando no servidor no D (§8.11, passo 10), contingência R2, simplificar o que só existia para o R1 (lista abaixo), roteiro dos testadores consolidado, ensaio geral | O mapa depende das rotas de todos os módulos; o ensaio só faz sentido com tudo portado (§8)                                                                          | —                               |
+| 12    | Virada (D), contingência até a manhã de D+1 e a limpeza logo depois; estabilização com correção para frente                                                                                                                                                                                                                                                                                                                                                            | §8.10 a §8.13                                                                                                                                                        | —                               |
 
 Cada etapa de módulo segue o roteiro dos portes anteriores (especificar, API,
 telas, integrar, revisar, verificar, fechar), **sem** a interoperação com o
@@ -1361,48 +1475,124 @@ PHP vivo e sem a publicação por módulo (§6). Cada etapa escreve, no seu
 fechamento: os padrões de URL antigos do módulo no tradutor; os casos do
 roteiro dos testadores reescritos para o app novo; a lista de colunas que o
 módulo lê e grava (para o levantamento único de privilégios); as rotinas do
-módulo no agendador, com diferencial contra o cron do PHP.
+módulo no agendador, com diferencial contra o cron do PHP. As frentes que
+começam depois de 23/12/2026 seguem o §2, item 1 novo (nota na §2).
+
+**Etapa 11: código e implantação que só existiam para o R1.** Levantado no
+código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
+ainda serve ao R2 fica até D+1 e sai na limpeza (§8.13).
+
+- `deploy/vps/executor.sh`, subcomando `php`: o fechamento como
+  `INTERROMPIDO` das mensagens que caíram na 3ª tentativa no Node
+  (`ERRO_INTERROMPIDO`) só devolvia a fila viva ao PHP. No R2 a fila volta
+  ao retrato, então isso sai, com o caso `vc-carga-03` de
+  `apps/api/test/integracao/executor-unico.test.ts`. O resto do `php`
+  (desligar os timers do Node e gravar `cron.executor = php`) e o
+  `destravar-php` ficam para o R2, que roda o `php` duas vezes: antes da
+  restauração, para parar o Node, e depois dela, para gravar o valor no
+  banco restaurado (§8.12, passos 2 e 4).
+- `deploy/vps/lib/comum.sh` (avisos "o retorno é 'unificar-executor php'" e
+  "para voltar ao PHP...") e o passo "6. Retorno" do subcomando `tarefas` do `ensaio-local.sh`: o texto
+  passa a falar do R2, e o passo vira o ensaio do R2 (com a restauração) ou
+  sai com o executor.
+- Nginx do modo PHP (`deploy/vps/nginx/unificar-php.conf` e a configuração
+  salva no D): os dois acréscimos planejados para o R1 (`/app/` → 302 para
+  `/`; rotas novas do canal sem log) ainda não foram escritos. Escrever só
+  para valer até D+1, com um terceiro: o `/app/sw.js` que desregistra o
+  service worker de quem usou o app no D (§8.12, passo 8). O do canal é
+  obrigatório pelo §2, item 6.
+- Tradutor (`apps/api/src/nucleo/tradutor.ts`): a rota pública do
+  `/index.php` ainda não existe. Nasce com 302 só até D+1 e troca para 301 na
+  limpeza, não depois de 30 dias. O cabeçalho do arquivo ("o PHP de retorno
+  entender") muda.
+- Link das notificações (`packages/shared/src/nucleo/notificacoes.ts`,
+  `LinkFormatoAntigo`; `apps/api/src/nucleo/notificacoes.ts`): cai a
+  justificativa "quebraria o sino do PHP num retorno"; gravar a rota nova
+  vira opção (§4.3). Se alguém fizer a troca, ela inclui a régua do canal de
+  denúncias (`LINK_DO_CANAL`, `criterioDoCanal`/`DO_CANAL`,
+  `ehNotificacaoDoCanal`) e os testes do anonimato, no mesmo commit. Os
+  tokens de arquivo (`apps/api/src/nucleo/arquivos/raizes.ts`) ficam como
+  estão; só o comentário muda.
+- Fila de e-mail: o cabeçalho de `apps/api/src/nucleo/email/fila.ts` ("para
+  que um retorno ao PHP encontre a fila como a deixou") e os blocos "Node →
+  PHP" e "XN31: retorno ao PHP no meio da espera" de
+  `apps/api/test/diferencial/nucleo-fila-ponta-a-ponta.test.ts` provam só o
+  R1: ficam até a etapa 11, que os apaga ou os congela em gabarito (§7.4),
+  e deixam de ser requisito de produção. A regra da fila fica.
+- 2FA (`apps/api/src/nucleo/totp.ts`): não há leitura em dois formatos
+  ainda. Ela nasce com a cifra (no D ou logo depois, §6, item 18) e vive só
+  durante a conversão.
+- `deploy/vps/smoke-test.sh` sem `--app`, `conferir-telas.sh` e o modo de
+  hoje do `permissoes.sh` (o PHP dono dos dados): ficam até D+1, porque o R2
+  precisa deles para conferir o PHP e devolver o dono das pastas restauradas;
+  saem na limpeza. O `--app` vira o padrão no modo sem PHP (§8.8). O mesmo
+  vale para o modo com PHP dos outros scripts do `deploy/vps` listados na
+  §8.8.
+- Conferir o PHP do commit da virada de vez em quando contra o banco atual
+  (antigo §8.12): nenhum código existe e não se escreve.
+
+Nas frentes em andamento (nota da §2), levantado nos branches `migracao/*`
+em 23/12/2026, só leitura. Conferir no merge de cada uma; o formato continua
+válido e não há obrigação de mudar o que funciona:
+
+- Etapa 10 (chat), `modulos/chat/presenca.ts`: grava `chat_presence` (o
+  status escolhido e o `last_seen_at` a cada minuto) só "para o PHP de
+  retorno"; a presença do app vive no Redis. Nem o R2 precisa disso, porque
+  ele restaura o retrato. Sai se nada do app ler a tabela.
+- Testes que provam só o R1, nos diferenciais semeados das rotinas: o passo
+  "6. o retorno ao PHP (R1)" de `chat-retencao-semeado.test.ts` (etapa 10),
+  o bloco "Retorno R1" de `documentos-vencimentos-semeado.test.ts` (etapa 2)
+  e o passo "6. O retorno (R1...)" de `manutencao-rotina-semeado.test.ts`
+  (etapa 7). Saem; o resto de cada teste fica.
+- Etapa 3: `admin/configuracoes.ts` (`CHAVES_HTTPS_INTOCADAS`, as chaves
+  `security.*` intocadas "para o PHP de retorno") e `nucleo/recuperacao.ts`
+  (XA2: o link no formato antigo porque "o PHP de retorno o atende"). O
+  comportamento pode ficar (o tradutor atende o link antigo; a chave
+  intocada não atrapalha); muda o comentário.
+- Etapa 7, `modulos/manutencao/enderecosAntigos.ts`: "gravando e imprimindo
+  esse formato durante o prazo de retorno". Os QR já colados respondem para
+  sempre pelo tradutor; muda só o comentário.
 
 ---
 
 ## 6. O que sai da convivência
 
 Decisões: **remover agora** (não fazer mais, e tirar na etapa 0); **manter
-até a virada** (necessário enquanto o PHP está em produção ou para o retorno;
-some depois); **manter** (fica depois da virada); **trocar** (sai e entra
+até a virada** (necessário enquanto o PHP está em produção ou para a
+contingência até D+1; some na limpeza, §8.13); **manter** (fica depois da virada); **trocar** (sai e entra
 outra coisa no lugar). Nada disso foi mudado em código nesta etapa: só a
 documentação.
 
-| #   | Item                                                                                                                                                                     | Onde                                                                                                                                                                                                    | Decisão                                 | O que entra no lugar, e quando                                                                                                                                                                                                                                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Ponte de sessão com o PHP (F1, as duas opções)                                                                                                                           | `arquitetura.md` §8 e §12; `nucleo/sessao.ts`; `piloto-intranet.md` §11 itens 7 e 25                                                                                                                    | remover agora (**feito em 12/12/2026**) | Nada. No D as sessões do PHP deixam de valer e cada pessoa entra uma vez. O registro da sessão deixa de ser contrato externo                                                                                                                                                                                                                    |
-| 2   | Menu e telas que apontam para o PHP (`legadoUrl`, `migrado`, `url`, `externo`, `comLegado`, `noPhp`, links da Administração, cartões do Início, "ainda não foi migrado") | `nucleo/modulos.ts`, `modulos/documentos/modulo.ts`, `rotas/conta.ts`, `shared/src/esquemas.ts`, `web/src/menus.ts`, `Shell.tsx`, `Inicio.tsx`, `documentos/comum.tsx`, `NaoEncontrada.tsx`, e2e DOC-01 | remover agora (**feito em 12/12/2026**) | O menu mostra só o que existe no app; módulo não portado não aparece. O DOC-01 confere o menu sem os itens da parte 2 até ela ser portada. Deixa visível o que falta                                                                                                                                                                            |
-| 3   | Restrição "a parte 2 não quebra"                                                                                                                                         | `porte-documentos.md` §1, §5.4, §19.5                                                                                                                                                                   | remover agora (**feito em 12/12/2026**) | A parte 2 vira pré-requisito e é a etapa 2. Gravar `doc_sectors` e `doc_user_sectors` com D106–D110 continua (é o comportamento do módulo)                                                                                                                                                                                                      |
-| 4   | Virada do Nginx módulo a módulo                                                                                                                                          | `deploy/vps/nginx/unificar.conf`, `unificar-app.conf`, `unificar-php.conf`; `porte-documentos.md` §5.3; `piloto-intranet.md` §3.6; `arquitetura.md` §2 e §8; `deploy/vps/README.md` §19                 | trocar                                  | Configuração única de virada (§8.8): `/app/` no Node; `/index.php` no tradutor (302 em GET durante o prazo de retorno, 301 depois, §8.7); POST antigo e URL sem destino numa página "este endereço mudou"; `/` → `/app/`; FPM parado; link público da Intranet para sempre. Os mapas continuam sendo escritos por módulo e aplicados de uma vez |
-| 5   | Desvio do canal de denúncias no Nginx (`map $unificar_denuncia`, `/app/api/sem-rastro`)                                                                                  | `unificar.conf`, `unificar-app.conf`, `deploy/vps/README.md` §15, `contextos/semRastro.ts`                                                                                                              | manter                                  | E estender: o redirecionamento das URLs antigas do canal começa e termina sem log; as telas do canal ganham `location` próprio sem log; o ensaio provoca redirecionamento, 404, 413 e 502 e confere os dois logs vazios                                                                                                                         |
-| 6   | Prefixo `BASE_PATH=/app`                                                                                                                                                 | `config.ts`, `servidor.ts`, `contextos/estatico.ts`, `intranet/regras.ts`, `unificar-app.conf`, `webapp.env.modelo`                                                                                     | manter                                  | No D, `/` redireciona para `/app/`. Tirar o prefixo é mudança separada (service worker, PWAs instalados, links públicos já gerados)                                                                                                                                                                                                             |
-| 7   | Sessão e cookie próprios do Node                                                                                                                                         | `config.ts`, `nucleo/sessao.ts`, `core/src/Session.php`                                                                                                                                                 | manter                                  | É a sessão que fica; o nome próprio evita choque com o `portal_sess` que continua nos navegadores. Tirar o "até a ponte" dos comentários                                                                                                                                                                                                        |
-| 8   | Setor em foco separado do PHP (X1)                                                                                                                                       | `nucleo/sessao.ts`, `documentos/escopo.ts`, `rotasNotificacoes.ts`, `rotasConfiguracao.ts`, `porte-documentos.md` X1                                                                                    | trocar (**feito em 12/12/2026**)        | O código fica; sai a divergência X1 e os comentários. O Dashboard da parte 2 usa o mesmo foco                                                                                                                                                                                                                                                   |
-| 9   | Pasta `uploads/` dividida (grupo `unificar-documentos`, 3770, arquivos 0640, pasta da unidade criada pelo PHP, contorno do EPERM, smoke e ensaio com essas regras)       | `deploy/vps/permissoes.sh`, `lib/webapp.sh`, `provisionar.sh`, `unificar-webapp.service`, `smoke-test.sh`, `ensaio-local.sh`, `documentos/arquivos.ts`, testes de unidade da pasta                      | trocar                                  | Passo único "sem PHP" no `permissoes.sh` (§8.3); grupo removido; o app cria a pasta da unidade; `/healthz/documentos` fica; o contorno do EPERM sai depois da estabilização; módulos novos sem grupo compartilhado                                                                                                                              |
-| 10  | Testes de interoperação PHP vivo × app (um lado grava, o outro abre)                                                                                                     | `e2e/documentos-interoperacao.spec.ts`, `e2e/interoperacao-php.spec.ts`, `diferencial/intranet-interoperacao.test.ts`, bloco de `documentos-fluxos.test.ts`, `e2e/apoio/uploads.ts`                     | trocar                                  | Nenhum módulo novo escreve esses testes. No lugar: (1) teste de leitura sobre um banco gravado pelo PHP e congelado; (2) "o PHP lê o que o app grava" vira conferência no ensaio geral (§7.5)                                                                                                                                                   |
-| 11  | Regra "corrigir no PHP e no app juntos"                                                                                                                                  | `diferencial/php-*.test.ts` (12 arquivos), testes só do PHP no e2e, `porte-documentos.md` §4, §11, §19.6; `piloto-intranet.md` §4, §11                                                                  | trocar                                  | Os testes que existem ficam até a virada. Defeito sem urgência é corrigido só no app (§2, item 3); o PHP só recebe segurança, LGPD e perda de dado                                                                                                                                                                                              |
-| 12  | Cron dos Documentos no PHP e o Node sem SMTP                                                                                                                             | `porte-documentos.md` §5.1, §5.2, §19.5; `arquitetura.md` §1 e §12; `unificar-cron.*`; `webapp.env.modelo`; `webapp-privilegios.txt`; `implantacao.test.ts`                                             | trocar                                  | Agendador e e-mail no Node antes da virada (§4.1, §4.2), com o `INSERT` em `notifications`; liga no D e o timer do PHP desliga junto                                                                                                                                                                                                            |
-| 13  | Visão `unificar_webapp_contas` sem administradores (pdf2-04, D28)                                                                                                        | `deploy/vps/mariadb/webapp-visoes.sql`, `nucleo/contas.ts`, `rotas/conta.ts`, `config.ts`, `webapp.env.modelo`, `implantacao.test.ts`, `piloto-intranet.md` D28 e §11 item 25                           | trocar                                  | Fica até a virada. Decisão do dono na preparação (§10, item 7)                                                                                                                                                                                                                                                                                  |
-| 14  | Publicação opcional e conjunta com o PHP (`WEBAPP_PUBLICAR`, `publicar.sh` com backup e migrações do PHP, reload do FPM, smoke `--app`, 503 "o resto continua")          | `provisionar.sh`, `publicar.sh`, `smoke-test.sh`, `sudoers/unificar-deploy`, `unificar-app.conf`, `deploy/vps/README.md` §19 e §20                                                                      | manter até a virada                     | Modo "sem PHP" escrito uma vez, na etapa 11 (§8.8), e um modo "instalado sem publicar" (Node, Redis, Chromium e build na produção desde T-7, sem `location /app/` no Nginx; §8.1). Até o D, `WEBAPP_PUBLICAR=1` só no VPS de testes                                                                                                             |
-| 15  | Unit do Node como serviço secundário (`CPUWeight=50`, `MemoryMax=1536M`, OOM antes do PHP)                                                                               | `unificar-webapp.service`, `webapp.env.modelo`, `deploy/vps/README.md` §3 e §20                                                                                                                         | manter até a virada                     | No D: sai o peso reduzido; o teto de memória é medido no ensaio com todos os módulos; o Chromium continua morrendo antes do Node; `ReadWritePaths` ganha as pastas dos módulos; o endurecimento fica                                                                                                                                            |
-| 16  | Mesmo esquema com o PHP como dono (migrações só pelo PHP, Node sem DDL)                                                                                                  | `arquitetura.md` §9, `schema-confere.test.ts`, `sql/migrations`, `scripts/migrate.php`, `publicar.sh` passo 6                                                                                           | manter até a virada                     | Depois da estabilização: executor de migrações do Node (N11), usuário de banco só para DDL, `schema-confere` contra as migrações do app                                                                                                                                                                                                         |
-| 17  | Nomes de arquivo no formato `uniqid('doc_', true)`                                                                                                                       | `documentos/arquivos.ts`, `porte-documentos.md` §6.3                                                                                                                                                    | manter até a virada                     | Até o fim da estabilização (retorno); depois pode virar sorteio simples                                                                                                                                                                                                                                                                         |
-| 18  | Segredo do 2FA lido em claro (ADR 0002)                                                                                                                                  | `adr/0002-segredo-totp-em-claro.md`, `nucleo/totp.ts`, `arquitetura.md` §12                                                                                                                             | manter até a virada                     | Cifra só no Node, depois do prazo de retorno, em dois passos (ler os dois formatos e cifrar; depois tirar o claro). Não se mexe no PHP                                                                                                                                                                                                          |
-| 19  | `LEGACY_URL` nas imagens dos layouts e na CSP                                                                                                                            | `nucleo/documentos/arquivos.ts`, `pagina.ts`, `servidor.ts`, `rotas/layouts.ts`, `unificar.conf`                                                                                                        | manter até a virada                     | O Nginx continua servindo as imagens; na limpeza a variável vira `UPLOADS_URL`. A regra da CSP não muda                                                                                                                                                                                                                                         |
-| 20  | Catálogo de permissões gerado dos `module.php`                                                                                                                           | `webapp/scripts/exportar-manifestos.php`, `gerar-permkeys.mjs`, `catalogo.gerado.ts`, `nucleo/modulos.ts`, `arquitetura.md` §6 e §7                                                                     | manter até a virada                     | No fim do porte, o arquivo gerado é congelado como fonte TS em cada `defineModule`; saem o exportador e o `--verificar`                                                                                                                                                                                                                         |
-| 21  | Diferenciais de funções e de menu contra o PHP                                                                                                                           | `test/diferencial/*`, `diferencial/php/`, `diferencial/gabaritos/`, `test/apoio/php.ts`                                                                                                                 | manter até a virada                     | Congelados em gabaritos antes de desligar o PHP (§7.4); o que não valer congelar é apagado                                                                                                                                                                                                                                                      |
-| 22  | Fluxos nos dois lados, paridade de impressão, `login-paridade`, e2e com `php -S`                                                                                         | `intranet-fluxos`, `documentos-fluxos`, `*-impressao`, `login-paridade.test.ts`, `barra-do-editor.spec.ts`, `servidorPhp.ts`, `playwright.config.ts`                                                    | manter até a virada                     | São diferenciais (PHP como gabarito). O `login-paridade` perde a alternância entre as duas telas; sem interoperação, PHP e API do e2e podem ter pastas de uploads separadas                                                                                                                                                                     |
-| 23  | Valores do `config.php` copiados no `webapp.env` (`LOGIN_*`, `MOODLE_*`, `APP_NAME`) e o teste do limite compartilhado                                                   | `webapp.env.modelo`, `nucleo/limiteLogin.ts`, `integracao/login.test.ts`, `arquitetura.md` §5                                                                                                           | manter até a virada                     | A tabela e as chaves ficam (são dado); somem os dois arquivos com os mesmos valores e o teste da contagem cruzada                                                                                                                                                                                                                               |
-| 24  | Privilégios do banco por coluna, levantados módulo a módulo                                                                                                              | `webapp-privilegios.txt`, `lib/webapp.sh`, `usuario-do-banco.test.ts`, `porte-documentos.md` §6.6 e §16.1                                                                                               | manter                                  | O privilégio mínimo continua. Caem as exclusões "isso é do PHP"; o levantamento passa a ser único, sobre o e2e inteiro, na etapa 11; ficam as restrições de segurança (sem DELETE onde a exclusão é lógica, sem ler o IP da ciência)                                                                                                            |
-| 25  | O app grava no formato que o PHP lê                                                                                                                                      | `packages/db/src/conexao.ts`, `schema/flag.ts`, `nucleo/senhas.ts`, `nucleo/auditoria.ts`, `arquitetura.md` §9                                                                                          | manter                                  | Ler é obrigatório (todo o banco foi escrito assim); gravar igual mantém o dado uniforme. Só a justificativa muda: "é o formato do banco"                                                                                                                                                                                                        |
-| 26  | Estados gravados pelo PHP respeitados na hora (época de restauração, módulos desativados, época de senha, chave do cache do layout)                                      | `nucleo/autenticacao.ts`, `sessao.ts`, `modulos.ts`, `nucleo/documentos/carga.ts`, `piloto-intranet.md` §11 item 26                                                                                     | manter                                  | As leituras ficam; quem grava muda (a restauração e a tela de módulos são portadas). O resumo do texto cru na chave do cache pode sair depois da estabilização                                                                                                                                                                                  |
-| 27  | Ensaio local e e2e externo montados para a convivência                                                                                                                   | `deploy/vps/ensaio/ensaio-local.sh`, `e2e/apoio/externo.ts`, `playwright.config.ts`                                                                                                                     | trocar                                  | Ensaio geral da virada (§8.9); saem as partes do grupo compartilhado                                                                                                                                                                                                                                                                            |
-| 28  | Documentação da estratégia de convivência                                                                                                                                | `arquitetura.md`, `piloto-intranet.md`, `porte-documentos.md`, `deploy/vps/README.md` §19 e §20, `webapp/package.json`, `webapp/README.md`                                                              | trocar                                  | Notas datadas acrescentadas nesta etapa (§12), sem apagar o histórico; o resto na limpeza                                                                                                                                                                                                                                                       |
+| #   | Item                                                                                                                                                                     | Onde                                                                                                                                                                                                    | Decisão                                 | O que entra no lugar, e quando                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Ponte de sessão com o PHP (F1, as duas opções)                                                                                                                           | `arquitetura.md` §8 e §12; `nucleo/sessao.ts`; `piloto-intranet.md` §11 itens 7 e 25                                                                                                                    | remover agora (**feito em 12/12/2026**) | Nada. No D as sessões do PHP deixam de valer e cada pessoa entra uma vez. O registro da sessão deixa de ser contrato externo                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 2   | Menu e telas que apontam para o PHP (`legadoUrl`, `migrado`, `url`, `externo`, `comLegado`, `noPhp`, links da Administração, cartões do Início, "ainda não foi migrado") | `nucleo/modulos.ts`, `modulos/documentos/modulo.ts`, `rotas/conta.ts`, `shared/src/esquemas.ts`, `web/src/menus.ts`, `Shell.tsx`, `Inicio.tsx`, `documentos/comum.tsx`, `NaoEncontrada.tsx`, e2e DOC-01 | remover agora (**feito em 12/12/2026**) | O menu mostra só o que existe no app; módulo não portado não aparece. O DOC-01 confere o menu sem os itens da parte 2 até ela ser portada. Deixa visível o que falta                                                                                                                                                                                                                                                                                                                                                                       |
+| 3   | Restrição "a parte 2 não quebra"                                                                                                                                         | `porte-documentos.md` §1, §5.4, §19.5                                                                                                                                                                   | remover agora (**feito em 12/12/2026**) | A parte 2 vira pré-requisito e é a etapa 2. Gravar `doc_sectors` e `doc_user_sectors` com D106–D110 continua (é o comportamento do módulo)                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 4   | Virada do Nginx módulo a módulo                                                                                                                                          | `deploy/vps/nginx/unificar.conf`, `unificar-app.conf`, `unificar-php.conf`; `porte-documentos.md` §5.3; `piloto-intranet.md` §3.6; `arquitetura.md` §2 e §8; `deploy/vps/README.md` §19                 | trocar                                  | Configuração única de virada (§8.8): `/app/` no Node; `/index.php` no tradutor (302 em GET até o fim da contingência, na manhã de D+1; 301 depois, §8.7); POST antigo e URL sem destino numa página "este endereço mudou"; `/` → `/app/`; FPM parado; link público da Intranet para sempre. Os mapas continuam sendo escritos por módulo e aplicados de uma vez                                                                                                                                                                            |
+| 5   | Desvio do canal de denúncias no Nginx (`map $unificar_denuncia`, `/app/api/sem-rastro`)                                                                                  | `unificar.conf`, `unificar-app.conf`, `deploy/vps/README.md` §15, `contextos/semRastro.ts`                                                                                                              | manter                                  | E estender: o redirecionamento das URLs antigas do canal começa e termina sem log; as telas do canal ganham `location` próprio sem log; o ensaio provoca redirecionamento, 404, 413 e 502 e confere os dois logs vazios                                                                                                                                                                                                                                                                                                                    |
+| 6   | Prefixo `BASE_PATH=/app`                                                                                                                                                 | `config.ts`, `servidor.ts`, `contextos/estatico.ts`, `intranet/regras.ts`, `unificar-app.conf`, `webapp.env.modelo`                                                                                     | manter                                  | No D, `/` redireciona para `/app/`. Tirar o prefixo é mudança separada (service worker, PWAs instalados, links públicos já gerados)                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 7   | Sessão e cookie próprios do Node                                                                                                                                         | `config.ts`, `nucleo/sessao.ts`, `core/src/Session.php`                                                                                                                                                 | manter                                  | É a sessão que fica; o nome próprio evita choque com o `portal_sess` que continua nos navegadores. Tirar o "até a ponte" dos comentários                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 8   | Setor em foco separado do PHP (X1)                                                                                                                                       | `nucleo/sessao.ts`, `documentos/escopo.ts`, `rotasNotificacoes.ts`, `rotasConfiguracao.ts`, `porte-documentos.md` X1                                                                                    | trocar (**feito em 12/12/2026**)        | O código fica; sai a divergência X1 e os comentários. O Dashboard da parte 2 usa o mesmo foco                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 9   | Pasta `uploads/` dividida (grupo `unificar-documentos`, 3770, arquivos 0640, pasta da unidade criada pelo PHP, contorno do EPERM, smoke e ensaio com essas regras)       | `deploy/vps/permissoes.sh`, `lib/webapp.sh`, `provisionar.sh`, `unificar-webapp.service`, `smoke-test.sh`, `ensaio-local.sh`, `documentos/arquivos.ts`, testes de unidade da pasta                      | trocar                                  | Passo único "sem PHP" no `permissoes.sh` (§8.3); grupo removido; o app cria a pasta da unidade; `/healthz/documentos` fica; o contorno do EPERM sai na limpeza (§8.13); módulos novos sem grupo compartilhado                                                                                                                                                                                                                                                                                                                              |
+| 10  | Testes de interoperação PHP vivo × app (um lado grava, o outro abre)                                                                                                     | `e2e/documentos-interoperacao.spec.ts`, `e2e/interoperacao-php.spec.ts`, `diferencial/intranet-interoperacao.test.ts`, bloco de `documentos-fluxos.test.ts`, `e2e/apoio/uploads.ts`                     | trocar                                  | Nenhum módulo novo escreve esses testes. No lugar: teste de leitura sobre um banco gravado pelo PHP e congelado. A conferência "o PHP lê o que o app grava" no ensaio saiu com a decisão de 23/12/2026 (não há volta ao PHP com os dados)                                                                                                                                                                                                                                                                                                  |
+| 11  | Regra "corrigir no PHP e no app juntos"                                                                                                                                  | `diferencial/php-*.test.ts` (12 arquivos), testes só do PHP no e2e, `porte-documentos.md` §4, §11, §19.6; `piloto-intranet.md` §4, §11                                                                  | trocar                                  | Os testes que existem ficam até a virada. Defeito sem urgência é corrigido só no app (§2, item 3); o PHP só recebe segurança, LGPD e perda de dado                                                                                                                                                                                                                                                                                                                                                                                         |
+| 12  | Cron dos Documentos no PHP e o Node sem SMTP                                                                                                                             | `porte-documentos.md` §5.1, §5.2, §19.5; `arquitetura.md` §1 e §12; `unificar-cron.*`; `webapp.env.modelo`; `webapp-privilegios.txt`; `implantacao.test.ts`                                             | trocar                                  | Agendador e e-mail no Node antes da virada (§4.1, §4.2), com o `INSERT` em `notifications`; liga no D e o timer do PHP desliga junto                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 13  | Visão `unificar_webapp_contas` sem administradores (pdf2-04, D28)                                                                                                        | `deploy/vps/mariadb/webapp-visoes.sql`, `nucleo/contas.ts`, `rotas/conta.ts`, `config.ts`, `webapp.env.modelo`, `implantacao.test.ts`, `piloto-intranet.md` D28 e §11 item 25                           | trocar                                  | Fica até a virada. Decisão do dono na preparação (§10, item 7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 14  | Publicação opcional e conjunta com o PHP (`WEBAPP_PUBLICAR`, `publicar.sh` com backup e migrações do PHP, reload do FPM, smoke `--app`, 503 "o resto continua")          | `provisionar.sh`, `publicar.sh`, `smoke-test.sh`, `sudoers/unificar-deploy`, `unificar-app.conf`, `deploy/vps/README.md` §19 e §20                                                                      | manter até a virada                     | Modo "sem PHP" escrito uma vez, na etapa 11 (§8.8), e um modo "instalado sem publicar" (Node, Redis, Chromium e build na produção desde T-7, sem `location /app/` no Nginx; §8.1). Até o D, `WEBAPP_PUBLICAR=1` só no VPS de testes                                                                                                                                                                                                                                                                                                        |
+| 15  | Unit do Node como serviço secundário (`CPUWeight=50`, `MemoryMax=1536M`, OOM antes do PHP)                                                                               | `unificar-webapp.service`, `webapp.env.modelo`, `deploy/vps/README.md` §3 e §20                                                                                                                         | manter até a virada                     | No D: sai o peso reduzido; o teto de memória é medido no ensaio com todos os módulos; o Chromium continua morrendo antes do Node; `ReadWritePaths` ganha as pastas dos módulos; o endurecimento fica                                                                                                                                                                                                                                                                                                                                       |
+| 16  | Mesmo esquema com o PHP como dono (migrações só pelo PHP, Node sem DDL)                                                                                                  | `arquitetura.md` §9, `schema-confere.test.ts`, `sql/migrations`, `scripts/migrate.php`, `publicar.sh` passo 6                                                                                           | manter até a virada                     | A partir do D, o executor de migrações do Node (N11) é o único dono, inclusive para `ALTER` em tabela legada (§2, item 1); o usuário de banco só para DDL e o `schema-confere` contra as migrações do app vêm na etapa 11, sem esperar prazo                                                                                                                                                                                                                                                                                               |
+| 17  | Nomes de arquivo no formato `uniqid('doc_', true)`                                                                                                                       | `documentos/arquivos.ts`, `porte-documentos.md` §6.3                                                                                                                                                    | manter                                  | O formato continua válido; depois do D pode virar sorteio simples, se simplificar (sem obrigação)                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 18  | Segredo do 2FA lido em claro (ADR 0002)                                                                                                                                  | `adr/0002-segredo-totp-em-claro.md`, `nucleo/totp.ts`, `arquitetura.md` §12                                                                                                                             | manter até a virada                     | Cifra só no Node, no D ou logo depois (decisão de 23/12/2026): um comando do Node cifra todos (uma migração SQL não tem a `APP_KEY`), depois de uma migração que alarga `users.two_factor_secret` (hoje `VARCHAR(64)`; no formato proposto no ADR, o segredo de 32 caracteres vira 100; alargar com folga, por exemplo `VARCHAR(255)`, §8.4), que o PHP tolera; o build que lê os dois formatos já grava só cifrado; a leitura em claro sai quando uma consulta que só conta mostrar zero segredos sem o prefixo `v1:`. Não se mexe no PHP |
+| 19  | `LEGACY_URL` nas imagens dos layouts e na CSP                                                                                                                            | `nucleo/documentos/arquivos.ts`, `pagina.ts`, `servidor.ts`, `rotas/layouts.ts`, `unificar.conf`                                                                                                        | manter até a virada                     | O Nginx continua servindo as imagens; na limpeza a variável vira `UPLOADS_URL`. A regra da CSP não muda                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 20  | Catálogo de permissões gerado dos `module.php`                                                                                                                           | `webapp/scripts/exportar-manifestos.php`, `gerar-permkeys.mjs`, `catalogo.gerado.ts`, `nucleo/modulos.ts`, `arquitetura.md` §6 e §7                                                                     | manter até a virada                     | No fim do porte, o arquivo gerado é congelado como fonte TS em cada `defineModule`; saem o exportador e o `--verificar`                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 21  | Diferenciais de funções e de menu contra o PHP                                                                                                                           | `test/diferencial/*`, `diferencial/php/`, `diferencial/gabaritos/`, `test/apoio/php.ts`                                                                                                                 | manter até a virada                     | Congelados em gabaritos antes de desligar o PHP (§7.4); o que não valer congelar é apagado                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 22  | Fluxos nos dois lados, paridade de impressão, `login-paridade`, e2e com `php -S`                                                                                         | `intranet-fluxos`, `documentos-fluxos`, `*-impressao`, `login-paridade.test.ts`, `barra-do-editor.spec.ts`, `servidorPhp.ts`, `playwright.config.ts`                                                    | manter até a virada                     | São diferenciais (PHP como gabarito). O `login-paridade` perde a alternância entre as duas telas; sem interoperação, PHP e API do e2e podem ter pastas de uploads separadas                                                                                                                                                                                                                                                                                                                                                                |
+| 23  | Valores do `config.php` copiados no `webapp.env` (`LOGIN_*`, `MOODLE_*`, `APP_NAME`) e o teste do limite compartilhado                                                   | `webapp.env.modelo`, `nucleo/limiteLogin.ts`, `integracao/login.test.ts`, `arquitetura.md` §5                                                                                                           | manter até a virada                     | A tabela e as chaves ficam (são dado); somem os dois arquivos com os mesmos valores e o teste da contagem cruzada                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 24  | Privilégios do banco por coluna, levantados módulo a módulo                                                                                                              | `webapp-privilegios.txt`, `lib/webapp.sh`, `usuario-do-banco.test.ts`, `porte-documentos.md` §6.6 e §16.1                                                                                               | manter                                  | O privilégio mínimo continua. Caem as exclusões "isso é do PHP"; o levantamento passa a ser único, sobre o e2e inteiro, na etapa 11; ficam as restrições de segurança (sem DELETE onde a exclusão é lógica, sem ler o IP da ciência)                                                                                                                                                                                                                                                                                                       |
+| 25  | O app grava no formato que o PHP lê                                                                                                                                      | `packages/db/src/conexao.ts`, `schema/flag.ts`, `nucleo/senhas.ts`, `nucleo/auditoria.ts`, `arquitetura.md` §9                                                                                          | manter                                  | Ler é obrigatório (todo o banco foi escrito assim). Gravar igual deixou de ser obrigatório depois do D (23/12/2026): os formatos atuais continuam válidos, e mudar um é migração versionada, só quando simplificar ou corrigir defeito (§2, item 1)                                                                                                                                                                                                                                                                                        |
+| 26  | Estados gravados pelo PHP respeitados na hora (época de restauração, módulos desativados, época de senha, chave do cache do layout)                                      | `nucleo/autenticacao.ts`, `sessao.ts`, `modulos.ts`, `nucleo/documentos/carga.ts`, `piloto-intranet.md` §11 item 26                                                                                     | manter                                  | As leituras ficam; quem grava muda (a restauração e a tela de módulos são portadas). O resumo do texto cru na chave do cache pode sair depois do D                                                                                                                                                                                                                                                                                                                                                                                         |
+| 27  | Ensaio local e e2e externo montados para a convivência                                                                                                                   | `deploy/vps/ensaio/ensaio-local.sh`, `e2e/apoio/externo.ts`, `playwright.config.ts`                                                                                                                     | trocar                                  | Ensaio geral da virada (§8.9); saem as partes do grupo compartilhado                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 28  | Documentação da estratégia de convivência                                                                                                                                | `arquitetura.md`, `piloto-intranet.md`, `porte-documentos.md`, `deploy/vps/README.md` §19 e §20, `webapp/package.json`, `webapp/README.md`                                                              | trocar                                  | Notas datadas acrescentadas nesta etapa (§12), sem apagar o histórico; o resto na limpeza                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 > **Etapa 0 no código (12/12/2026).** Feitos os itens 1, 2, 3 e 8 (e, do item
 > 28, a descrição do `webapp/package.json`), conforme a coluna "O que entra no
@@ -1455,7 +1645,7 @@ documentação.
 > `registrarAuditoria` — o usuário do banco de produção recusa o `INSERT` do
 > Drizzle, que cita `id` e `created_at`; as notificações saem pelo
 > `notificar`, com o link no formato antigo (NC16), que o tradutor traduz na
-> hora de mostrar — e as do canal de denúncias só pela tarefa da hora cheia
+> hora de mostrar (desde 23/12/2026, opcional: §4.3) — e as do canal de denúncias só pela tarefa da hora cheia
 > (`notificarCanalDaHora`, RH8); e cada divergência deliberada da
 > especificação do módulo tem o comentário que a cita no código (no núcleo,
 > um teste confere isso).
@@ -1465,7 +1655,8 @@ documentação.
 - Um VPS de testes com o app novo publicado com **todos os módulos já
   portados** e as rotinas ligadas, e-mail num Mailpit, Moodle de homologação
   ou o falso, restrição de rede obrigatória ([guia, §5](../../docs/ambiente-de-testes.md#5-publicar-num-vps-de-testes)).
-  O PHP fica instalado ali só para comparar e para ensaiar o retorno.
+  O PHP fica instalado ali só para comparar (diferenciais) e para ensaiar a
+  contingência (§8.12).
 - **Dados:** o alvo é uma **cópia anonimizada da produção**, porque mostra o
   volume e as formas reais dos dados. Mas a cópia anonimizada está marcada
   "não usar com os testadores" (DP-44) até uma nova verificação independente
@@ -1474,7 +1665,9 @@ documentação.
   Até as duas decisões, o staging usa os dados **fictícios** do
   `scripts/ambiente-testes.php` (opção A), e o volume real é visto só no ensaio
   técnico da TI na máquina da produção (§8.9, nível 3).
-- Toda tabela nova do Node entra no anonimizador antes de a cópia ser gerada.
+- Toda tabela ou coluna nova ou alterada entra na classificação do
+  anonimizador no mesmo commit que a cria (N14), antes de a cópia ser
+  gerada.
 
 ### 7.3 Roteiro dos testadores no app novo, módulo a módulo
 
@@ -1485,13 +1678,13 @@ testadores rodam o roteiro do módulo no staging assim que ele é publicado lá;
 os achados voltam como correção com teste. Casos novos da migração total:
 endereços antigos (favorito, notificação, e-mail, QR impresso, cópia
 pública), rotinas (cada timer disparado à mão, com a notificação e o e-mail no
-Mailpit), o PHP depois do retorno R1 e o canal de denúncias (a TI confere os
-dois logs). Critério de aceite proposto: nenhuma falha bloqueante; todos os ★
+Mailpit) e o canal de denúncias (a TI confere os dois logs). Critério de aceite proposto: nenhuma falha bloqueante; todos os ★
 e os "não deve acontecer" OK.
 
 ### 7.4 Antes de desligar o PHP: gabaritos congelados
 
-Os diferenciais que ainda servem são congelados em gabaritos JSON, pelo
+Os diferenciais que ainda servem são congelados em gabaritos JSON (servem
+para portar e corrigir certo, não para o PHP continuar rodando), pelo
 caminho que já existe em `diferencial/gabaritos/sanitizador.php84.json` (com o
 gerador ao lado), para a suíte rodar sem PHP. O que não valer congelar é
 apagado. O `login-paridade` fica só com regras e mensagens. O PHP sai do
@@ -1510,11 +1703,15 @@ código PHP existir no repositório.
 - **Canal de denúncias:** redirecionamento (302 e 301), 404, 413 e 502
   provocados nas URLs antigas e nas rotas novas, com access log e error log
   vazios; o service worker não guarda nada das telas do canal.
-- **Redirecionamento sem cache:** durante o prazo de retorno o tradutor
-  responde 302 (nunca 301) e um teste confere o código, para um retorno R1
-  não deixar navegadores presos em `/app/` (§8.7).
-- **Retorno:** no ensaio geral, o app grava e o PHP abre (documentos, anexos,
-  OS, vacinas, notificações, fila de e-mail).
+- **Redirecionamento sem cache:** até o fim da contingência (manhã de D+1) o
+  tradutor responde 302 (nunca 301), e um teste confere o código e a troca
+  para 301 na limpeza, para um R2 não deixar navegadores presos em `/app/`
+  (§8.7).
+- **Contingência:** no ensaio geral, o R2 cronometrado (§8.9): restaurar o
+  retrato da virada, religar o PHP e conferir o canal de denúncias
+  reinserido (com a conversão de volta, se houver), a fila sem reenvio do
+  que o Node já mandou e um navegador que usou o app no D caindo no PHP (o
+  `/app/sw.js` do modo PHP desregistra o service worker).
 
 ---
 
@@ -1523,9 +1720,16 @@ código PHP existir no repositório.
 ### 8.1 Pré-condições (conferidas em T-7 e de novo em T-1)
 
 - Todos os módulos portados, com o roteiro dos testadores aceito no staging.
-- Ensaio geral feito (§8.9) com os tempos anotados, inclusive o do retorno R1.
+- Ensaio geral feito (§8.9) com os tempos anotados, inclusive o das migrações
+  do D e o da contingência R2 (o roteiro no nível 2; a restauração sobre o
+  volume real no nível 3).
+- Lista das migrações do D fechada (as que o PHP não tolera, §2, item 1),
+  com o tempo de cada uma medido no ensaio sobre o volume real (nível 3),
+  rodadas com a mesma conta de DDL da produção, e o caminho do
+  `schema-confere` no servidor definido e cronometrado (§8.11, passo 10).
 - `scripts/migrate.php --status` sem pendência na produção (em especial 019,
-  020, 021 e 022).
+  020, 021 e 022). As da `sql/migrations/node/` não aparecem nele (§2,
+  item 1).
 - Scripts de revisão rodados no PHP e arquivados (N14).
 - `webapp.env` completo: `APP_KEY`, `MOODLE_*`, `MAIL_*`, `LOGIN_*`,
   `APP_URL` igual ao `app.base_url`.
@@ -1536,10 +1740,15 @@ código PHP existir no repositório.
   o `provisionar.sh` amarra instalar a publicar (`WEBAPP_PUBLICAR=1` faz as
   duas coisas): o modo "instalado sem publicar" é escrito na etapa 11. Sem
   isso, a janela do D teria de instalar pacotes e construir o app, o que não
-  cabe em 60 a 90 min nem foi ensaiado.
+  cabe em 60 a 90 min nem foi ensaiado. A lista de privilégios do Node
+  separa as tabelas que só nascem nas migrações do D (por exemplo, com uma
+  origem própria na `webapp-privilegios.txt`): o `webapp_sql_privilegios`
+  recusa uma tabela "drizzle" que não existe, e a instalação de T-7 vem
+  antes dessas migrações. Elas ganham GRANT no passo 10 do runbook.
 - `migrate_role_grants.php --dry-run` sem nada a converter (N14).
-- Decisões do dono da §10 respondidas, em especial prazo de retorno, janela,
-  visão de contas, backup oficial e cortes de escopo.
+- Decisões do dono da §10 respondidas, em especial a contingência (prazo e
+  critérios do R2), janela, visão de contas, backup oficial e cortes de
+  escopo.
 
 > **Etapa 1 (22/12/2026).** Mais três pré-condições do núcleo
 > (`porte-nucleo.md` §19.4): (a) medir no VPS, num banco de teste, com
@@ -1552,11 +1761,14 @@ código PHP existir no repositório.
 
 ### 8.2 Dados: o que conferir
 
-Nenhuma migração de dados no D (§2, item 1). Conferir em T-7 e repetir em T0:
+A virada não converte dados por si: no D rodam só as migrações que o PHP não
+tolera, se o porte tiver alguma (§2, item 1; lista e tempos fechados na
+etapa 11). Conferir em T-7 e repetir em T0:
 
 1. Estrutura: um dump `--no-data` da produção (sem linha de dado) comparado com
    o banco criado do `sql/`, e o `schema-confere` rodando contra essa
-   estrutura para **todas** as tabelas que o Node declara; colação
+   estrutura, com as migrações da `sql/migrations/node/` aplicadas numa
+   cópia, para **todas** as tabelas que o Node declara; colação
    `utf8mb4_unicode_ci` em todas.
 2. Valores que o Node pode ler diferente, por consultas que **só contam**,
    sem valor, num arquivo novo em `sql/consultas/`: flags fora de 0/1, datas
@@ -1586,8 +1798,9 @@ Nenhum arquivo muda de lugar ou de nome. Modo novo **"sem PHP"** no
 (`unificar-webapp`); o usuário do Nginx lê só as pastas públicas (0755/0644);
 as privadas ficam 0750/0640, sem travessia para o Nginx (a segunda tranca,
 além do `deny`); `ReadWritePaths` da unit passam a ser `uploads/` e
-`storage/uploads` (não a `storage/` inteira). No retorno, o modo PHP do mesmo
-script devolve o dono (ensaiar). Um comando confere, para cada caminho de
+`storage/uploads` (não a `storage/` inteira). Na contingência (R2, até D+1),
+o modo de hoje do mesmo script (o do PHP) devolve o dono das pastas
+restauradas ao usuário do PHP (ensaiar). Um comando confere, para cada caminho de
 arquivo gravado no banco, se o arquivo existe, mostrando **só** tabela,
 coluna e contagem: roda antes do D (linha de base, o PHP já pode ter órfãos) e
 depois.
@@ -1601,11 +1814,27 @@ depois.
   Inatividade de 8 h (igual ao PHP); teto absoluto de 12 h, novo no Node
   (decisão por causa dos plantões, §10, item 9).
 - **Senhas:** o bcrypt do Node confere `$2y$` direto, testado nos dois
-  sentidos; ninguém precisa trocar de senha; o limite de tentativas continua
+  sentidos, e grava `$2y$12$` (depois do D não precisa mais seguir o PHP, mas
+  não há obrigação de mudar); ninguém precisa trocar de senha; o limite de tentativas continua
   pela mesma tabela e as mesmas chaves.
-- **2FA:** o segredo continua em claro até o fim do prazo de retorno (o PHP de
-  retorno não leria cifrado); o Node acrescenta anti-replay. O código continua
-  no mesmo aplicativo.
+- **2FA:** o Node lê o segredo em claro, como o PHP gravou. A cifra só no
+  Node (§6, item 18) pode ir no D ou logo depois (decisão de 23/12/2026: não
+  depende mais de prazo), em três passos: uma migração que alarga
+  `users.two_factor_secret` (hoje `VARCHAR(64)`), que o PHP tolera e pode
+  ir antes do D (§2, item 4); o build que lê os dois formatos no ar; e um
+  comando do Node que cifra todos de uma vez (uma migração SQL não tem a
+  `APP_KEY`), com a chave conferida antes contra a do cofre. O tamanho da
+  coluna sai do formato fixado: no proposto pelo ADR 0002
+  (`v1:<nonce>:<cifra>`, XChaCha20-Poly1305, nonce de 24 bytes e etiqueta de
+  16, em base64), o segredo de 32 caracteres base32 (20 bytes) vira
+  3 + 32 + 1 + 64 = 100 caracteres; alargar com folga (por exemplo
+  `VARCHAR(255)`). Desde o build da leitura dupla, toda gravação nova
+  (ativar ou refazer o 2FA) já sai cifrada. A leitura em claro só sai
+  depois de uma consulta que só conta e mostra zero segredos sem o prefixo
+  `v1:`; um teste ativa o 2FA depois do comando e entra depois da retirada
+  da leitura em claro. Desde a cifra, o login de quem usa 2FA depende da
+  `APP_KEY` (§9). O Node acrescenta anti-replay. O código continua no mesmo
+  aplicativo.
 - **Recuperação de senha:** link pedido pouco antes do D vai para a tela nova
   com o token no fragmento.
 - **Moodle:** `MOODLE_*` no `webapp.env`, copiados do `config.php`, e o
@@ -1619,7 +1848,7 @@ depois.
    antiga ainda existir, o cron do painel fica desligado.
 3. `ACCOUNT LOCK` no usuário do banco do PHP: o `cron.php` não conecta mais.
 4. `settings` `cron.executor = 'node'`; os comandos do Node só rodam com esse
-   valor. O retorno troca de volta.
+   valor. A contingência (R2, até D+1) troca de volta (§8.12).
 5. Virar longe do minuto :05.
 6. A primeira rodada de cada rotina no Node é disparada à mão e conferida
    (journal sem dado pessoal, notificações e fila como esperado); só depois os
@@ -1636,8 +1865,9 @@ integridade de dados).
 > 3 e 4 viraram o `unificar-executor` (`deploy/vps/executor.sh`): `node`
 > desliga o `unificar-cron.timer`, espera o `cron.php` em andamento, confere o
 > `cron_secret` vazio e grava `cron.executor`; `travar-php` aplica o
-> `ACCOUNT LOCK` (recusa com o PHP-FPM no ar); `php` e `destravar-php` fazem o
-> retorno R1; `estado` sai com 1 se as rotinas puderem rodar nos dois lados.
+> `ACCOUNT LOCK` (recusa com o PHP-FPM no ar); `php` e `destravar-php` faziam
+> o retorno R1 (desde 23/12/2026, só a contingência R2 até D+1, §8.12; o que
+> só servia ao R1 está na lista da etapa 11, §5); `estado` sai com 1 se as rotinas puderem rodar nos dois lados.
 > As tarefas do Node (`unificar-tarefa@<nome>`, um timer por tarefa) são
 > instaladas desligadas (`TAREFAS_NODE=0`); o passo 6 é ligar com
 > `TAREFAS_NODE=1` depois da rodada à mão. Ensaiado localmente, sem nada
@@ -1650,9 +1880,9 @@ integridade de dados).
 
 A fila pendente no D é enviada pelo Node (mesma tabela, mesma reserva). No D:
 Administração > E-mail > Testar (tela do Node) para um endereço da TI e a fila
-zerando. Links nos e-mails enviados durante o prazo de retorno usam o formato
-antigo (`index.php?m=...`), que o tradutor redireciona hoje e o PHP atende se
-houver retorno. SPF, DKIM e DMARC não mudam com o mesmo SMTP autenticado.
+zerando. Os links dos e-mails podem seguir no formato antigo
+(`index.php?m=...`), que o tradutor redireciona, ou passar à rota nova:
+deixou de ser obrigatório (§4.3). SPF, DKIM e DMARC não mudam com o mesmo SMTP autenticado.
 Saída de rede: rotinas e fila numa unit com só o host SMTP liberado; a API
 com o Moodle e a API de IA; o e-mail pessoal exige decisão (§10, item 12).
 
@@ -1660,25 +1890,28 @@ com o Moodle e a API de IA; o e-mail pessoal exige decisão (§10, item 12).
 
 O Nginx manda `/index.php` (com a query) para uma rota pública do Node, sem
 sessão, que usa o tradutor (§4.7): **302** em GET e HEAD para o caminho novo
-**durante todo o prazo de retorno**, e **301** só depois dele (§8.13);
+**até o fim da contingência** (manhã de D+1, §8.12), e **301** depois, na
+limpeza (§8.13);
 padrão sem equivalente exato, **302** para a página inicial do módulo com
 aviso; **POST antigo** (formulário aberto antes do D): página "o portal foi
 atualizado, abra de novo", sem reenviar o corpo. O `start_url` do manifesto do
 PHP (`index.php`) cai no mesmo caminho.
 
-Por que 302 no começo: o navegador guarda um 301 sem prazo. Se houver um
-retorno R1, quem já passou por um endereço antigo continuaria sendo mandado
-pelo próprio navegador para `/app/...`, que no modo PHP não existe mais, e o
+Por que 302 até D+1: o navegador guarda um 301 sem prazo. Se o R2 for
+acionado, quem já passou por um endereço antigo continuaria sendo mandado
+pelo próprio navegador para `/app/...`, que no modo PHP não existe, e o
 favorito, o link do e-mail e o QR impresso parariam de funcionar justamente
 na volta. Com 302 o navegador pergunta ao servidor toda vez, e o servidor
-responde conforme o lado que estiver no ar. Os QR e os links impressos não
+responde conforme o lado que estiver no ar. Passada a contingência, o 301 é
+seguro. (Até 23/12/2026 o 302 valia por todo o prazo de retorno, proposto em
+30 dias.) Os QR e os links impressos não
 dependem do código: cada leitura chega ao servidor e o tradutor responde para
 sempre. Os mapas 301 dos documentos do porte (Documentos §5.3, Intranet §3.6)
 seguem esta regra.
 
 **Canal de denúncias:** o desvio do Nginx continua (`$unificar_denuncia` manda
 para o bloco interno sem `access_log` e com `error_log /dev/null`). Esse bloco
-passa a responder o redirecionamento (302 no prazo de retorno, 301 depois)
+passa a responder o redirecionamento (302 até D+1, 301 depois)
 para a página nova do canal, **descartando** qualquer protocolo ou chave da
 query, sem passar pelo tradutor comum se ele registrar algo.
 
@@ -1691,17 +1924,20 @@ query, sem passar pelo tradutor comum se ele registrar algo.
   canal (um `map` por `$uri`); limites de corpo por rota; `/uploads/` com as
   mesmas regras; as pastas internas continuam negadas; o `log_format` perde
   `m`/`page`/`a`/`action` e fica com `$uri`, sem query. O `unificar-php.conf`
-  deixa de ser incluído, mas o arquivo fica para o retorno.
+  deixa de ser incluído, mas o arquivo fica até D+1, para a contingência
+  (§8.12).
 - **PHP-FPM:** `systemctl disable --now php8.4-fpm`; pacote, pool e
-  `config.php` ficam (desligado, não removido); o usuário do PHP no MariaDB
-  ganha `ACCOUNT LOCK`; o `unificar-cron.timer` fica desabilitado.
+  `config.php` ficam (desligado, não removido) até a limpeza de D+1 (§8.13);
+  o usuário do PHP no MariaDB ganha `ACCOUNT LOCK`; o `unificar-cron.timer`
+  fica desabilitado.
 - **Scripts com modo "sem PHP"** (escritos na etapa 11): `provisionar.sh`,
   `publicar.sh` (sem `php -l`, backup por `mariadb-dump` ou snapshot da cópia
   externa no lugar do `scripts/backup.php`, migrações pelo executor do Node,
   sem reload do FPM), `permissoes.sh`, `smoke-test.sh` (o `--app` vira o
   principal), `conferir-telas.sh`, `restaurar-ensaio.sh`, `backup.sh` (o
   `webapp.env`, com `APP_KEY` e `SESSION_SECRET`, fica no cofre, não na cópia
-  externa) e `ensaio-local.sh`.
+  externa) e `ensaio-local.sh`. O modo de hoje (com PHP) de cada um fica só
+  até D+1, para o R2 (§8.12), e sai na limpeza (§8.13).
 - **Memória e disponibilidade:** sai o FPM (24 processos, ~1,5 GB) e entra o
   Node com todos os módulos: medir e acertar o `MemoryMax` (hoje 1536M, medido
   só com Intranet e Documentos). Um restart do Node passa a derrubar o portal
@@ -1718,9 +1954,18 @@ query, sem passar pelo tradutor comum se ele registrar algo.
   semear com `scripts/ambiente-testes.php <banco> --portal-de-testes`; (3) os
   testadores usam o PHP por um dia, para gerar dado novo; (4) a TI executa o
   roteiro da virada, cronometrado; (5) os testadores rodam o roteiro no app
-  novo; (6) a TI executa o retorno R1, cronometrado, e confere que o PHP vê o
-  que foi gravado no Node e que um endereço antigo aberto no D volta ao PHP
-  (sem redirecionamento guardado no navegador); (7) refazer a virada.
+  novo; (6) a TI executa o R2, cronometrado (§8.12), com uma correção do
+  Node publicada entre a virada e o R2 (para ensaiar a republicação do
+  código do passo 9): restaura o retrato da virada, religa o PHP e confere
+  que ele abre o que existia antes do D, que o `cron.executor` ficou `php`,
+  que uma denúncia aberta no app volta com o mesmo protocolo e a mesma chave
+  (passando pela conversão de volta, se houver), sem nada nos logs, e que a
+  comissão do canal recebe a notificação dela, que um endereço antigo aberto
+  no D volta ao PHP (sem redirecionamento guardado no navegador), que um
+  navegador que usou o app no D (favorito de `/app/` e app instalado) cai
+  no PHP, e que nenhum e-mail já enviado pelo Node sai de novo; (7) refazer
+  a virada. Nos passos (4) e (7), as migrações do D rodam com a mesma conta
+  de DDL da produção, nunca como root.
 - **Nível 2 com a cópia anonimizada**, se o dono aceitar os riscos que sobram
   (DP-39) e a nova verificação independente aprovar o anonimizador (DP-44)
   (§10, item 10): repetir o nível 2 sobre uma cópia da produção anonimizada
@@ -1738,23 +1983,36 @@ query, sem passar pelo tradutor comum se ele registrar algo.
   ensaio; uma segunda instância do Node na caixa da unit, sem saída de rede,
   sem e-mail e sem rotinas, aponta para eles; rodar a conferência dos arquivos
   referenciados, decifrar a senha do SMTP com a `APP_KEY` (sem enviar), as
-  contagens, o tradutor sobre os links reais das notificações, as telas
-  principais com uma conta da TI, e medir. Apagar tudo no fim (é uma cópia
-  completa de dados de saúde e de RH).
+  contagens, as migrações do D (com o tempo de cada uma, rodadas com a mesma
+  conta de DDL da produção), o `schema-confere` pelo caminho escolhido para
+  o D (§8.11, passo 10), o tradutor sobre os links reais das notificações,
+  as telas principais com uma conta da TI, e medir. Anotar também o tempo do
+  próprio `unificar-restaurar-ensaio` (banco e arquivos reais, baixados da
+  cópia externa) e o de um dump do banco real (o `mariadb-dump` do banco de
+  ensaio, ou o do `unificar-backup` diário): somados à cópia e à reinserção
+  do canal medidas no nível 2, são o tempo do R2 sobre o volume real
+  (§8.12). Apagar tudo no fim (é uma cópia completa de dados de saúde e de
+  RH).
 
 ### 8.10 Janela, calendário e comunicação
 
 - **Janela:** um dia de menor movimento, combinado com a enfermagem do
   plantão; fora de fechamento de mês e de escala, fora das trocas de plantão
-  (7 h e 19 h). Janela técnica de 60 a 90 min, mais 1 h de conferência pelos
-  usuários-chave, com decisão formal de seguir ou voltar. Durante a janela:
+  (7 h e 19 h). Janela técnica de 60 a 90 min, mais o tempo das migrações do
+  D, se houver (medido no nível 3 do ensaio), e 1 h de conferência pelos
+  usuários-chave, com decisão formal de seguir ou acionar a contingência
+  (§8.12; o tempo do R2, também medido no nível 3, diz quanto o portal fica
+  fora se ela for acionada). Durante a janela:
   chamados e avisos em papel nos setores críticos; o canal de denúncias mostra
   só a página de manutenção, sem log.
 - **Calendário:** T-30 anúncio; T-21 ensaio completo no VPS de testes com o
-  roteiro; T-14 congelamento do código (só correção) e apresentação das telas
-  novas aos usuários-chave; T-7 pré-condições e segundo aviso a todos; T-1
-  snapshot, ensaio de restauração e reunião de seguir ou não; D; D+1, D+7 e
-  D+30 (fim do prazo de retorno).
+  roteiro; T-14 congelamento do código (só correção; nenhuma migração do
+  porte vai mais para a produção antes do D, §2, item 4) e apresentação das
+  telas novas aos usuários-chave; T-7 pré-condições e segundo aviso a todos; T-1
+  snapshot, ensaio de restauração e reunião de seguir ou não; D; D+1 (fim da
+  contingência e começo da limpeza); D+7; D+30 (balanço da estabilização: um
+  ciclo mensal das rotinas e o primeiro ensaio mensal de restauração, já sem
+  volta ao PHP).
 - **O que comunicar:** data, hora e duração; todos entram de novo com o mesmo
   usuário e a mesma senha; favoritos, links de e-mail e QR continuam
   funcionando; o código do 2FA continua no mesmo aplicativo; a senha do e-mail
@@ -1772,24 +2030,45 @@ query, sem passar pelo tradutor comum se ele registrar algo.
 3. Contagens por tabela, `unificar-backup` (anotar o ID do snapshot da
    virada), dump local extra em `/srv/unificar/backups` (modo 0600), contagem
    de arquivos e de bytes por pasta de uploads.
-4. `scripts/migrate.php --status` sem pendência.
-5. `settings` `cron.executor = 'node'`.
-6. Salvar a configuração do Nginx do PHP.
+4. `scripts/migrate.php --status` sem pendência (ele não vê as da
+   `sql/migrations/node/`, que rodam no passo 10).
+5. `settings` `cron.executor = 'node'`, pelo
+   `unificar-executor node --confirmar`, sempre depois do retrato do passo 3.
+6. Salvar, para a contingência até D+1 (§8.12), a configuração do Nginx do
+   PHP e uma cópia 0600 do `/etc/unificar/unificar.env` e do
+   `/etc/unificar/publicar.conf` de antes do D, fora da cópia externa (o
+   `unificar.env` tem a chave do repositório do backup). O passo 10 muda os
+   dois, e o `backup.sh` não guarda o `unificar.env`.
 7. `systemctl disable --now php8.4-fpm`; `ACCOUNT LOCK` no usuário do PHP;
    apagar as sessões do PHP; se o `/app` chegou a ser usado na produção,
    apagar as chaves do `REDIS_PREFIX` (§8.4).
 8. `permissoes.sh` sem PHP.
 9. Conferir o `webapp.env` (`APP_KEY`, `MOODLE_*`, `MAIL_*`, `LOGIN_*`,
    `APP_URL`).
-10. Aplicar o modo sem PHP: `provisionar.sh` nas etapas nginx, systemd e
-    sudoers e ligar a unit do Node. O Node, o Redis, o Chromium e o build do
-    commit da virada já estão no servidor desde T-7 (§8.1); se o commit
-    mudou depois disso, publicar antes da janela, nunca durante.
+10. Aplicar o modo sem PHP, nesta ordem: `provisionar.sh` nas etapas nginx,
+    systemd e sudoers; as migrações do D, se houver (lista e tempos da etapa
+    11), pelo executor do Node com o usuário de DDL (a mesma conta dos
+    níveis 2 e 3 do ensaio, com os privilégios conferidos contra a lista
+    fechada; DROP só se alguma migração precisar); o `schema-confere`
+    contra o banco (migração que falhou no meio ou `schema-confere`
+    reprovado: parar e acionar o R2, §8.12, porque DDL no MariaDB não volta
+    atrás sozinho). Hoje o `schema-confere` é um teste do vitest sobre o
+    banco de testes e não vai no build de produção (`pnpm deploy --prod`):
+    a etapa 11 define como ele roda aqui (um comando de produção no `dist/`
+    que faz a mesma comparação, com a mesma lista de tabelas, ou um
+    `mariadb-dump --no-data` levado a uma máquina com o vitest), e o
+    caminho escolhido é cronometrado nos níveis 2 e 3; os privilégios do
+    usuário do Node de novo (o `webapp_banco`, hoje na etapa webapp do
+    `provisionar.sh`), para as tabelas e colunas novas; se a cifra do 2FA for no D, o comando que cifra
+    os segredos (§8.4); ligar a unit do Node. Tudo isso medido no ensaio. O
+    Node, o Redis, o Chromium e o build do commit da virada já estão no
+    servidor desde T-7 (§8.1); se o commit mudou depois disso, publicar antes
+    da janela, nunca durante.
 11. Conferir `/healthz`, o PDF e a pasta de documentos.
 12. `smoke-test --app --raiz --log-acesso`.
 13. Conferência de arquivos referenciados igual à linha de base.
 14. O tradutor com a lista de endereços antigos, conferindo que responde 302
-    (não 301) durante o prazo de retorno.
+    (não 301) até o fim da contingência (§8.7).
 15. Disparar cada rotina à mão e ver o journal limpo; ativar os timers.
 16. E-mail de teste e fila andando.
 17. Login local, login pelo Moodle e 2FA.
@@ -1797,60 +2076,149 @@ query, sem passar pelo tradutor comum se ele registrar algo.
     anexo do chat e do RH, um documento, uma OS, uma ligação da busca fonada.
 19. Canal de denúncias: abrir e acompanhar, e conferir que nada aparece no
     access log nem no error log.
-20. Decisão formal de seguir ou voltar (R1), com os usuários-chave, pelos
-    critérios da §8.12.
+20. Decisão formal de seguir ou acionar a contingência (R2), com os
+    usuários-chave, pelos critérios da §8.12.
 21. Contagens de novo e tirar a página de manutenção.
 22. Aviso geral.
 23. Acompanhar o journal do `unificar-webapp` e o access log por 2 h.
-24. D+1: rotinas da madrugada, backup e `systemctl --failed` vazio.
+24. D+1: rotinas da madrugada, backup e `systemctl --failed` vazio; fim da
+    contingência e começo da limpeza (§8.13).
 
-### 8.12 Retorno ao PHP
+### 8.12 Contingência
 
-**R1, "volta com os dados" (o padrão).** Só é possível porque não há migração
-de dados. Passos: página de manutenção; parar os timers e o Node;
-`cron.executor = 'php'` (pelo `unificar-executor php`, que antes fecha como
-`INTERROMPIDO` a mensagem da fila pendente com 3 tentativas que uma queda do
-Node deixou reservada: o PHP só pega as com menos de 3 e a deixaria
-pendente para sempre; `porte-nucleo.md`, XN28); `permissoes.sh` no modo PHP; Nginx de volta à
-configuração salva no D; destravar o usuário do banco do PHP;
-`systemctl enable --now php8.4-fpm unificar-cron.timer`; apagar as chaves do
-`REDIS_PREFIX` (sessões do Node e bilhetes do canal). A configuração salva
-no D ganha dois acréscimos, escritos e ensaiados na etapa 11: `/app/`
-responde 302 para `/`, para favoritos do app não caírem em 404; e as
-**rotas novas do canal de denúncias** continuam num `location` sem
-`access_log` e com `error_log /dev/null`, que responde o redirecionamento
-para o canal do PHP, para quem guardou o endereço novo não deixar IP e hora
-no log do modo PHP. Depois, `smoke-test`
-sem `--app` e `conferir-telas`; avisar todos (entrar de novo). Como o
-tradutor respondeu 302 durante todo o prazo (§8.7), nenhum navegador guardou
-redirecionamento para o app. Tempo estimado de 15 a 20 min, a medir no
-ensaio. O PHP vê tudo o que foi gravado no Node;
-perde-se só o que existe apenas no Node. O R1 continua possível enquanto:
-nenhum `ALTER` em tabela legada; nenhum formato novo em coluna que o PHP lê; o
-PHP do commit da virada preservado e conferido de vez em quando no VPS de
-testes contra o banco atual.
+Não há prazo de retorno ao PHP (decisão do dono de 23/12/2026; §10, item 1).
+Fica uma contingência curta, o R2, como proposta até a manhã de D+1; o dono
+ainda pode confirmar ou dispensar esse prazo e os critérios. Depois dela, só
+correção para frente.
 
-**R2, "volta ao retrato"** (só se o Node corromper dados): restaurar o snapshot
-da virada; perde-se o que foi digitado depois, e a lista do que redigitar sai
-da auditoria, para quem tem direito de ver. O canal de denúncias não tem
-auditoria nem como avisar quem denunciou: antes de restaurar, copiar as
-linhas de `rh_complaints` e das mensagens criadas depois do D (elas não têm
-quem denunciou, por desenho) e reinseri-las depois, com o mesmo protocolo e o
-mesmo resumo da chave, para o acompanhamento continuar funcionando; os
-anexos dessas denúncias são guardados à parte antes e devolvidos à pasta
-depois. Nada disso passa por log nem por auditoria.
+**R2, "volta ao retrato".** Restaura o retrato da virada (o snapshot do passo
+3 do runbook, tirado com a página de manutenção no ar e o cron do PHP
+desligado, antes das migrações do D) e religa o PHP do commit da virada sobre
+ele. Como o PHP roda só sobre o retrato anterior ao D, o R2 não restringe o
+porte (§2, item 1), com uma exceção: o canal de denúncias, cujas linhas
+gravadas depois do D voltam ao retrato (passo 7). Perde-se o que foi digitado
+depois do D; a lista do que redigitar sai da auditoria guardada no passo 3,
+para quem tem direito de ver. Passos, escritos e ensaiados na etapa 11
+(§8.9):
 
-**Prazos (proposta):** R2 só até a manhã de D+1; R1 durante todo o prazo de
-retorno, **30 dias** (cobrem um ciclo mensal das rotinas e o primeiro ensaio
-mensal de restauração). Depois: só correção para frente, PHP removido (§8.13)
-e liberados a cifra do 2FA e os formatos novos.
+1. Página de manutenção (sem log nas rotas do canal).
+2. Parar o Node: `unificar-executor php --confirmar` desliga os timers das
+   tarefas do Node e espera as que estão rodando (o `cron.executor` que ele
+   grava se perde na restauração; o passo 4 o grava de novo);
+   `systemctl disable --now` da unit do Node, para ela não voltar num
+   reboot; voltar as cópias do `unificar.env` e do `publicar.conf` guardadas
+   no passo 6 do runbook (modo com PHP, `TAREFAS_NODE=0`), para um
+   `provisionar.sh` rodado depois não religar o modo sem PHP.
+3. Guardar o que o retrato vai apagar, em arquivos 0600 em
+   `/srv/unificar/backups`: (a) um dump do banco de depois do D, de onde saem
+   a lista do que redigitar (da `audit_log`, só ids, módulo, ação e entidade;
+   o canal não audita) e as mensagens da fila que o Node já enviou; (b) à
+   parte, as linhas de `rh_complaints` e das mensagens do canal criadas
+   depois do D (elas não têm quem denunciou, por desenho) e os anexos delas.
+   O canal não tem auditoria nem como avisar quem denunciou: por isso a
+   cópia.
+4. Restaurar o banco do retrato da virada, com `DROP DATABASE` e
+   `CREATE DATABASE` antes de importar: o dump não tem `CREATE DATABASE`, e
+   importar por cima deixaria as tabelas criadas no D, ou depois, com dados
+   de depois do D. O dump local extra do passo 3 do runbook evita baixar o
+   banco da cópia externa. Logo depois, `unificar-executor php --confirmar`
+   de novo, para gravar `cron.executor = php` no banco restaurado. Não se
+   conta com o valor do retrato: se o `node --confirmar` rodou antes do
+   retrato, ele traz `node`, e então o `estado` sai com 1, o
+   `destravar-php` avisa e qualquer `provisionar.sh` com a etapa systemd
+   desliga o timer do PHP: a fila, as vacinas e as preventivas parariam sem
+   erro.
+5. Restaurar os arquivos (`uploads/` e os anexos de `storage/`) numa pasta
+   vazia e trocar pela atual (ou `rsync --delete`), para não ficarem órfãos,
+   com dado de saúde e de RH, os anexos gravados depois do D. Depois,
+   `permissoes.sh` no modo de hoje (o do PHP), para o usuário do PHP voltar a
+   ser dono das pastas restauradas.
+6. Fila e rotinas: o retrato traz como `pending` o que o Node enviou no D.
+   Antes de religar o timer do PHP, marcar como enviadas no banco restaurado
+   as mensagens que o dump do passo 3 mostra enviadas. Os avisos das rotinas
+   que o Node já deu (vencimentos, vacinas, aniversariantes) podem sair de
+   novo, porque as marcas de deduplicação voltam às de antes do D: aceitar e
+   avisar (passo 11), ou copiar as marcas do dump, se o ensaio mostrar que é
+   simples.
+7. Reinserir as denúncias copiadas, com o mesmo protocolo e o mesmo resumo da
+   chave, para o acompanhamento continuar funcionando, e devolver os anexos à
+   pasta. Se uma migração do D mexeu nessas tabelas, no resumo da chave ou no
+   caminho dos anexos, as linhas passam antes pela conversão de volta (§2,
+   item 1). O PHP só avisa a comissão na abertura e na mensagem de quem
+   denunciou (`notifyCommittee`, `notifyReply`), e o retrato não tem as
+   notificações que o Node deu: na reinserção, recriar para a comissão uma
+   notificação por denúncia ou mensagem reinserida, no formato do PHP e com
+   a hora truncada (como o `truncarHoraDasNotificacoes`); se o ensaio
+   mostrar que não é simples, avisar a comissão por fora, sem protocolo em
+   canal aberto. Nada disso passa por log nem por auditoria. A cópia do
+   passo 3 (b) é destruída logo depois.
+8. Nginx, systemd, sudoers e scripts no modo PHP: o `provisionar.sh` no
+   modo de hoje nessas etapas, a partir do `unificar.env` do passo 2 (a
+   configuração do Nginx salva no D, passo 6 do runbook, fica de reserva).
+   A etapa scripts volta o `unificar-publicar` e o `publicar.conf` do modo
+   PHP. A etapa systemd liga o `unificar-cron.timer`, porque o executor já é
+   `php` (passo 4): desligá-lo logo em seguida
+   (`systemctl disable --now unificar-cron.timer`); ele volta no fim do
+   passo 9, depois de conferido o código. O modelo do modo
+   PHP traz três acréscimos escritos na etapa 11: as **rotas novas do canal
+   de denúncias** num `location` sem `access_log` e com `error_log /dev/null`,
+   que redireciona para o canal do PHP (quem abriu denúncia no D guardou o
+   endereço novo e não pode deixar IP e hora no log do modo PHP); `/app/`
+   respondendo 302 para `/`; e `/app/sw.js` respondido com 200 por um service
+   worker que se desregistra e recarrega as abas. Este último é preciso
+   porque quem usou o app no D tem o service worker instalado: ele responde
+   as telas de `/app/` do cache, sem passar pelo servidor (o 302 nunca seria
+   visto), e a tela quebraria nas chamadas à API. O ensaio diz se vale somar
+   `Clear-Site-Data` nas respostas de `/app/`.
+9. `unificar-executor destravar-php --confirmar`; religar o PHP-FPM
+   (`systemctl enable --now php8.4-fpm`). Só então conferir que a pasta do
+   código tem o PHP do commit da virada: se uma correção publicada depois do
+   D trocou o código, republicar o commit da virada, como o usuário de
+   deploy, com o `unificar-publicar --ref <commit da virada>` e as opções
+   `--sem-migracao --sem-webapp --sem-backup --sem-smoke`. Antes do
+   destravar e do PHP-FPM no ar, o `publicar.sh` falharia no backup (o
+   usuário do banco do PHP travado) e no reload do PHP-FPM; sem
+   `--sem-webapp`, ele religaria o Node; o banco acabou de ser restaurado,
+   e o smoke é o do passo 11. Por último, religar o timer do PHP
+   (`systemctl enable --now unificar-cron.timer`).
+10. Apagar as chaves do `REDIS_PREFIX` (sessões do Node e bilhetes do canal).
+11. `smoke-test` sem `--app` e `conferir-telas`; tirar a página de
+    manutenção; avisar todos: entrar de novo, redigitar o que foi feito
+    depois do D, e e-mails e avisos que podem chegar repetidos.
 
-**Critérios de retorno (proposta):** login falhando para muita gente; rotina
-clínica sem contorno por mais de 2 h (busca fonada, vacinação, atestados);
-perda ou corrupção de dado; canal de denúncias aparecendo em algum log; Node
-reiniciando em laço.
+Como o tradutor responde 302 até D+1 (§8.7), nenhum navegador guarda
+redirecionamento para o app. O tempo do R2 é o do roteiro cronometrado no
+nível 2, com a restauração medida no nível 3 sobre o volume real: o tempo do
+`unificar-restaurar-ensaio` (banco e arquivos reais), mais o do dump do
+banco de depois do D (passo 3 (a), do tamanho do banco real) e a cópia e a
+reinserção do canal (§8.9). É esse número que vai para a janela (§8.10) e
+para a proposta de prazo do R2 (§10, item 1). O antigo R1, sem restauração,
+estava estimado em 15 a 20 min. Avaliar no ensaio uma cópia local dos
+`uploads/` no passo 3 do runbook, para o R2 não depender da rede da cópia
+externa. Essa cópia local, se for feita, existe com ou sem o R2 e é
+destruída na limpeza de D+1 (§8.13); o dump de depois do D e os arquivos que
+sobrarem da troca de pasta entram no prazo de destruição (§10, item 15).
 
-### 8.13 Depois do prazo de retorno: limpeza
+**Critérios para acionar o R2 (proposta):** login falhando para muita gente;
+rotina clínica sem contorno por mais de 2 h (busca fonada, vacinação,
+atestados); perda ou corrupção de dado; canal de denúncias aparecendo em
+algum log; Node reiniciando em laço; migração do D que falhou no meio ou
+`schema-confere` reprovado (runbook, passo 10). Passada a manhã de D+1, os
+mesmos problemas viram correção para frente, com prioridade máxima.
+
+> **Até 23/12/2026** havia também o R1, "volta com os dados" (o padrão):
+> religar o PHP sobre o banco atual durante um prazo de retorno de 30 dias
+> (proposta), com o `unificar-executor php` fechando como `INTERROMPIDO` as
+> mensagens da fila que o Node deixou reservadas. Isso obrigava o app a gravar
+> no formato que o PHP lê, proibia `ALTER` em tabela legada até o fim do prazo
+> e pedia o PHP do commit da virada conferido de vez em quando contra o banco
+> atual. A decisão do dono tirou o R1 e o prazo; o que só existia para ele
+> está na lista da etapa 11 (§5).
+
+### 8.13 Depois da contingência: limpeza
+
+Quando o R2 expira (manhã de D+1, ou antes, se o dono dispensar a
+contingência):
 
 - `apt purge php8.4-*` e retirar o PPA; apagar pool, socket, sessões do PHP,
   `unificar-cron.*`, o código PHP do servidor (ficam `uploads/` e
@@ -1860,41 +2228,60 @@ reiniciando em laço.
   `modules/documentos/logs`; guardar uma cópia do `config.php` no cofre e
   apagar a do servidor; `DROP USER` do usuário do PHP no banco.
 - Trocar o 302 do tradutor (e do bloco do canal) por 301 (§8.7).
-- Os itens "manter até a virada" da §6: cifra do 2FA, nomes de arquivo,
-  `UPLOADS_URL`, catálogo congelado, executor de migrações e usuário de DDL,
-  contorno do EPERM, resumo do cache do layout.
-- Destruir, no prazo decidido, o snapshot da virada, o dump extra e os pacotes
-  do backup interno.
-- Reescrever `ambiente-testes` e `anonimizar-copia` em TS antes da primeira
-  mudança de esquema.
+- Os itens "manter até a virada" da §6 que ainda existirem: `UPLOADS_URL`,
+  contorno do EPERM, e o que o `deploy/vps` guardava para o R2: o script
+  `unificar-executor`, com o `php` e o `destravar-php`; o modo com PHP dos
+  scripts da §8.8 (`provisionar.sh`, `publicar.sh`, `permissoes.sh`,
+  `smoke-test.sh` sem `--app`, `conferir-telas.sh`, `restaurar-ensaio.sh`,
+  `backup.sh` e `ensaio-local.sh`); e o `unificar-php.conf` com os
+  acréscimos da contingência. A chave
+  `cron.executor` (valor `node`) fica: o comando das tarefas do Node só roda
+  com ela e, sem ela, não faz nada, sai com 0 e não grava registro. Tirar
+  essa checagem do Node só com mudança de código testada e publicada depois
+  da estabilização.
+- Também não esperam a limpeza: o executor de migrações, o usuário de DDL e
+  o catálogo congelado entram na etapa 11 (§6, itens 16 e 20); a cifra do
+  2FA vai no D ou logo depois (o código pode ser escrito antes, mas nada
+  cifrado vai para produção antes do D; §6, item 18); os nomes de arquivo
+  não têm obrigação de mudar e, se mudarem, é depois do D (§6, item 17).
+- Destruir a cópia local dos `uploads/` do passo 3 do runbook, se tiver sido
+  feita, e as cópias do `unificar.env`, do `publicar.conf` e da configuração
+  do Nginx do passo 6, haja ou não R2. Destruir, no prazo decidido, o
+  snapshot da virada, o dump extra e os pacotes do backup interno (§10,
+  item 15).
+- `ambiente-testes` e `anonimizar-copia` (N14): em TS, ou acompanhando o
+  esquema, antes da primeira mudança de esquema, que pode vir antes desta
+  limpeza.
 
 ---
 
 ## 9. Riscos
 
-| Risco                                                                                                                                         | Mitigação                                                                                                     |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Escopo:** tudo precisa estar portado antes do D; um módulo atrasado atrasa tudo, com o PHP congelado o tempo todo                           | Ordem por dependência e risco (§5); cortes de escopo decididos cedo (§10, item 5); medir o ritmo a cada etapa |
-| **Big bang:** todos os defeitos aparecem no mesmo dia, em todos os setores de um hospital 24 h                                                | Ensaio completo, usuários-chave, plano em papel, retorno R1 pronto e cronometrado                             |
-| O retorno R1 deixa de ser possível se algum formato mudar durante o prazo                                                                     | Regra escrita (§2, item 1); revisão confere `ALTER` e formatos em todo commit do período                      |
-| `APP_KEY` ausente ou diferente: senhas do SMTP, da caixa IMAP e chave da IA ilegíveis; fila retida em silêncio                                | Diferencial cifra no PHP e decifra no Node; conferência no ensaio técnico; teste de envio no D                |
-| Rotinas em dobro (OS de preventiva e e-mails duplicados) ou sem rodar (alertas de vacina, vencimentos, calibração)                            | Trava dupla, executor único, `ACCOUNT LOCK` do PHP, primeira rodada à mão (§8.5)                              |
-| **Canal de denúncias:** o anonimato pode cair por fora do código (logs das telas, 413/502, redirecionamento, CDN, log do Node, limite por IP) | Cada ponto com teste próprio; revisão de segurança própria antes do D; ensaio com erros provocados            |
-| Endereços antigos sem tradução (QR colados, links públicos, e-mails antigos); tradutor virando redirecionamento aberto                        | Lista de padrões do código e do banco, e2e de cada destino, destino sempre relativo                           |
-| Com o Node dono de todas as pastas de dados, um furo no Node alcança mais arquivos                                                            | Pastas privadas sem travessia para o Nginx; download só pela API com permissão por tipo                       |
-| Saída de rede do Node (SMTP, Moodle, IA, IMAP arbitrário) desfaz o bloqueio de hoje e abre SSRF                                               | Units separadas com saída restrita; trava de SSRF portada; decisão sobre o e-mail pessoal                     |
-| Um processo só: queda do Node derruba o portal; memória medida só com dois módulos; Redis crítico                                             | Medir com todos os módulos; duas instâncias; Redis monitorado                                                 |
-| Ninguém troca a senha de um administrador sem o PHP (visão de contas)                                                                         | Decisão antes do D (§10, item 7)                                                                              |
-| Dados de formato estranho na produção (flags 2, datas zero, texto não UTF-8, hashes antigos)                                                  | Consultas de contagem na estrutura real (§8.2) e ensaio técnico                                               |
-| Ensaio com dados reais limitado (cópia anonimizada não aprovada, sem arquivos)                                                                | Ensaio técnico da TI na própria máquina da produção (§8.9)                                                    |
-| Mudar de servidor e de sistema no mesmo dia, se a produção ainda estiver na hospedagem                                                        | Pré-etapa com semanas de folga (§1)                                                                           |
-| LGPD: snapshot, dump extra, sessões e logs do PHP e pacotes do backup são cópias de dados de saúde e de RH                                    | Prazo de destruição decidido e registrado (§10, item 15)                                                      |
-| Formulário aberto antes do D e enviado depois perde o que foi digitado (uma denúncia, uma OS, uma ligação da CCIH)                            | Página de manutenção antes; aviso; página "abra de novo"; para o canal, nada é guardado nem registrado        |
-| Alertas que não chegavam (`mail()` da manutenção no VPS) passam a chegar todos de uma vez                                                     | Avisar os usuários; decidir o volume (§10, item 23)                                                           |
-| Redirecionamento 301 guardado pelo navegador prende o usuário em `/app/` depois de um retorno R1                                              | 302 durante todo o prazo de retorno, 301 só depois (§8.7); `/app/` responde 302 para `/` no modo PHP (§8.12)  |
-| Instalar Node, Redis, Chromium e build dentro da janela do D                                                                                  | Instalado sem publicar desde T-7 (§8.1); na janela só se troca o Nginx e se liga a unit                       |
-| Rotinas separadas em timers perdem a ordem de hoje (backup antes da limpeza; avisos do RH antes de zerar as marcas)                           | Encadear ou manter num comando só, com diferencial (§4.2)                                                     |
-| R2 apaga denúncias feitas depois do D sem como avisar quem denunciou                                                                          | Copiar e reinserir as linhas e anexos do canal antes e depois de restaurar (§8.12)                            |
+| Risco                                                                                                                                                         | Mitigação                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Escopo:** tudo precisa estar portado antes do D; um módulo atrasado atrasa tudo, com o PHP congelado o tempo todo                                           | Ordem por dependência e risco (§5); cortes de escopo decididos cedo (§10, item 5); medir o ritmo a cada etapa                                                                                                                                                                                                                                              |
+| **Big bang:** todos os defeitos aparecem no mesmo dia, em todos os setores de um hospital 24 h                                                                | Ensaio completo, usuários-chave, plano em papel, contingência R2 pronta e cronometrada até D+1 (§8.12); depois, correção para frente com horário estendido da TI                                                                                                                                                                                           |
+| Sem volta com os dados: passada a manhã de D+1, um defeito grave só se resolve corrigindo para frente                                                         | Ensaio completo e roteiro dos testadores aceito antes do D; critérios do R2 claros na janela e até D+1 (§8.12); horário estendido da TI; correção sempre com teste                                                                                                                                                                                         |
+| Mudança de esquema antes do D quebra o PHP de produção, ou as migrações do D alongam a janela                                                                 | Antes do D, só o que o PHP tolera, espelhado no `schema.sql` e aprovado pelos goldens e pelos diferenciais, com a exceção do §2, item 4; migrações do D em `sql/migrations/node/`, que o PHP não aplica, numa lista fechada na etapa 11, com o tempo medido no nível 3 do ensaio e somado à janela (§8.10); migração que falha no meio aciona o R2 (§8.12) |
+| `APP_KEY` ausente ou diferente: senhas do SMTP, da caixa IMAP e chave da IA ilegíveis; fila retida em silêncio; depois da cifra do 2FA, ninguém com 2FA entra | Diferencial cifra no PHP e decifra no Node; conferência no ensaio técnico; teste de envio no D; antes da cifra do 2FA, a chave do cofre conferida no nível 3 (§8.4)                                                                                                                                                                                        |
+| Rotinas em dobro (OS de preventiva e e-mails duplicados) ou sem rodar (alertas de vacina, vencimentos, calibração)                                            | Trava dupla, executor único, `ACCOUNT LOCK` do PHP, primeira rodada à mão (§8.5)                                                                                                                                                                                                                                                                           |
+| **Canal de denúncias:** o anonimato pode cair por fora do código (logs das telas, 413/502, redirecionamento, CDN, log do Node, limite por IP)                 | Cada ponto com teste próprio; revisão de segurança própria antes do D; ensaio com erros provocados                                                                                                                                                                                                                                                         |
+| Endereços antigos sem tradução (QR colados, links públicos, e-mails antigos); tradutor virando redirecionamento aberto                                        | Lista de padrões do código e do banco, e2e de cada destino, destino sempre relativo                                                                                                                                                                                                                                                                        |
+| Com o Node dono de todas as pastas de dados, um furo no Node alcança mais arquivos                                                                            | Pastas privadas sem travessia para o Nginx; download só pela API com permissão por tipo                                                                                                                                                                                                                                                                    |
+| Saída de rede do Node (SMTP, Moodle, IA, IMAP arbitrário) desfaz o bloqueio de hoje e abre SSRF                                                               | Units separadas com saída restrita; trava de SSRF portada; decisão sobre o e-mail pessoal                                                                                                                                                                                                                                                                  |
+| Um processo só: queda do Node derruba o portal; memória medida só com dois módulos; Redis crítico                                                             | Medir com todos os módulos; duas instâncias; Redis monitorado                                                                                                                                                                                                                                                                                              |
+| Ninguém troca a senha de um administrador sem o PHP (visão de contas)                                                                                         | Decisão antes do D (§10, item 7)                                                                                                                                                                                                                                                                                                                           |
+| Dados de formato estranho na produção (flags 2, datas zero, texto não UTF-8, hashes antigos)                                                                  | Consultas de contagem na estrutura real (§8.2) e ensaio técnico                                                                                                                                                                                                                                                                                            |
+| Ensaio com dados reais limitado (cópia anonimizada não aprovada, sem arquivos)                                                                                | Ensaio técnico da TI na própria máquina da produção (§8.9)                                                                                                                                                                                                                                                                                                 |
+| Mudar de servidor e de sistema no mesmo dia, se a produção ainda estiver na hospedagem                                                                        | Pré-etapa com semanas de folga (§1)                                                                                                                                                                                                                                                                                                                        |
+| LGPD: snapshot, dump extra, sessões e logs do PHP e pacotes do backup são cópias de dados de saúde e de RH                                                    | Prazo de destruição decidido e registrado (§10, item 15)                                                                                                                                                                                                                                                                                                   |
+| Formulário aberto antes do D e enviado depois perde o que foi digitado (uma denúncia, uma OS, uma ligação da CCIH)                                            | Página de manutenção antes; aviso; página "abra de novo"; para o canal, nada é guardado nem registrado                                                                                                                                                                                                                                                     |
+| Alertas que não chegavam (`mail()` da manutenção no VPS) passam a chegar todos de uma vez                                                                     | Avisar os usuários; decidir o volume (§10, item 23)                                                                                                                                                                                                                                                                                                        |
+| Redirecionamento 301 guardado pelo navegador prende o usuário em `/app/` depois de um R2                                                                      | 302 até o fim da contingência (D+1), 301 só depois (§8.7); no modo PHP, `/app/` responde 302 para `/` e `/app/sw.js` desregistra o service worker instalado no D (§8.12)                                                                                                                                                                                   |
+| Instalar Node, Redis, Chromium e build dentro da janela do D                                                                                                  | Instalado sem publicar desde T-7 (§8.1); na janela só se troca o Nginx e se liga a unit                                                                                                                                                                                                                                                                    |
+| Rotinas separadas em timers perdem a ordem de hoje (backup antes da limpeza; avisos do RH antes de zerar as marcas)                                           | Encadear ou manter num comando só, com diferencial (§4.2)                                                                                                                                                                                                                                                                                                  |
+| R2 apaga denúncias feitas depois do D sem como avisar quem denunciou                                                                                          | Copiar e reinserir as linhas e anexos do canal antes e depois de restaurar, com a conversão de volta quando uma migração do D mexer no canal (§2, item 1; §8.12)                                                                                                                                                                                           |
+| R2 reenvia e-mails que o Node já mandou e repete avisos das rotinas                                                                                           | Marcar como enviadas as que o dump de depois do D mostra enviadas; avisos repetidos no aviso geral (§8.12)                                                                                                                                                                                                                                                 |
 
 ---
 
@@ -1902,15 +2289,27 @@ reiniciando em laço.
 
 Cada item tem uma proposta; o dono confirma ou escolhe outra.
 
-1. **Prazo de retorno** (PHP desligado, mas instalado): proposta **30 dias**
-   (alternativas: 14 ou 60). Até quando vale o R2 (proposta: manhã de D+1).
-   Quem dá a ordem de voltar e com quais critérios (proposta na §8.12).
+1. **Prazo de retorno: decidido em 23/12/2026 — não há.** Palavras do dono:
+   "não precisa fazer a portabilidade de forma que o sistema funcione ainda
+   no PHP antigo, a prioridade é migrar tudo para webapp". O R1 ("volta com
+   os dados") deixou de existir, e o app novo passa a ser o único dono do
+   banco depois do D (§2, item 1). Antes, a proposta era 30 dias
+   (alternativas: 14 ou 60). **Fica para o dono:** confirmar ou dispensar a
+   contingência R2 até a manhã de D+1, quem dá a ordem de acioná-la e com
+   quais critérios (proposta na §8.12), sabendo o tempo do R2 medido no
+   nível 3 do ensaio (§8.9).
 2. **Data e janela do D** e o tempo máximo de portal fora do ar que o hospital
-   aceita (proposta: 60 a 90 min de janela técnica).
+   aceita (proposta: 60 a 90 min de janela técnica, mais o tempo das
+   migrações do D medido no nível 3 do ensaio; se o R2 for acionado, mais o
+   tempo dele, também medido no nível 3).
 3. **Onde a produção está hoje.** Se ainda estiver na hospedagem, aprovar levar
    o PHP como está para o VPS semanas antes do D.
 4. **Congelar o PHP** durante o porte: só correções urgentes de segurança,
-   LGPD ou perda de dado, repetidas no TypeScript.
+   LGPD ou perda de dado, repetidas no TypeScript. Exceção proposta (§2,
+   item 4): publicar o PHP, sem mudar código, só para levar uma migração do
+   porte que ele tolera, aprovada pelo dono caso a caso, com backup, antes de
+   T-14 e espelhada no `schema.sql` ou no `sql/modules`. A alternativa é
+   rodar todas as migrações do porte no D (a do 2FA, §8.4, inclusive).
 5. **Escopo e correções urgentes.**
    - Cortes possíveis no D (cada um reduz horas, §11.7): backup e restauração
      pela tela (trocar por dump do MariaDB + cópia externa + tela de status:
@@ -1967,7 +2366,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     entre a 1ª e a 3ª tentativa; o mesmo critério de `porte-nucleo.md` §21.4).
     Sem coluna nova: a marca da última tentativa é o `reserved_at` com
     `reserved_by` nulo, que o PHP, se voltar, lê como uma reserva vencida em
-    10 min e processa normalmente (provado contra o PHP de verdade). A falha
+    10 min e processa normalmente (provado contra o PHP de verdade; desde
+    23/12/2026 isso deixou de ser requisito, porque não há volta ao PHP com
+    os dados). A falha
     de configuração (retida) não espera; a linha que derruba a tarefa espera
     como as outras; o "Processar agora" da etapa 3 pode ignorar a espera
     (`ignorarEspera`), se o dono quiser; a rodada, o `--simular` e a
@@ -1979,13 +2380,19 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
 13. **Configuração de e-mail:** manter o bloco do arquivo (vira `webapp.env`) e
     o `mail.lock`, ou deixar só a tela.
 14. **Endereços antigos:** tradutor para sempre (proposta, por causa dos QR
-    impressos), com 302 durante o prazo de retorno e 301 depois (§8.7), ou
-    reimprimir as etiquetas com o endereço novo.
-15. **Prazo de destruição**, depois do retorno fechado: snapshot da virada,
+    impressos), com 302 até o fim da contingência (D+1) e 301 depois (§8.7),
+    ou reimprimir as etiquetas com o endereço novo.
+15. **Prazo de destruição**, depois da contingência (D+1): snapshot da virada,
     dump extra, logs e sessões do PHP, pacotes do backup interno, `config.php`
-    no servidor.
-16. **Cifra do segredo do 2FA:** proposta, logo depois do fim do prazo de
-    retorno.
+    no servidor; se o R2 for acionado, também o dump do banco de depois do D
+    e os arquivos que sobrarem da troca de pasta (a cópia do canal é
+    destruída logo depois da reinserção, §8.12). A cópia local dos
+    `uploads/` do passo 3 do runbook, se houver, e as cópias do
+    `unificar.env`, do `publicar.conf` e da configuração do Nginx do passo 6
+    são destruídas na limpeza de D+1, haja ou não R2 (§8.13).
+16. **Cifra do segredo do 2FA:** proposta, no D ou logo depois (não depende
+    mais de prazo de retorno: decisão de 23/12/2026), por um comando do Node,
+    depois de alargar a coluna (§8.4).
 17. **Roteiro dos testadores:** quem reescreve, quando é cada rodada e o
     critério de aceite (proposta na §7.3).
 18. **Comunicação e suporte:** quem avisa os setores, o treinamento dos
@@ -2023,8 +2430,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
 
 Horas de **relógio** de trabalho do mesmo tipo dos portes anteriores
 (especificar, implementar, revisar, verificar, fechar). Não incluem o tempo
-de calendário dos testadores, das decisões do dono e da janela de dois meses
-entre o anúncio e o fim do prazo de retorno.
+de calendário dos testadores, das decisões do dono e do calendário da virada
+(do anúncio, em T-30, ao balanço de D+30; até 23/12/2026, ao fim do prazo de
+retorno).
 
 ### 11.1 Linhas que faltam
 
@@ -2041,8 +2449,9 @@ Os blocos separam o tipo de trabalho, porque o ritmo muda com ele.
 
 Bate com os ~81 mil de [`porte-documentos.md`](porte-documentos.md#207-estimativa-do-resto),
 §20.7, que contava o legado inteiro menos o já portado. Fora da conta:
-`ambiente-testes` e `anonimizar-copia` (~2 400, reescritos depois da
-estabilização, N14) e o `sql/legacy-migration` (não roda de novo).
+`ambiente-testes` e `anonimizar-copia` (~2 400; vão para TS, ou acompanham o
+esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
+`sql/legacy-migration` (não roda de novo).
 
 ### 11.2 Ritmos medidos
 
@@ -2107,7 +2516,7 @@ agora vira uma etapa única antes do D:
 | Gabaritos congelados e teste de leitura sobre banco congelado (no lugar da interoperação)                                                                  |       4 a 8 |
 | Revisão de segurança própria do canal de denúncias na cadeia nova (Nginx, Node, worker)                                                                    |       3 a 5 |
 | Roteiro dos testadores consolidado para o app novo (310 casos; cada porte reescreve os do seu módulo)                                                      |      8 a 12 |
-| Ensaio geral: nível 1 local, nível 2 no VPS de testes (virada e retorno cronometrados), nível 3 técnico                                                    |     13 a 20 |
+| Ensaio geral: nível 1 local, nível 2 no VPS de testes (virada e contingência R2 cronometradas), nível 3 técnico                                            |     13 a 20 |
 | Dia D e acompanhamento até D+7                                                                                                                             |      8 a 12 |
 | **Total**                                                                                                                                                  | **61 a 96** |
 
@@ -2139,7 +2548,7 @@ por módulo (interoperação, pasta dividida, publicação por módulo, correç�
 dobro) por uma etapa única de virada, e passa a exigir antes do D o que podia
 ficar no PHP por tempo indeterminado. O ganho é outro: um sistema só para
 manter, sem convivência em produção, e um dia de risco concentrado, ensaiado
-e com volta.
+e com uma contingência curta (até a manhã de D+1).
 
 ### 11.7 O que muda a conta
 
@@ -2184,6 +2593,46 @@ e com volta.
 > deve ser contado do mesmo jeito. As horas são de trabalho: etapas em
 > paralelo, em ramos próprios, encurtam o calendário, não as horas.
 
+### 11.8 Sem prazo de retorno (23/12/2026)
+
+O que a decisão do dono muda na conta, com os números deste documento:
+
+- **O que era só do R1 não tem hora separada nas faixas.** Era o fechamento
+  `INTERROMPIDO` (já pago, abaixo), a conferência "o PHP lê o que o app
+  grava" e a conferência periódica do PHP contra o banco atual (nenhuma das
+  duas foi escrita nem tinha linha própria), dentro do retorno cronometrado
+  no ensaio (13 a 20 h). O 302 do tradutor e o seu teste não saem: servem ao
+  R2, só que valem até D+1, e ficam dentro dos 8 a 12 h do tradutor e do
+  mapa completo. Não dá para dizer quanto de cada faixa era do R1; as faixas
+  da §11.5 e da §11.6 ficam como estão até a etapa 11 medir.
+- **O ensaio troca o R1 pelo R2** e passa a medir as migrações do D. O R2
+  restaura o banco e os arquivos, guarda o banco de depois do D, acerta a
+  fila e o canal e desregistra o service worker, o que o R1 não fazia. O
+  ensaio desses passos fica dentro dos 13 a 20 h do ensaio. Já escrevê-los,
+  com os acréscimos do Nginx do modo PHP (as rotas do canal, o 302 de
+  `/app/` e o `/app/sw.js`), não está em nenhuma linha da §11.5 (a linha do
+  `deploy/vps`, de 10 a 16 h, é a do modo sem PHP): fica como acréscimo não
+  quantificado até a etapa 11 medir. O saldo não dá para quantificar antes
+  disso.
+- **O porte pode ficar mais simples**, porque gravar no formato que o PHP lê
+  deixou de ser obrigatório (§2, item 1). Nenhum porte mediu esse custo à
+  parte; o efeito aparece, se aparecer, no ritmo das próximas etapas (§11.7).
+- **Já pago, não volta:** o fechamento `INTERROMPIDO` do subcomando `php` do
+  `unificar-executor` e os testes "Node → PHP" da fila, feitos na etapa 1 (dentro das
+  ~17,4 h medidas).
+- **Pode entrar antes do D:** `ambiente-testes` e `anonimizar-copia` (~2 400
+  linhas, fora da conta da §11.1) precisam ir para TS, ou acompanhar o
+  esquema, antes da primeira mudança de esquema. No ritmo do bloco C (310 a
+  464 linhas por hora, §11.3), a reescrita em TS custaria ~5 a 8 h
+  (2 400 / 464 ≈ 5; 2 400 / 310 ≈ 8). Acompanhar o esquema em PHP custa
+  menos, mas não há medida.
+- **Calendário:** a limpeza vem em D+1, não em D+30 (29 dias antes). Isso não
+  muda as horas de relógio.
+
+Em resumo: a recomendação da §11.6 e a conta refeita na nota da etapa 1
+(~275 a 405 h para o resto) ficam como estão, mais 5 a 8 h se a reescrita dos
+dois scripts vier antes do D. O desconto do R1 só pode ser medido na etapa 11.
+
 ---
 
 ## 12. Documentos ajustados
@@ -2213,3 +2662,38 @@ Ficam para a limpeza da etapa 0 (código, fora desta etapa): a descrição do
 `webapp/package.json` ("convivendo com o PHP pelo padrão strangler") e os
 comentários "até a ponte" no código (§6, itens 1, 7 e 8).
 **Feito em 12/12/2026** (etapa 0 no código, nota da §6).
+
+> **Decisão de 23/12/2026 (sem prazo de retorno).** Neste documento mudaram a
+> abertura, a §1, a §2 (item 1, com o lugar das migrações do porte, o
+> espelho no `schema.sql` e a exceção do canal no R2; item 4, com a exceção
+> proposta; item 7; e a nota das frentes em andamento), a §3 (N11, N14,
+> RH5, DOC4, DOC9 e o mapa dos arquivos), a §4 (executor e links), a §5
+> (etapas 11 e 12, a lista do que só existia para o R1 e a das frentes em
+> andamento), a §6, a §7, a §8 (a §8.12 virou "Contingência" e a §8.13,
+> "Depois da contingência: limpeza"), a §9, a §10 (itens 1, 2, 4, 11, 14, 15
+> e 16) e a §11 (nova §11.8). Fora dele, ganharam nota datada:
+>
+> - [`arquitetura.md`](arquitetura.md): a abertura, o §5 (a cifra do 2FA no D
+>   ou logo depois), o §9 (esquema e formatos: antes da virada, só o que o
+>   PHP tolera; depois, o app é o único dono; as migrações do porte na
+>   `sql/migrations/node/`) e o §12 (pendências).
+> - [`adr/0002-segredo-totp-em-claro.md`](adr/0002-segredo-totp-em-claro.md):
+>   a situação e a revisão no fim (a cifra só no Node, no D ou logo depois).
+> - [`../README.md`](../README.md): a abertura.
+> - [`piloto-intranet.md`](piloto-intranet.md): o §3.6 (302 só até D+1) e o
+>   §13.6 (estimativa).
+> - [`porte-documentos.md`](porte-documentos.md): a abertura, o §5 (o 301 do
+>   §5.3), o §6.3 (nomes de arquivo) e o §20.7 (estimativa).
+> - [`porte-nucleo.md`](porte-nucleo.md): a nota do topo e as passagens sobre
+>   o executor, a fila (XN31), o link das notificações, o índice das
+>   notificações e o 302 do tradutor.
+> - `deploy/vps/README.md`: o §19 (nota datada "Sem prazo de retorno" e a
+>   frase do PHP-FPM) e o §20, em "Tarefas agendadas do app novo" (a fila em
+>   voo, os comandos e os itens `php` e `destravar-php` do
+>   `unificar-executor`, o bloco do dia da virada e o parágrafo
+>   "Contingência R2").
+>
+> Fica pendente: o código e os scripts que ainda citam o R1 (por exemplo,
+> `deploy/vps/executor.sh` e `deploy/vps/lib/comum.sh`, listados na §5, na
+> etapa 11) e os documentos de porte das frentes em andamento, ajustados no
+> merge de cada uma (nota da §2).

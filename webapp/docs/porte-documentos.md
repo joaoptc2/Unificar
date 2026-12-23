@@ -22,6 +22,15 @@ quebrá-la (§5.4). A rotina `cron/check_expiring.php` também continua no PHP
 > (§5, X1, §6.5, §7.4, §15.2, §16) ficam como registro do que foi feito, e o
 > que delas sai ou continua está na §6 do plano.
 
+> **Sem prazo de retorno (23/12/2026).** O dono decidiu que não é preciso
+> manter o PHP funcionando sobre o que o app grava. O que este documento diz
+> sobre gravar como o PHP grava (nomes de arquivo, formatos, links antigos)
+> vale até a virada; depois dela o app é o único dono do banco e da pasta,
+> e pode mudar o que simplificar ou corrigir defeito, por migração
+> versionada quando mexer no esquema. Nada obriga mudar o que já funciona,
+> e o app continua lendo os dados e os links antigos
+> ([`arquitetura.md`](arquitetura.md), §9; plano, §2).
+
 Etapas desta parte, como no piloto (`piloto-intranet.md`): **especificar**
 (este documento, os contratos Zod, o schema Drizzle e as dependências),
 implementar a **API**, as **telas**, **integrar** com o PHP vivo,
@@ -1144,7 +1153,10 @@ ou capa desativados trocar o layout e apagar a capa (PD27).
 > os endereços que aqui "ficam no PHP" (Dashboard, indicadores, relatórios)
 > passam a ter destino no app; a restrição de §5.4 deixa de existir, porque a
 > parte 1 do app nunca vai atender ao lado da parte 2 do PHP. Ver
-> [`migracao-total.md`](migracao-total.md), §5, §6 e §8.7.
+> [`migracao-total.md`](migracao-total.md), §5, §6 e §8.7. O "301" de §5.3
+> segue a regra do plano: desde 23/12/2026 (sem prazo de retorno), 302
+> enquanto vale a contingência da virada (proposta até a manhã de D+1) e 301
+> depois.
 
 ### 5.1 E-mails das transições
 
@@ -1279,6 +1291,10 @@ Na ordem de `validate_upload` (D66), com os textos dele:
   navegador mandou, quando o detector não diz nada).
 - Um arquivo enviado pelo app novo é baixado pelo PHP e vice-versa (mesma
   pasta, mesmo nome em `file_path`, mesmo MIME) — conferido em §7.4.
+- Desde 23/12/2026 (sem prazo de retorno), o nome no formato do `uniqid`
+  só precisa valer até a virada; depois dela pode virar um sorteio simples
+  (plano, §6, item 17). Não é obrigatório: os nomes antigos continuam
+  válidos e o app continua baixando-os.
 
 ### 6.4 Download
 
@@ -3079,7 +3095,10 @@ vivo), com metade das linhas de TS por linha de PHP.
 > [`migracao-total.md`](migracao-total.md#11-estimativa), §11: **225 a 350 h**
 > com duas rodadas de revisão, **286 a 437 h** com a verificação independente
 > e a conferência final, **321 a 486 h** com as sondas ao vivo em tudo
-> (recomendado: ~270 a 420 h, com o rigor por tipo de módulo).
+> (recomendado: ~270 a 420 h, com o rigor por tipo de módulo). Com a decisão
+> de 23/12/2026 (sem prazo de retorno ao PHP), o plano registra (§11.8) que o
+> que era só do retorno não tem hora separada e só será medido na etapa 11;
+> as faixas continuam as mesmas, e a conta em vigor é a do §11 do plano.
 
 Atualiza a de `docs/piloto-intranet.md`, §13.6 (lá também resumida). O
 legado tem ~91 mil linhas de PHP/JS/CSS; o piloto e a parte 1 portaram
