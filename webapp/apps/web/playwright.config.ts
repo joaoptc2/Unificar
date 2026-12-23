@@ -41,6 +41,19 @@ const ORIGEM = EXTERNO ? ORIGEM_EXTERNA : `http://localhost:${PORTA}`;
 if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
+/**
+ * Arquivos que mudam por um instante o estado de todo o sistema — módulo
+ * desativado (intranet-permissoes, documentos-permissoes), nenhum layout
+ * ativo (estados, documentos-correcoes2), notificações do cron do PHP para
+ * as contas de Documentos (documentos-interoperacao) — ou que leem o que
+ * todos gravam (a atividade recente da auditoria, nucleo-auditoria): rodam
+ * depois dos outros, um de cada vez. Com `--workers=2`, ao lado de outro
+ * arquivo, o 404 do módulo desligado, o layout sumido, o aviso a mais ou a
+ * linha de auditoria do vizinho quebravam o teste conforme a ordem em que os
+ * arquivos caíam nos dois processos.
+ */
+const ESTADO_GLOBAL =
+  /[\\/](intranet-permissoes|documentos-permissoes|estados|documentos-correcoes2|documentos-interoperacao|nucleo-auditoria)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -56,7 +69,16 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: ESTADO_GLOBAL },
+    {
+      name: 'estado-global',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: ESTADO_GLOBAL,
+      dependencies: ['chromium'],
+      workers: 1,
+    },
+  ],
   webServer: EXTERNO
     ? []
     : [

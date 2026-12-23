@@ -162,6 +162,28 @@ export async function enviarAnexo(
  * (LEGACY_URL) + o caminho gravado, só para caminhos de emoji do chat
  * (emojis/ e, dos migrados, avatars/); outro caminho → null.
  */
+/**
+ * As fontes de imagem que a tela do chat precisa na CSP do app (img-src),
+ * como o seg-01 pede — só pastas e rotas certas, nunca a origem inteira:
+ * os emojis personalizados (uploads/chat/emojis e os migrados em
+ * uploads/chat/avatars, públicos, onde o PHP os serve) e a prévia dos anexos
+ * de imagem, que só sai pela API, a quem participa do canal (CH29).
+ */
+export function fontesDeImagemDoChat(config: Pick<Config, 'LEGACY_URL' | 'origem' | 'BASE_PATH'>): string[] {
+  let base: URL;
+  try {
+    base = new URL(config.LEGACY_URL, `${config.origem}/`);
+  } catch {
+    base = new URL('/', `${config.origem}/`);
+  }
+  const raiz = `${base.origin}${base.pathname.replace(/\/+$/, '')}`;
+  return [
+    `${raiz}/uploads/chat/emojis/`,
+    `${raiz}/uploads/chat/avatars/`,
+    `${config.origem}${config.BASE_PATH}/api/chat/anexos/`,
+  ];
+}
+
 export function urlDoEmoji(config: Pick<Config, 'LEGACY_URL'>, caminho: string): string | null {
   const c = caminho.replace(/^\/+/, '');
   if (!/^uploads\/chat\/(?:emojis|avatars)\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(c) || c.includes('..'))

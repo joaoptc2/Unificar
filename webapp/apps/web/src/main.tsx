@@ -11,6 +11,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './estilos/portal.css';
 import './estilos/telas.css';
+import './estilos/chat.css';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, useParams, useSearchParams } from 'react-router';
@@ -55,6 +56,12 @@ import { AbaCategorias } from './paginas/admin/documentos/Categorias';
 import { PainelDocumentos, PrimeiraAba } from './paginas/admin/documentos/Painel';
 import { AbaSetores } from './paginas/admin/documentos/Setores';
 import { UsuariosDoSetor } from './paginas/admin/documentos/UsuariosDoSetor';
+import { AreaDoChat, PaginaDesconhecidaDoChat } from './paginas/chat/comum';
+import { TelaDoChat } from './paginas/chat/TelaDoChat';
+import { AbrirDireta, ConfiguracoesCanal, ExplorarCanais, FormularioCanal } from './paginas/chat/Canais';
+import { Busca } from './paginas/chat/Busca';
+import { PainelChat, PrimeiraAbaChat } from './paginas/admin/chat/Painel';
+import { AbaCategoriasChat, AbaEmojisChat, AbaMensagensChat } from './paginas/admin/chat/Abas';
 
 // O editor (com o Quill) só carrega quando alguém abre um documento para editar.
 const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
@@ -160,6 +167,41 @@ const roteador = createBrowserRouter(
                     { path: 'setores', element: <AbaSetores /> },
                     { path: 'setores/:id/usuarios', element: <UsuariosDoSetor /> },
                     { path: 'categorias', element: <AbaCategorias /> },
+                    {
+                      path: '*',
+                      element: <PaginaDeErro status={404} mensagem="Aba de configuração desconhecida." />,
+                    },
+                  ],
+                },
+                {
+                  // Comunicação (docs/porte-chat.md, §13): a tela do chat (o canal
+                  // aberto pelo endereço, ou o primeiro da lista), os canais, a
+                  // conversa direta e a busca.
+                  path: 'chat',
+                  element: <AreaDoChat />,
+                  children: [
+                    {
+                      // A mesma tela para /chat e /chat/canal/:id: trocar de canal não a desmonta.
+                      element: <TelaDoChat />,
+                      children: [{ index: true }, { path: 'canal/:id' }],
+                    },
+                    { path: 'canais', element: <ExplorarCanais /> },
+                    { path: 'canais/novo', element: <FormularioCanal key="novo" /> },
+                    { path: 'canal/:id/editar', element: <FormularioCanal /> },
+                    { path: 'canal/:id/configuracoes', element: <ConfiguracoesCanal /> },
+                    { path: 'direta/:usuarioId', element: <AbrirDireta /> },
+                    { path: 'busca', element: <Busca /> },
+                    { path: '*', element: <PaginaDesconhecidaDoChat /> },
+                  ],
+                },
+                {
+                  path: 'admin/chat',
+                  element: <PainelChat />,
+                  children: [
+                    { index: true, element: <PrimeiraAbaChat /> },
+                    { path: 'categorias', element: <AbaCategoriasChat /> },
+                    { path: 'emojis', element: <AbaEmojisChat /> },
+                    { path: 'mensagens', element: <AbaMensagensChat /> },
                     {
                       path: '*',
                       element: <PaginaDeErro status={404} mensagem="Aba de configuração desconhecida." />,

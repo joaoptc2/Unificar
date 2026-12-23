@@ -55,21 +55,16 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
       ],
     });
   }
-  // "Configuração dos módulos" (AdminPanel::modulesFor): por ora só o painel
-  // de Documentos; o de cada outro módulo entra com o porte dele.
-  if (podeConfigurarDocumentos(me)) {
-    secoes.push({
-      titulo: 'Configuração dos módulos',
-      itens: [
-        {
-          rotulo: 'Documentos',
-          rota: '/admin/documentos',
-          icone: 'bi-file-earmark-text',
-          chave: 'mod-documentos',
-        },
-      ],
-    });
-  }
+  // "Configuração dos módulos" (AdminPanel::modulesFor): os painéis dos
+  // módulos já portados que a pessoa alcança; o de cada outro módulo entra
+  // com o porte dele.
+  const modulos: ItemLateral[] = paineisDosModulos(me).map(({ rotulo, rota, icone, chave }) => ({
+    rotulo,
+    rota,
+    icone,
+    chave,
+  }));
+  if (modulos.length > 0) secoes.push({ titulo: 'Configuração dos módulos', itens: modulos });
   return secoes;
 }
 
@@ -79,7 +74,69 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
  * algum módulo.
  */
 export function podeAdministrar(me: MeResposta): boolean {
-  return me.usuario.admin || podeLayouts(me, 'view') || podeConfigurarDocumentos(me);
+  return (
+    me.usuario.admin || podeLayouts(me, 'view') || podeConfigurarDocumentos(me) || podeConfigurarChat(me)
+  );
+}
+
+/**
+ * AdminPanel::tabsFor('chat') não vazio: categories.view, emojis.view ou
+ * settings.view (modules/chat/module.php, 'admin'), com o módulo ativo.
+ */
+export function podeConfigurarChat(me: MeResposta): boolean {
+  if (me.modulosDesativados.includes('chat')) return false;
+  const pode = podeNo(me, 'chat');
+  return pode('categories.view') || pode('emojis.view') || pode('settings.view');
+}
+
+export interface PainelDeModulo extends ItemLateral {
+  slug: string;
+  /** As abas que a pessoa alcança (o subtítulo do cartão na Visão geral). */
+  abas: string[];
+}
+
+/**
+ * Os painéis de módulo que a pessoa alcança, na ordem do catálogo
+ * (Modules::all, a mesma do /me): hoje Comunicação e Documentos.
+ */
+export function paineisDosModulos(me: MeResposta): PainelDeModulo[] {
+  const lista: PainelDeModulo[] = [];
+  if (podeConfigurarChat(me)) {
+    lista.push({
+      slug: 'chat',
+      rotulo: 'Comunicação',
+      rota: '/admin/chat',
+      icone: 'bi-chat-dots',
+      chave: 'mod-chat',
+      abas: abasDoPainelDoChat(me),
+    });
+  }
+  if (podeConfigurarDocumentos(me)) {
+    lista.push({
+      slug: 'documentos',
+      rotulo: 'Documentos',
+      rota: '/admin/documentos',
+      icone: 'bi-file-earmark-text',
+      chave: 'mod-documentos',
+      abas: abasDoPainelDeDocumentos(me),
+    });
+  }
+  const ordem = (slug: string) => {
+    const i = me.modulos.findIndex((m) => m.slug === slug);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  return lista.sort((a, b) => ordem(a.slug) - ordem(b.slug));
+}
+
+/** As abas do painel da Comunicação que a pessoa alcança (o subtítulo do cartão na Visão geral). */
+export function abasDoPainelDoChat(me: MeResposta): string[] {
+  if (me.modulosDesativados.includes('chat')) return [];
+  const pode = podeNo(me, 'chat');
+  const abas: string[] = [];
+  if (pode('categories.view')) abas.push('Categorias de canais');
+  if (pode('emojis.view')) abas.push('Emojis personalizados');
+  if (pode('settings.view')) abas.push('Mensagens');
+  return abas;
 }
 
 /**
@@ -116,6 +173,12 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/intranet\/(documentos|editor)(\/|$)/.test(caminho)) return 'documents';
   if (/^\/admin\/layouts(\/|$)/.test(caminho)) return 'layouts';
   if (/^\/admin\/documentos(\/|$)/.test(caminho)) return 'mod-documentos';
+  if (/^\/admin\/chat(\/|$)/.test(caminho)) return 'mod-chat';
+  // Comunicação (View::activeKey do PHP): canais → 'channels', busca →
+  // 'search', o resto do módulo → 'chat'.
+  if (/^\/chat\/canais(\/|$)/.test(caminho)) return 'channels';
+  if (/^\/chat\/busca(\/|$)/.test(caminho)) return 'search';
+  if (/^\/chat(\/|$)/.test(caminho)) return 'chat';
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo
   // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.

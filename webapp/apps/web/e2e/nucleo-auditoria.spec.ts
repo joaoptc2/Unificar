@@ -9,8 +9,8 @@
  *  - Quem não é admin global não vê o item nem a tela, e a API recusa: o IP
  *    nunca sai para quem não tem a permissão.
  *
- * As linhas semeadas são fictícias, do módulo "chat" (do catálogo, sem tela
- * no app que audite), com ações que começam por "e2e.auditoria." e IPs de
+ * As linhas semeadas são fictícias, do módulo MODULO_AUDITORIA_E2E (do
+ * catálogo, sem tela no app que audite), com ações que começam por "e2e.auditoria." e IPs de
  * documentação; o fim do arquivo e o preparar.ts as apagam.
  */
 import { expect, test, type Page } from '@playwright/test';

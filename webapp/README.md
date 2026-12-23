@@ -131,7 +131,13 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). O `chat.spec.ts`
+cobre a Comunicação (`docs/porte-chat.md`, §13) com duas ou três pessoas
+conversando ao mesmo tempo, cada uma no seu contexto (as contas `chat*` de
+`e2e/apoio/contas.ts`: dois membros, a moderadora, o leitor e a consulta da
+configuração); o `e2e/apoio/chat.ts` apaga antes e depois os canais
+"e2e-", as conversas diretas e mensagens dessas contas, as categorias
+"E2E ", os emojis "e2e_" e a janela de exclusão. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -140,6 +146,14 @@ navegador aberto:
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
 ```
+
+Os arquivos que mudam por um instante o estado de todo o sistema (módulo
+desativado, nenhum layout ativo, notificações do cron do PHP para as contas
+de Documentos) ou que leem o que todos gravam (a atividade recente da
+auditoria) ficam no projeto `estado-global` do `playwright.config.ts`:
+rodam depois de todos os outros, um de cada vez, para o `--workers=2` não os
+pôr ao lado de outro arquivo. Para rodar só um deles, sem passar antes pelos
+outros: `playwright test estados --no-deps`.
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
 `DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
@@ -339,8 +353,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
   auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  —, Documentos parte 1 — `docs/porte-documentos.md` — e, no servidor, a
-  Comunicação (chat) — `docs/porte-chat.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Comunicação
+  (chat) — `docs/porte-chat.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -354,7 +368,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
+  atividade recente e o log de auditoria (`src/paginas/admin`), e as da
+  Comunicação (`docs/porte-chat.md`, §13): o chat com a lista de canais e
+  conversas, mensagens com polling, thread, reações, fixadas, anexos,
+  menções, presença e "digitando" (`src/paginas/chat`, visual em
+  `src/estilos/chat.css`), explorar, criar, editar e configurar canais,
+  conversa direta, busca e a configuração na Administração
+  (`src/paginas/admin/chat`: categorias, emojis e mensagens). O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app: os itens da parte 2 do menu
   (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da

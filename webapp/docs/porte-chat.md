@@ -31,6 +31,7 @@ autenticado e o tradutor de endereços antigos. O chat não envia e-mail.
 - [10. Colunas lidas e gravadas](#10-colunas-lidas-e-gravadas)
 - [11. Pendências e encaixes](#11-pendências-e-encaixes)
 - [12. Estado no servidor (etapa API)](#12-estado-no-servidor-etapa-api)
+- [13. Estado nas telas (etapa web)](#13-estado-nas-telas-etapa-web)
 
 ---
 
@@ -331,7 +332,9 @@ ativo), com `config.perm` declarado. "G" e "gestão de membros" como na §2;
 | `GET /canais`                           | `chat.view`                      | CH5                       |
 | `GET /canais/explorar`                  | `channels.view`                  | CH6                       |
 | `POST /canais`                          | `channels.create`                | CH7                       |
+| `GET /canais/formulario`                | `channels.create`                | CH7 (pessoas, categorias) |
 | `GET /canais/:id`                       | `chat.view`                      | abrir o canal (CH5, CH18) |
+| `GET /canais/:id/edicao`                | `channels.view` + G              | CH8 (dados do formulário) |
 | `PUT /canais/:id`                       | `channels.view` + G              | CH8                       |
 | `GET /canais/:id/configuracoes`         | `channels.view` + G              | CH9                       |
 | `PUT /canais/:id/configuracoes`         | `channels.view` + G              | CH9                       |
@@ -375,7 +378,14 @@ O polling (`GET /canais/:id/mensagens`), o pulso e o "digitando" leem a
 sessão sem renovar o prazo de inatividade (`naoRenovaSessao`, como o sino,
 XN3): uma aba esquecida aberta no chat não mantém a sessão viva (XC10).
 
-### 3.2 Rotas da web (planejadas para a etapa das telas)
+As duas rotas `GET /canais/formulario` e `GET /canais/:id/edicao` entraram na
+etapa das telas (§13.2): o formulário do PHP vem pronto do servidor (todas as
+pessoas ativas no "Adicionar membros" e as categorias, que a pesquisa de
+pessoas e a aba de categorias não davam a quem só cria canal). O
+`GET /canais/:id` devolve também `exclusao` (`janelaSegundos` e
+`excecaoModerador`), para a tela esconder o botão de excluir na hora certa.
+
+### 3.2 Rotas da web
 
 `/chat` (o primeiro canal da lista), `/chat/canal/:id` (abrir; canal
 público de que não participa → a tela chama `POST /canais/:id/entrar`, como
@@ -383,7 +393,8 @@ o PHP), `/chat/canais` (explorar), `/chat/canais/novo`,
 `/chat/canal/:id/editar`, `/chat/canal/:id/configuracoes`,
 `/chat/direta/:usuarioId` (a tela chama `POST /diretas` e abre o canal),
 `/chat/busca?q=`, `/admin/chat` com as abas `categorias`, `emojis` e
-`mensagens`. O tradutor (§3.5) e o menu já apontam para elas.
+`mensagens`. O tradutor (§3.5) e o menu apontam para elas. Feitas na etapa
+das telas (§13).
 
 ### 3.3 Serviços do módulo
 
@@ -592,6 +603,37 @@ Cada uma tem teste; os diferenciais registram a divergência.
   (CSP `default-src 'none'; sandbox`, `nosniff`, nome seguro RFC 6266); o
   tipo enviado é o gravado, se está na lista branca do chat.
 
+Divergências da etapa das telas (§13):
+
+- **XC25 — Cursor do polling só com ids do servidor (PDC19).** A mensagem
+  enviada entra na lista na hora, mas o cursor `depois` continua o maior id
+  que veio do servidor; o polling seguinte traz o que chegou no meio, na
+  ordem dos ids.
+- **XC26 — Explorar e criar só para quem pode.** O PHP mostra os ícones de
+  explorar (bússola) e criar canal na lista lateral a todos e responde
+  "Acesso negado" ao clique; o app os mostra só com `channels.view` e
+  `channels.create`, como o menu.
+- **XC27 — Reagir mesmo com o compositor fechado.** No PHP o seletor de
+  emojis mora no compositor: quem não pode enviar (`chat.create` ausente ou
+  canal somente leitura) não consegue reagir, embora o servidor deixe
+  (`chat.view`). No app o seletor é da tela.
+- **XC28 — Resultado da busca abre a raiz da thread.** O PHP leva a
+  `#msg-<id da resposta>`, que não existe na lista (as respostas ficam no
+  painel); o app leva à raiz (`paiId`), que existe e fica destacada.
+- **XC29 — Status "offline" ao sair da tela do chat.** O PHP grava
+  `offline` no `pagehide`; o app grava também quando a pessoa sai da tela do
+  chat para outra tela do app (sem recarregar), com o mesmo `fetch`
+  `keepalive` (XC11).
+- **XC30 — Fotos das pessoas como iniciais.** O PHP mostra a foto
+  (`users.avatar`) quando existe; o app mostra sempre as iniciais (a foto do
+  perfil é da etapa da conta, §13.5).
+- **XC31 — Contador de membros na hora.** Convidar alguém pela janela sobe o
+  "Membros (n)" do cabeçalho na hora; o PHP só no recarregar.
+- **XC32 — Entrar sem passar por erro.** Abrir pelo endereço um canal
+  público de que a pessoa não participa: o PHP entra no servidor
+  (`action=channel`); o app chama `POST /entrar` antes do `GET` (canal fora
+  da lista, depois da primeira leitura dela), sem o 403 do `GET` no console.
+
 ## 6. Defeitos do PHP achados
 
 Nenhum deles é urgente de segurança ou de perda de dado em produção além do
@@ -650,6 +692,18 @@ fictício.
 - **PDC17 — Conversa direta criada por GET** (`direct` aceita GET sem CSRF).
 - **PDC18 — Reação em corrida.** Dois cliques simultâneos: o segundo
   `INSERT` bate na chave única e responde 500.
+- **PDC19 — Mensagem de outra pessoa perdida pelo cursor do polling**
+  (achado na etapa das telas). O `chat.js` avança o `lastMessageId` com o id
+  da mensagem que a própria pessoa acabou de enviar (`chat.js:337`, e de
+  novo ao desenhá-la, `:562`). Se outra pessoa enviou uma mensagem depois do
+  último polling e antes desse envio, o id dela é menor, e o polling seguinte
+  (`after_id` = o id da própria mensagem) nunca a traz: ela só aparece ao
+  recarregar a página. Reprodução (PHP 8.3, duas sessões A e B no mesmo
+  canal): no navegador de A, bloquear nas ferramentas do desenvolvedor os
+  pedidos com `action=getMessages`; B envia "um"; A envia "dois"; desbloquear
+  — A nunca vê "um" (o banco tem as duas). No app, o cursor só avança com os
+  ids que vêm do servidor no polling ou na abertura (XC25; e2e "PDC19" em
+  `chat.spec.ts`).
 
 Mantidos como no PHP por serem regra de negócio (para o dono, se quiser
 mudar): qualquer membro pode usar `@todos` num canal de qualquer tamanho; a
@@ -773,19 +827,21 @@ GRANT, o fluxo inteiro do chat roda em `usuario-do-banco.test.ts` (§12.4).
   chat (hoje por tabela, §10); ligar o timer `unificar-tarefa@chat-retencao`;
   `uploads/chat/attachments` e `uploads/chat/emojis` no `ReadWritePaths` da
   unit e no `permissoes.sh`.
-- **P3 — Telas:** tirar o `semTelas` do `modulo.ts` (o menu e o tradutor
-  passam a valer); os requisitos marcados como da tela (CH27, CH34, D3, XC8,
-  XC11) e os casos do roteiro dos testadores reescritos para o app.
+- **P3 — Telas:** feito na etapa das telas (§13): o `semTelas` saiu do
+  `modulo.ts` e os requisitos da tela (CH27, CH34, D3, XC8, XC11) estão nas
+  telas e no e2e. Os casos do roteiro dos testadores reescritos para o app
+  ficam para a integração (§13.5).
 
 ---
 
 ## 12. Estado no servidor (etapa API)
 
-Etapa API concluída em 22/12/2026. O módulo está registrado em
+Etapa API concluída em 22/12/2026. O módulo foi registrado em
 `apps/api/src/modulos/index.ts` com `semTelas: true` (núcleo, §12.2): as
-rotas da API, a rotina e os privilégios valem, mas "Comunicação" fica fora
-do topo, do menu e do Início, e o tradutor não leva os endereços antigos do
-chat a telas que ainda não existem. A etapa das telas tira a marca.
+rotas da API, a rotina e os privilégios valiam, mas "Comunicação" ficava fora
+do topo, do menu e do Início, e o tradutor não levava os endereços antigos do
+chat a telas que ainda não existiam. A etapa das telas tirou a marca (§13);
+o campo `semTelas` continua no núcleo para um próximo módulo.
 
 ### 12.1 Requisitos
 
@@ -928,3 +984,181 @@ medição no VPS de testes antes de pensar em SSE.
 - Os casos do roteiro dos testadores (`docs/roteiro-de-testes/chat.md`)
   reescritos para o app ficam para a etapa das telas; o PDC16 já está
   registrado.
+
+---
+
+## 13. Estado nas telas (etapa web)
+
+Etapa das telas concluída em 23/12/2026. As telas moram em
+`apps/web/src/paginas/chat/` (o chat, os canais, a conversa direta e a
+busca) e `apps/web/src/paginas/admin/chat/` (a configuração na
+Administração central); o visual é o `assets/chat/style.css` portado para
+`apps/web/src/estilos/chat.css`, com o escopo `.chat-mod`. O conteúdo das
+mensagens é desenhado como nós do React (`conteudo.tsx`): nada do texto vira
+HTML. O `semTelas` saiu do `modulo.ts`: "Comunicação" está no topo, no
+Início, no menu lateral e na Administração ("Configuração dos módulos"), e o
+tradutor leva os endereços antigos do chat às telas.
+
+### 13.1 Requisitos
+
+"Web" = feito na tela e conferido no e2e (`apps/web/e2e/chat.spec.ts`, salvo
+indicação); "servidor" = sem parte de tela além do que a etapa API entregou.
+
+| Requisito        | Estado              | Onde e como foi conferido                                                                                                                                                  |
+| ---------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CH1              | web                 | `useChat().pode` por chave; ação sem a chave não aparece e a API recusa (e2e "permissões": leitor, consulta, sem chave)                                                    |
+| CH2              | web                 | menu lateral, topo, Início e Administração pelo `/me` (`chat-rotas.test.ts` "/me com as telas do chat"; e2e: o leitor só vê "Chat"; `shell.spec.ts`, `layouts.spec.ts`)    |
+| CH3              | web                 | não membro não baixa anexo (e2e "anexos"); o leitor não envia (e2e "permissões")                                                                                           |
+| CH4              | servidor            | o tradutor; endereço desconhecido dentro de `/chat` → "Página não encontrada no módulo Comunicação."                                                                       |
+| CH5              | web                 | lista lateral: Favoritos, Canais (sem categoria e por categoria), Mensagens diretas, não lidas, filtro (e2e "reagir…", "configuração do módulo", "conversa direta")        |
+| CH6              | web                 | `/chat/canais` com "Entrar" (e2e "canais")                                                                                                                                 |
+| CH7              | web                 | `/chat/canais/novo`, privado com membro (e2e "canais")                                                                                                                     |
+| CH8, CH9         | web                 | editar (tópico no cabeçalho, tipo travado) e configurações (somente leitura vale para quem não modera) (e2e "canais")                                                      |
+| CH10             | web                 | "Arquivar" nas configurações, com confirmação (e2e "canais", a moderadora)                                                                                                 |
+| CH11             | web                 | painel Membros (remover com confirmação) e janela "Convidar para o canal" (e2e "canais")                                                                                   |
+| CH12             | web                 | abrir pelo endereço um canal público faz entrar (XC32; e2e "reagir…", a moderadora) e "Entrar" no Explorar (e2e "canais")                                                  |
+| CH13             | web                 | "Sair do canal" no menu, com confirmação; o geral mostra "Canal geral: todos participam." (e2e "canais")                                                                   |
+| CH14             | web                 | janela "Nova mensagem direta" e `/chat/direta/:usuarioId` sem duplicar (e2e "conversa direta")                                                                             |
+| CH15             | web                 | estrela do cabeçalho; fica depois de recarregar (e2e "reagir…")                                                                                                            |
+| CH16             | web                 | `POST /lido` ao abrir o canal, como o `markCurrentChannelRead` do `chat.js`; a lista zera o contador                                                                       |
+| CH17             | web                 | compositor: Enter envia, Shift+Enter quebra linha, colar, anexo, aviso de somente leitura ou sem permissão, falha com "Reenviar" (e2e "conversa…", "canais", "permissões") |
+| CH18             | web                 | polling com `depois` e `desde`, `recarregar` recarrega o canal (e2e "conversa…", "PDC19")                                                                                  |
+| CH19             | web (sem e2e)       | "Carregar mensagens anteriores" mantendo a posição da rolagem; precisa de mais de 50 raízes (§13.5)                                                                        |
+| CH20             | web                 | edição no lugar (Enter salva, Esc cancela), "(editada)" para todos (e2e "mensagem própria")                                                                                |
+| CH21             | web                 | excluir com confirmação; o botão some quando a janela acaba (`exclusao` do `GET /canais/:id`) e a API recusa (e2e "mensagem própria")                                      |
+| CH22             | web                 | seletor de emojis, contagem, quem reagiu, `aria-pressed` (e2e "reagir…")                                                                                                   |
+| CH23             | web                 | "Fixar" só com `chat.moderate`, painel de fixadas, "Ir para a mensagem" destaca (e2e "reagir…")                                                                            |
+| CH24             | web                 | painel Thread, resposta, "1 resposta" para todos (e2e "reagir…")                                                                                                           |
+| CH25             | web                 | autocompletar (↑ ↓ Tab Enter Esc, `@canal`, `@here`), ids escolhidos (XC1), destaque da própria menção (e2e "conversa…")                                                   |
+| CH26             | web                 | avisos no sino do núcleo, com o link para o canal: menção, thread, conversa direta, convite (e2e)                                                                          |
+| CH27             | web                 | `conteudo.tsx`: linhas, "> ", links, menções, `:nome:`; HTML colado aparece como texto (e2e "conversa…", "reagir…", "configuração do módulo")                              |
+| CH28             | web                 | clipe, arrastar e soltar, prévia com remover, só arquivo ou com texto (e2e "anexos")                                                                                       |
+| CH29             | web                 | prévia da imagem pela API sob a CSP, cartão com o tamanho, download; quem não participa recebe recusa (e2e "anexos")                                                       |
+| CH30, XC8        | web                 | seletor de status; "Não perturbe" fica depois de recarregar (`GET /status`) (e2e "status…")                                                                                |
+| CH31             | servidor            | —                                                                                                                                                                          |
+| CH32             | web (sem e2e)       | pulso a cada 30 s atualiza não lidas e presença na lista (canal desconhecido → relê a lista)                                                                               |
+| CH33             | web                 | "digitando" renovado a cada 3 s com texto, parado 3 s depois (e2e "conversa…")                                                                                             |
+| CH34             | web                 | `INTERVALOS_CHAT` (2 s visível, 8 s em segundo plano, 30 s de pulso), espera dobrada em falha seguida, para no 401                                                         |
+| CH35             | web                 | `/chat/busca`: campo com foco, termo destacado, abre a mensagem destacada, voltar, nada encontrado (e2e "busca")                                                           |
+| CH36, CH37       | web                 | pesquisa de pessoas (menção, direta, convite) e emojis personalizados no seletor (e2e)                                                                                     |
+| CH38, CH39, CH40 | web                 | abas Categorias, Emojis (teto de 256 KB) e Mensagens; a consulta vê sem criar nem salvar (e2e "configuração do módulo", "permissões")                                      |
+| CH41, CH42, CH43 | servidor            | —                                                                                                                                                                          |
+| CH44, D3, XC12   | web                 | link externo é só link, com `noopener` (e2e "conversa…")                                                                                                                   |
+| CH45             | servidor            | o tradutor vale agora que o `semTelas` saiu (`chat-enderecos.test.ts`)                                                                                                     |
+| CH46             | servidor (etapa 11) | —                                                                                                                                                                          |
+| CH47             | servidor            | medição (§12.3)                                                                                                                                                            |
+| CH48             | web (sem e2e)       | `AreaDoChat`: "Módulo não encontrado ou desativado." (a API responde 404, integração)                                                                                      |
+| XC11             | web                 | `enviarAoSair` (`api.ts`): `fetch` com `keepalive` e o cabeçalho CSRF no `pagehide` e ao sair da tela                                                                      |
+| Celular, teclado | web                 | 390 px sem rolagem lateral, gaveta da lista (foco no "Fechar lista", Esc fecha), Esc no seletor, no menu e no painel, foco de volta ao botão (e2e "celular…", "status…")   |
+| Console, CSP, SW | web                 | todo teste do `chat.spec.ts` vigia erros de console e recusas de CSP; o cache do service worker não guarda `/app/api` nem anexo (e2e "status…")                            |
+
+### 13.2 Decisões da construção
+
+- **Decisões do dono (§4) — padrão a confirmar pelo dono.** D2: polling com
+  os intervalos do PHP, num lugar só (`INTERVALOS_CHAT` em
+  `packages/shared/src/chat/contratos.ts`); SSE não foi proposto (§12.3).
+  D3: link externo nunca vira imagem (`conteudo.tsx`, o único lugar que
+  desenha o texto). D1 (retenção) é do servidor (§3.6).
+- **Mensagem na hora.** A mensagem enviada entra na lista como pendente e
+  vira a do servidor quando a resposta chega; falha fica com "Reenviar"; se
+  o envio com anexo falha, o texto volta à caixa. O cursor do polling só
+  anda com ids do servidor (XC25).
+- **Abrir depois da primeira leitura da lista (XC32).** A tela espera a
+  primeira leitura da lista nesta tela antes de abrir o canal: um canal fora
+  dela é de quem ainda não participa (entra antes do `GET`), e a lista do
+  cache pode não ter o canal ou a conversa que acabou de ser criada.
+- **Duas rotas e um campo na API.** `GET /canais/formulario` e
+  `GET /canais/:id/edicao` (§3.1) e o `exclusao` do `GET /canais/:id`, com
+  testes em `chat-rotas.test.ts`.
+- **CSP (núcleo).** O `img-src` ganhou as três origens de imagem do chat
+  (`fontesDeImagemDoChat`, `anexos.ts`): `uploads/chat/emojis/` e
+  `uploads/chat/avatars/` do PHP (públicos, servidos pelo Nginx) e a prévia
+  dos anexos pela API (`/app/api/chat/anexos/`); nenhum `'self'` inteiro
+  (`documentos-correcoes.test.ts`).
+- **Foco.** Ao abrir um canal o foco vai para a caixa de mensagem, como no
+  PHP, menos em telas de toque (o teclado virtual cobriria a conversa); a
+  busca abre com o foco no campo (o `autofocus` do PHP). Depois de uma
+  navegação dentro do app, o Shell leva o foco ao título da tela (web-18).
+- **Administração.** "Configuração dos módulos" (menu da Administração e
+  cartões da Visão geral) vem de `paineisDosModulos` (`menus.ts`), na ordem
+  dos módulos do `/me`; o painel do chat mostra só as abas que a pessoa
+  alcança.
+- **e2e da auditoria.** O `nucleo-auditoria.spec.ts` semeava linhas do
+  módulo "chat" por ser um módulo sem tela que auditasse; com as telas, o
+  e2e do chat grava auditoria e, rodando ao lado, mudaria a contagem. Passou
+  a usar "planejamento" (`MODULO_AUDITORIA_E2E`, `apoio/nucleo.ts`).
+- **e2e com dois processos.** O arquivo novo mudou a ordem em que os
+  arquivos caem nos dois processos do `--workers=2`, e apareceram choques
+  que já existiam: o teste do módulo desativado da Intranet ao lado da
+  interoperação (404), o "nenhum layout ativo" ao lado dos layouts, o cron do
+  PHP de Documentos ao lado das notificações de Documentos e qualquer
+  gravação de auditoria ao lado da atividade recente. Os arquivos que mudam
+  o estado de todo o sistema ou leem o que todos gravam passaram ao projeto
+  `estado-global` do `playwright.config.ts`, que roda depois dos outros, um
+  de cada vez (`--no-deps` para rodar só um deles). O teste da janela de
+  exclusão espera 1,5 s depois de o botão sumir antes de pedir a exclusão à
+  API: o servidor conta segundos inteiros.
+
+### 13.3 Comparação com o PHP
+
+O PHP (127.0.0.1:9103) e o app no mesmo banco fictício
+(`scripts/ambiente-testes.php`), lado a lado no Chromium do Playwright, com
+a mesma pessoa: o chat a 1280 px e a 390 px, o Explorar a 1280 e a 390, o
+formulário de novo canal e a busca. Mesma disposição (lista à esquerda,
+cabeçalho do canal, mensagens agrupadas por dia e por autor, compositor
+embaixo, gaveta no celular), mesmos rótulos e mensagens. Diferenças vistas e
+registradas: iniciais no lugar da foto (XC30), ícones de explorar e criar só
+para quem pode (XC26) e o foco do campo da busca (corrigido no app). Nenhuma
+rolagem lateral nas duas a 390 px; nenhum erro de console no app.
+
+Conferência repetida na retomada da etapa (banco do `ambiente-testes.php`,
+`teste.rh` no chat, no Explorar, no novo canal e na busca, e `admin` nas três
+abas da configuração, a 1280 e a 390 px): mesma disposição e mesmos textos;
+a lista de membros do novo canal sem o e-mail é a D7. O `<title>` de quatro
+telas ainda diferia do PHP e foi alinhado: o Explorar passou a "Canais" (o
+`pageTitle` do `ChannelController::browse`) e as abas da configuração ganharam
+o "Administração — " que o painel central do PHP põe (como as de
+Documentos).
+
+### 13.4 Testes desta etapa
+
+- `apps/web/e2e/chat.spec.ts` (12 testes, contas em `apoio/contas.ts`,
+  limpeza e ajudas em `apoio/chat.ts`): conversa entre duas pessoas
+  (digitando, Enter e Shift+Enter, colar, HTML literal, link sem imagem,
+  menção e sino, reabrir); PDC19; editar e excluir com a janela; reagir,
+  citar, thread, fixar e favoritar; anexos (CSP, tamanho, download só de
+  quem participa); canais (explorar, entrar, sair, criar, editar, somente
+  leitura, membros, convidar, arquivar); conversa direta; busca; permissões
+  (leitor, consulta, sem chave, API); configuração do módulo (categorias,
+  emoji com teto, prazo); celular a 390 px; status, teclado e service worker.
+- `apps/api/test/integracao/chat-rotas.test.ts`: as duas rotas novas na
+  matriz e num teste próprio, o `exclusao` e o `/me` com as telas.
+- `apps/api/test/unidade/chat-enderecos.test.ts`: o tradutor sem o
+  `semTelas`. `apps/api/test/integracao/documentos-correcoes.test.ts`: o
+  `img-src` com as origens do chat.
+- `apps/web/e2e/shell.spec.ts` e `layouts.spec.ts`: "Comunicação" no topo,
+  no Início e na Administração.
+
+### 13.5 Pendências desta etapa
+
+- **Roteiro dos testadores** (`docs/roteiro-de-testes/chat.md`) reescrito
+  para o app: na integração da etapa.
+- **Foto das pessoas (XC30):** quando a etapa da conta definir como o app
+  serve a foto do perfil (caminho e CSP), trocar as iniciais pela foto nos
+  três lugares (`Mensagem.tsx`, `Paineis.tsx`, `ListaDeCanais.tsx`).
+- **Sem e2e dedicado:** "Carregar mensagens anteriores" (CH19, precisa de
+  mais de 50 raízes), o pulso de 30 s (CH32) e o módulo desativado (CH48);
+  cobertos pela integração da API.
+- **P1 (núcleo) continua:** o link de menção do sino abre o canal sem
+  destacar a mensagem (o tradutor descarta o `#msg-N`); a busca do app leva
+  ao `#msg-N` e destaca.
+- **e2e da auditoria:** quando todos os módulos tiverem telas que auditem,
+  trocar o `MODULO_AUDITORIA_E2E` por um módulo só de teste.
+- **web-12 de Documentos intermitente (fora desta etapa):** o
+  `documentos-correcoes2.spec.ts` "web-12" falha em cerca de metade das
+  rodadas, inclusive sozinho e com o service worker bloqueado: o
+  `Formulario.tsx` de Documentos leva o foco ao estado do envio num
+  `requestAnimationFrame` que pode rodar antes de o React desenhar o elemento
+  (o `ref` ainda vazio). Não é do chat; fica com a frente que cuida das telas
+  de Documentos.
+- P2 (etapa 11) da §11.

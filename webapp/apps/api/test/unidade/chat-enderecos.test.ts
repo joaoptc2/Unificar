@@ -10,29 +10,22 @@ import { MODULOS } from '../../src/modulos';
 import { pedidoDoChatJsAntigo } from '../../src/modulos/chat/enderecosAntigos';
 import { destinoDoLink, traduzirEnderecoAntigo } from '../../src/nucleo/tradutor';
 
-/**
- * O mapa como ficará quando as telas existirem: o módulo registrado vem com
- * `semTelas` (núcleo, docs/migracao-total.md §6, item 2) e o tradutor não o
- * consulta — o último teste confere isso.
- */
-const COM_TELAS = MODULOS.map((m) => (m.slug === 'chat' ? { ...m, semTelas: false } : m));
-const OPCOES = { basePath: '/app', modulos: COM_TELAS };
+/** O chat com as telas (docs/porte-chat.md §13): o módulo registrado, sem `semTelas`. */
+const OPCOES = { basePath: '/app', modulos: MODULOS };
 const traduzir = (q: string) => traduzirEnderecoAntigo(q, OPCOES);
 
-describe('chat: módulo sem telas no app ainda (semTelas, núcleo)', () => {
-  it('o tradutor não leva os endereços do chat a tela nenhuma enquanto as telas não existem', () => {
-    expect(MODULOS.find((m) => m.slug === 'chat')?.semTelas).toBe(true);
-    const registrados = { basePath: '/app', modulos: MODULOS };
-    for (const q of ['m=chat', 'm=chat&page=chat&channel_id=12', 'm=admin&a=module&slug=chat&tab=categories'])
-      expect(traduzirEnderecoAntigo(q, registrados)).toBeNull();
+describe('chat: o módulo tem telas no app (núcleo: semTelas desligado)', () => {
+  it('o tradutor leva os endereços do chat às telas, e os links gravados também', () => {
+    expect(MODULOS.find((m) => m.slug === 'chat')?.semTelas).toBeFalsy();
+    expect(traduzirEnderecoAntigo('m=chat', OPCOES)).not.toBeNull();
     expect(
       destinoDoLink('index.php?m=chat&page=chat&channel_id=9#msg-120', {
-        ...registrados,
+        ...OPCOES,
         appUrl: 'https://portal.example.com',
       }),
-    ).toBeNull();
+    ).not.toBeNull();
     // os outros módulos seguem traduzidos
-    expect(traduzirEnderecoAntigo('m=intranet', registrados)).not.toBeNull();
+    expect(traduzirEnderecoAntigo('m=intranet', OPCOES)).not.toBeNull();
   });
 });
 

@@ -244,6 +244,30 @@ function nomeDoArquivo(disposicao: string | null, reserva: string): string {
   return /filename="([^"]+)"/i.exec(disposicao)?.[1] ?? reserva;
 }
 
+/**
+ * Um pedido que precisa sair mesmo com a página fechando (o status
+ * "offline" do chat ao sair da tela, XC11): fetch com keepalive e o
+ * cabeçalho do CSRF — o sendBeacon do PHP não manda cabeçalho. Sem resposta
+ * e sem erro: quem fecha a página não espera.
+ */
+export function enviarAoSair(metodo: 'POST' | 'PUT', caminho: string, corpo: unknown): void {
+  try {
+    void fetch(`${PREFIXO_API}${caminho}`, {
+      method: metodo,
+      keepalive: true,
+      credentials: 'same-origin',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        ...(tokenCsrf ? { 'x-csrf-token': tokenCsrf } : {}),
+      },
+      body: JSON.stringify(corpo),
+    }).catch(() => undefined);
+  } catch {
+    // a página já está indo embora
+  }
+}
+
 export const api = {
   get: <T>(caminho: string, esquema: z.ZodType<T>) => pedir('GET', caminho, esquema),
   post: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>

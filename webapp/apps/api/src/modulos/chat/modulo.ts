@@ -5,9 +5,8 @@
  * busca, anexos e a configuração na Administração central.
  *
  * Menu igual ao 'menu' de modules/chat/module.php (CH2) — mesmos critérios,
- * ordem, rótulos, ícones e chaves —, com as rotas das telas do app (§3.2).
- * Enquanto as telas não existem (semTelas), o menu fica pronto, mas fora do
- * /me (núcleo: docs/migracao-total.md, §6, item 2).
+ * ordem, rótulos, ícones e chaves —, com as rotas das telas do app (§3.2,
+ * §13).
  *
  * "Configurações do módulo" é o link que o núcleo do PHP acrescenta no fim do
  * menu a quem alcança alguma aba do painel (core/src/Layout.php:57-72):
@@ -53,7 +52,4 @@ export const chat = defineModule({
   rotas: rotasDoChat,
   jobs: [tarefaRetencao],
   enderecosAntigos: enderecosAntigosDoChat,
-  // As telas são a etapa seguinte: até lá, nada de "Comunicação" no topo, no
-  // menu e no Início, nem link do sino para uma tela que não existe.
-  semTelas: true,
 });

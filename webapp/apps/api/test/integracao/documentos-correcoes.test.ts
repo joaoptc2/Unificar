@@ -275,7 +275,13 @@ describe('seg-01: rotas que auditam não atendem subrecurso de outra página', (
       ...fontes.split(' '),
       'http://localhost:5173/app/icones/',
       'http://localhost:5173/app/assets/',
+      // Comunicação (docs/porte-chat.md §13): os emojis públicos e a prévia dos
+      // anexos — rotas e pastas certas, nunca a origem inteira.
+      'http://localhost:5173/uploads/chat/emojis/',
+      'http://localhost:5173/uploads/chat/avatars/',
+      'http://localhost:5173/app/api/chat/anexos/',
     ]);
+    expect(imgTela).not.toMatch(/'self'/);
   });
 });
 

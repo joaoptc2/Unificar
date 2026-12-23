@@ -253,6 +253,33 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
     async (req) => ({ canais: await canaisPublicos(db, pessoaDe(req).id) }),
   );
 
+  /** ChannelController::categories: id e nome, por ordem e nome. */
+  const categoriasDoFormulario = () =>
+    linhas<{ id: number; name: string }>(
+      db,
+      sql`SELECT id, name FROM chat_channel_categories ORDER BY order_num ASC, name ASC`,
+    ).then((ls) => ls.map((l) => ({ id: Number(l.id), nome: String(l.name) })));
+
+  // O formulário "Novo canal" (ChannelController::create): pessoas ativas e categorias.
+  app.get(
+    '/canais/formulario',
+    {
+      config: { perm: 'chat:channels.create' },
+      schema: { response: { 200: C.FormularioCanalResposta } },
+    },
+    async () => {
+      // User::active, sem teto no PHP; aqui, um teto bem acima do quadro do hospital.
+      const ls = await linhas<{ id: number; name: string; job_title: string | null }>(
+        db,
+        sql`SELECT id, name, job_title FROM users WHERE active = 1 ORDER BY name ASC LIMIT 5000`,
+      );
+      return {
+        pessoas: ls.map((l) => ({ id: Number(l.id), nome: String(l.name), cargo: l.job_title ?? null })),
+        categorias: await categoriasDoFormulario(),
+      };
+    },
+  );
+
   app.post(
     '/canais',
     {
@@ -298,6 +325,8 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
       await presenca.tocar(p.id);
       const podeGerirCanal =
         canal.tipo !== 'direct' && (await podeGerir(db, podeDe(req), canal, p.id, 'channels.edit'));
+      const s = await lerConfiguracoes(db, [CHAVE_JANELA, CHAVE_EXCECAO_MODERADOR]);
+      const janela = configDaJanela(s.get(CHAVE_JANELA), s.get(CHAVE_EXCECAO_MODERADOR));
       return {
         canal: { ...daLista!, naoLidas: 0 },
         mensagens,
@@ -306,6 +335,7 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
         fixadas: await contarFixadas(db, canal.id),
         podeGerir: podeGerirCanal,
         sincronizadoEm,
+        exclusao: { janelaSegundos: janela.janela, excecaoModerador: janela.excecaoModerador },
       };
     },
   );
@@ -319,6 +349,33 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
     }
     return canal;
   }
+
+  // O formulário "Editar canal" (ChannelController::edit): canal e categorias, com a gestão.
+  app.get(
+    '/canais/:id/edicao',
+    {
+      config: { perm: 'chat:channels.view' },
+      schema: { params: C.ParamCanal, response: { 200: C.EdicaoCanalResposta, ...erros } },
+    },
+    async (req, reply) => {
+      try {
+        const canal = await canalGerido(req, req.params.id, 'channels.edit', M.semPermissaoEditarCanal);
+        return {
+          canal: {
+            id: canal.id,
+            nome: canal.nome,
+            descricao: canal.descricao,
+            topico: canal.topico,
+            tipo: canal.tipo,
+            categoriaId: canal.categoriaId,
+          },
+          categorias: await categoriasDoFormulario(),
+        };
+      } catch (e) {
+        return recusar(reply, e);
+      }
+    },
+  );
 
   app.put(
     '/canais/:id',

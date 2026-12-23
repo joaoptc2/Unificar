@@ -111,15 +111,33 @@ afterAll(async () => {
 // Matriz de acesso
 // ---------------------------------------------------------------------------
 
-describe('/me enquanto as telas não existem (semTelas, núcleo)', () => {
-  it('as chaves do chat vêm no /me, mas o módulo fica fora do topo, do menu e do Início', async () => {
+describe('/me com as telas do chat (docs/porte-chat.md §13)', () => {
+  it('a Comunicação vem no /me com o menu do module.php e a "Configurações do módulo"', async () => {
     const r = await amb.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(s.mod) });
     expect(r.statusCode).toBe(200);
-    const me = r.json<{ modulos: { slug: string }[]; permissoes: Record<string, string[]> }>();
-    expect(me.modulos.map((m) => m.slug)).not.toContain('chat');
+    const me = r.json<{
+      modulos: { slug: string; menu: { titulo: string; itens: { rota: string }[] }[] }[];
+      permissoes: Record<string, string[]>;
+    }>();
+    const chat = me.modulos.find((m) => m.slug === 'chat');
+    expect(chat?.menu.map((sec) => sec.titulo)).toEqual(['Comunicação', 'Configuração']);
+    expect(chat?.menu.flatMap((sec) => sec.itens.map((i) => i.rota))).toEqual([
+      '/chat',
+      '/chat/canais',
+      '/chat/busca',
+      '/admin/chat',
+    ]);
     expect(me.permissoes.chat).toEqual(expect.arrayContaining(['chat.view', 'settings.edit']));
-    // as rotas da API valem
-    expect((await pedir('mod', 'GET', '/canais')).statusCode).toBe(200);
+    // Quem só tem a chave do chat vê só o "Chat".
+    const ana = await amb.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(s.ana) });
+    const menuAna = ana.json<{ modulos: { slug: string; menu: { itens: { rota: string }[] }[] }[] }>()
+      .modulos;
+    expect(
+      menuAna.find((m) => m.slug === 'chat')?.menu.flatMap((sec) => sec.itens.map((i) => i.rota)),
+    ).toEqual(['/chat', '/chat/canais', '/chat/busca']);
+    // "nada" não tem chave nenhuma: o módulo não aparece.
+    const nada = await amb.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(s.nada) });
+    expect(nada.json<{ modulos: { slug: string }[] }>().modulos.map((m) => m.slug)).not.toContain('chat');
   });
 });
 
@@ -127,7 +145,9 @@ describe('matriz de acesso (§3.1)', () => {
   const ROTAS: { m: string; u: string; corpo?: unknown }[] = [
     { m: 'GET', u: '/canais' },
     { m: 'GET', u: '/canais/explorar' },
+    { m: 'GET', u: '/canais/formulario' },
     { m: 'POST', u: '/canais', corpo: { nome: `${P}x` } },
+    { m: 'GET', u: '/canais/1/edicao' },
     { m: 'GET', u: '/canais/1' },
     { m: 'PUT', u: '/canais/1', corpo: { nome: 'x' } },
     { m: 'GET', u: '/canais/1/configuracoes' },
@@ -229,6 +249,37 @@ describe('matriz de acesso (§3.1)', () => {
 // ---------------------------------------------------------------------------
 
 describe('canais (CH5–CH16)', () => {
+  it('formulários do canal: pessoas ativas por nome sem e-mail e categorias; a edição exige a gestão', async () => {
+    const f = await pedir('ana', 'GET', '/canais/formulario');
+    expect(f.statusCode).toBe(200);
+    const corpo = f.json<{ pessoas: { id: number; nome: string }[]; categorias: unknown[] }>();
+    expect(corpo.pessoas.map((p) => p.id)).toEqual(expect.arrayContaining([ids.ana, ids.bia]));
+    const posicao = (id: number) => corpo.pessoas.findIndex((p) => p.id === id);
+    expect(posicao(ids.ana)).toBeLessThan(posicao(ids.bia)); // por nome
+    expect(JSON.stringify(corpo)).not.toMatch(/@example\.com|email/i);
+    // channels.create (o "nada" não tem chave nenhuma)
+    expect((await pedir('nada', 'GET', '/canais/formulario')).statusCode).toBe(403);
+
+    const canal = await criarCanal(db(), {
+      nome: `${P}edicao`,
+      criador: ids.ana,
+      membros: [
+        [ids.ana, 'owner'],
+        [ids.bia, 'member'],
+      ],
+    });
+    const dono = await pedir('ana', 'GET', `/canais/${canal}/edicao`);
+    expect(dono.statusCode).toBe(200);
+    expect(dono.json().canal).toMatchObject({ id: canal, nome: `${P}edicao`, tipo: 'public' });
+    const membro = await pedir('bia', 'GET', `/canais/${canal}/edicao`);
+    expect(membro.statusCode).toBe(403);
+    expect(membro.json().mensagem).toBe('Você não tem permissão para editar este canal.');
+    expect((await pedir('gestor', 'GET', `/canais/${canal}/edicao`)).statusCode).toBe(200);
+    const inexistente = await pedir('ana', 'GET', '/canais/999999999/edicao');
+    expect(inexistente.statusCode).toBe(404);
+    expect(inexistente.json().mensagem).toBe('Canal não encontrado.');
+  });
+
   it('criar: nome obrigatório, tipo inválido vira público, criador owner, membros só ativos, slug e auditoria', async () => {
     const vazio = await pedir('ana', 'POST', '/canais', { nome: '   ' });
     expect(vazio.statusCode).toBe(422);
@@ -653,9 +704,18 @@ describe('mensagens (CH17–CH24)', () => {
       mensagem: 'Só é possível excluir mensagens até 5 minutos após o envio.',
     });
     expect((await pedir('mod', 'DELETE', `/mensagens/${velha}`)).json().code).toBe('DELETE_WINDOW');
+    // A tela recebe a janela ao abrir o canal (as metatags do PHP), só para esconder o botão.
+    expect((await pedir('ana', 'GET', `/canais/${canal}`)).json().exclusao).toEqual({
+      janelaSegundos: 300,
+      excecaoModerador: false,
+    });
     await db()
       .execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES ('chat.moderator_bypass_delete_window', '1')
       ON DUPLICATE KEY UPDATE setting_value = '1'`);
+    expect((await pedir('mod', 'GET', `/canais/${canal}`)).json().exclusao).toEqual({
+      janelaSegundos: 300,
+      excecaoModerador: true,
+    });
     expect((await pedir('mod', 'DELETE', `/mensagens/${velha}`)).statusCode).toBe(200);
     expect((await pedir('ana', 'DELETE', `/mensagens/${nova}`)).statusCode).toBe(200);
     const [l] = await uma<{ content: string; deleted_at: string | null }>(

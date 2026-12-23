@@ -608,7 +608,7 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
   ainda não — rotas, tarefas e privilégios valem, mas o módulo fica fora do
   topo, do menu e do Início, e o tradutor não leva os endereços antigos dele
   a uma tela inexistente (§6, item 2, da migração total). A etapa das telas
-  tira a marca.
+  tira a marca (a Comunicação já tirou: `porte-chat.md`, §13).
 
 As rotas de um módulo recebem `config.modulo` (vai para `audit_log.module`) e
 só podem exigir permissões **do próprio módulo** — o servidor recusa subir se
@@ -763,10 +763,13 @@ por polling HTTP (2 s / 8 s / pulso de 30 s), medido com o processo único:
 pulso e o "digitando" não renovam a sessão. A conversa direta é criada sob
 `GET_LOCK` do par, na mesma conexão da trava. A rotina `chat-retencao`
 (`jobs` do módulo, timer instalado desligado) cumpre o `retention_days` de
-cada canal e limpa anexo e texto das mensagens excluídas. Até a etapa das
-telas o módulo vem com `semTelas` (fora do topo, do menu, do Início e do
-tradutor); as dez tabelas entraram na lista de privilégios do Node por tabela
-e as duas chaves `chat.*` na visão de configurações.
+cada canal e limpa anexo e texto das mensagens excluídas. As dez tabelas
+entraram na lista de privilégios do Node por tabela e as duas chaves `chat.*`
+na visão de configurações. As telas (`apps/web/src/paginas/chat` e
+`admin/chat`, `porte-chat.md` §13) tiraram o `semTelas`: o conteúdo das
+mensagens é desenhado como nós do React, nunca HTML; o `img-src` da CSP ganhou
+as origens de imagem do chat (emojis públicos e a prévia dos anexos pela
+API).
 
 ---
 

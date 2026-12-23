@@ -12,12 +12,15 @@
  * - recria os setores, os vínculos e os documentos de exemplo do módulo
  *   Documentos (apoio/documentos.ts);
  * - apaga as notificações e as linhas de auditoria que os e2e do sino e da
- *   auditoria deixaram (apoio/nucleo.ts).
+ *   auditoria deixaram (apoio/nucleo.ts);
+ * - apaga os canais, as conversas e as mensagens que o e2e da Comunicação
+ *   deixou e garante o módulo ativo (apoio/chat.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
  */
 import { abrirBanco } from './apoio/banco';
+import { limparChat } from './apoio/chat';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
 import { EXTERNO } from './apoio/externo';
@@ -94,6 +97,8 @@ export default async function preparar(): Promise<void> {
     await prepararDocumentos(pool);
     // Restos dos e2e do sino e da auditoria (apoio/nucleo.ts) de uma execução cortada.
     await limparNucleo(pool);
+    // Restos do e2e da Comunicação (apoio/chat.ts).
+    await limparChat(pool);
   } finally {
     await banco.encerrar();
   }

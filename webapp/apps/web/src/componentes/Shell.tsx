@@ -225,12 +225,10 @@ export function Shell() {
   const temLateral = secoes.length > 0;
   const tituloLateral = modulo?.nome ?? 'Administração';
   // O painel de um módulo na Administração mostra a marca do módulo no topo do
-  // menu (no PHP o painel define MODULE_SLUG): hoje, o de Documentos.
+  // menu (no PHP o painel define MODULE_SLUG): hoje, os de Documentos e da Comunicação.
+  const slugDoPainel = /^\/admin\/(documentos|chat)(\/|$)/.exec(local.pathname)?.[1];
   const marcaLateral =
-    modulo ??
-    (/^\/admin\/documentos(\/|$)/.test(local.pathname)
-      ? (me.modulos.find((m) => m.slug === 'documentos') ?? null)
-      : null);
+    modulo ?? (slugDoPainel ? (me.modulos.find((m) => m.slug === slugDoPainel) ?? null) : null);
   const ativa = chaveDaTela ?? chaveAtiva(local.pathname);
   const inicial = me.usuario.nome.trim().charAt(0).toLocaleUpperCase('pt-BR');
 

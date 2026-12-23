@@ -151,6 +151,33 @@ export type ExplorarResposta = z.infer<typeof ExplorarResposta>;
 
 export const CriarCanalResposta = z.object({ id: IdRegistro, mensagem: z.string() });
 
+/** As categorias do formulário do canal (ChannelController::categories: ordem e nome). */
+export const CategoriaDoFormulario = z.object({ id: IdRegistro, nome: z.string() });
+
+/**
+ * O que o formulário "Novo canal" precisa (ChannelController::create): as
+ * pessoas ativas por nome (User::active; D7, sem e-mail) e as categorias.
+ */
+export const FormularioCanalResposta = z.object({
+  pessoas: z.array(z.object({ id: IdRegistro, nome: z.string(), cargo: z.string().nullable() })),
+  categorias: z.array(CategoriaDoFormulario),
+});
+export type FormularioCanalResposta = z.infer<typeof FormularioCanalResposta>;
+
+/** O formulário "Editar canal" (ChannelController::edit): o canal e as categorias. */
+export const EdicaoCanalResposta = z.object({
+  canal: z.object({
+    id: IdRegistro,
+    nome: z.string().nullable(),
+    descricao: z.string().nullable(),
+    topico: z.string().nullable(),
+    tipo: TipoCanal,
+    categoriaId: IdRegistro.nullable(),
+  }),
+  categorias: z.array(CategoriaDoFormulario),
+});
+export type EdicaoCanalResposta = z.infer<typeof EdicaoCanalResposta>;
+
 export const AbrirCanalResposta = z.object({
   canal: CanalDaLista,
   mensagens: z.array(MensagemChat),
@@ -160,6 +187,15 @@ export const AbrirCanalResposta = z.object({
   podeGerir: z.boolean(),
   /** Cursor da sincronização do primeiro polling (XC6). */
   sincronizadoEm: DataHoraBanco,
+  /**
+   * A janela de exclusão (settings, CH21) — as metatags chat-delete-window e
+   * chat-delete-mod-bypass do PHP: a tela só a usa para não desenhar um botão
+   * de excluir que o servidor recusaria; quem decide é a rota.
+   */
+  exclusao: z.object({
+    janelaSegundos: z.number().int().min(0).max(86_400),
+    excecaoModerador: z.boolean(),
+  }),
 });
 export type AbrirCanalResposta = z.infer<typeof AbrirCanalResposta>;
 
