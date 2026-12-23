@@ -86,15 +86,21 @@ login_attempts            SELECT,INSERT,DELETE           drizzle
 # tela de Documentos é por pessoa e não cabe numa visão com piso.
 notifications             SELECT(id,user_id,module,type,title,message,link,read_at,created_at),INSERT(id,user_id,module,type,title,message,link,read_at,created_at),UPDATE(read_at),DELETE drizzle
 # Fila de e-mail (etapa 1, nucleo/email/fila.ts e a tarefa fila-email):
-# enfileira (INSERT do Drizzle, todas as colunas), reserva por bilhete e por
-# linha, envia e marca o resultado. O UPDATE só alcança as colunas de
-# estado, e não há DELETE direto: a limpeza apaga as enviadas e falhadas
-# antigas pela visão unificar_webapp_fila_vencida (só status sent/failed com
-# mais de 7 dias, o piso do alvo). Assim, destinatário, assunto e corpo de
-# uma mensagem pendente não são reescritos nem por UPDATE nem por DELETE e
-# INSERT com o mesmo id (achado seg1-06: antes o DELETE direto permitia).
-# to_name, ref_type e ref_id nunca são lidos.
-mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(id,to_email,to_name,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at) drizzle
+# enfileira por SQL próprio, só nas colunas do MailQueue::enqueue do PHP
+# (mais is_test, que o enqueueTest grava) — sem id e sem created_at: o banco
+# numera e põe a hora (achado seg2-02) —, reserva por bilhete e por linha,
+# envia e marca o resultado. O UPDATE só alcança as colunas de estado, e não
+# há DELETE direto: a limpeza apaga as enviadas e falhadas antigas pela visão
+# unificar_webapp_fila_vencida (só status sent/failed com mais de 7 dias, o
+# piso do alvo). Assim, destinatário, assunto e corpo de uma mensagem
+# pendente não são reescritos: nem por UPDATE, nem por DELETE e INSERT com o
+# mesmo id — também numa pendente antiga, que o UPDATE(status) leva a
+# 'failed' e a visão apaga: o INSERT de volta recebe outro id e a hora de
+# agora (seg2-02; antes, com id e created_at no INSERT, a troca mantinha os
+# dois). O que fica, e não é alcance novo: quem tem SQL no Node lê a fila,
+# enfileira mensagens e suprime uma pendente (UPDATE status). to_name,
+# ref_type e ref_id nunca são lidos.
+mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(to_email,to_name,subject,body_html,module,ref_type,ref_id,is_test),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at) drizzle
 unificar_webapp_fila_vencida SELECT,DELETE               visao
 # Testes de envio e pedidos de redefinição de senha: nesta etapa só a
 # limpeza mexe nelas (apaga pelo created_at; nenhuma outra coluna é lida —
@@ -138,9 +144,13 @@ doc_document_versions     SELECT(id,document_id,version,file_name,file_path,file
 # Linha do tempo: só acrescenta (nem UPDATE, nem DELETE: o Node não reescreve
 # a história do documento); a tela não lê from_status/to_status. O alvo
 # doc_history da limpeza tem prazo "nunca" por padrão (é a prova de quem
-# alterou): sem DELETE aqui, um prazo posto à mão em settings faz a limpeza
-# do Node registrar o alvo em comErro, em vez de apagar a história.
+# alterou), mas a tela de Limpeza grava um prazo (cleanup.doc_history_days,
+# no mínimo 365 dias), como no PHP. Sem DELETE direto aqui: a limpeza apaga
+# pela visão unificar_webapp_historico_doc_vencido, que só enxerga o que
+# passou do piso (achado fid2-02; antes, o alvo ia para comErro e nada era
+# apagado).
 doc_document_history      SELECT(id,document_id,event,version,cycle,summary,details,user_id,created_at),INSERT(id,document_id,event,from_status,to_status,version,cycle,summary,details,user_id,created_at) drizzle
+unificar_webapp_historico_doc_vencido SELECT,DELETE      visao
 # Ciência: só acrescenta; o IP de quem deu ciência (gravado como no PHP) não
 # é lido de volta pelo Node.
 doc_document_acknowledgments SELECT(id,document_id,user_id,cycle,document_version,document_status,acknowledged_at),INSERT(id,document_id,user_id,cycle,document_version,document_status,ip_address,acknowledged_at) drizzle

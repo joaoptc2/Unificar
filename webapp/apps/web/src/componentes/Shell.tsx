@@ -7,9 +7,11 @@
  * (docs/migracao-total.md, §6, item 2): tudo abre aqui dentro, pelo React
  * Router. Os menus abrem por estado do React — sem o JavaScript do
  * Bootstrap, mas com o comportamento dele
- * (web-08): Esc e clique fora fecham o menu do usuário e o do topo, e o
- * lateral do celular é um diálogo (role="dialog", aria-modal) com o foco
- * dentro, Esc para fechar e o foco devolvido ao botão.
+ * (web-08): Esc e clique fora fecham o menu do usuário e o do topo; Tab para
+ * fora do menu do usuário também fecha (o clearMenus no keyup do Tab), e
+ * abrir o menu do usuário fecha o sino e vice-versa — um só dropdown aberto
+ * (web2-04); o lateral do celular é um diálogo (role="dialog", aria-modal)
+ * com o foco dentro, Esc para fechar e o foco devolvido ao botão.
  *
  * No topo, o sino unificado (componentes/Sino.tsx; docs/porte-nucleo.md
  * §13): as notificações de todos os módulos em qualquer tela, com os avisos
@@ -21,7 +23,7 @@
  * falha da busca em segundo plano mostra a faixa de sessão e NÃO desmonta a
  * tela (o editor, com o texto digitado).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
@@ -60,6 +62,8 @@ export function Shell() {
   const cliente = useQueryClient();
   const [topoAberto, setTopoAberto] = useState(false);
   const [menuUsuario, setMenuUsuario] = useState(false);
+  // O sino é o outro dropdown do topo: só um dos dois aberto (web2-04).
+  const [sinoAberto, setSinoAberto] = useState(false);
   const [lateralAberta, setLateralAberta] = useState(false);
   const chaveDaTela = useChaveDaTela();
 
@@ -112,8 +116,19 @@ export function Shell() {
   useEffect(() => {
     setTopoAberto(false);
     setMenuUsuario(false);
+    setSinoAberto(false);
     setLateralAberta(false);
   }, [local.pathname]);
+
+  /** Abrir um dos dois dropdowns do topo fecha o outro (o clearMenus do Bootstrap). */
+  const alternarMenuUsuario = () => {
+    setSinoAberto(false);
+    setMenuUsuario((v) => !v);
+  };
+  const mudarSino = useCallback((aberto: boolean) => {
+    if (aberto) setMenuUsuario(false);
+    setSinoAberto(aberto);
+  }, []);
 
   // Menu do usuário e colapso do topo: Esc fecha (o foco volta ao botão) e
   // clique fora fecha — como o dropdown do Bootstrap no PHP.
@@ -136,11 +151,20 @@ export function Shell() {
       if (menuUsuario && !areaUsuario.current?.contains(alvo)) setMenuUsuario(false);
       if (topoAberto && !areaTopo.current?.contains(alvo)) setTopoAberto(false);
     }
+    // Tab (ou o foco por outro caminho) para fora do menu do usuário fecha, sem
+    // puxar o foco de volta — o mesmo do sino (web1-04), agora aqui (web2-04).
+    function focoSaiu(e: FocusEvent) {
+      const destino = e.relatedTarget;
+      if (destino instanceof Node && !areaUsuario.current?.contains(destino)) setMenuUsuario(false);
+    }
+    const li = menuUsuario ? areaUsuario.current : null;
     document.addEventListener('keydown', tecla);
     document.addEventListener('pointerdown', fora);
+    li?.addEventListener('focusout', focoSaiu);
     return () => {
       document.removeEventListener('keydown', tecla);
       document.removeEventListener('pointerdown', fora);
+      li?.removeEventListener('focusout', focoSaiu);
     };
   }, [menuUsuario, topoAberto]);
 
@@ -301,7 +325,7 @@ export function Shell() {
 
             <ul className="navbar-nav align-items-lg-center">
               {/* O sino unificado (NC12): as notificações de todos os módulos, em qualquer tela. */}
-              <Sino usuario={me.usuario.id} />
+              <Sino usuario={me.usuario.id} aberto={sinoAberto} aoMudar={mudarSino} />
               <li ref={areaUsuario} className="nav-item dropdown ms-lg-2">
                 <button
                   ref={botaoUsuario}
@@ -309,7 +333,7 @@ export function Shell() {
                   className="nav-link dropdown-toggle d-flex align-items-center gap-2 btn btn-link"
                   aria-expanded={menuUsuario}
                   aria-haspopup="true"
-                  onClick={() => setMenuUsuario((v) => !v)}
+                  onClick={alternarMenuUsuario}
                 >
                   <span className="portal-avatar" aria-hidden="true">
                     {inicial}

@@ -219,14 +219,14 @@ test('canal de denúncias: nada antes da hora cheia seguinte e nunca um aviso de
   }
   const usuario = await idDaConta(banco.pool, 'nucleoLeitora');
   const linkDoCanal = 'index.php?m=rh&page=complaints&action=show&id=1';
-  // Gravada agora, com a hora já truncada (XN16): só aparece na hora cheia seguinte.
-  await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    modulo: 'rh',
-    tipo: 'warning',
-    titulo: 'Nova denúncia P-E2E-1',
-    link: linkDoCanal,
-    canalDeDenuncias: true,
-  });
+  // Gravada agora pelo PHP, com a hora já truncada (XN16): só aparece na hora
+  // cheia seguinte. O notificar() do app recusa o canal (seg2-01): a gravação
+  // do Node é a da tarefa da hora cheia, que já nasce visível.
+  await banco.pool.query(
+    `INSERT INTO notifications (user_id, module, type, title, message, link, created_at)
+     VALUES (?, 'rh', 'warning', ?, NULL, ?, DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'))`,
+    [usuario, `Nova denúncia P-E2E-1 ${MARCA}`, linkDoCanal],
+  );
   await entrar(page, 'nucleoLeitora');
   await expect(sino(page)).toHaveAccessibleName('Notificações');
   await sino(page).click();

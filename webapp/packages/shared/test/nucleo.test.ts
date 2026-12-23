@@ -95,14 +95,47 @@ describe('canal de denúncias (§4.7)', () => {
 describe('NotificacaoNova (entrada do notificar)', () => {
   const base = { destinatarios: [3], modulo: 'documentos', titulo: 'Documento vencendo' };
 
-  it('completa com os nulos e sem canal', () => {
+  it('completa com os nulos', () => {
     expect(Nucleo.NotificacaoNova.parse(base)).toEqual({
       ...base,
       tipo: null,
       mensagem: null,
       link: null,
-      canalDeDenuncias: false,
     });
+  });
+
+  it('seg2-01: recusa a do canal de denúncias (pelo link ou pelo antigo canalDeDenuncias)', () => {
+    const canal = { ...base, modulo: 'rh', link: 'index.php?m=rh&page=complaints&action=show&id=1' };
+    expect(Nucleo.NotificacaoNova.safeParse(canal).success).toBe(false);
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, canalDeDenuncias: true }).success).toBe(false);
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, canalDeDenuncias: false }).success).toBe(false);
+    // Outro link do RH, ou o link do canal noutro módulo, não é do canal.
+    expect(
+      Nucleo.NotificacaoNova.safeParse({ ...canal, link: 'index.php?m=rh&page=vacations' }).success,
+    ).toBe(true);
+    expect(Nucleo.NotificacaoNova.safeParse({ ...canal, modulo: 'documentos' }).success).toBe(true);
+  });
+
+  it('seg2-01: a gravação da hora cheia só aceita hora cheia e link do canal', () => {
+    const d = {
+      destinatarios: [3],
+      titulo: 'Nova denúncia',
+      link: 'index.php?m=rh&page=complaints&action=show&id=1',
+    };
+    const ok = Nucleo.NotificacoesDoCanalDaHora.safeParse({ hora: '2026-12-22 16:00:00', notificacoes: [d] });
+    expect(ok.success).toBe(true);
+    for (const hora of ['2026-12-22 16:00:01', '2026-12-22 16:30:00', '22/12/2026 16:00']) {
+      expect(Nucleo.NotificacoesDoCanalDaHora.safeParse({ hora, notificacoes: [d] }).success).toBe(false);
+    }
+    expect(
+      Nucleo.NotificacoesDoCanalDaHora.safeParse({
+        hora: '2026-12-22 16:00:00',
+        notificacoes: [{ ...d, link: 'index.php?m=rh&page=vacations' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      Nucleo.NotificacoesDoCanalDaHora.safeParse({ hora: '2026-12-22 16:00:00', notificacoes: [] }).success,
+    ).toBe(false);
   });
 
   it('título até 190, sem quebra; tipo até 60; módulo até 40', () => {
@@ -244,7 +277,7 @@ describe('auditoria', () => {
 
 describe('e-mail', () => {
   it('códigos do Mailer e os que retêm sem gastar tentativa', () => {
-    expect(Nucleo.CODIGOS_ERRO_EMAIL).toHaveLength(17);
+    expect(Nucleo.CODIGOS_ERRO_EMAIL).toHaveLength(18);
     for (const c of Nucleo.CODIGOS_RETIDA) expect(Nucleo.CODIGOS_ERRO_EMAIL).toContain(c);
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('DESTINATARIO_RECUSADO');
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('TEMPO_ESGOTADO');

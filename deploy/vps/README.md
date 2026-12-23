@@ -1323,18 +1323,24 @@ das tarefas — e, no ensaio, pela unit modelo com o usuário de produção:
 | `mail_tests`, `password_resets` | ler `created_at` e DELETE (só a limpeza mexe nelas nesta etapa) | toda outra coluna (IP e conversa com o servidor; o resumo do token) |
 | `settings` | SELECT (marca, e-mail, prazos, `cron.executor`) | qualquer gravação direta |
 | visão `unificar_webapp_configuracoes` | INSERT/UPDATE das chaves `tarefas.%` (o registro de cada execução) e `cleanup.last_run_*` (as marcas da limpeza) | toda outra chave, inclusive trocar uma chave da visão por outra de fora (`CHECK OPTION`) |
-| `doc_document_history` | ler e acrescentar (como nos Documentos) | DELETE: a limpeza não apaga a linha do tempo dos Documentos; com um prazo gravado à mão, o alvo sai com erro de privilégio no registro, e o resto continua |
+| `doc_document_history` | ler e acrescentar (como nos Documentos) | DELETE direto (a linha do tempo dos Documentos é a prova de quem alterou) |
+| visão `unificar_webapp_historico_doc_vencido` | SELECT e DELETE (a limpeza, quando a tela de Limpeza grava um prazo para o histórico; achado fid2-02) | qualquer linha com menos de 365 dias, o piso do alvo |
 
 A visão segue o padrão da de contas (abaixo): criada pelo
 `webapp-visoes.sql` antes dos GRANT, `SQL SECURITY DEFINER`, `WITH CASCADED
 CHECK OPTION`; o `webapp.env` liga o uso dela (`DB_CONFIGURACOES_PELA_VISAO=1`).
-A mesma variável faz a limpeza apagar a auditoria e a fila pelas duas visões
-"vencidas" (achado seg1-06 da revisão do núcleo): antes, com DELETE direto
-em `audit_log`, quem tivesse SQL no Node apagava a trilha recente (o "Mostrar
-IP", as ações do PHP); com DELETE direto em `mail_queue`, trocava uma
-mensagem pendente por outra com o mesmo id. As visões só põem o piso; o
-prazo da tela (365 dias para a auditoria, por exemplo) continua no `WHERE`
-da limpeza.
+A mesma variável faz a limpeza apagar a auditoria, a fila e o histórico dos
+Documentos pelas visões "vencidas" (achados seg1-06 e fid2-02 da revisão do
+núcleo): antes, com DELETE direto em `audit_log`, quem tivesse SQL no Node
+apagava a trilha recente (o "Mostrar IP", as ações do PHP); com DELETE direto
+em `mail_queue`, trocava uma mensagem pendente por outra com o mesmo id; e,
+sem DELETE nenhum em `doc_document_history`, o prazo que a tela de Limpeza
+grava para o histórico (no mínimo 365 dias, como no PHP) não apagava nada e
+o alvo ia para o erro do registro. As visões só põem o piso; o prazo da tela
+(365 dias para a auditoria, por exemplo) continua no `WHERE` da limpeza.
+O INSERT em `mail_queue` também ficou sem `id` e sem `created_at` (achado
+seg2-02): a pendente antiga levada a `failed` e apagada pela visão volta, no
+máximo, como mensagem nova, com outro id e a hora de agora.
 O MariaDB não tem GRANT por linha: sem a visão, o UPDATE em `settings` daria
 ao Node trocar o `cron.executor`, a configuração do SMTP ou a marca. O
 `INSERT ... ON DUPLICATE KEY UPDATE` do registro pede UPDATE também em
@@ -1486,7 +1492,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 
 | Arquivo (em `/etc/systemd/system`) | O quê |
 |---|---|
-| `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
+| `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `TimeoutStopSec=4min` (a mensagem em voo termina depois do SIGTERM), `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
 | `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
@@ -1518,6 +1524,18 @@ mas só volta à fila pelo "reenfileirar falhas" (pendência em
 `webapp/docs/porte-nucleo.md` §14). Para um provedor com endereços que
 mudam, `TAREFAS_SMTP_REDE` no `unificar.env` fixa as redes dele;
 `qualquer` tira o filtro de endereço (último recurso; anote o motivo).
+
+**Parar no meio** (achado carga2-05): no fim do `TimeoutStartSec`, num
+`systemctl stop` ou no desligamento, o systemd manda SIGTERM; a tarefa
+termina a mensagem que está no meio da conversa com o servidor, não começa
+outra, devolve as reservadas e sai com 0 (motivo `interrompida` no
+registro); a limpeza para entre um lote e outro. O `TimeoutStopSec=4min`
+cobre o orçamento da conversa (3 × `mail.timeout`, no máximo 3 min). Um
+SIGKILL (o fim desse prazo, o OOM do `MemoryMax`) no meio da conversa pode
+deixar "pendente" uma mensagem que o servidor já aceitou: ela gastou a
+tentativa ao ser pega e sai de novo na rodada seguinte — a entrega é "pelo
+menos uma vez", não "exatamente uma"; na 3ª queda com ela em voo, vira falha
+com o código `INTERROMPIDO` (nunca um laço de reenvio).
 
 **Três trancas contra a dupla execução** (plano §8.5): o systemd não
 sobrepõe a mesma unit `oneshot`; cada comando pega
@@ -1622,9 +1640,14 @@ modelo e um timer por tarefa válidos (`systemd-analyze verify`) e, com o
 executor `node`, o registro da última execução de cada tarefa sem falha
 **e recente** (fila-email há até 15 min, limpeza há até 26 h: um "ok" de dias
 atrás não prova que o timer roda — carga1-05) e o comprovante do backup do
-dia. Sem a url-base (`sudo unificar-smoke-test --tarefas`), só essa parte, sem
-falar com o site: é a conferência a pôr no monitoramento (saída 1 = algo
-parado).
+dia. Uma fila-email que parou numa falha de configuração (senha, servidor,
+DNS: as mensagens ficam "retidas", sem gastar tentativa) registra a
+situação `retida` e o smoke reprova com "RETIDA: a fila espera o conserto da
+configuração do e-mail" (achado carga2-02; antes a rodada registrava "ok" e
+tentava cada mensagem do lote no servidor recusado: agora para na primeira
+e marca as outras do lote com o mesmo código). Sem a url-base (`sudo
+unificar-smoke-test --tarefas`), só essa parte, sem falar com o site: é a
+conferência a pôr no monitoramento (saída 1 = algo parado).
 
 ### Publicar, voltar atrás, desligar
 

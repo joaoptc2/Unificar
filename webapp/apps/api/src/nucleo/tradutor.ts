@@ -145,7 +145,7 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
   // index.php:55-58: m vazio e m=auth vão ao mesmo core/controllers/auth.php, que lê a ação de `a`
   // (vazia = 'portal' com sessão, :22-25); ação que ele não conhece é 404 (:406-407).
   if (m === '' || m === 'auth') {
-    const a = (q.texto('a') ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const a = minusculasPhp(q.texto('a') ?? '').replace(/[^a-z0-9_]/g, '');
     if (a === '' || a === 'portal') return { caminho: '/', exato: true };
     if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
     // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).
@@ -155,7 +155,7 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
   }
   if (m === 'admin') {
     // core/controllers/admin.php:31: sem `a`, 'index' (a Visão geral da Administração).
-    const a = (q.texto('a') ?? 'index').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const a = minusculasPhp(q.texto('a') ?? 'index').replace(/[^a-z0-9_]/g, '');
     if (a === 'index') return { caminho: '/admin', exato: true };
     if (a === 'audit') {
       const modulo = (q.texto('module') ?? '').trim();
@@ -203,6 +203,21 @@ export interface OpcoesTradutor {
  * A query de um index.php?... (sem o '?' e sem o fragmento) → o destino no
  * app, ou null quando não há rota interna.
  */
+/**
+ * preg_replace('/[^a-z0-9_-]/', '', strtolower($v)) do PHP: o strtolower do
+ * PHP 8 só troca A–Z (o toLowerCase do JS trocaria também o "K" do Kelvin e
+ * o "İ", que o PHP deixa e depois tira). O slug do módulo e a aba do painel
+ * de configuração passam por aqui (admin.php:326; fid2-01).
+ */
+export function nomeNormalizadoPhp(v: string | undefined): string {
+  return minusculasPhp(v ?? '').replace(/[^a-z0-9_-]/g, '');
+}
+
+/** strtolower() do PHP 8: só A–Z. */
+export function minusculasPhp(v: string): string {
+  return v.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
 export function traduzirEnderecoAntigo(
   query: string,
   opcoes: OpcoesTradutor,
@@ -210,13 +225,13 @@ export function traduzirEnderecoAntigo(
   const q = lerConsultaPhp(query);
   // index.php: o MODULE_SLUG sai de $_GET['m'] com as mesmas regras do PHP
   // (minúsculas, só [a-z0-9_-]); ausente = o portal.
-  const m = (q.texto('m') ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const m = nomeNormalizadoPhp(q.texto('m'));
   const nucleo = mapaDoNucleo(q, m);
   if (nucleo === null) return null;
   if (nucleo !== 'modulo') return montar(opcoes.basePath, nucleo);
 
   const via = m === 'admin' ? 'admin' : 'modulo';
-  const slug = via === 'admin' ? (q.texto('slug') ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '') : m;
+  const slug = via === 'admin' ? nomeNormalizadoPhp(q.texto('slug')) : m;
   const modulo = opcoes.modulos.find((x) => x.slug === slug);
   if (!modulo?.enderecosAntigos) return null;
   const d = modulo.enderecosAntigos(q, via);

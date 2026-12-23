@@ -332,11 +332,20 @@ async function rodada(servidor: SmtpFalso, copiaPhp: string, copiaNode: string) 
   };
 }
 
-/** O que cada lado deixou no banco e no servidor tem de ser igual; devolve as linhas. */
-async function conferirRodada(r: Awaited<ReturnType<typeof rodada>>, bPhp: Banco, bNode: Banco) {
+/**
+ * O que cada lado deixou no banco e no servidor tem de ser igual; devolve as linhas. Numa rodada
+ * retida (falha de configuração), o registro diz "retida" e o Node para na primeira conversa
+ * recusada (carga2-02, XN27): as outras linhas ficam retidas com o mesmo código e erro, sem conversa.
+ */
+async function conferirRodada(
+  r: Awaited<ReturnType<typeof rodada>>,
+  bPhp: Banco,
+  bNode: Banco,
+  retida = false,
+) {
   expect(r.comando.codigo, r.comando.saida).toBe(0);
   const registro = await registroDaExecucao(bNode);
-  expect(registro?.situacao).toBe('ok');
+  expect(registro?.situacao).toBe(retida ? 'retida' : 'ok');
   expect(registro?.contagens).toEqual(r.php);
   expect(r.comando.saida).toContain(
     `fila-email: ${r.php.enviados} enviado(s), ${r.php.falhas} falha(s), ${r.php.reagendados} reagendado(s), ${r.php.retidos} retida(s)`,
@@ -345,7 +354,8 @@ async function conferirRodada(r: Awaited<ReturnType<typeof rodada>>, bPhp: Banco
   const lNode = await linhas(bNode);
   expect(lNode).toEqual(lPhp);
   expect(r.doNode.mensagens).toEqual(r.doPhp.mensagens);
-  expect(r.doNode.conexoes).toEqual(r.doPhp.conexoes);
+  expect(r.doNode.conexoes).toEqual(retida ? r.doPhp.conexoes.slice(0, 1) : r.doPhp.conexoes);
+  if (retida) expect(r.comando.saida).toContain(Nucleo.MENSAGENS_NUCLEO.filaRetida);
   // PDN11: nenhuma linha do Node passa do limite do SMTP (998 bytes); o PHP passa em toda mensagem com casca.
   expect(r.doNode.linhaMaisLonga).toBeLessThanOrEqual(998);
   if (r.doPhp.mensagens.length > 0) expect(r.doPhp.linhaMaisLonga).toBeGreaterThan(998);
@@ -437,8 +447,11 @@ describe('PHP → Node: o que o PHP deixou na fila, o comando do Node entrega (d
       const bNode = abrir(COPIA_NODE);
 
       const r1 = await rodada(servidor, COPIA_PHP, COPIA_NODE);
-      const l1 = await conferirRodada(r1, bPhp, bNode);
+      const l1 = await conferirRodada(r1, bPhp, bNode, true);
       expect(r1.php).toEqual({ enviados: 0, falhas: 0, reagendados: 0, retidos: 8 });
+      // carga2-02: o PHP faz um AUTH recusado por linha; o Node, um só na rodada.
+      expect(r1.doPhp.conexoes).toHaveLength(8);
+      expect(r1.doNode.conexoes).toHaveLength(1);
       expect(
         l1.every((l) => l.status === 'pending' && l.attempts === 0 && l.error_code === 'AUTENTICACAO'),
       ).toBe(true);
@@ -446,7 +459,7 @@ describe('PHP → Node: o que o PHP deixou na fila, o comando do Node entrega (d
       // Envio desligado pela tela: retida com outro código, ainda sem gastar tentativa.
       for (const b of [bPhp, bNode]) await definirSettings(b.db, { 'mail.enabled': '0' });
       const r2 = await rodada(servidor, COPIA_PHP, COPIA_NODE);
-      const l2 = await conferirRodada(r2, bPhp, bNode);
+      const l2 = await conferirRodada(r2, bPhp, bNode, true);
       expect(r2.doNode.conexoes).toEqual([]);
       expect(l2.every((l) => l.attempts === 0 && l.error_code === 'DESABILITADO')).toBe(true);
 

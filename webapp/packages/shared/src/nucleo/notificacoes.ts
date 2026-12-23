@@ -37,18 +37,9 @@ export const LinkFormatoAntigo = z
   .regex(/^index\.php(?:\?[^\s#]*)?(?:#[A-Za-z0-9_-]*)?$/);
 export type LinkFormatoAntigo = z.infer<typeof LinkFormatoAntigo>;
 
-/**
- * Entrada do `notificar` (apps/api/src/nucleo/notificacoes.ts): o mesmo para
- * todos os destinatários. Fora destes limites é erro de programação do
- * módulo que chama, antes de gravar qualquer linha (XN17).
- */
-export const NotificacaoNova = z.object({
+/** Os campos de uma notificação nova, iguais para todos os destinatários. */
+const camposDaNotificacao = {
   destinatarios: z.array(z.number().int().positive().max(4294967295)).min(1),
-  modulo: z
-    .string()
-    .min(1)
-    .max(LIMITES_NOTIFICACAO.modulo)
-    .regex(/^[a-z0-9_-]+$/),
   tipo: z.string().max(LIMITES_NOTIFICACAO.tipo).nullable().default(null),
   titulo: z.string().min(1).max(LIMITES_NOTIFICACAO.titulo).refine(semQuebra),
   mensagem: z
@@ -56,15 +47,63 @@ export const NotificacaoNova = z.object({
     .refine((m) => bytesUtf8(m) <= LIMITES_NOTIFICACAO.mensagemBytes)
     .nullable()
     .default(null),
-  link: LinkFormatoAntigo.nullable().default(null),
-  /**
-   * Notificação do canal de denúncias: grava a hora já truncada no próprio
-   * INSERT (XN16). Nunca leva quem denunciou (o `notificar` não recebe
-   * usuário de origem).
-   */
-  canalDeDenuncias: z.boolean().default(false),
-});
+};
+
+/**
+ * Entrada do `notificar` (apps/api/src/nucleo/notificacoes.ts): o mesmo para
+ * todos os destinatários. Fora destes limites é erro de programação do
+ * módulo que chama, antes de gravar qualquer linha (XN17).
+ *
+ * Nunca uma notificação do canal de denúncias (seg2-01): gravada na hora da
+ * denúncia, ela consome ids do AUTO_INCREMENT global naquele instante, e as
+ * notificações comuns da mesma pessoa (id e segundo exato) situam a denúncia
+ * em segundos, mesmo com a hora truncada e o id opaco. As do canal só entram
+ * por `NotificacoesDoCanalDaHora` (a gravação da hora cheia, §4.7). Chave
+ * desconhecida (o antigo `canalDeDenuncias`) também é recusada.
+ */
+export const NotificacaoNova = z
+  .strictObject({
+    ...camposDaNotificacao,
+    modulo: z
+      .string()
+      .min(1)
+      .max(LIMITES_NOTIFICACAO.modulo)
+      .regex(/^[a-z0-9_-]+$/),
+    link: LinkFormatoAntigo.nullable().default(null),
+  })
+  .refine((e) => !ehNotificacaoDoCanal({ modulo: e.modulo, link: e.link }), {
+    message: 'notificação do canal de denúncias só pela gravação da hora cheia (seg2-01)',
+    path: ['link'],
+  });
 export type NotificacaoNova = z.input<typeof NotificacaoNova>;
+
+/** Uma hora cheia no formato do banco ("2026-12-12 14:00:00"). */
+export const HoraCheiaBanco = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:00:00$/);
+export type HoraCheiaBanco = z.infer<typeof HoraCheiaBanco>;
+
+/**
+ * Entrada da gravação das notificações do canal de denúncias (seg2-01;
+ * `notificarCanalDaHora`, apps/api/src/nucleo/notificacoes.ts): as da
+ * **hora cheia já encerrada** `hora` — as denúncias e respostas daquela
+ * hora —, gravadas de uma vez pela tarefa da hora cheia do porte do RH
+ * (etapa 6), com `created_at = hora`. A linha já nasce visível (XN4: a
+ * partir da hora cheia seguinte à gravada), então os ids do AUTO_INCREMENT
+ * são consumidos no MESMO instante em que ela aparece: a posição entre as
+ * comuns da pessoa diz quando a tarefa rodou, nunca quando a denúncia foi
+ * feita. Módulo sempre `rh`; o link, o da tela da comissão (NC15).
+ */
+export const NotificacoesDoCanalDaHora = z.strictObject({
+  hora: HoraCheiaBanco,
+  notificacoes: z
+    .array(
+      z.strictObject({
+        ...camposDaNotificacao,
+        link: LinkFormatoAntigo.refine((l) => ehNotificacaoDoCanal({ modulo: 'rh', link: l })),
+      }),
+    )
+    .min(1),
+});
+export type NotificacoesDoCanalDaHora = z.input<typeof NotificacoesDoCanalDaHora>;
 
 /**
  * "É do canal de denúncias" (§4.7): módulo `rh` e link da tela da comissão,

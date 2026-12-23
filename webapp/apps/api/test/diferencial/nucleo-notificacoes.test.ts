@@ -5,14 +5,21 @@
  * últimas 10 e 200, feed com since 0, no meio e acima do maior, e o
  * intervalo do sino para valores de settings variados; a gravação
  * (Notifications::add × notificar) e a do canal de denúncias
- * (Complaint::notifyCommittee × notificar com canalDeDenuncias); e os gestos
+ * (Complaint::notifyCommittee × notificarCanalDaHora, seg2-01); e os gestos
  * da tela — marcar uma, marcar todas, abrir — pelo PHP de verdade
  * (ServidorPhp) × as rotas do Node: as mesmas linhas com read_at.
  */
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Nucleo } from '@unificar/shared';
-import { intervalosDoSino, contarNaoLidas, feed, notificar, ultimas } from '../../src/nucleo/notificacoes';
+import {
+  intervalosDoSino,
+  contarNaoLidas,
+  feed,
+  notificar,
+  notificarCanalDaHora,
+  ultimas,
+} from '../../src/nucleo/notificacoes';
 import { destinoDoLink } from '../../src/nucleo/tradutor';
 import { MODULOS } from '../../src/modulos';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -277,7 +284,7 @@ describe('gravação (NC1, NC15, XN16)', () => {
     expect(doNode[0]).toEqual(doPhp[0]);
   });
 
-  it('canal de denúncias: a mesma hora truncada que o Complaint::notifyCommittee deixa', async () => {
+  it('canal de denúncias: as mesmas colunas e a hora truncada do Complaint::notifyCommittee, gravadas pela tarefa da hora cheia (seg2-01)', async () => {
     const { db } = amb.deps.banco;
     await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${usuario}, ${outro})`);
     await conceder(db, 'user', usuario, 'rh', ['complaints.view']);
@@ -290,18 +297,47 @@ describe('gravação (NC1, NC15, XN16)', () => {
     expect(doPhp).toHaveLength(1);
     expect(doPhp[0]!.created_at).toMatch(/:00:00$/);
     await db.execute(sql`DELETE FROM notifications WHERE user_id = ${usuario}`);
-    await notificar(db, {
+    // XN4: o PHP a conta e anuncia na hora (a gravada no instante da denúncia).
+    // O Node grava a da hora já encerrada (a mesma hora truncada que o PHP deixa), na hora cheia
+    // seguinte: a da hora anterior à do PHP, para o teste não esperar uma hora.
+    const [horas] = (await db.execute(
+      sql`SELECT DATE_FORMAT(CAST(${doPhp[0]!.created_at} AS DATETIME) - INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') AS anterior`,
+    )) as unknown as [{ anterior: string }[]];
+    const anterior = horas[0]!.anterior;
+    const daDenuncia = {
       destinatarios: [usuario],
-      modulo: 'rh',
       tipo: 'warning',
       titulo: 'Nova denúncia P-FICT-1',
       mensagem: 'Categoria: Assédio moral. Abra para apurar.',
       link: 'index.php?m=rh&page=complaints&action=show&id=5',
-      canalDeDenuncias: true,
-    });
+    };
+    // A hora da denúncia que ainda não acabou é recusada, sem gravar nada.
+    await expect(
+      notificarCanalDaHora(db, { hora: doPhp[0]!.created_at!, notificacoes: [daDenuncia] }),
+    ).rejects.toThrow(/hora cheia já encerrada/);
+    expect(((await db.execute(consulta)) as unknown as [unknown[]])[0]).toEqual([]);
+    expect(await notificarCanalDaHora(db, { hora: anterior, notificacoes: [daDenuncia] })).toBe(1);
     const doNode = ((await db.execute(consulta)) as unknown as [Record<string, string>[]])[0];
-    expect(doNode).toEqual(doPhp);
-    // XN4: o PHP a conta e anuncia na hora; o Node só a partir da hora cheia seguinte.
+    expect(doNode).toEqual([{ ...doPhp[0], created_at: anterior }]);
+    // Já nasce visível: contada e na lista, nunca em novas.
+    expect(await contarNaoLidas(db, usuario)).toBe(1);
+    const f = await feed(db, usuario, 1, { traduzir, segredo: SEGREDO_DO_ID });
+    expect(f.itens).toHaveLength(1);
+    expect(f.novas).toHaveLength(0);
+    expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh', link: doNode[0]!.link! })).toBe(true);
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${usuario}`);
+    await db.execute(
+      sql`DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ${usuario}`,
+    );
+  });
+
+  it('canal de denúncias gravado pelo PHP na hora da denúncia: nada antes da hora cheia seguinte (XN4)', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${usuario}, ${outro})`);
+    await conceder(db, 'user', usuario, 'rh', ['complaints.view']);
+    consultarNucleoPhp([
+      { tipo: 'notificarComissao', id: 6, protocolo: 'P-FICT-2', categoria: 'assedio_moral' },
+    ]);
     const [php] = consultarNucleoPhp<{ naoLidas: number }>([{ tipo: 'notificacoes', usuario }]);
     expect(php!.naoLidas).toBe(1);
     expect(await contarNaoLidas(db, usuario)).toBe(0);
@@ -313,7 +349,6 @@ describe('gravação (NC1, NC15, XN16)', () => {
     const f = await feed(db, usuario, 1, { traduzir, segredo: SEGREDO_DO_ID }, { agora: depois });
     expect(f.itens).toHaveLength(1);
     expect(f.novas).toHaveLength(0);
-    expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh', link: doNode[0]!.link! })).toBe(true);
     await db.execute(sql`DELETE FROM notifications WHERE user_id = ${usuario}`);
     await db.execute(
       sql`DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ${usuario}`,

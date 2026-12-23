@@ -62,11 +62,27 @@ export const SAIDA_TAREFA = {
   recusada: 3,
 } as const;
 
-export const SituacaoTarefa = z.enum(['ok', 'falha', 'recusada']);
+/**
+ * retida (carga2-02): a fila parou numa falha de CONFIGURAÇÃO do e-mail
+ * (CODIGOS_RETIDA — senha, servidor, envio desligado): a rodada rodou, mas
+ * nada sai até alguém consertar a Administração > E-mail. O smoke-test
+ * --tarefas a reprova.
+ */
+export const SituacaoTarefa = z.enum(['ok', 'falha', 'recusada', 'retida']);
 export type SituacaoTarefa = z.infer<typeof SituacaoTarefa>;
 
-/** sem_app_key: a fila em produção com o APP_KEY vazio (fid1-04). */
-export const MotivoTarefa = z.enum(['sem_backup_do_dia', 'sem_app_key', 'erro']);
+/**
+ * sem_app_key: a fila em produção com o APP_KEY vazio (fid1-04);
+ * configuracao_do_email: a fila retida (carga2-02); interrompida: a tarefa
+ * recebeu SIGTERM e parou depois da mensagem em voo (carga2-05).
+ */
+export const MotivoTarefa = z.enum([
+  'sem_backup_do_dia',
+  'sem_app_key',
+  'erro',
+  'configuracao_do_email',
+  'interrompida',
+]);
 export type MotivoTarefa = z.infer<typeof MotivoTarefa>;
 
 /**

@@ -6,11 +6,16 @@
  * com [a-f0-9] (pages/render.php:47). O cadastro de layouts da
  * Administração (m=admin&a=layouts...) é do núcleo (nucleo/tradutor.ts).
  */
-import { inteiroPositivoPhp, naoVazioPhp, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
+import {
+  inteiroPositivoPhp,
+  minusculasPhp,
+  naoVazioPhp,
+  type MapaEnderecosAntigos,
+} from '../../nucleo/tradutor';
 
 export const enderecosAntigosDaIntranet: MapaEnderecosAntigos = (q, via) => {
   if (via === 'admin') return null;
-  const pagina = (q.texto('page') ?? 'documents').toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const pagina = minusculasPhp(q.texto('page') ?? 'documents').replace(/[^a-z0-9-]/g, '');
   const id = inteiroPositivoPhp(q.texto('id'));
   const versao = inteiroPositivoPhp(q.texto('v'));
   switch (pagina) {

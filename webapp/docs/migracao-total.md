@@ -730,7 +730,17 @@ e-mail.
   - o service worker do app (PWA) não pode guardar as telas nem as respostas
     do canal no cache do navegador, e protocolo e chave nunca vão na URL (no
     PHP o acompanhamento já é por POST): num computador de setor usado por
-    várias pessoas, o recibo ou a conversa ficariam para o próximo.
+    várias pessoas, o recibo ou a conversa ficariam para o próximo;
+  - **as notificações da comissão só pela tarefa da hora cheia** (decisão da
+    revisão 2 do núcleo, achado seg2-01; `porte-nucleo.md` §4.7 e XN29): o
+    `notificar` do núcleo recusa notificação do canal, e a gravação é a
+    `notificarCanalDaHora`, que aceita só uma hora já encerrada e grava com
+    `created_at` = a hora cheia. Gravada na hora da denúncia, a linha deixava
+    um buraco no `AUTO_INCREMENT` de `notifications` entre as notificações
+    comuns da mesma pessoa e situava a denúncia em segundos. A tarefa do RH
+    que avisa a comissão lê as denúncias da hora encerrada (a hora já
+    truncada) e chama essa gravação — sem guardar no Redis ou no worker
+    nada que ligue a denúncia ao minuto.
 - **Revisão de segurança própria** antes da virada, repetindo as sondas de
   `deploy/vps` (access log, error log com 413 e 502 provocados) contra as
   rotas novas. O backup contém as denúncias: protegê-lo.

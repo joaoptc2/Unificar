@@ -11,7 +11,9 @@
  *    (nucleo/tradutor.ts) e o link cru nunca sai do servidor (XN5);
  *  - notificação do canal de denúncias (§4.7) só aparece a partir da hora
  *    cheia seguinte à gravada e nunca entra em `novas` (XN4): o segundo do
- *    aviso diria a hora da denúncia, que a hora truncada esconde;
+ *    aviso diria a hora da denúncia, que a hora truncada esconde. O Node só
+ *    a grava pela tarefa da hora cheia, já visível (`notificarCanalDaHora`,
+ *    seg2-01); a regra da hora seguinte vale para as que o PHP gravou;
  *  - a do canal também não sai com nada que a situe abaixo da hora (XN21):
  *    a hora vai truncada mesmo quando a linha tem o segundo exato (gravada
  *    pelo PHP antes da correção ou com o UPDATE que falhou), a ordem da lista
@@ -107,8 +109,12 @@ export interface OpcoesLeitura {
  * são conferidos ANTES de gravar (título de 1 a 190, tipo até 60, link no
  * formato antigo até 255) — fora disso é erro de programação de quem chama,
  * e nada é gravado; depois, um INSERT de várias linhas numa transação (todos
- * ou nenhum). `canalDeDenuncias` grava a hora já truncada no próprio INSERT
- * (XN16). Devolve quantas linhas gravou.
+ * ou nenhum). Devolve quantas linhas gravou.
+ *
+ * Recusa a notificação do canal de denúncias (seg2-01): gravada na hora da
+ * denúncia, ela consumiria ids do AUTO_INCREMENT global naquele instante, e
+ * as comuns da mesma pessoa (id e segundo exato) diriam em que segundos a
+ * denúncia foi feita. As do canal entram só por `notificarCanalDaHora`.
  */
 export async function notificar(db: Db, entrada: Nucleo.NotificacaoNova): Promise<number> {
   const e = N.NotificacaoNova.parse(entrada);
@@ -119,34 +125,135 @@ export async function notificar(db: Db, entrada: Nucleo.NotificacaoNova): Promis
     title: e.titulo,
     message: e.mensagem,
     link: e.link,
-    ...(e.canalDeDenuncias ? { createdAt: sql<string>`DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')` } : {}),
   }));
+  await gravarEmLotes(db, linhas);
+  return linhas.length;
+}
+
+type LinhaNova = typeof n.$inferInsert;
+
+/** Um INSERT de várias linhas por lote, todos na mesma transação (todos ou nenhum). */
+async function gravarEmLotes(db: Db, linhas: LinhaNova[]): Promise<void> {
   await db.transaction(async (tx) => {
     for (let i = 0; i < linhas.length; i += LINHAS_POR_INSERT) {
       await tx.insert(n).values(linhas.slice(i, i + LINHAS_POR_INSERT));
     }
   });
+}
+
+/** A hora cheia ainda não acabou no relógio do banco (é a atual ou uma futura)? */
+async function horaNaoEncerrada(db: Db, hora: string): Promise<boolean> {
+  const r = await db.execute(sql`SELECT (CAST(${hora} AS DATETIME) + INTERVAL 1 HOUR > NOW()) AS aberta`);
+  return Number((r as unknown as [{ aberta: number }[]])[0][0]?.aberta) === 1;
+}
+
+/**
+ * As notificações do canal de denúncias (§4.7, seg2-01): SÓ pela tarefa da
+ * hora cheia do porte do RH (etapa 6), que grava de uma vez as denúncias e
+ * respostas da hora `hora`, já encerrada, com `created_at = hora` (a hora
+ * truncada que o PHP deixa, XN16). Hora atual ou futura → erro, nada gravado:
+ * assim a linha já nasce visível (XN4 — da hora cheia seguinte em diante) e
+ * os ids do AUTO_INCREMENT são consumidos no mesmo instante em que ela
+ * aparece. Entre as comuns da pessoa, o "buraco" dos ids diz quando a tarefa
+ * rodou — nunca em que segundo a denúncia foi feita. Módulo sempre `rh`; o
+ * link, o da tela da comissão (NC15). Devolve quantas linhas gravou.
+ */
+export async function notificarCanalDaHora(
+  db: Db,
+  entrada: Nucleo.NotificacoesDoCanalDaHora,
+): Promise<number> {
+  const e = N.NotificacoesDoCanalDaHora.parse(entrada);
+  if (await horaNaoEncerrada(db, e.hora)) {
+    throw new Error('canal de denúncias: só a hora cheia já encerrada é gravada (seg2-01)');
+  }
+  const linhas: LinhaNova[] = e.notificacoes.flatMap((x) =>
+    x.destinatarios.map((userId) => ({
+      userId,
+      module: 'rh',
+      type: x.tipo,
+      title: x.titulo,
+      message: x.mensagem,
+      link: x.link,
+      createdAt: e.hora,
+    })),
+  );
+  await gravarEmLotes(db, linhas);
   return linhas.length;
 }
 
-/** Notifications::unreadCount (NC3): as não lidas da pessoa, opcionalmente de um módulo. */
+/** Linhas por leitura na procura das do canal ainda invisíveis (carga2-03). */
+const LOTE_DO_CANAL_INVISIVEL = 50;
+
+/**
+ * Notifications::unreadCount (NC3): as não lidas da pessoa, opcionalmente de
+ * um módulo — menos as do canal que ainda não podem aparecer (XN4).
+ *
+ * carga2-03: a contagem é a do PHP, só pelo índice (user_id, read_at), sem
+ * ler as linhas; o filtro do canal no mesmo COUNT lia cada não lida (dez
+ * vezes mais lento para quem acumula dezenas de milhares, porque a limpeza
+ * só apaga as lidas). As invisíveis são descontadas à parte: são do canal e
+ * gravadas há menos de uma hora (a hora cheia seguinte ainda não chegou), e
+ * só o PHP as grava assim — `notificarCanalDaHora` grava a linha já visível.
+ * Elas ficam entre as não lidas mais recentes: a procura anda pelo mesmo
+ * índice, do maior id para o menor, e para na primeira linha COMUM gravada
+ * há mais de 2 h. Uma notificação comum leva a hora em que foi gravada (o
+ * DEFAULT do banco, no PHP e no Node), então tudo o que veio antes dela é
+ * mais velho ainda, e nenhuma do canal invisível fica para trás. As do canal
+ * (que podem levar uma hora passada, gravadas pela tarefa da hora cheia)
+ * nunca param a procura.
+ */
 export async function contarNaoLidas(
   db: Db,
   usuarioId: number,
   opcoes: OpcoesLeitura & { modulo?: string } = {},
 ): Promise<number> {
+  const doModulo = opcoes.modulo === undefined ? undefined : eq(n.module, opcoes.modulo);
   const [c] = await db
     .select({ total: sql<number>`COUNT(*)`.mapWith(Number) })
     .from(n)
-    .where(
-      and(
-        eq(n.userId, usuarioId),
-        isNull(n.readAt),
-        opcoes.modulo === undefined ? undefined : eq(n.module, opcoes.modulo),
-        visivelAgora(opcoes.agora),
-      ),
-    );
-  return c?.total ?? 0;
+    .where(and(eq(n.userId, usuarioId), isNull(n.readAt), doModulo));
+  const total = c?.total ?? 0;
+  // Só o RH tem notificação do canal.
+  if (total === 0 || (opcoes.modulo !== undefined && opcoes.modulo !== 'rh')) return total;
+  return total - (await contarInvisiveisDoCanal(db, usuarioId, doModulo, opcoes.agora));
+}
+
+/** As não lidas do canal da pessoa que ainda não podem aparecer (XN4), procuradas do fim (carga2-03). */
+async function contarInvisiveisDoCanal(
+  db: Db,
+  usuarioId: number,
+  doModulo: SQL | undefined,
+  agora?: string,
+): Promise<number> {
+  const referencia = agora === undefined ? sql`NOW()` : sql`${agora}`;
+  let invisiveis = 0;
+  let antesDe: number | null = null;
+  for (;;) {
+    const lote: { id: number; canal: number; invisivel: number; velha: number }[] = await db
+      .select({
+        id: n.id,
+        canal: sql<number>`${DO_CANAL}`.mapWith(Number),
+        invisivel: sql<number>`NOT ${visivelAgora(agora)}`.mapWith(Number),
+        velha: sql<number>`(${n.createdAt} <= ${referencia} - INTERVAL 2 HOUR)`.mapWith(Number),
+      })
+      .from(n)
+      .where(
+        and(
+          eq(n.userId, usuarioId),
+          isNull(n.readAt),
+          doModulo,
+          antesDe === null ? undefined : sql`${n.id} < ${antesDe}`,
+        ),
+      )
+      .orderBy(desc(n.id))
+      .limit(LOTE_DO_CANAL_INVISIVEL);
+    for (const l of lote) {
+      if (l.invisivel === 1) invisiveis++;
+      else if (l.canal !== 1 && l.velha === 1) return invisiveis;
+    }
+    if (lote.length < LOTE_DO_CANAL_INVISIVEL) return invisiveis;
+    antesDe = lote[lote.length - 1]!.id;
+  }
 }
 
 export interface LinhaNotificacao {

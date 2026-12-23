@@ -67,3 +67,18 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_fila_vencida` AS
     FROM mail_queue
    WHERE status IN ('sent', 'failed')
      AND created_at < NOW() - INTERVAL 7 DAY;
+
+-- ============================================================================
+--  unificar_webapp_historico_doc_vencido (achado fid2-02 da revisão do
+--  núcleo, rodada 2): o alvo doc_history da limpeza (prazo padrão "nunca",
+--  piso de 365 dias) é configurável na tela de Limpeza, que grava
+--  cleanup.doc_history_days em settings, igual ao PHP. Sem DELETE nenhum em
+--  doc_document_history, a limpeza do Node registrava o alvo em comErro e
+--  não apagava o que o PHP apagaria. Pela visão, só some o que passou do
+--  piso: a história recente (a prova de quem alterou o documento) continua
+--  fora do alcance de quem tem SQL no Node. Só SELECT e DELETE.
+-- ============================================================================
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_historico_doc_vencido` AS
+  SELECT id, created_at
+    FROM doc_document_history
+   WHERE created_at < NOW() - INTERVAL 365 DAY;

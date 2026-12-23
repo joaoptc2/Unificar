@@ -89,6 +89,11 @@ export const MENSAGENS_NUCLEO = {
   /** novo (fid1-04): em produção a fila não roda sem a chave das senhas guardadas */
   filaSemAppKey:
     'fila-email recusada: APP_KEY vazio no webapp.env. Copie o valor exato da app.key do config.php; se o config.php não tem app.key, use APP_KEY=sem-chave; se a app.key do config.php é vazia, gere uma, grave-a nos dois e cadastre de novo as senhas do e-mail',
+  /** a dica do cron.php:63, na rodada com retidas (carga2-02) */
+  filaRetida: 'fila-email: as retidas esperam conserto da configuração (Administração > E-mail)',
+  /** novo (carga2-05): SIGTERM do systemd (parada, prazo da unit) */
+  tarefaInterrompida: (nome: string) =>
+    `${nome}: SIGTERM recebido; termina o que está em voo, não começa mais nada e sai`,
   /** novo (XN12) */
   limpezaSemBackup: 'limpeza recusada: sem o comprovante do backup do dia; só a simulação foi feita',
   limpezaDesativada: '[core] limpeza: desativada nas configurações',

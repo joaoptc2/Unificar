@@ -12,6 +12,7 @@ import {
   inteiroPositivoPhp,
   inteiroValidoPhp,
   naoVazioPhp,
+  nomeNormalizadoPhp,
   type MapaEnderecosAntigos,
 } from '../../nucleo/tradutor';
 
@@ -20,8 +21,9 @@ const texto = (v: string | undefined): string => (v ?? '').trim();
 
 export const enderecosAntigosDosDocumentos: MapaEnderecosAntigos = (q, via) => {
   if (via === 'admin') {
-    // index.php?m=admin&a=module&slug=documentos&tab=... (admin_panel.php:40-56)
-    const aba = q.texto('tab') ?? '';
+    // index.php?m=admin&a=module&slug=documentos&tab=... (admin_panel.php:40-56). A aba chega
+    // normalizada pelo admin.php:326, como o slug (fid2-01): "Sectors" ou "se.ctors" abrem os setores.
+    const aba = nomeNormalizadoPhp(q.texto('tab'));
     if (aba === '') return { caminho: '/admin/documentos', exato: true };
     if (aba === 'sectors') return { caminho: '/admin/documentos/setores', exato: true };
     if (aba === 'categories') return { caminho: '/admin/documentos/categorias', exato: true };

@@ -179,9 +179,22 @@ export function rotaDoDestino(destino: string | null): { tela: string } | { api:
  * Depois de abrir ou marcar: toda consulta de notificações (o sino, a tela
  * geral e as telas dos módulos, que também têm 'notificacoes' na chave) é
  * refeita — o `atualizar()` do PHP.
+ *
+ * Nunca dois pedidos do feed ao mesmo tempo (NC13; achado web2-01): o
+ * padrão do TanStack (cancelRefetch: true) "cancelava" o feed do poller em
+ * voo só por dentro — o pedido seguia na rede — e mandava outro. Agora o
+ * feed em voo é aproveitado (cancelRefetch: false) e, quando ele chega, sai
+ * UM pedido novo, que já enxerga o que a ação acabou de gravar. O PHP
+ * (`if (buscando) { agendar(); return; }`) só esperava o próximo ciclo.
  */
-export function atualizarNotificacoes(cliente: QueryClient): Promise<void> {
-  return cliente.invalidateQueries({ predicate: (q) => q.queryKey.includes('notificacoes') });
+export async function atualizarNotificacoes(cliente: QueryClient): Promise<void> {
+  const feedEmVoo = cliente.getQueryState(CHAVE_FEED)?.fetchStatus === 'fetching';
+  await cliente.invalidateQueries(
+    { predicate: (q) => q.queryKey.includes('notificacoes') },
+    { cancelRefetch: false },
+  );
+  if (feedEmVoo)
+    await cliente.refetchQueries({ queryKey: CHAVE_FEED, exact: true }, { cancelRefetch: false });
 }
 
 /** O contador do sino na hora, com o número que a ação devolveu (antes de o feed voltar). */

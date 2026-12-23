@@ -276,6 +276,21 @@ exit 0
       expect(recente).toMatch(/ok.*tarefa fila-email: última execução ok, há [23] min \(prazo 15\)/);
       expect(recente).toMatch(/ok.*tarefa limpeza: última execução ok, há 18\d min \(prazo 1560\)/);
       expect(recente).not.toMatch(/FALHA.*tarefa (fila-email|limpeza)/);
+      // carga2-02: a fila que parou na configuração do e-mail registra "retida", e o smoke reprova
+      const v = JSON.stringify({
+        tarefa: 'fila-email',
+        fim: hora(1),
+        situacao: 'retida',
+        motivo: 'configuracao_do_email',
+      });
+      sqlRoot(
+        `REPLACE INTO \`${BANCO}\`.settings (setting_key, setting_value) VALUES ('tarefas.fila-email.ultima_execucao', FROM_BASE64('${Buffer.from(v).toString('base64')}'))`,
+      );
+      const retida = smoke();
+      expect(retida.stdout).toMatch(
+        /FALHA.*tarefa fila-email: última execução RETIDA: a fila espera o conserto da configuração do e-mail \(Administração > E-mail\)/,
+      );
+      expect(retida.status).toBe(1);
     });
   },
 );

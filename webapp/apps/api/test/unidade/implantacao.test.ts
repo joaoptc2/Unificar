@@ -509,6 +509,40 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     expect(valor(ler('systemd/unificar-tarefa@limpeza.timer'), 'OnCalendar')).toEqual(['*-*-* 04:20']);
   });
 
+  /** Os comentários de um arquivo do systemd, sem os "#", numa linha só. */
+  const comentario = (texto: string) =>
+    texto
+      .split('\n')
+      .filter((l) => l.startsWith('#'))
+      .map((l) => l.replace(/^#+\s*/, ''))
+      .join(' ')
+      .replace(/\s+/g, ' ');
+
+  it('carga2-04: o smtp.conf diz o que a fila faz com o SMTP fora da caixa (erro de conexão gasta tentativa)', () => {
+    const texto = comentario(ler('systemd/unificar-tarefa@fila-email.service.d/smtp.conf'));
+    expect(Nucleo.CODIGOS_RETIDA).not.toContain('CONEXAO');
+    expect(texto).not.toMatch(/retida até lá, sem perder mensagem nem gastar tentativa/);
+    expect(texto).toMatch(/\(CONEXAO\) é falha temporária, não de configuração: GASTA TENTATIVA/);
+    expect(texto).toMatch(/vira "failed" na 3ª rodada/);
+  });
+
+  it('carga2-05: a unit não promete entrega única e dá à mensagem em voo o orçamento da conversa antes do SIGKILL', () => {
+    const texto = comentario(modelo);
+    expect(texto).not.toMatch(/impedem a dupla entrega mesmo se uma rodada for interrompida/);
+    expect(texto).toMatch(/pelo menos uma vez/);
+    const parar = valor(modelo, 'TimeoutStopSec');
+    expect(parar).toHaveLength(1);
+    const m = /^(\d+)(min|s)?$/.exec(parar[0]!)!;
+    const segundos = Number(m[1]) * (m[2] === 'min' ? 60 : 1);
+    const E = Nucleo.EMAIL_DERIVADOS;
+    expect(segundos).toBeGreaterThan(E.orcamentoMultiplo * E.tempoLimiteMax);
+    // o sinal da parada é o SIGTERM (o padrão), que tarefas.ts trata
+    expect(valor(modelo, 'KillSignal')).toEqual([]);
+    expect(readFileSync(new URL('../../src/tarefas.ts', import.meta.url), 'utf8')).toMatch(
+      /process\.once\('SIGTERM'/,
+    );
+  });
+
   /** Uma função do lib/webapp.sh, rodada de verdade pelo bash. */
   function bashLib(script: string, ...args: string[]) {
     return spawnSync(

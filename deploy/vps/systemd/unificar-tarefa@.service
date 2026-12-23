@@ -54,10 +54,22 @@ EnvironmentFile=@@WEBAPP_ENV@@
 WorkingDirectory=@@WEBAPP_ATUAL@@/api
 ExecStart=@@NODE_BIN@@ --enable-source-maps --max-old-space-size=256 @@WEBAPP_ATUAL@@/api/dist/tarefas.js %i
 # Uma rodada nunca encosta na hora seguinte (como o cron.php). A fila de
-# 300 mensagens com o SMTP lento é o caso mais longo; a trava do banco e a
-# reserva das linhas (10 min por linha) impedem a dupla entrega mesmo se
-# uma rodada for interrompida aqui.
+# 300 mensagens com o SMTP lento é o caso mais longo. A trava do banco e a
+# reserva das linhas (10 min por linha) impedem duas rodadas AO MESMO TEMPO
+# de mandarem a mesma mensagem; não fazem a entrega "exatamente uma vez"
+# (achado carga2-05). Quando o prazo estoura (ou num systemctl stop, ou no
+# desligamento), o systemd manda SIGTERM: a tarefa termina a mensagem que
+# está no meio da conversa com o servidor, não começa outra, devolve as
+# reservadas e sai com 0. Um SIGKILL (o fim do TimeoutStopSec abaixo, o OOM
+# do MemoryMax) no meio da conversa pode deixar uma mensagem que o servidor
+# aceitou ainda "pending": ela gastou a tentativa ao ser pega e sai de novo
+# na rodada seguinte (pelo menos uma vez; na 3ª queda vira failed com
+# INTERROMPIDO, nunca um laço de reenvio).
 TimeoutStartSec=55min
+# Depois do SIGTERM, o tempo para a mensagem em voo terminar: a conversa
+# com o servidor tem orçamento de 3 × mail.timeout (no máximo 3 × 60 s).
+# Passou disso, o SIGKILL.
+TimeoutStopSec=4min
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7

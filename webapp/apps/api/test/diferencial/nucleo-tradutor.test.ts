@@ -103,6 +103,11 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
       '/app/admin/documentos/setores/4/usuarios',
       true,
     ],
+    // fid2-01: a aba normalizada como o slug (admin.php:326).
+    ['m=admin&a=module&slug=documentos&tab=Sectors', '/app/admin/documentos/setores', true],
+    ['m=admin&a=module&slug=DOCUMENTOS&tab=CATEGORIES', '/app/admin/documentos/categorias', true],
+    ['m=admin&a=module&slug=documentos&tab=sectors%20', '/app/admin/documentos/setores', true],
+    ['m=admin&a=module&slug=documentos&tab=...', '/app/admin/documentos', true],
     ['m=documentos', '/app/documentos', false],
     ['m=documentos&url=dashboard', '/app/documentos', false],
     ['m=documentos&url=indicators/view&id=2', '/app/documentos', false],
@@ -427,5 +432,35 @@ describe('a tela que o PHP abre para cada endereço do núcleo é a do destino (
     }
     // Abrir (marca como lida) leva o PHP de volta à tela geral: o app vai à tela geral, sem "exato".
     expect(t('a=notification_open&id=5')).toEqual({ caminho: '/app/notificacoes', exato: false });
+  });
+
+  it('fid2-01: a aba do painel de Documentos é normalizada como no admin.php (minúsculas, só [a-z0-9_-])', async () => {
+    const php = new ClientePhp(servidor.url);
+    await php.entrar(`${PREFIXO}admin`, SENHA);
+    const base = 'm=admin&a=module&slug=documentos';
+    // [tab cru (já codificado), marca da aba que o PHP abre (null = 403), destino no app]
+    const casos: [string, string | null, string | null][] = [
+      ['sectors', 'Novo Setor', '/app/admin/documentos/setores'],
+      ['Sectors', 'Novo Setor', '/app/admin/documentos/setores'],
+      ['SECTORS', 'Novo Setor', '/app/admin/documentos/setores'],
+      ['sectors%20', 'Novo Setor', '/app/admin/documentos/setores'],
+      ['se.ctors', 'Novo Setor', '/app/admin/documentos/setores'],
+      ['CATEGORIES', 'Nova Categoria', '/app/admin/documentos/categorias'],
+      ['%20categories', 'Nova Categoria', '/app/admin/documentos/categorias'],
+      ['Sector_Users&sector=1', 'Usuários do setor', '/app/admin/documentos/setores/1/usuarios'],
+      // Só o A–Z vira minúscula (o strtolower do PHP 8): o "K" do Kelvin é tirado, não vira "k".
+      ['%E2%84%AAategories', null, null],
+      ['x', null, null],
+    ];
+    for (const [aba, marca, caminho] of casos) {
+      const q = `${base}&tab=${aba}`;
+      const r = await php.get(`index.php?${q}`);
+      if (marca === null) expect(r.status, q).toBe(403);
+      else {
+        expect(r.status, q).toBe(200);
+        expect(r.corpo, q).toContain(marca);
+      }
+      expect(t(q), q).toEqual(caminho === null ? null : { caminho, exato: true });
+    }
   });
 });

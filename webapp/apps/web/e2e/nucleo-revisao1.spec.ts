@@ -5,8 +5,10 @@
  *  - web1-01: sessão encerrada no servidor — o sino para de perguntar (sem o
  *    laço feed + /me) e volta quando a pessoa entra de novo;
  *  - web1-02: com o feed falhando, a espera dobra a cada falha (o app.js);
- *  - web1-03/04: as setas andam só pelas notificações (seta + Enter abre a
- *    mais recente, como no PHP); Tab para fora fecha o menu;
+ *  - web1-03/04: as setas andam só pelas notificações e param nas pontas
+ *    (seta + Enter abre a mais recente, como no PHP; a volta nas pontas que
+ *    este teste fixava não era a do Bootstrap: web2-02); Tab para fora
+ *    fecha o menu;
  *  - web1-05: o foco não cai no <body> depois de "Marcar todas", de abrir um
  *    item sem endereço e de "Mostrar IP";
  *  - web1-07: "Mais antigos" leva o título da auditoria para a vista.
@@ -144,12 +146,17 @@ test('web1-03/04: as setas andam só pelas notificações, seta + Enter abre a m
   const itens = listaDoSino(page).locator('.dropdown-item');
   await expect(itens.first()).toBeFocused();
   await expect(itens.first()).toContainText(`Mais recente ${MARCA}`);
-  // As setas só passam pelas notificações (e dão a volta), como o Bootstrap.
+  // As setas só passam pelas notificações e PARAM nas pontas, como o Bootstrap
+  // 5.3 (sem dar a volta: web2-02, docs/porte-nucleo.md §17).
   await page.keyboard.press('ArrowDown');
   await expect(itens.nth(1)).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(itens.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
   await expect(itens.first()).toBeFocused();
   await page.keyboard.press('ArrowUp');
+  await expect(itens.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(itens.nth(1)).toBeFocused();
   // Tab sai do menu (passa por "Ver todas"): o menu fecha e o foco segue adiante, sem voltar ao sino.
   await page.keyboard.press('Tab');

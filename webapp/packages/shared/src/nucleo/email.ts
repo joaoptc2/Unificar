@@ -25,6 +25,12 @@ export const CODIGOS_ERRO_EMAIL = [
   'MENSAGEM_RECUSADA',
   'FUNCAO_MAIL',
   'RESTAURACAO',
+  /**
+   * novo (carga2-01): a tarefa caiu três vezes com a mensagem em voo (OOM,
+   * kill, prazo da unit). A tentativa conta na hora de reivindicar a linha;
+   * na 3ª queda a linha vira failed com este código, e a fila anda.
+   */
+  'INTERROMPIDO',
 ] as const;
 export const CodigoErroEmail = z.enum(CODIGOS_ERRO_EMAIL);
 export type CodigoErroEmail = z.infer<typeof CodigoErroEmail>;
@@ -128,6 +134,9 @@ export const FILA_EMAIL = {
   limiteDaRotina: 300,
   limiteDoBotao: 200,
   recentesMax: 500,
+  /** novo (carga2-01): o last_error da linha que derrubou a tarefa três vezes. */
+  erroInterrompido:
+    'A tarefa da fila parou no meio do envio desta mensagem três vezes (falta de memória, prazo ou parada); a mensagem não foi aceita pelo servidor.',
 } as const;
 
 /** MailQueue::stats(): contagem por status e as retidas (NC32, PDN4). */

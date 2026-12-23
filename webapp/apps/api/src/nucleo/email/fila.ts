@@ -12,6 +12,25 @@
  *    tentativa); outra falha gasta uma, e a 3ª vira failed;
  *  - toda gravação depois do envio confere o bilhete da linha.
  *
+ * Revisão 2 (docs/porte-nucleo.md §17):
+ *  - carga2-01: a tentativa conta na hora de REIVINDICAR a linha (e volta ao
+ *    valor de antes se a falha for de configuração): se a tarefa cai com a
+ *    mensagem em voo (falta de memória, kill, prazo da unit), a queda gastou
+ *    uma tentativa; na 3ª, a linha vira failed (INTERROMPIDO) e a fila anda.
+ *    Os valores finais de attempts são os do PHP; só durante o envio a linha
+ *    mostra uma tentativa a mais;
+ *  - carga2-02: a primeira falha de configuração da rodada para o lote: as
+ *    outras linhas reservadas ficam retidas com o mesmo código e o mesmo erro,
+ *    sem nova conversa (o PHP tentava as 300, uma a uma: 300 AUTH recusados
+ *    por rodada, e a rodada daqui é a cada 5 min — XN27);
+ *  - carga2-05: com `parar` (o SIGTERM da tarefa), não reivindica mais linha:
+ *    a mensagem em voo termina e grava o resultado, e as outras reservas do
+ *    lote são soltas;
+ *  - seg2-02: enfileirar grava só as colunas do MailQueue::enqueue (sem id e
+ *    sem created_at), como o PHP: o usuário do banco do Node não tem INSERT
+ *    nessas duas, e uma pendente antiga não é trocada por outra com o mesmo id
+ *    e a mesma data.
+ *
  * LGPD: to_email, to_name, subject, body_html e last_error são dado pessoal
  * e nunca vão para log ou journal — só o id da linha e o código (XN6).
  */
@@ -65,17 +84,13 @@ export async function enfileirar(
 ): Promise<number> {
   const para = aparar(m.para);
   if (!emailValidoPhp(para)) return 0;
-  const [r] = await db.insert(q).values({
-    toEmail: para,
-    toName: m.nomePara ?? null,
-    subject: cortar(m.assunto, F.assuntoMax),
-    bodyHtml: m.html,
-    module: m.modulo,
-    refType: m.refTipo ?? null,
-    refId: m.refId ?? null,
-    ...(opcoes.teste ? { isTest: true } : {}),
-  });
-  return r.insertId;
+  // seg2-02: SQL próprio, só com as colunas do MailQueue::enqueue (+ is_test, que o enqueueTest do
+  // PHP grava logo depois): o INSERT do Drizzle cita todas as colunas, id e created_at inclusive.
+  const r = await db.execute(sql`
+    INSERT INTO mail_queue (to_email, to_name, subject, body_html, module, ref_type, ref_id, is_test)
+    VALUES (${para}, ${m.nomePara ?? null}, ${cortar(m.assunto, F.assuntoMax)}, ${m.html}, ${m.modulo},
+            ${m.refTipo ?? null}, ${m.refId ?? null}, ${opcoes.teste ? 1 : 0})`);
+  return Number((r as unknown as [{ insertId: number }])[0].insertId);
 }
 
 /**
@@ -112,6 +127,8 @@ export function enfileirarTeste(db: Db, para: string, assunto: string, html: str
 
 export interface OpcoesProcessamento {
   log?: LogDoEnvio;
+  /** carga2-05: o SIGTERM da tarefa — termina a mensagem em voo e não reivindica mais nenhuma. */
+  parar?: AbortSignal;
   /** Só nos testes: a autoridade do certificado do SMTP de teste. */
   ca?: string | Buffer;
 }
@@ -130,6 +147,19 @@ export async function processarFila(
   const r = { enviados: 0, falhas: 0, reagendados: 0, retidos: 0 };
   const bilhete = randomBytes(8).toString('hex');
   const teto = Math.max(F.limiteMin, Math.min(F.limiteMax, Math.trunc(limite)));
+
+  // carga2-01: a linha que derrubou a tarefa três vezes (a tentativa conta ao reivindicar) e cuja
+  // reserva venceu vira failed — antes, ela voltava ao lote e derrubava a tarefa de novo, para sempre.
+  r.falhas += linhasAfetadas(
+    await db.execute(sql`
+      UPDATE mail_queue
+         SET status = 'failed', last_error = ${F.erroInterrompido}, error_code = 'INTERROMPIDO',
+             reserved_by = NULL, reserved_at = NULL
+       WHERE status = 'pending'
+         AND attempts >= ${F.maxTentativas}
+         AND reserved_at IS NOT NULL
+         AND reserved_at < (NOW() - INTERVAL ${F.reservaMinutos} MINUTE)`),
+  );
 
   const reservadas = linhasAfetadas(
     await db.execute(sql`
@@ -157,14 +187,27 @@ export async function processarFila(
   const efetiva = await configDoEmail(db, config);
   const contextoCasca = await contextoDaCasca(db, config);
 
+  /** Solta as reservas do lote que ainda não foram reivindicadas (o resto da rodada). */
+  const soltarORestoDoLote = async () =>
+    linhasAfetadas(
+      await db.execute(sql`
+        UPDATE mail_queue SET reserved_by = NULL, reserved_at = NULL
+         WHERE reserved_by = ${bilhete} AND status = 'pending'`),
+    );
+
   for (const linha of linhas) {
+    if (opcoes.parar?.aborted) {
+      await soltarORestoDoLote();
+      break;
+    }
     // Reivindica a linha na hora de enviar: renova reserved_at (a janela de
-    // 10 min vale POR LINHA) e troca o bilhete pelo da linha; 0 linhas =
-    // alguém a roubou.
+    // 10 min vale POR LINHA), troca o bilhete pelo da linha (0 linhas =
+    // alguém a roubou) e já conta a tentativa (carga2-01: se a tarefa cair
+    // com a mensagem em voo, a queda gastou uma).
     const bilheteLinha = randomBytes(8).toString('hex');
     const minha = linhasAfetadas(
       await db.execute(sql`
-        UPDATE mail_queue SET reserved_by = ${bilheteLinha}, reserved_at = NOW()
+        UPDATE mail_queue SET reserved_by = ${bilheteLinha}, reserved_at = NOW(), attempts = attempts + 1
          WHERE id = ${linha.id} AND reserved_by = ${bilhete} AND status = 'pending'`),
     );
     if (minha < 1) continue;
@@ -205,13 +248,27 @@ export async function processarFila(
     const erro = cortar(envio.erro || F.erroVazio, F.ultimoErroMax);
     opcoes.log?.warn({ fila: linha.id, codigo: envio.codigo }, 'fila de e-mail: envio não aceito');
     if (envio.codigo !== null && Nucleo.CODIGOS_RETIDA.includes(envio.codigo)) {
-      // Não é culpa da mensagem: volta para a fila sem gastar tentativa.
+      // Não é culpa da mensagem: volta para a fila sem gastar tentativa (a contada ao reivindicar volta).
       await db
         .update(q)
-        .set({ lastError: erro, errorCode: envio.codigo, reservedBy: null, reservedAt: null })
+        .set({
+          attempts: tentativas,
+          lastError: erro,
+          errorCode: envio.codigo,
+          reservedBy: null,
+          reservedAt: null,
+        })
         .where(daLinha);
       r.retidos++;
-      continue;
+      // carga2-02 (XN27): a configuração vale para todas; as outras do lote ficam retidas com o mesmo
+      // código e erro, sem uma conversa (um AUTH recusado) por linha.
+      r.retidos += linhasAfetadas(
+        await db.execute(sql`
+          UPDATE mail_queue SET last_error = ${erro}, error_code = ${envio.codigo},
+                                reserved_by = NULL, reserved_at = NULL
+           WHERE reserved_by = ${bilhete} AND status = 'pending'`),
+      );
+      break;
     }
     const gastas = tentativas + 1;
     const final = gastas >= F.maxTentativas;

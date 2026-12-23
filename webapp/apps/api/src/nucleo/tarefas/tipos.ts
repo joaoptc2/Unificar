@@ -19,10 +19,16 @@ export interface ContextoTarefa {
    * valores (§3.5).
    */
   linha: (texto: string) => void;
+  /**
+   * carga2-05: o SIGTERM do systemd (parada, prazo da unit). A tarefa termina
+   * o que está em voo (a mensagem da fila, o lote da limpeza), não começa
+   * mais nada e devolve o que fez.
+   */
+  parar: AbortSignal;
 }
 
 export interface ResultadoTarefa {
-  situacao: 'ok' | 'recusada';
+  situacao: 'ok' | 'recusada' | 'retida';
   motivo: Nucleo.MotivoTarefa | null;
   /**
    * Só números com nomes fixos; a limpeza acrescenta `porAlvo`, `pulados` e

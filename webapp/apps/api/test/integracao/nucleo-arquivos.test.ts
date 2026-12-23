@@ -414,7 +414,8 @@ describe('envio pelo perfil do RH (NC53, teto por rota)', () => {
     const r = await enviar(soDocumentos, m.corpo, m.tipo);
     expect(r.statusCode).toBe(400);
     expect(r.json().mensagem).toBe('Tipo de arquivo não permitido: text/plain');
-    expect(readdirSync(join(pasta, 'storage/uploads/rh/documents')).length).toBe(antes);
+    // A resposta sai antes do `finally` da rota apagar o temporário: espera ele sumir.
+    await expect.poll(() => readdirSync(join(pasta, 'storage/uploads/rh/documents')).length).toBe(antes);
   });
 
   it('Content-Length acima do teto do perfil: 413 antes de ler o corpo', async () => {

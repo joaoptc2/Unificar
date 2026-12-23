@@ -13,13 +13,22 @@
  *  - XN2: "marcar todas como lidas" é POST com CSRF; a tela fica onde está.
  *  - XN4: as do canal de denúncias nunca viram aviso de canto.
  *
- * Teclado (o dropdown do Bootstrap, sem o JavaScript dele): Enter/Espaço no
- * sino abre e busca; seta para baixo abre e vai à primeira notificação; as
- * setas andam SÓ pelas notificações (os .dropdown-item, como o Bootstrap —
- * "marcar todas" e "ver todas" ficam no Tab: web1-03); Esc fecha e devolve o
+ * Teclado (o dropdown do Bootstrap 5.3, sem o JavaScript dele): Enter/Espaço
+ * no sino abre e busca; seta para baixo no sino abre e vai à primeira
+ * notificação, seta para cima abre e vai à última; as setas andam SÓ pelas
+ * notificações (os .dropdown-item — "marcar todas" e "ver todas" ficam no
+ * Tab: web1-03) e PARAM nas pontas, sem dar a volta (o getNextActiveElement
+ * do Bootstrap com o alvo dentro da lista: web2-02); Esc fecha e devolve o
  * foco ao sino; clique fora ou Tab para fora fecha, sem puxar o foco de volta
- * (web1-04). Os avisos clicáveis recebem foco (Tab) e abrem com Enter, como
- * no PHP.
+ * (web1-04). Abrir o sino fecha o menu do usuário e vice-versa (o
+ * clearMenus do Bootstrap: o estado dos dois fica no Shell, web2-04).
+ *
+ * Foco (web1-05, web2-03): "marcar todas" fica com aria-disabled durante o
+ * pedido (um botão disabled perde o foco para o <body>); abrir uma
+ * notificação que leva à tela onde a pessoa já está (a tela geral, sem
+ * endereço) leva o foco ao título dela; Esc num aviso de canto passa o foco
+ * ao aviso seguinte, ou ao sino, antes de tirar o aviso. Os avisos clicáveis
+ * recebem foco (Tab) e abrem com Enter, como no PHP.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as TeclaReact } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -43,10 +52,24 @@ const M = Nucleo.MENSAGENS_NUCLEO;
 const P = Nucleo.POLLER_DO_SINO;
 
 /**
+ * O foco no título da tela (o h1 de #portal-conteudo, ou o próprio conteúdo),
+ * como o Shell faz depois de cada navegação — para quando a navegação não
+ * muda de tela e o Shell não tem o que fazer (web2-03).
+ */
+function focarTituloDaTela(): void {
+  const conteudo = document.getElementById('portal-conteudo');
+  const alvo = conteudo?.querySelector<HTMLElement>('h1') ?? conteudo;
+  if (!alvo) return;
+  if (!alvo.hasAttribute('tabindex')) alvo.setAttribute('tabindex', '-1');
+  alvo.focus({ preventScroll: true });
+}
+
+/**
  * Abrir uma notificação (do sino, de um aviso ou da tela geral): marca como
  * lida pelo servidor e segue para o destino traduzido — rota da tela pelo
  * roteador, endereço da API (download) por navegação; sem destino, a tela
- * geral com o aviso (XN1).
+ * geral com o aviso (XN1). Se a tela não muda (já estava na tela geral, ou
+ * no próprio destino), o foco vai ao título dela, e não fica no <body>.
  */
 export function useAbrirNotificacao(): (id: number) => Promise<void> {
   const cliente = useQueryClient();
@@ -60,13 +83,23 @@ export function useAbrirNotificacao(): (id: number) => Promise<void> {
       return;
     }
     const rota = rotaDoDestino(destino);
-    if (rota && 'tela' in rota) {
-      await navegar(rota.tela);
-    } else if (rota) {
+    if (rota && !('tela' in rota)) {
       window.location.assign(rota.api);
+      return;
+    }
+    const antes = window.location.pathname;
+    if (rota) {
+      await navegar(rota.tela);
     } else {
       avisar('info', M.notificacaoSemEndereco, '/notificacoes');
       await navegar('/notificacoes');
+    }
+    // A mesma tela: o Shell não move o foco (só reage à troca de caminho).
+    if (
+      window.location.pathname === antes &&
+      !document.getElementById('portal-conteudo')?.contains(document.activeElement)
+    ) {
+      focarTituloDaTela();
     }
   };
 }
@@ -144,9 +177,25 @@ function UmAvisoDeCanto({ aviso, abrir }: { aviso: AvisoDeCanto; abrir: (id: num
             role: 'link',
             tabIndex: 0,
             onClick: ir,
-            onKeyDown: (e: TeclaReact) => {
+            onKeyDown: (e: TeclaReact<HTMLDivElement>) => {
               if (e.key === 'Enter') ir();
-              if (e.key === 'Escape') tirarAviso(aviso.chave);
+              if (e.key === 'Escape') {
+                // O foco não cai no <body> com o aviso que sai (web2-03): vai
+                // ao aviso seguinte (ou ao anterior) e, sem outro, ao sino.
+                const atual = e.currentTarget;
+                const outros = [
+                  ...document.querySelectorAll<HTMLElement>('[data-teste="aviso-de-canto"][tabindex="0"]'),
+                ].filter((el) => el !== atual);
+                const depois = outros.find(
+                  (el) => atual.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+                );
+                (
+                  depois ??
+                  outros[outros.length - 1] ??
+                  document.querySelector<HTMLElement>('[data-teste="sino"]')
+                )?.focus();
+                tirarAviso(aviso.chave);
+              }
             },
           }
         : {})}
@@ -179,17 +228,31 @@ export function AvisosDeCanto() {
 // ---------------------------------------------------------------------------
 // O sino
 
-export function Sino({ usuario }: { usuario: number }) {
+/**
+ * O sino. Aberto ou fechado é estado do Shell (`aberto`/`aoMudar`): abrir o
+ * sino fecha o menu do usuário e vice-versa, como o clearMenus do Bootstrap
+ * (web2-04).
+ */
+export function Sino({
+  usuario,
+  aberto,
+  aoMudar,
+}: {
+  usuario: number;
+  aberto: boolean;
+  aoMudar: (aberto: boolean) => void;
+}) {
   const cliente = useQueryClient();
   const feed = useFeedDeNotificacoes(usuario);
   const { data: me, dataUpdatedAt: meAtualizadoEm } = useMe();
   const abrir = useAbrirNotificacao();
-  const [aberto, setAberto] = useState(false);
+  const setAberto = aoMudar;
   const [marcando, setMarcando] = useState(false);
   const botao = useRef<HTMLButtonElement>(null);
   const area = useRef<HTMLLIElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const focarPrimeiro = useRef(false);
+  /** Aberto por uma seta: o foco vai à primeira (seta para baixo) ou à última (para cima) notificação. */
+  const focarAoAbrir = useRef<'primeira' | 'ultima' | null>(null);
 
   // As novidades de cada resposta (a primeira não anuncia): até 3 avisos.
   const { data, dataUpdatedAt } = feed;
@@ -207,7 +270,8 @@ export function Sino({ usuario }: { usuario: number }) {
   const { refetch, error, errorUpdatedAt } = feed;
   useEffect(() => {
     if (me && error instanceof ErroDaApi && error.status === 401 && meAtualizadoEm > errorUpdatedAt) {
-      void refetch();
+      // Sem cancelar um feed em voo (o de foco na aba): nunca dois pedidos (web2-01).
+      void refetch({ cancelRefetch: false });
     }
   }, [me, meAtualizadoEm, error, errorUpdatedAt, refetch]);
 
@@ -216,17 +280,17 @@ export function Sino({ usuario }: { usuario: number }) {
     if (!aberto) return;
     function tecla(e: KeyboardEvent) {
       if (e.key !== 'Escape') return;
-      setAberto(false);
+      aoMudar(false);
       botao.current?.focus();
     }
     function fora(e: PointerEvent) {
-      if (!area.current?.contains(e.target as Node)) setAberto(false);
+      if (!area.current?.contains(e.target as Node)) aoMudar(false);
     }
     // Tab (ou o foco que vai por outro caminho) para fora da área fecha, como o
     // clearMenus do Bootstrap no keyup do Tab — sem devolver o foco ao sino.
     function focoSaiu(e: FocusEvent) {
       const destino = e.relatedTarget;
-      if (destino instanceof Node && !area.current?.contains(destino)) setAberto(false);
+      if (destino instanceof Node && !area.current?.contains(destino)) aoMudar(false);
     }
     const li = area.current;
     document.addEventListener('keydown', tecla);
@@ -237,13 +301,15 @@ export function Sino({ usuario }: { usuario: number }) {
       document.removeEventListener('pointerdown', fora);
       li?.removeEventListener('focusout', focoSaiu);
     };
-  }, [aberto]);
+  }, [aberto, aoMudar]);
 
-  // Aberto pela seta para baixo: o foco vai à primeira notificação.
+  // Aberto por uma seta: o foco vai à primeira ou à última notificação.
   useEffect(() => {
-    if (!aberto || !focarPrimeiro.current) return;
-    focarPrimeiro.current = false;
-    focaveisDoMenu()[0]?.focus();
+    if (!aberto || !focarAoAbrir.current) return;
+    const qual = focarAoAbrir.current;
+    focarAoAbrir.current = null;
+    const itens = focaveisDoMenu();
+    (qual === 'primeira' ? itens[0] : itens[itens.length - 1])?.focus();
   });
 
   /** O que as setas percorrem: só as notificações (o seletor do dropdown do Bootstrap 5.3). */
@@ -256,20 +322,30 @@ export function Sino({ usuario }: { usuario: number }) {
   function alternar() {
     // Abrir o sino também atualiza antes de mostrar (sem pedido em dobro).
     if (!aberto) void refetch({ cancelRefetch: false });
-    setAberto((v) => !v);
+    setAberto(!aberto);
   }
 
+  /**
+   * As setas no menu (o getNextActiveElement do Bootstrap 5.3): dentro da
+   * lista, param nas pontas (Math.max(0, Math.min(i ± 1, n − 1))); de fora
+   * dela ("marcar todas", "ver todas"), a seta para baixo vai à primeira e a
+   * para cima à última.
+   */
   function teclaNoMenu(e: TeclaReact) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const itens = focaveisDoMenu();
     if (itens.length === 0) return;
     const i = itens.indexOf(document.activeElement as HTMLElement);
-    const proximo = e.key === 'ArrowDown' ? (i + 1) % itens.length : (i - 1 + itens.length) % itens.length;
-    itens[i < 0 ? 0 : proximo]?.focus();
+    const desce = e.key === 'ArrowDown';
+    const alvo =
+      i < 0 ? (desce ? 0 : itens.length - 1) : Math.max(0, Math.min(desce ? i + 1 : i - 1, itens.length - 1));
+    itens[alvo]?.focus();
   }
 
   async function marcarTodas() {
+    // aria-disabled, e não disabled: o botão desabilitado perdia o foco para o <body> (web2-03).
+    if (marcando) return;
     setMarcando(true);
     try {
       await marcarTodasComoLidas(cliente);
@@ -295,11 +371,18 @@ export function Sino({ usuario }: { usuario: number }) {
         data-teste="sino"
         onClick={alternar}
         onKeyDown={(e) => {
-          if (e.key !== 'ArrowDown') return;
+          // As duas setas no sino abrem (o dataApiKeydownHandler do Bootstrap):
+          // para baixo vai à primeira notificação, para cima à última (web2-02).
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
           e.preventDefault();
-          focarPrimeiro.current = true;
-          if (!aberto) alternar();
-          else focaveisDoMenu()[0]?.focus();
+          const qual = e.key === 'ArrowDown' ? 'primeira' : 'ultima';
+          if (!aberto) {
+            focarAoAbrir.current = qual;
+            alternar();
+          } else {
+            const itens = focaveisDoMenu();
+            (qual === 'primeira' ? itens[0] : itens[itens.length - 1])?.focus();
+          }
         }}
       >
         <i className="bi bi-bell fs-5" aria-hidden="true" />
@@ -323,8 +406,8 @@ export function Sino({ usuario }: { usuario: number }) {
           <strong>{M.notificacoes}</strong>
           <button
             type="button"
-            className="btn btn-link btn-sm p-0 text-decoration-none portal-sino-acao"
-            disabled={marcando}
+            className={`btn btn-link btn-sm p-0 text-decoration-none portal-sino-acao${marcando ? ' disabled' : ''}`}
+            aria-disabled={marcando}
             onClick={() => void marcarTodas()}
           >
             {M.marcarTodasComoLidasDoSino}

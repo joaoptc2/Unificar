@@ -274,6 +274,44 @@ describe('versão em texto e cabeçalho (NC24, NC25)', () => {
     expect(corpos.map(htmlParaTexto)).toEqual(php);
   });
 
+  it('htmlParaTexto igual ao do PHP com HTML malformado, pela varredura linear (seg2-03)', () => {
+    const r = sorteador(20261223);
+    const pecas = [
+      '<a',
+      '<A ',
+      ' href="',
+      " href='",
+      'href=',
+      '"',
+      "'",
+      '>',
+      '</a>',
+      'x ',
+      'rótulo',
+      '<script>',
+      '</script>',
+      '<style a>',
+      '</STYLE>',
+      '<div',
+      ' style="display:none"',
+      ' display: \t none',
+      '</div>',
+      '<li',
+      '<td',
+      '<th ',
+      '<br/>',
+      '&amp;',
+      '\n',
+      '<a href="https://exemplo.test/a">',
+      '<span title="<a href=\'x ">',
+    ];
+    const corpos = Array.from({ length: 400 }, () =>
+      Array.from({ length: 1 + Math.floor(r() * 14) }, () => escolher(r, pecas)).join(''),
+    );
+    const [php] = consultarNucleoPhp<string[]>([{ tipo: 'htmlParaTexto', valores: corpos }]);
+    expect(corpos.map(htmlParaTexto)).toEqual(php);
+  });
+
   it('encodeHeader igual ao do PHP (acento, emoji, 300 caracteres, CR/LF)', () => {
     const assuntos = [
       'Assunto simples',

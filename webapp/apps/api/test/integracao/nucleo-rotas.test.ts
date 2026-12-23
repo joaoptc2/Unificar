@@ -14,11 +14,14 @@
  */
 import { createHmac } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/mysql2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { schema } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
+import { contarNaoLidas, notificar, notificarCanalDaHora } from '../../src/nucleo/notificacoes';
 
 const PREFIXO = 'nucrotas_';
 const SENHA = 'Senha@Ficticia1';
@@ -365,6 +368,135 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     });
     expect(outraR.statusCode).toBe(404);
     await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
+  });
+
+  it('seg2-01: o canal só entra pela tarefa da hora cheia, já visível — o buraco dos ids não situa a denúncia', async () => {
+    const { db } = amb.deps.banco;
+    const comissao = [idComum];
+    for (const nome of ['m2', 'm3', 'm4']) {
+      comissao.push(await criarUsuario(db, { username: `${PREFIXO}${nome}`, senha: SENHA }));
+    }
+    await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${sql.join(comissao, sql`, `)})`);
+    const link = 'index.php?m=rh&page=complaints&action=show&id=999991';
+    const daDenuncia = { tipo: 'warning', titulo: 'Nova denúncia DEN-FICT-01', link };
+    const contar = async () =>
+      Number(
+        (
+          (await db.execute(
+            sql`SELECT COUNT(*) AS n FROM notifications WHERE user_id IN (${sql.join(comissao, sql`, `)})`,
+          )) as unknown as [{ n: number }[]]
+        )[0][0]!.n,
+      );
+
+    await notificar(db, { destinatarios: [idComum], modulo: 'documentos', titulo: 'Comum antes (fictícia)' });
+    // Na hora da denúncia, nada a grava: nem o notificar (pelo link do canal ou com o antigo
+    // canalDeDenuncias), nem a gravação da hora cheia com a hora que ainda não acabou.
+    await expect(notificar(db, { destinatarios: comissao, modulo: 'rh', ...daDenuncia })).rejects.toThrow();
+    await expect(
+      notificar(db, {
+        destinatarios: comissao,
+        modulo: 'documentos',
+        titulo: 'x',
+        canalDeDenuncias: true,
+      } as unknown as Nucleo.NotificacaoNova),
+    ).rejects.toThrow();
+    const [h] = (await db.execute(
+      sql`SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00') AS atual,
+                 DATE_FORMAT(NOW() - INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') AS anterior`,
+    )) as unknown as [{ atual: string; anterior: string }[]];
+    await expect(
+      notificarCanalDaHora(db, {
+        hora: h[0]!.atual,
+        notificacoes: [{ destinatarios: comissao, ...daDenuncia }],
+      }),
+    ).rejects.toThrow(/hora cheia já encerrada/);
+    expect(await contar()).toBe(1);
+
+    // A tarefa da hora cheia grava as da hora anterior: as linhas nascem visíveis, então os ids
+    // são consumidos no mesmo instante em que a notificação aparece.
+    expect(
+      await notificarCanalDaHora(db, {
+        hora: h[0]!.anterior,
+        notificacoes: [{ destinatarios: comissao, ...daDenuncia }],
+      }),
+    ).toBe(4);
+    const logoDepois = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=0`, ...comSessao(comum) })
+    ).json<Nucleo.FeedNotificacoes>();
+    const doCanal = logoDepois.itens.find((i) => i.titulo === daDenuncia.titulo);
+    expect(doCanal).toBeDefined();
+    expect(doCanal!.id).toBeLessThan(0);
+    expect(logoDepois.naoLidas).toBe(2);
+    await notificar(db, {
+      destinatarios: [idComum],
+      modulo: 'documentos',
+      titulo: 'Comum depois (fictícia)',
+    });
+
+    const f = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=0`, ...comSessao(comum) })
+    ).json<Nucleo.FeedNotificacoes>();
+    const antes = f.itens.find((i) => i.titulo === 'Comum antes (fictícia)')!;
+    const depois = f.itens.find((i) => i.titulo === 'Comum depois (fictícia)')!;
+    // O buraco entre as comuns é o tamanho da comissão — mas ele diz só quando a tarefa rodou:
+    // a hora da denúncia (a mostrada) acabou antes da primeira comum, gravada já na hora seguinte.
+    expect(depois.id - antes.id - 1).toBe(4);
+    const fimDaHoraDaDenuncia = Date.parse(f.itens.find((i) => i.id < 0)!.em) + 3_600_000;
+    expect(fimDaHoraDaDenuncia).toBeLessThanOrEqual(Date.parse(antes.em));
+    await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${sql.join(comissao, sql`, `)})`);
+  });
+
+  it('carga2-03: a contagem do sino só lê o índice (como o PHP) e acha as do canal ainda invisíveis', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idOutro}`);
+    // Quem acumula não lidas antigas (a limpeza só apaga as lidas).
+    await db.execute(sql`INSERT INTO notifications (user_id, module, title, created_at)
+      SELECT ${idOutro}, 'documentos', 'Antiga (fictícia)', NOW() - INTERVAL 3 DAY FROM seq_1_to_3000`);
+    const link = 'index.php?m=rh&page=complaints&action=show&id=7';
+    // Do canal, gravadas pelo PHP: uma desta hora (invisível) e uma de duas horas atrás (visível);
+    // e uma comum recente.
+    await inserir(idOutro, { modulo: 'rh', link, em: `DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')` });
+    await inserir(idOutro, {
+      modulo: 'rh',
+      link,
+      em: `DATE_FORMAT(NOW() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00')`,
+    });
+    await inserir(idOutro, { titulo: 'Comum recente' });
+
+    // As consultas que a contagem faz, cada uma conferida pelo EXPLAIN do próprio banco.
+    const consultas: { sql: string; params: unknown[] }[] = [];
+    const comLog = drizzle(amb.deps.banco.pool, {
+      schema,
+      mode: 'default',
+      logger: { logQuery: (q, params) => consultas.push({ sql: q, params }) },
+    });
+    expect(await contarNaoLidas(comLog, idOutro)).toBe(3002);
+    const planos: { contagem: boolean; indiceSo: boolean; ordena: boolean }[] = [];
+    for (const c of consultas) {
+      const [r] = (await amb.deps.banco.pool.query(`EXPLAIN FORMAT=JSON ${c.sql}`, c.params)) as unknown as [
+        { EXPLAIN: string }[],
+      ];
+      const plano = r[0]!.EXPLAIN;
+      planos.push({
+        contagem: /count\(/i.test(c.sql),
+        indiceSo: /"using_index":\s*true/.test(plano),
+        ordena: /filesort/.test(plano),
+      });
+    }
+    // O COUNT só pelo índice (user_id, read_at); a procura das invisíveis anda pelo mesmo índice,
+    // sem ordenar, e para logo (as não lidas antigas não são lidas uma a uma).
+    expect(planos.filter((p) => p.contagem)).toEqual([{ contagem: true, indiceSo: true, ordena: false }]);
+    expect(planos.filter((p) => !p.contagem).every((p) => !p.ordena)).toBe(true);
+    expect(consultas.length).toBeLessThanOrEqual(2);
+    // Com o relógio uma hora à frente, a desta hora também aparece.
+    const [h] = (await db.execute(
+      sql`SELECT DATE_FORMAT(NOW() + INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') AS t`,
+    )) as unknown as [{ t: string }[]];
+    expect(await contarNaoLidas(db, idOutro, { agora: h[0]!.t })).toBe(3003);
+    // Só o módulo do RH pode ter invisível; as dos outros módulos contam direto.
+    expect(await contarNaoLidas(db, idOutro, { modulo: 'rh' })).toBe(1);
+    expect(await contarNaoLidas(db, idOutro, { modulo: 'documentos' })).toBe(3001);
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idOutro}`);
   });
 
   it('nenhuma ação das notificações audita (NC38)', async () => {

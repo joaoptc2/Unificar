@@ -268,6 +268,9 @@ conferir_tarefas() {
                     fi
                     ;;
                 recusada) falha "tarefa $t: última execução RECUSADA (limpeza sem o comprovante do backup do dia?)" ;;
+                # carga2-02: a fila parou numa falha de configuração (senha,
+                # servidor, DNS...) e as mensagens esperam o conserto.
+                retida) falha "tarefa $t: última execução RETIDA: a fila espera o conserto da configuração do e-mail (Administração > E-mail)" ;;
                 falha) falha "tarefa $t: última execução FALHOU (journalctl -u unificar-tarefa@$t)" ;;
                 *) falha "tarefa $t: nenhuma execução registrada (rode à mão: systemctl start unificar-tarefa@$t)" ;;
             esac

@@ -2,7 +2,9 @@
  * Tarefa `fila-email` (docs/porte-nucleo.md §3.4; NC31, NC33): processa a
  * fila mail_queue com o limite da rodada (TAREFAS_FILA_LIMITE, 300 como o
  * cron.php), a cada 5 minutos. A saída e o registro levam só as contagens.
- * `--simular` só conta (nada é enviado).
+ * `--simular` só conta (nada é enviado). Com retidas (falha de configuração
+ * do e-mail), a rodada fica "retida" e imprime a dica do cron.php
+ * (carga2-02); com SIGTERM, termina a mensagem em voo e para (carga2-05).
  */
 import { Nucleo } from '@unificar/shared';
 import { estatisticaDaFila, processarFila } from '../email/fila';
@@ -25,10 +27,16 @@ export const tarefaFilaEmail: DeclaracaoTarefa = {
     }
     const r = await processarFila(ctx.banco.db, ctx.config, ctx.config.TAREFAS_FILA_LIMITE, {
       log: logDaTarefa(ctx.linha),
+      parar: ctx.parar,
     });
     ctx.linha(
       `fila-email: ${r.enviados} enviado(s), ${r.falhas} falha(s), ${r.reagendados} reagendado(s), ${r.retidos} retida(s)`,
     );
-    return { situacao: 'ok', motivo: null, contagens: { ...r } };
+    if (r.retidos > 0) {
+      // carga2-02: retida não é "ok" — nada sai até consertar a configuração (o smoke a reprova).
+      ctx.linha(Nucleo.MENSAGENS_NUCLEO.filaRetida);
+      return { situacao: 'retida', motivo: 'configuracao_do_email', contagens: { ...r } };
+    }
+    return { situacao: 'ok', motivo: ctx.parar.aborted ? 'interrompida' : null, contagens: { ...r } };
   },
 };

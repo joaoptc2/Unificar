@@ -12,6 +12,15 @@
  * sem dado pessoal (nucleo/tarefas/executor.ts).
  * Códigos de saída: 0 executou ou não era a vez, 1 falhou, 2 uso inválido,
  * 3 recusada.
+ *
+ * SIGTERM (carga2-05; o systemd o manda na parada e no fim do
+ * TimeoutStartSec): a tarefa termina o que está em voo — a mensagem da fila
+ * até o 250 (ou a falha) e a gravação do resultado —, não começa mais nada,
+ * grava o registro e sai. Sem isso, o processo morria no meio da espera pelo
+ * 250 e a mensagem já entregue voltava como pendente: enviada de novo quando
+ * a reserva vencesse. O TimeoutStopSec da unit dá o prazo; um SIGKILL (ou
+ * falta de memória) ainda pode repetir a mensagem em voo: a entrega é
+ * "pelo menos uma vez", como no PHP.
  */
 import { criarBanco } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
@@ -35,6 +44,11 @@ async function principal(argumentos: string[]): Promise<number> {
     return Nucleo.SAIDA_TAREFA.usoInvalido;
   }
 
+  const parada = new AbortController();
+  process.once('SIGTERM', () => {
+    saida(Nucleo.MENSAGENS_NUCLEO.tarefaInterrompida(nomes[0]!));
+    parada.abort();
+  });
   const config = carregarConfig();
   const banco = criarBanco({
     ...(config.DB_SOCKET ? { socketPath: config.DB_SOCKET } : { host: config.DB_HOST, port: config.DB_PORT }),
@@ -50,6 +64,7 @@ async function principal(argumentos: string[]): Promise<number> {
       modulos: MODULOS,
       simular: opcoes.includes('--simular'),
       saida,
+      parar: parada.signal,
     });
   } finally {
     await banco.encerrar();

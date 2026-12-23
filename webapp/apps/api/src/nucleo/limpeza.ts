@@ -49,13 +49,15 @@ const TABELAS: Partial<Record<Alvo, { tabela: string; coluna: string; extra?: st
 
 /**
  * Os alvos que, em produção, são apagados por uma visão com o piso do alvo
- * (auditoria: mais de 90 dias; fila: enviadas e falhadas com mais de 7). O
- * prazo da tela nunca fica abaixo do piso (Nucleo.prazoDoAlvo), então o
- * DELETE pela visão apaga exatamente o que o DELETE na tabela apagaria.
+ * (auditoria: mais de 90 dias; fila: enviadas e falhadas com mais de 7;
+ * histórico de documentos: mais de 365, achado fid2-02). O prazo da tela
+ * nunca fica abaixo do piso (Nucleo.prazoDoAlvo), então o DELETE pela visão
+ * apaga exatamente o que o DELETE na tabela apagaria.
  */
 export const VISAO_DE_LIMPEZA: Partial<Record<Alvo, string>> = {
   audit: 'unificar_webapp_auditoria_vencida',
   mail_queue: 'unificar_webapp_fila_vencida',
+  doc_history: 'unificar_webapp_historico_doc_vencido',
 };
 
 /** O log em uso pelo PHP é esvaziado, não apagado (apagar deixaria o PHP escrevendo num descritor órfão). */
@@ -90,6 +92,7 @@ async function porData(
   dias: number,
   simular: boolean,
   pelaVisao: boolean,
+  parar?: AbortSignal,
 ): Promise<{ qtd: number; bytes: number }> {
   const t = TABELAS[alvo]!;
   if (!(await temTabela(db, t.tabela))) return { qtd: 0, bytes: 0 };
@@ -107,7 +110,7 @@ async function porData(
       ),
     );
     apagadas += n;
-  } while (n >= L.lote && apagadas < L.tetoPorAlvo);
+  } while (n >= L.lote && apagadas < L.tetoPorAlvo && !parar?.aborted);
   return { qtd: apagadas, bytes: 0 };
 }
 
@@ -263,6 +266,8 @@ async function backupTmp(
 export interface OpcoesLimpeza {
   simular: boolean;
   log?: Pick<FastifyBaseLogger, 'warn'>;
+  /** carga2-05: o SIGTERM da tarefa — termina o lote em curso e não começa outro alvo. */
+  parar?: AbortSignal;
 }
 
 /** Cleanup::run (NC42). */
@@ -282,6 +287,7 @@ export async function executarLimpeza(
   let total = 0;
 
   for (const alvo of Nucleo.NOMES_ALVOS_LIMPEZA) {
+    if (opcoes.parar?.aborted) break;
     const def = Nucleo.ALVOS_LIMPEZA[alvo];
     const dias = Nucleo.prazoDoAlvo(alvo, prazos.get(Nucleo.chavePrazo(alvo)));
     const item = { rotulo: def.rotulo, dias, qtd: 0, bytes: 0, erro: '', pulado: false };
@@ -297,7 +303,7 @@ export async function executarLimpeza(
         r =
           config.BACKUP_DIR === '' ? { qtd: 0, bytes: 0 } : await backupTmp(config.BACKUP_DIR, dias, simular);
       } else {
-        r = await porData(db, alvo, dias, simular, config.DB_CONFIGURACOES_PELA_VISAO);
+        r = await porData(db, alvo, dias, simular, config.DB_CONFIGURACOES_PELA_VISAO, opcoes.parar);
       }
       item.qtd = r.qtd;
       item.bytes = r.bytes;

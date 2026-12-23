@@ -32,7 +32,7 @@ import { connect as conectarTls, type TLSSocket } from 'node:tls';
 import { Nucleo, inteiroPhp } from '@unificar/shared';
 import { trimPhp } from '@unificar/documentos';
 import { ocultarSegredos, SEGREDO_OCULTO } from './enderecos';
-import { montarMensagem } from './mensagem';
+import { montarMensagemEmPartes } from './mensagem';
 
 const M = Nucleo.MENSAGENS_NUCLEO;
 const R = M.rotulosSmtp;
@@ -195,6 +195,51 @@ class Leitor {
   }
 }
 
+/** O fim do DATA: a quebra e o ponto sozinho na linha. */
+const FIM_DA_MENSAGEM = Buffer.from('\r\n.\r\n', 'latin1');
+
+/** Pedaço por escrita no socket (carga2-01). */
+const BLOCO_DE_ESCRITA = 64 * 1024;
+
+/**
+ * Escreve a mensagem em blocos, esperando o socket escoar quando o buffer
+ * enche (carga2-01): o corpo de ~16 MB não é copiado inteiro de novo para a
+ * fila do socket (nem cifrado de uma vez no TLS). A espera por escoar
+ * respeita o que sobra do orçamento da conversa (`sobra` lança TIMEOUT);
+ * conexão que cai, ou que não escoa no prazo, é a falha do fwrite do PHP:
+ * "A conexão caiu durante o envio da mensagem.".
+ */
+async function escreverPartes(
+  socket: Socket,
+  partes: Buffer[],
+  sobra: () => number,
+  caiu: () => Error,
+): Promise<void> {
+  for (const parte of partes) {
+    for (let i = 0; i < parte.length; i += BLOCO_DE_ESCRITA) {
+      if (socket.destroyed || !socket.writable) throw caiu();
+      if (socket.write(parte.subarray(i, i + BLOCO_DE_ESCRITA))) continue;
+      const espera = sobra() * 1000;
+      const escoou = await new Promise<boolean>((ok) => {
+        const fim = (v: boolean) => {
+          clearTimeout(tempo);
+          socket.off('drain', escoar);
+          socket.off('close', fechar);
+          socket.off('error', fechar);
+          ok(v);
+        };
+        const escoar = () => fim(true);
+        const fechar = () => fim(false);
+        const tempo = setTimeout(() => fim(false), espera);
+        socket.once('drain', escoar);
+        socket.once('close', fechar);
+        socket.once('error', fechar);
+      });
+      if (!escoou) throw caiu();
+    }
+  }
+}
+
 /** strtoupper() do PHP (só ASCII). */
 const maiusculasAscii = (t: string) => t.replace(/[a-z]+/g, (m) => m.toUpperCase());
 
@@ -230,6 +275,12 @@ export async function conversarSmtp(
     if (o.transcricao) transcricao.push(ocultarSegredos(linha.replace(/[\r\n]+$/, ''), o.segredos));
   };
   const erro = (codigo: Codigo, mensagem: string) => new ErroSmtp(codigo, mensagem, etapas, transcricao);
+
+  // A mensagem é montada ANTES da conversa (seg2-03, carga2-01): a versão em texto e o
+  // quoted-printable não rodam com a conexão aberta, e o corpo vai em pedaços de bytes.
+  const partes = montarMensagemEmPartes(cfg, destino, assunto, html, {
+    ...(o.responderPara !== undefined ? { responderPara: o.responderPara } : {}),
+  });
 
   let t = performance.now();
   if (isIP(host) === 0) {
@@ -425,11 +476,11 @@ export async function conversarSmtp(
     await tentar('DATA', [354], R.data, 'MENSAGEM_RECUSADA');
     t = marcar('envelope', t);
 
-    const mensagem = montarMensagem(cfg, destino, assunto, html, {
-      ...(o.responderPara !== undefined ? { responderPara: o.responderPara } : {}),
-    });
-    dizer(`C: ${M.mensagemNaTranscricao(Buffer.byteLength(mensagem, 'utf8'))}`);
-    if (!escrever(socket, `${mensagem}\r\n.\r\n`)) throw erro('MENSAGEM_RECUSADA', M.conexaoCaiuNaMensagem);
+    const tamanho = partes.reduce((soma, p) => soma + p.length, 0);
+    dizer(`C: ${M.mensagemNaTranscricao(tamanho)}`);
+    await escreverPartes(socket, [...partes, FIM_DA_MENSAGEM], sobra, () =>
+      erro('MENSAGEM_RECUSADA', M.conexaoCaiuNaMensagem),
+    );
     const resp = await ler();
     if (inteiroPhp(resp.slice(0, 3)) !== 250)
       throw erro('MENSAGEM_RECUSADA', M.mensagemRecusada(trimPhp(resp)));

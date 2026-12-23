@@ -27,7 +27,11 @@ export const tarefaLimpeza: DeclaracaoTarefa = {
     const comBackup =
       !ctx.config.LIMPEZA_EXIGE_BACKUP || (await haBackupDoDia(ctx.config.BACKUP_COMPROVANTE));
     const simular = ctx.simular || !comBackup;
-    const r = await executarLimpeza(db, ctx.config, { simular, log: logDaTarefa(ctx.linha) });
+    const r = await executarLimpeza(db, ctx.config, {
+      simular,
+      log: logDaTarefa(ctx.linha),
+      parar: ctx.parar,
+    });
     const porAlvo: Record<string, number> = {};
     const pulados: string[] = [];
     const comErro: string[] = [];
@@ -42,6 +46,6 @@ export const tarefaLimpeza: DeclaracaoTarefa = {
       ctx.linha(M.limpezaSemBackup);
       return { situacao: 'recusada', motivo: 'sem_backup_do_dia', contagens };
     }
-    return { situacao: 'ok', motivo: null, contagens };
+    return { situacao: 'ok', motivo: ctx.parar.aborted ? 'interrompida' : null, contagens };
   },
 };

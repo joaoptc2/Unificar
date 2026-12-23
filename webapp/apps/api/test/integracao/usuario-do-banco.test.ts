@@ -168,6 +168,7 @@ describe('a lista de privilégios do Node', () => {
       'unificar_webapp_configuracoes',
       'unificar_webapp_auditoria_vencida',
       'unificar_webapp_fila_vencida',
+      'unificar_webapp_historico_doc_vencido',
     ]);
   });
 
@@ -198,10 +199,11 @@ describe('a lista de privilégios do Node', () => {
     expect(fila.SELECT).not.toContain('to_name');
     expect(fila.DELETE).toBeUndefined();
     // a limpeza apaga a auditoria e a fila só pelas visões com o piso do alvo
-    for (const v of ['unificar_webapp_auditoria_vencida', 'unificar_webapp_fila_vencida'])
-      expect(daLista.get(v), v).toEqual({ SELECT: 'tabela', DELETE: 'tabela' });
+    for (const v of ['unificar_webapp_auditoria_vencida', 'unificar_webapp_fila_vencida', 'unificar_webapp_historico_doc_vencido'])
+      expect(daLista.get(v), v).toEqual({ SELECT: 'tabela', DELETE: 'tabela' }); // prettier-ignore
     for (const t of ['mail_tests', 'password_resets'])
       expect(daLista.get(t), t).toEqual({ SELECT: ['created_at'], DELETE: 'tabela' });
+    // fid2-02: o histórico de documentos também só sai pela visão (piso de 365 dias)
     expect(daLista.get('doc_document_history')!.DELETE).toBeUndefined();
   });
 
@@ -478,6 +480,133 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     } finally {
       await db.execute(sql`DELETE FROM audit_log WHERE action LIKE ${`${P}seg106-%`}`);
       await db.execute(sql`DELETE FROM mail_queue WHERE to_email = ${`${P}seg106@example.com`}`);
+    }
+  });
+
+  it('fid2-02: com prazo posto na tela, a limpeza apaga o histórico de documentos vencido pela visão (o recente fica)', async () => {
+    const db = raiz.deps.banco.db;
+    const chaves = ['cron.executor', 'cleanup.enabled', 'cleanup.doc_history_days', Nucleo.chaveExecucao('limpeza'), 'cleanup.last_run_at', 'cleanup.last_run_count']; // prettier-ignore
+    const [antes] = (await db.execute(
+      sql`SELECT setting_key AS k, setting_value AS v FROM settings WHERE setting_key IN (${sql.join(
+        chaves.map((c) => sql`${c}`),
+        sql`, `,
+      )})`,
+    )) as unknown as [{ k: string; v: string | null }[]];
+    const [d] = await db.insert(schema.docDocuments).values({
+      hospitalId: 1,
+      title: `${P}fid202 histórico`,
+      category: 'POPs',
+      status: 'approved',
+      source: 'upload',
+    });
+    const doc = d.insertId;
+    const evento = async (dias: number) => {
+      const r = await db.execute(
+        sql`INSERT INTO doc_document_history (document_id, event, summary, created_at)
+            VALUES (${doc}, 'updated', 'Fictício', NOW() - INTERVAL ${dias} DAY)`,
+      );
+      return Number((r as unknown as [{ insertId: number }])[0].insertId);
+    };
+    const velho = await evento(500);
+    const entre = await evento(380);
+    const recente = await evento(10);
+    try {
+      // o "DELETE recente" pela visão não alcança o que está dentro do piso de 365 dias
+      const [r] = (await conexao.query(
+        `DELETE FROM unificar_webapp_historico_doc_vencido WHERE id = ${recente}`,
+      )) as unknown as [{ affectedRows: number }];
+      expect(r.affectedRows).toBe(0);
+      await expect(
+        conexao.query(`DELETE FROM doc_document_history WHERE id = ${recente}`),
+      ).rejects.toMatchObject({
+        code: 'ER_TABLEACCESS_DENIED_ERROR',
+      });
+      // o prazo que a tela de Limpeza grava (Cleanup::save): 400 dias
+      await definirSettings(db, {
+        'cron.executor': 'node',
+        'cleanup.enabled': '1',
+        'cleanup.doc_history_days': '400',
+      });
+      const linhas: string[] = [];
+      const codigo = await executarTarefa('limpeza', {
+        banco: restrito.deps.banco,
+        config: restrito.deps.config,
+        modulos: MODULOS,
+        saida: (l) => linhas.push(l),
+      });
+      expect(codigo, linhas.join('\n')).toBe(Nucleo.SAIDA_TAREFA.ok);
+      const [sobra] = (await db.execute(
+        sql`SELECT GROUP_CONCAT(id ORDER BY id) AS ids FROM doc_document_history WHERE document_id = ${doc}`,
+      )) as unknown as [{ ids: string }[]];
+      expect(sobra[0]!.ids).toBe(`${entre},${recente}`);
+      const [reg] = (await db.execute(
+        sql`SELECT setting_value AS v FROM settings WHERE setting_key = ${Nucleo.chaveExecucao('limpeza')}`,
+      )) as unknown as [{ v: string }[]];
+      const registro = Nucleo.RegistroExecucao.parse(JSON.parse(reg[0]!.v));
+      expect(registro.contagens).toMatchObject({ comErro: [] });
+      expect(velho).toBeGreaterThan(0);
+    } finally {
+      await db.execute(
+        sql`DELETE FROM settings WHERE setting_key IN (${sql.join(
+          chaves.map((c) => sql`${c}`),
+          sql`, `,
+        )})`,
+      );
+      for (const { k, v } of antes)
+        await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
+      await db.execute(sql`DELETE FROM doc_documents WHERE id = ${doc}`);
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE action = 'cleanup.run' AND created_at > NOW() - INTERVAL 1 HOUR`,
+      );
+    }
+  });
+
+  it('seg2-02: nem a pendente antiga é trocada por outra com o mesmo id e a mesma data (UPDATE status → DELETE pela visão → INSERT)', async () => {
+    const db = raiz.deps.banco.db;
+    const destino = `${P}seg202@example.com`;
+    const r = await db.execute(
+      sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, created_at)
+          VALUES (${destino}, 'Fictício', '<p>Corpo original fictício</p>', 'core', 'pending', NOW() - INTERVAL 8 DAY)`,
+    );
+    const id = Number((r as unknown as [{ insertId: number }])[0].insertId);
+    try {
+      const [criada] = (await db.execute(
+        sql`SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS em FROM mail_queue WHERE id = ${id}`,
+      )) as unknown as [{ em: string }[]];
+      // O que o UPDATE por coluna deixa: levar a pendente a 'failed', e a visão a apaga (passou de 7 dias).
+      const [u] = (await conexao.query(
+        `UPDATE mail_queue SET status = 'failed' WHERE id = ${id}`,
+      )) as unknown as [{ affectedRows: number }];
+      expect(u.affectedRows).toBe(1);
+      const [d] = (await conexao.query(
+        `DELETE FROM unificar_webapp_fila_vencida WHERE id = ${id}`,
+      )) as unknown as [{ affectedRows: number }];
+      expect(d.affectedRows).toBe(1);
+      // A volta com o mesmo id ou com a data antiga é recusada pelo banco: sem INSERT em id nem em created_at.
+      for (const comando of [
+        `INSERT INTO mail_queue (id, to_email, subject, body_html, module, status) VALUES (${id}, '${P}outro@example.com', 'x', '<p>trocado</p>', 'core', 'pending')`,
+        `INSERT INTO mail_queue (to_email, subject, body_html, module, created_at) VALUES ('${P}outro@example.com', 'x', '<p>trocado</p>', 'core', '${criada[0]!.em}')`,
+      ]) {
+        await expect(conexao.query(comando), comando).rejects.toMatchObject({
+          code: 'ER_COLUMNACCESS_DENIED_ERROR',
+        });
+      }
+      // O enfileirar do Node (colunas do MailQueue::enqueue) continua gravando: outro id, a hora de agora.
+      const novo = await enfileirar(restrito.deps.banco.db, {
+        para: `${P}outro@example.com`,
+        assunto: 'Fictício',
+        html: '<p>Fictício</p>',
+        modulo: 'core',
+      });
+      expect(novo).toBeGreaterThan(id);
+      const [linha] = (await db.execute(
+        sql`SELECT status, attempts, is_test, created_at > NOW() - INTERVAL 1 MINUTE AS agora FROM mail_queue WHERE id = ${novo}`,
+      )) as unknown as [{ status: string; attempts: number; is_test: number; agora: number }[]];
+      expect(linha[0]).toEqual({ status: 'pending', attempts: 0, is_test: 0, agora: 1 });
+    } finally {
+      await db.execute(
+        sql`DELETE FROM mail_queue WHERE to_email IN (${destino}, ${`${P}outro@example.com`})`,
+      );
     }
   });
 

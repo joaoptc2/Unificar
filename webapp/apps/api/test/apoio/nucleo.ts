@@ -7,7 +7,7 @@
  * Toda cópia leva o nome do banco de testes mais um sufixo e é apagada no
  * fim do teste; nada aqui toca outro banco.
  */
-import { execFileSync, execSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, execSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -226,7 +226,15 @@ export function rodarComandoDasTarefas(
   argumentos: string[],
   banco: string,
   extra: Record<string, string> = {},
-  opcoes: { compilado?: boolean } = {},
+  opcoes: {
+    compilado?: boolean;
+    /**
+     * Um processo só (`node --import tsx`), sem o processo do tsx na frente: o sinal do teste
+     * (SIGTERM, SIGKILL) chega ao próprio comando (carga2-01, carga2-05).
+     */
+    umProcesso?: boolean;
+    aoIniciar?: (filho: ChildProcess) => void;
+  } = {},
 ): Promise<ExecucaoDoComando> {
   const api = resolve(aqui, '../..');
   const env: Record<string, string> = {};
@@ -250,10 +258,13 @@ export function rodarComandoDasTarefas(
   });
   const [programa, args] = opcoes.compilado
     ? [process.execPath, ['dist/tarefas.js', ...argumentos]]
-    : [resolve(api, 'node_modules/.bin/tsx'), ['src/tarefas.ts', ...argumentos]];
+    : opcoes.umProcesso
+      ? [process.execPath, ['--import', 'tsx', 'src/tarefas.ts', ...argumentos]]
+      : [resolve(api, 'node_modules/.bin/tsx'), ['src/tarefas.ts', ...argumentos]];
   return new Promise((ok, falha) => {
     const t0 = performance.now();
     const filho = spawn(programa, args, { cwd: api, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    opcoes.aoIniciar?.(filho);
     let saida = '';
     let picoKiB = 0;
     const amostrar = () => {

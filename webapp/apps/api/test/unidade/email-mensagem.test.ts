@@ -9,8 +9,13 @@
  * de linha nunca depende do ponto dobrado da conversa SMTP.
  */
 import { describe, expect, it } from 'vitest';
-import { codificarQuotedPrintable, montarMensagem } from '../../src/nucleo/email/mensagem';
-import { decodificarQuotedPrintable, normalizarMensagemSmtp } from '../apoio/nucleo';
+import {
+  codificarQuotedPrintable,
+  montarMensagem,
+  montarMensagemEmPartes,
+} from '../../src/nucleo/email/mensagem';
+import { quotedPrintablePorTexto } from '../apoio/mensagemDeReferencia';
+import { decodificarQuotedPrintable, escolher, normalizarMensagemSmtp, sorteador } from '../apoio/nucleo';
 
 const CASOS = [
   '',
@@ -66,5 +71,52 @@ describe('quoted-printable (PDN11)', () => {
       'Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable',
     );
     expect(normalizarMensagemSmtp(m)).toMatch(/\r\n\r\n<img src="x\.png">$/);
+  });
+});
+
+describe('quoted-printable em bytes (carga2-01)', () => {
+  const PEDACOS = [
+    'a',
+    ' ',
+    '\t',
+    '.',
+    '=',
+    'é',
+    'ção',
+    '🙂',
+    '\r\n',
+    'x'.repeat(74),
+    ' \r\n',
+    '.\r\n',
+    '<a href="x">',
+  ];
+
+  it('a mesma saída da versão por texto em 3 000 textos sorteados', () => {
+    const r = sorteador(20261222);
+    for (let i = 0; i < 3000; i++) {
+      const texto = Array.from({ length: 1 + Math.floor(r() * 30) }, () => escolher(r, PEDACOS)).join('');
+      expect(codificarQuotedPrintable(texto), JSON.stringify(texto)).toBe(quotedPrintablePorTexto(texto));
+    }
+  });
+
+  it('as quebras soltas (\\r, \\n) viram \\r\\n, como o Mailer::body', () => {
+    const texto = 'um\ndois\rtrês\r\nquatro\r\r\ncinco\n';
+    const normalizado = texto.replace(/\r\n|\r|\n/g, '\r\n');
+    expect(codificarQuotedPrintable(texto)).toBe(quotedPrintablePorTexto(normalizado));
+  });
+
+  it('um corpo de 16 MB (imagem colada) cabe folgado no heap: pedaços de bytes, nada de string por byte', () => {
+    const html = `<p>Comunicado.</p><p><img src="data:image/jpeg;base64,${'QUFB'.repeat(4_000_000)}"></p>`;
+    const antes = process.memoryUsage().heapUsed;
+    const partes = montarMensagemEmPartes(
+      { from: 'portal@example.com', from_name: 'Portal Fictício', reply_to: '' },
+      'pessoa@example.com',
+      'Comunicado fictício',
+      html,
+    );
+    const depois = process.memoryUsage().heapUsed;
+    expect(partes.reduce((s, p) => s + p.length, 0)).toBeGreaterThan(16_000_000);
+    // A versão por texto passava de 400 MB de heap neste corpo.
+    expect(depois - antes).toBeLessThan(128 * 1024 * 1024);
   });
 });
