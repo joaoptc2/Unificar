@@ -1096,6 +1096,30 @@ describe('importação × importar.php', () => {
     ]);
   });
 
+  it('correção das correções (carga2-02): campos além das colunas com aspas soltas, aspas depois de espaços e uma aspa aberta no fim de uma linha de delimitadores — o mesmo resultado do PHP', async () => {
+    // Os campos depois da última coluna da planilha agora são pulados de uma
+    // vez até o próximo campo entre aspas; o resultado tem de ser o do
+    // str_getcsv linha a linha do PHP.
+    const d = diasAtras(7);
+    const r = await importar(
+      csv(
+        [
+          'DATA;MEDICO;PACIENTE;PROCEDIMENTO',
+          `${d};X;${PAC}IMP PULO UM;ABDOMINOPLASTIA;a"b;;  "c;d"e;f`,
+          `${d};X;${PAC}IMP PULO DOIS;ABDOMINOPLASTIA; x"y" ;"";"""";z`,
+          `${d};X;${PAC}IMP PULO TRES;ABDOMINOPLASTIA${';'.repeat(5000)}"`,
+        ],
+        '\n',
+      ),
+    );
+    igualNosDois(r);
+    expect(r.doNode.linhas.map((l) => l.paciente).sort()).toEqual([
+      `${PAC}IMP PULO DOIS`,
+      `${PAC}IMP PULO TRES`,
+      `${PAC}IMP PULO UM`,
+    ]);
+  });
+
   it('fid1-02: BOM UTF-8 com o resto em Windows-1252 — os dois reconhecem o cabeçalho e gravam a linha', async () => {
     const d = diasAtras(6);
     const br = `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;

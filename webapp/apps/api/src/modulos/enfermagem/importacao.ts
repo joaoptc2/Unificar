@@ -187,12 +187,65 @@ async function campoEntreAspas(
 }
 
 /**
+ * Trabalho contado por campo, além dos caracteres que ele ocupa: o custo fixo
+ * de uma volta (início do campo, procura do delimitador, recorte). Sem ele,
+ * uma linha só de vírgulas contava ~2 caracteres por campo e o relógio era
+ * olhado a cada ~4 000 campos (correção das correções, carga2-02).
+ */
+const TRABALHO_POR_CAMPO = 16;
+
+/**
+ * Sem mais campos a guardar, a partir de `i` (começo de um campo fora de
+ * aspas; `i` é 0 ou vem logo depois de um delimitador): onde começa o
+ * conteúdo do próximo campo entre aspas da linha (logo depois da aspa que o
+ * abre), ou -1 se nenhum campo adiante abre aspas. Os campos de antes não
+ * têm aspas, então acabam no próximo delimitador e são pulados de uma vez.
+ *
+ * Correção das correções (carga2-02): antes, cada campo além dos guardados
+ * olhava adiante com `indexOf('"')` desde a sua posição; numa linha de
+ * vírgulas com uma aspa no fim, cada olhada percorria a linha inteira —
+ * O(campos × comprimento), ~9 minutos num arquivo de 5 MiB. Aqui cada
+ * caractere é percorrido no máximo duas vezes, e o relógio conta tudo o que
+ * as procuras percorrem.
+ */
+async function proximoCampoEntreAspas(
+  s: string,
+  i: number,
+  delimitador: string,
+  relogio: Relogio,
+): Promise<number> {
+  for (;;) {
+    const q = s.indexOf('"', i);
+    if (relogio.passou((q < 0 ? s.length : q) - i + 1)) await relogio.ceder();
+    if (q < 0) return -1;
+    // A aspa abre um campo só se, no campo onde ela está, vier depois apenas
+    // de espaços (o str_getcsv pula os espaços antes da aspa). Volta só pelos
+    // espaços, sem passar de `i`: entre `i` e `q` não há outra aspa.
+    let j = q - 1;
+    while (j >= i && espacoC(s[j])) {
+      j--;
+      if (((q - j) & 0xffff) === 0 && relogio.passou(0x10000)) await relogio.ceder();
+    }
+    if (relogio.passou((q - j) & 0xffff)) await relogio.ceder();
+    if (j < i || s[j] === delimitador) return q + 1;
+    // A aspa está no meio de um campo sem aspas (é texto): o campo vai até o
+    // próximo delimitador.
+    const k = s.indexOf(delimitador, q + 1);
+    if (relogio.passou((k < 0 ? s.length : k) - q)) await relogio.ceder();
+    if (k < 0) return -1;
+    i = k + 1;
+  }
+}
+
+/**
  * Os campos da linha `s` (a partir de `i`, `aspas` = começa dentro de um
  * campo que veio da linha de cima), como o str_getcsv do PHP. Guarda só os
- * primeiros `maxCampos` (os de depois são percorridos sem montar o texto:
- * nenhuma coluna da planilha está além deles) e diz se a linha terminou com
- * um campo entre aspas aberto. Uma passada pela linha, cedendo a vez a cada
- * fatia; sem aspas no resto da linha, nada mais pode abrir um campo.
+ * primeiros `maxCampos` (os de depois não são montados: nenhuma coluna da
+ * planilha está além deles) e diz se a linha terminou com um campo entre
+ * aspas aberto. Uma passada pela linha, cedendo a vez a cada fatia; depois do
+ * último campo guardado, só os campos entre aspas são visitados
+ * (proximoCampoEntreAspas) — sem aspas no resto da linha, nada mais pode
+ * abrir um campo.
  */
 async function camposDaLinha(
   s: string,
@@ -206,16 +259,19 @@ async function camposDaLinha(
   let emAspas = aspas;
   let visto = i;
   for (;;) {
-    if (relogio.passou(i - visto + 1)) await relogio.ceder();
+    if (relogio.passou(i - visto + TRABALHO_POR_CAMPO)) await relogio.ceder();
     visto = i;
     const guardar = campos.length < maxCampos;
-    if (!emAspas) {
-      if (!guardar && s.indexOf('"', i) < 0) return { campos, aberto: false };
+    if (!emAspas && !guardar) {
+      const abre = await proximoCampoEntreAspas(s, i, delimitador, relogio);
+      if (abre < 0) return { campos, aberto: false };
+      i = visto = abre;
+    } else if (!emAspas) {
       const c = inicioDoCampo(s, i, delimitador);
       if (!c.aspas) {
         let k = s.indexOf(delimitador, i);
         if (k < 0) k = s.length;
-        if (guardar) campos.push(s.slice(i, k));
+        campos.push(s.slice(i, k));
         if (k >= s.length) return { campos, aberto: false };
         i = k + 1;
         continue;
@@ -251,7 +307,9 @@ export async function terminaComAspaAberta(
  * PHP (aspas '"', sem escape). Com `multilinha`, um campo entre aspas aberto
  * no fim da linha continua na próxima (com a quebra dentro do campo); se não
  * fechar até o fim do arquivo, devolve null (quem chama lê a linha sozinha).
- * Guarda só os primeiros `maxCampos`.
+ * Guarda só os primeiros `maxCampos`; depois deles, só os campos entre aspas
+ * são visitados (proximoCampoEntreAspas), porque só eles podem levar o
+ * registro à linha de baixo.
  */
 export async function lerRegistro(
   linhas: readonly string[] | Linhas,
@@ -270,13 +328,23 @@ export async function lerRegistro(
   const campos: string[] = [];
   let visto = 0;
   for (;;) {
-    if (relogio.passou(Math.max(i - visto, 0) + 1)) await relogio.ceder();
+    if (relogio.passou(Math.max(i - visto, 0) + TRABALHO_POR_CAMPO)) await relogio.ceder();
     visto = i;
     const guardar = campos.length < maxCampos;
-    const c = inicioDoCampo(s, i, delimitador);
-    if (c.aspas) {
+    // Onde começa o conteúdo do campo entre aspas (logo depois da aspa), ou -1
+    // para um campo sem aspas.
+    let abre: number;
+    if (guardar) {
+      const c = inicioDoCampo(s, i, delimitador);
+      abre = c.aspas ? c.i : -1;
+    } else {
+      abre = await proximoCampoEntreAspas(s, i, delimitador, relogio);
+      if (abre < 0) return { campos, proxima: li + 1 };
+      visto = abre;
+    }
+    if (abre >= 0) {
       let campo = '';
-      let f = await campoEntreAspas(s, c.i, delimitador, relogio, guardar);
+      let f = await campoEntreAspas(s, abre, delimitador, relogio, guardar);
       while (!f.fechou && multilinha) {
         if (li + 1 >= total) return null;
         if (guardar) campo += `${f.texto}\n`;
@@ -289,7 +357,7 @@ export async function lerRegistro(
     } else {
       let k = s.indexOf(delimitador, i);
       if (k < 0) k = s.length;
-      if (guardar) campos.push(s.slice(i, k));
+      campos.push(s.slice(i, k));
       i = k;
     }
     if (i < s.length && s[i] === delimitador) {

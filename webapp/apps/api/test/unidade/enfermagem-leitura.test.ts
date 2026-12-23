@@ -11,7 +11,11 @@
  *    por nome era O(ativos × usados)) e dão a mesma lista;
  *  - carga2-02 ("Revisão, rodada 2"): a leitura cede o laço de eventos em
  *    fatias curtas — antes, 5 MiB de aspas seguravam o processo inteiro
- *    perto de 1 s por envio.
+ *    perto de 1 s por envio;
+ *  - carga2-02 ("Revisão: correção das correções"): uma linha de vírgulas
+ *    com uma aspa no fim fazia cada campo além dos guardados olhar adiante
+ *    pela linha inteira (O(campos × comprimento), ~9 min em 5 MiB, em
+ *    trechos de ~1,2 s sem ceder a vez).
  * A semântica da leitura (a mesma do PHP, mais o XE9) é conferida pelos
  * diferenciais contra o PHP vivo (enfermagem-fluxos.test.ts) e pela
  * integração (enfermagem-rotas.test.ts).
@@ -117,6 +121,27 @@ async function maiorBloqueio(fn: () => Promise<unknown>): Promise<number> {
   return maior;
 }
 
+/**
+ * Arquivos de `m` caracteres com uma linha só de delimitadores e uma aspa no
+ * fim (correção das correções, carga2-02): com as colunas conhecidas, cada
+ * campo além do último guardado olhava adiante pela linha inteira; com um
+ * cabeçalho sem nenhuma coluna conhecida, todos os campos.
+ */
+function virgulasComAspaNoFim(m: number): Array<[string, string]> {
+  const cab = 'DATA,MEDICO,PACIENTE,PROCEDIMENTO\n';
+  const desconhecido = 'X,Y,Z\n';
+  const pontoEVirgula = 'DATA;MEDICO;PACIENTE;PROCEDIMENTO\n';
+  return [
+    ['vírgulas e uma aspa no fim', `${cab}${','.repeat(m - cab.length - 1)}"`],
+    [
+      'vírgulas e uma aspa no fim, sem coluna conhecida',
+      `${desconhecido}${','.repeat(m - desconhecido.length - 1)}"`,
+    ],
+    ['ponto e vírgula e uma aspa no fim', `${pontoEVirgula}${';'.repeat(m - pontoEVirgula.length - 1)}"`],
+    ['espaços e uma aspa depois do último campo', `${cab}a,b,c,d,${' '.repeat(m - cab.length - 9)}"`],
+  ];
+}
+
 describe('carga2-02: a leitura de 5 MiB cede a vez ao resto do processo', () => {
   const M = 5 * 1024 * 1024;
   const CAB = 'DATA,MEDICO,PACIENTE,PROCEDIMENTO\n';
@@ -132,6 +157,9 @@ describe('carga2-02: a leitura de 5 MiB cede a vez ao resto do processo', () => 
     ['linhas normais', `${CAB}${'2026-12-01,D,P,X\n'.repeat(Math.floor((M - CAB.length) / 17))}`],
     ['cabeçalho de vírgulas', `${','.repeat(M - 1)}\n`],
     ['cabeçalho de palavras', `${'DATA MEDICO PACIENTE,'.repeat(Math.floor(M / 21))}\n`],
+    // Correção das correções: vírgulas com uma aspa no fim — cada campo além
+    // dos guardados olhava adiante pela linha inteira (~9 min em 5 MiB).
+    ...virgulasComAspaNoFim(M),
   ];
 
   it('nenhum trecho síncrono passa de 300 ms nos piores arquivos de 5 MiB', async () => {
@@ -159,6 +187,86 @@ describe('carga2-02: a leitura de 5 MiB cede a vez ao resto do processo', () => 
       [3, 'P2'],
     ]);
   });
+});
+
+describe('correção das correções, carga2-02: vírgulas com uma aspa no fim', () => {
+  it('o tempo cresce como o arquivo: 4× o tamanho custa bem menos que 16×', async () => {
+    // Antes: 500 mil vírgulas 1,7 s, 1 milhão 6,1 s, 2 milhões 33,7 s.
+    const ler = (m: number) =>
+      tempo(async () => {
+        for (const [, texto] of virgulasComAspaNoFim(m)) await lerPlanilha(texto, HOJE, 10_000);
+      });
+    const t1 = await ler(128 * 1024);
+    const t4 = await ler(512 * 1024);
+    // Quadrático daria 16× (antes: ~0,1 s → ~5 s); linear, ~4× (agora: poucos
+    // ms). Folga para a máquina carregada e piso para os tempos pequenos.
+    expect(t4, `${t1.toFixed(0)} ms → ${t4.toFixed(0)} ms`).toBeLessThan(Math.max(t1, 25) * 8);
+  }, 60_000);
+
+  it('5 MiB: menos de 1 s no total e nenhum trecho síncrono de 300 ms', async () => {
+    // Antes: ~9 min no total, em trechos de ~1,2 s sem ceder a vez (o relógio
+    // só era olhado a cada ~4 000 campos, cada um percorrendo a linha toda).
+    for (const [nome, texto] of virgulasComAspaNoFim(5 * 1024 * 1024)) {
+      let total = 0;
+      let r: Awaited<ReturnType<typeof lerPlanilha>> | undefined;
+      const trecho = await maiorBloqueio(async () => {
+        const a = performance.now();
+        r = await lerPlanilha(texto, HOJE, 10_000);
+        total = performance.now() - a;
+      });
+      expect(total, `${nome}: total`).toBeLessThan(1000);
+      expect(trecho, `${nome}: trecho`).toBeLessThan(300);
+      // Um registro (a linha de delimitadores; a aspa não fecha) e nenhuma linha válida.
+      expect(r!.registros, nome).toBe(1);
+      expect(r!.validas, nome).toEqual([]);
+    }
+  }, 60_000);
+
+  it('pular os campos que não são guardados não muda nada: campos, fim do registro e "aspa aberta" iguais aos da leitura completa', async () => {
+    // Gerador fixo (sem sorte): linhas com delimitadores, aspas soltas e
+    // dobradas, espaços antes da aspa e texto depois dela, em até 3 linhas.
+    let semente = 20261223;
+    const sorte = () => {
+      semente = (semente * 1103515245 + 12345) & 0x7fffffff;
+      return semente / 0x7fffffff;
+    };
+    const pedacos = [',', ';', '"', '""', ' ', '\t', 'a', 'b c', ' "', '" ', 'x"y'];
+    const linha = () => {
+      let s = '';
+      const n = Math.floor(sorte() * 16);
+      for (let k = 0; k < n; k++) s += pedacos[Math.floor(sorte() * pedacos.length)];
+      return s;
+    };
+    for (let caso = 0; caso < 3000; caso++) {
+      const linhas = Array.from({ length: 1 + Math.floor(sorte() * 3) }, linha);
+      for (const delim of [',', ';']) {
+        for (const multilinha of [true, false]) {
+          const completa = await lerRegistro(linhas, 0, delim, multilinha);
+          for (const max of [0, 1, 2, 4]) {
+            const parcial = await lerRegistro(linhas, 0, delim, multilinha, max);
+            const rotulo = `${JSON.stringify(linhas)} ${delim} ${multilinha} ${max}`;
+            expect(parcial === null, rotulo).toBe(completa === null);
+            if (completa && parcial) {
+              expect(parcial.proxima, rotulo).toBe(completa.proxima);
+              expect(parcial.campos, rotulo).toEqual(completa.campos.slice(0, max));
+            }
+          }
+        }
+        for (const continuando of [false, true]) {
+          // "Termina com aspa aberta" = a leitura completa da linha (com um
+          // fim que fecha qualquer aspa) atravessa a quebra.
+          const l = linhas[0]!;
+          const comeco = continuando ? `"${l}` : l;
+          const sozinha = await lerRegistro([comeco, 'fim"'], 0, delim, true);
+          const atravessou = sozinha !== null && sozinha.proxima === 2;
+          expect(
+            await terminaComAspaAberta(l, delim, continuando),
+            `${JSON.stringify(l)} ${delim} ${continuando}`,
+          ).toBe(atravessou);
+        }
+      }
+    }
+  }, 60_000);
 });
 
 describe('fid1-02: BOM UTF-8 com o resto em Windows-1252', () => {

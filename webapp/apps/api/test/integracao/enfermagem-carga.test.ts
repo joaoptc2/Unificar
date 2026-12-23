@@ -3,7 +3,9 @@
  *  - carga2-01: a importação decide a vez ANTES de ler o corpo (envios
  *    recusados com 409 não vão para a memória do processo);
  *  - carga2-02: a leitura do CSV cede o laço de eventos (o /me de outra
- *    sessão responde enquanto alguém reenvia o pior arquivo em laço);
+ *    sessão responde enquanto alguém reenvia o pior arquivo em laço) — e,
+ *    na correção das correções, a linha de vírgulas com uma aspa no fim
+ *    (que levava minutos) também é lida em tempo linear;
  *  - carga2-03: a ficha (e a lista, o painel e o relatório) com centenas de
  *    milhares de tentativas distintas lê só os agregados das regras;
  *  - seg2-01: /opcoes e /listas com teto de nomes e uma leitura por vez.
@@ -315,10 +317,85 @@ describe('carga2-02: importações seguidas do pior arquivo não param as outras
     // /me de qualquer um esperava junto: p95 perto de 1 s, trecho de 1,2 s).
     // Agora, na máquina de testes compartilhada (4 núcleos, carga 10-17, /me
     // sem importação com p95 ~20 ms): p95 80-190 ms, trecho 50-100 ms. O teto
-    // de 250 ms separa os dois sem depender da carga do momento
-    // (docs/porte-enfermagem.md §17, carga2-02).
+    // de 250 ms separa os dois (docs/porte-enfermagem.md §17, carga2-02); com
+    // a máquina mais carregada (carga 20+, o /me sem importação a 45-117 ms),
+    // vale 5× o p95 sem importação da mesma hora, se for maior (§18).
     expect(tempos.length, resumo).toBeGreaterThan(20);
-    expect(p95(tempos), resumo).toBeLessThan(250);
+    expect(p95(tempos), resumo).toBeLessThan(Math.max(250, 5 * p95(base)));
+    expect(maiorTrecho, resumo).toBeLessThan(300);
+  }, 180_000);
+
+  /** A promessa, ou a falha `mensagem` se ela não chegar em `ms`. */
+  function comPrazo<T>(promessa: Promise<T>, ms: number, mensagem: string): Promise<T> {
+    let relogio: NodeJS.Timeout | undefined;
+    const prazo = new Promise<never>((_, falha) => {
+      relogio = setTimeout(() => falha(new Error(mensagem)), ms);
+    });
+    return Promise.race([promessa, prazo]).finally(() => clearTimeout(relogio));
+  }
+
+  it('correção das correções: envios de 5 MiB de vírgulas com uma aspa no fim (com e sem coluna conhecida) terminam em segundos e o /auth/me de outra sessão continua respondendo', async () => {
+    // Antes: cada campo além dos guardados olhava adiante pela linha inteira —
+    // 2 MB levavam 39 s (5 MiB, ~9 min) com o /me de outra sessão em p50 de
+    // 576 ms, e a trava da importação presa (a de outra pessoa recebia 409).
+    const arquivos = ['DATA,PACIENTE,MEDICO,PROCEDIMENTO\n', 'X,Y,Z\n'].map((cab) =>
+      multipart(
+        {},
+        {
+          arquivo: {
+            nome: 'virgulas.csv',
+            tipo: 'text/csv',
+            bytes: Buffer.from(`${cab}${','.repeat(E.TETO_BYTES_IMPORTACAO - cab.length - 17)}"`, 'latin1'),
+          },
+        },
+      ),
+    );
+    const fimDaBase = performance.now() + 2000;
+    const base = await sondarMe(() => performance.now() > fimDaBase);
+
+    const atrasos = monitorEventLoopDelay({ resolution: 5 });
+    atrasos.enable();
+    await new Promise((r) => setTimeout(r, 30));
+    atrasos.reset();
+    let enviando = true;
+    const sonda = sondarMe(() => !enviando);
+    const status: number[] = [];
+    const duracoes: number[] = [];
+    // Os dois arquivos se revezam por pelo menos 4 s (no mínimo 6 envios),
+    // para o p95 do /me sair de dezenas de pedidos, e não de uma dúzia.
+    const inicio = performance.now();
+    try {
+      while (duracoes.length < 6 || (performance.now() - inicio < 4000 && duracoes.length < 60)) {
+        const arquivo = arquivos[duracoes.length % arquivos.length]!;
+        const a = performance.now();
+        const r = await comPrazo(
+          http('POST', `${BASE}/importacao`, sessoes.importar!, {
+            bytes: arquivo.payload,
+            headers: arquivo.headers,
+          }),
+          15_000,
+          'a importação de 5 MiB de vírgulas não respondeu em 15 s',
+        );
+        duracoes.push(performance.now() - a);
+        status.push(r.status);
+        if (r.status === 200) expect(JSON.parse(r.corpo)).toMatchObject({ inseridos: 0 });
+      }
+    } finally {
+      enviando = false;
+    }
+    const tempos = await sonda;
+    await new Promise((r) => setTimeout(r, 20));
+    atrasos.disable();
+    expect(status).toEqual(Array(duracoes.length).fill(200));
+    const maiorTrecho = atrasos.max / 1e6;
+    const resumo = `${duracoes.length} envios, o mais lento em ${Math.max(...duracoes).toFixed(0)} ms; ${tempos.length} pedidos do /me, p95 ${p95(tempos).toFixed(0)} ms (sem importação: ${p95(base).toFixed(0)} ms), maior trecho parado ${maiorTrecho.toFixed(0)} ms`;
+    // Agora, na máquina compartilhada (carga 20-23): cada envio em 130-480 ms
+    // (o corpo de 5 MiB incluído), p95 do /me de 115-325 ms com 42-55 ms sem
+    // importação, trecho de 47-151 ms. O p95 é comparado com o da mesma
+    // máquina na mesma hora (5×, nunca menos de 250 ms): com a carga das
+    // outras frentes, o /me sem importação já leva o triplo do normal.
+    expect(Math.max(...duracoes), resumo).toBeLessThan(5000);
+    expect(p95(tempos), resumo).toBeLessThan(Math.max(250, 5 * p95(base)));
     expect(maiorTrecho, resumo).toBeLessThan(300);
   }, 180_000);
 });
