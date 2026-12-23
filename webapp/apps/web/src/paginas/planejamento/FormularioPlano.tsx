@@ -14,7 +14,7 @@ import { api, ErroDaApi } from '../../api';
 import { VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { Cabecalho, L, M, SemPermissao, useAcaoComAviso, usePlanejamento } from './comum';
+import { Cabecalho, L, M, SemPermissao, useAcaoComAviso, useAlgoPorSalvar, usePlanejamento } from './comum';
 
 export function FormularioPlano() {
   const { id } = useParams();
@@ -87,7 +87,8 @@ function Formulario({
   const [descricao, setDescricao] = useState(plano?.descricao ?? '');
   const [modelo, setModelo] = useState<number>(plano ? 0 : pedido);
   const [aplicado, setAplicado] = useState<number>(valido ? valido.id : 0);
-  const { executar, ocupado } = useAcaoComAviso();
+  const algo = useAlgoPorSalvar();
+  const { executar, ocupado } = useAcaoComAviso(algo);
 
   function escolherModelo(idModelo: number) {
     setModelo(idModelo);
@@ -138,7 +139,7 @@ function Formulario({
           Voltar
         </Link>
       </Cabecalho>
-      <form className="row g-3" onSubmit={enviar}>
+      <form className="row g-3" onSubmit={enviar} onInput={algo.mexeu}>
         <div className="col-12 col-xl-8">
           <div className="card">
             <div className="card-body row g-3">

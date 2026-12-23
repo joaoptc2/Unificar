@@ -1123,6 +1123,10 @@ body.pde-focus .portal-content-fluid {
   overflow: hidden;
   white-space: nowrap;
 }
+/* web1-02: os botões da gaveta só aparecem no celular. */
+.pde-btn.pde-so-celular {
+  display: none;
+}
 @media (max-width: 575.98px) {
   .plan-col {
     flex-basis: 260px;
@@ -1134,6 +1138,41 @@ body.pde-focus .portal-content-fluid {
   .pde-palette,
   .pde-props {
     display: none;
+  }
+  /* web1-02: no celular, paleta e propriedades abrem como gaveta sobre a
+     parte de baixo do desenho, pelos botões "Formas" e "Propriedades". */
+  .pde-body {
+    position: relative;
+  }
+  .pde-palette.pde-gaveta-aberta,
+  .pde-props.pde-gaveta-aberta {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 60%;
+    z-index: 5;
+    border: 0;
+    border-top: 1px solid var(--portal-border, #dee2e6);
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15);
+  }
+  .pde-palette.pde-gaveta-aberta {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 4px;
+    align-content: start;
+  }
+  .pde-palette.pde-gaveta-aberta .pde-pal-title,
+  .pde-palette.pde-gaveta-aberta .pde-pal-hint {
+    grid-column: 1 / -1;
+  }
+  .pde-palette.pde-gaveta-aberta .pde-pal-item {
+    margin-bottom: 0;
+  }
+  .pde-btn.pde-so-celular {
+    display: inline-flex;
   }
 }
 
@@ -1226,12 +1265,20 @@ body.pde-focus .portal-content-fluid {
   .pdg-print-bar {
     display: none;
   }
+  /* web1-06: a página impressa é uma coluna da altura da folha; o desenho
+     ocupa o que sobra depois do título e da linha de dados. O PHP usa
+     height: calc(100vh - 40px) na figura, e o título com os dados passa de
+     40 px: o SVG ia inteiro para uma 2ª folha (defeito do PHP, §7). */
   .pdg-print-pg {
     padding: 0;
-    height: auto;
+    height: calc(100vh - 1px);
+    overflow: hidden;
+    break-inside: avoid;
   }
   .pdg-print-pg .fig {
-    height: calc(100vh - 40px);
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
   }
   body.pdg-imprimindo {
     padding-top: 0 !important;

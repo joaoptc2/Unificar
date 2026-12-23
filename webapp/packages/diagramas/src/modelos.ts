@@ -7,7 +7,16 @@
  * PHP. Puras: a API grava, a tela pode pré-visualizar com o mesmo código.
  */
 import { codificarJson, decodificarJson, paraTexto } from './json';
-import { PERFIL_PADRAO, bytesUtf8, mbStrlen, mbSubstr, roundPhp, trimPhp, type PerfilPhp } from './php';
+import {
+  PERFIL_PADRAO,
+  bytesUtf8,
+  larguraMb,
+  mbStrlen,
+  mbSubstr,
+  roundPhp,
+  trimPhp,
+  type PerfilPhp,
+} from './php';
 import { codificarDiagrama, validarDiagrama } from './validar';
 import {
   ArrayPhp,
@@ -226,21 +235,19 @@ export function validarModelo(
   return bytesUtf8(json) > MODELO_MAX_BYTES ? { erro: grande } : { json };
 }
 
-/** mb_strimwidth($s, 0, $largura, '…') — largura do East Asian Width (largos contam 2). */
-export function cortarLargura(s: string, largura: number, marca = '…'): string {
-  const larg = (cp: number) =>
-    (cp >= 0x1100 && cp <= 0x115f) ||
-    (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe30 && cp <= 0xfe4f) ||
-    (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) ||
-    (cp >= 0x1f300 && cp <= 0x1f64f) ||
-    (cp >= 0x1f900 && cp <= 0x1f9ff) ||
-    (cp >= 0x20000 && cp <= 0x3fffd)
-      ? 2
-      : 1;
+/**
+ * mb_strimwidth($s, 0, $largura, '…'): a largura de cada code point é a do
+ * mb_strwidth daquele PHP (a tabela gerada dos próprios binários — fid1-01;
+ * a lista de faixas escrita à mão contava emoji como ✅ ⭐ 🚀 com 1). O perfil
+ * padrão é o 8.4, o da produção.
+ */
+export function cortarLargura(
+  s: string,
+  largura: number,
+  marca = '…',
+  perfil: PerfilPhp = PERFIL_PADRAO,
+): string {
+  const larg = (cp: number) => larguraMb(cp, perfil);
   const cps = [...s].map((c) => c.codePointAt(0)!);
   const total = cps.reduce((a, c) => a + larg(c), 0);
   if (total <= largura) return s;

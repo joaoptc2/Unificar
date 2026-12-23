@@ -96,6 +96,24 @@ export const cortar = (v: unknown, n: number): string => mbSubstr(trimPhp(texto(
 /** `X ?: null` do PHP para um texto já cortado: '' e '0' são falsos. */
 export const ouNulo = (s: string): string | null => (s === '' || s === '0' ? null : s);
 
+/**
+ * O valor JSON (já lido pelo Fastify) tem mais de `limite` níveis de listas e
+ * objetos? Sem recursão (uma pilha explícita): 20 000 níveis não estouram a
+ * pilha do V8, como estourariam no JSON.stringify (seg1-03).
+ */
+export function profundidadeMaiorQue(v: unknown, limite: number): boolean {
+  const pilha: [unknown, number][] = [[v, 1]];
+  while (pilha.length > 0) {
+    const [atual, nivel] = pilha.pop()!;
+    if (atual === null || typeof atual !== 'object') continue;
+    if (nivel > limite) return true;
+    for (const filho of Array.isArray(atual) ? atual : Object.values(atual as Record<string, unknown>)) {
+      if (filho !== null && typeof filho === 'object') pilha.push([filho, nivel + 1]);
+    }
+  }
+  return false;
+}
+
 /** (int) $v ?: null — id de formulário (0, vazio, ausente = nenhum). */
 export const idOuNulo = (v: number | null | undefined): number | null => (v && v > 0 ? Math.trunc(v) : null);
 

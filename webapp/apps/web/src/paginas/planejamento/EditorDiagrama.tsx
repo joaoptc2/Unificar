@@ -11,7 +11,10 @@
  * propriedades (forma, conector, diagrama). Acréscimos de acessibilidade:
  * escolher um elemento e conectar dois nós pelo painel (§5, item 3).
  *
- * Salvar manda `versaoBase` (XPL5); "● " no título da aba com alterações;
+ * Salvar manda `versaoBase` (XPL5); no conflito (outra tela salvou antes),
+ * a faixa diz quem salvou e quando e oferece sobrescrever (a versão da outra
+ * tela fica no histórico, como no PHP), salvar como novo diagrama e baixar o
+ * JSON do desenho da tela (web1-05). "● " no título da aba com alterações;
  * aviso ao sair. Imprimir imprime o desenho atual, salvo ou não, numa camada
  * da própria página (sem script inline, XPL13).
  */
@@ -27,7 +30,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useBlocker, useParams } from 'react-router';
+import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { estiloNo, TIPOS_NO, type Aresta, type Diagrama, type No, type TipoNo } from '@unificar/diagramas';
 import { Planejamento } from '@unificar/shared';
@@ -37,8 +40,17 @@ import { Carregando } from '../../componentes/Estados';
 import { Janela } from '../../componentes/Janela';
 import { haAlteracoesNaoSalvas, registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
-import { AvisoDeCanto, L, M, mensagemDoErro, notificar, SemPermissao, usePlanejamento } from './comum';
-import { baixarPng, baixarSvg, DesenhoDoDiagrama } from './desenho';
+import {
+  AvisoDeCanto,
+  dataHoraBr,
+  L,
+  M,
+  mensagemDoErro,
+  notificar,
+  SemPermissao,
+  usePlanejamento,
+} from './comum';
+import { baixarJson, baixarPng, baixarSvg, DesenhoDoDiagrama } from './desenho';
 import {
   alinhar,
   colar,
@@ -71,7 +83,8 @@ export function EditorDiagrama() {
   if (consulta.isError) return <RecusaDoDiagrama erro={consulta.error} />;
   // Sem diagrams.edit, o PHP leva à visualização (diagrams.php:518).
   if (!consulta.data.pode.editar) return <IrParaVisualizar id={consulta.data.diagrama.id} />;
-  return <Editor detalhe={consulta.data} />;
+  // Salvar como novo leva a outro diagrama na mesma rota: o editor recomeça do zero.
+  return <Editor key={consulta.data.diagrama.id} detalhe={consulta.data} />;
 }
 
 function IrParaVisualizar({ id }: { id: number }) {
@@ -97,6 +110,8 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
   const d0 = detalhe.diagrama;
   const pd = detalhe.pode;
   const cliente = useQueryClient();
+  const navegar = useNavigate();
+  const { pode } = usePlanejamento();
   const [doc, setDoc] = useState<Diagrama>(detalhe.dados);
   const [sel, setSel] = useState<string[]>([]);
   const [vista, setVista] = useState<Vista>({ x: 0, y: 0, k: 1 });
@@ -108,9 +123,13 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
   const [nota, setNota] = useState('');
   const [salvo, setSalvo] = useState({ doc: JSON.stringify(detalhe.dados), titulo: d0.titulo });
   const [salvando, setSalvando] = useState(false);
+  // web1-05: outra tela salvou antes (409) — quem salvou e quando.
+  const [conflito, setConflito] = useState<{ versao: number; autor: string | null; em: string } | null>(null);
   const [foco, setFoco] = useState(false);
   const [paleta, setPaleta] = useState<{ tipo: TipoNo; x: number; y: number; moveu: boolean } | null>(null);
   const [janela, setJanela] = useState<'propriedades' | 'modelo' | null>(null);
+  // web1-02: no celular (< 576 px) a paleta e o painel abrem como gaveta pelos botões da barra.
+  const [gaveta, setGaveta] = useState<'formas' | 'propriedades' | null>(null);
   const [imprimindo, setImprimindo] = useState(false);
   const tela = useRef<TelaApi>(null);
   const area = useRef<Area | null>(null);
@@ -199,6 +218,7 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
     const r = inserirNo(doc, tipo, x, y);
     aplicar(r.doc);
     setSel([r.id]);
+    setGaveta((g) => (g === 'formas' ? null : g));
   }
 
   function excluir() {
@@ -223,7 +243,7 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
   }
 
   // ---- salvar (PL125, PL140; XPL5)
-  async function salvar(): Promise<boolean> {
+  async function salvar(base?: number): Promise<boolean> {
     if (salvando) return false;
     const t = titulo.trim();
     if (!t) {
@@ -236,15 +256,20 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
         titulo: t,
         nota,
         dados: doc,
-        versaoBase: versao,
+        versaoBase: base ?? versao,
       });
       setSalvo({ doc: docJson, titulo });
       setVersao(r.versao);
       setNota('');
+      setConflito(null);
       notificar(r.mudou ? M.diagramaSalvo(r.versao) : M.diagramaSemAlteracao);
       void cliente.invalidateQueries({ queryKey: ['planejamento', 'diagramas'] });
       return true;
     } catch (e) {
+      if (e instanceof ErroDaApi && e.status === 409 && e.codigo === 'conflito') {
+        await mostrarConflito();
+        return false;
+      }
       const texto = mensagemDoErro(e);
       notificar(
         e instanceof ErroDaApi && e.codigo === 'rede'
@@ -253,6 +278,54 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
         'error',
       );
       return false;
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  /** web1-05: a versão gravada pela outra tela, com quem a salvou e quando (do histórico). */
+  async function mostrarConflito() {
+    try {
+      const r = await api.get(`/planejamento/diagramas/${d0.id}/versoes`, Planejamento.ListaVersoesResposta);
+      const ultima = r.versoes.find((x) => x.versao === r.versaoAtual) ?? r.versoes[0];
+      setConflito({ versao: r.versaoAtual, autor: ultima?.autor ?? null, em: dataHoraBr(ultima?.criadoEm) });
+    } catch {
+      setConflito({ versao: versao + 1, autor: null, em: '' });
+    }
+  }
+
+  function sobrescrever() {
+    if (!conflito || !window.confirm(M.confirmarSobrescreverDiagrama(conflito.versao))) return;
+    void salvar(conflito.versao);
+  }
+
+  async function salvarComoNovo() {
+    if (salvando) return;
+    const t = `${titulo.trim() || d0.titulo}${M.sufixoCopia}`.slice(0, L.tituloDiagrama);
+    setSalvando(true);
+    try {
+      const novo = await api.post('/planejamento/diagramas', Planejamento.CriadoResposta, {
+        titulo: t,
+        tipo: d0.tipo,
+        descricao: d0.descricao ?? '',
+        planoId: d0.planoId,
+        publico: d0.publico,
+      });
+      await api.put(`/planejamento/diagramas/${novo.id}/desenho`, Planejamento.DesenhoResposta, {
+        titulo: t,
+        nota,
+        dados: doc,
+        versaoBase: 1,
+      });
+      // O desenho foi gravado no novo diagrama: sair daqui não perde nada.
+      estadoSujo.current = false;
+      setSalvo({ doc: docJson, titulo });
+      setConflito(null);
+      avisar('sucesso', M.diagramaSalvoComoNovo);
+      void cliente.invalidateQueries({ queryKey: ['planejamento', 'diagramas'] });
+      void navegar(`/planejamento/diagramas/${novo.id}/editar`);
+    } catch (e) {
+      notificar(`Não foi possível salvar: ${mensagemDoErro(e)}`, 'error');
     } finally {
       setSalvando(false);
     }
@@ -519,6 +592,35 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
         </Link>
       </div>
 
+      {conflito && (
+        <div
+          className="alert alert-warning d-flex flex-wrap align-items-center gap-2 m-2 mb-0 py-2"
+          role="alert"
+          data-teste="conflito-diagrama"
+        >
+          <span className="me-auto">{M.conflitoDiagrama(conflito.versao, conflito.autor, conflito.em)}</span>
+          <button type="button" className="btn btn-sm btn-warning" disabled={salvando} onClick={sobrescrever}>
+            Sobrescrever
+          </button>
+          {pode('diagrams.create') && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              disabled={salvando}
+              onClick={() => void salvarComoNovo()}
+            >
+              Salvar como novo diagrama
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            onClick={() => baixarJson(doc, titulo)}
+          >
+            Baixar meu desenho (JSON)
+          </button>
+        </div>
+      )}
       <div className="pde">
         <div className="pde-toolbar" role="toolbar" aria-label="Ferramentas do diagrama">
           {botao('save', 'save', 'Salvar (Ctrl+S)', () => void salvar(), {
@@ -526,6 +628,28 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
             desabilitado: salvando,
             children: <span className="pde-btn-label">Salvar</span>,
           })}
+          {botao(
+            'formas',
+            'plus-square',
+            'Formas',
+            () => setGaveta((g) => (g === 'formas' ? null : 'formas')),
+            {
+              classe: 'pde-so-celular',
+              ativo: gaveta === 'formas',
+              children: <span className="pde-btn-label">Formas</span>,
+            },
+          )}
+          {botao(
+            'propriedades',
+            'sliders2',
+            'Propriedades',
+            () => setGaveta((g) => (g === 'propriedades' ? null : 'propriedades')),
+            {
+              classe: 'pde-so-celular',
+              ativo: gaveta === 'propriedades',
+              children: <span className="pde-btn-label">Propriedades</span>,
+            },
+          )}
           {sep('s1')}
           {botao('undo', 'arrow-counterclockwise', 'Desfazer (Ctrl+Z)', desfazer, {
             desabilitado: !hist.passado.length,
@@ -598,7 +722,11 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
           })}
         </div>
         <div className="pde-body">
-          <div className="pde-palette" role="group" aria-label="Formas">
+          <div
+            className={`pde-palette${gaveta === 'formas' ? ' pde-gaveta-aberta' : ''}`}
+            role="group"
+            aria-label="Formas"
+          >
             <div className="pde-pal-title">Formas</div>
             {ORDEM_DA_PALETA.map((tipo) => (
               <button
@@ -653,6 +781,7 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
             gravar={gravar}
             antes={antesDoCampo}
             selecionar={setSel}
+            gavetaAberta={gaveta === 'propriedades'}
           />
         </div>
         {paleta?.moveu && (
@@ -737,6 +866,7 @@ function Painel({
   gravar,
   antes,
   selecionar,
+  gavetaAberta,
 }: {
   doc: Diagrama;
   selNos: No[];
@@ -748,6 +878,8 @@ function Painel({
   gravar: (d: Diagrama, antes: Diagrama) => void;
   antes: RefObject<Diagrama | null>;
   selecionar: (ids: string[]) => void;
+  /** web1-02: no celular, o painel aberto como gaveta pelo botão "Propriedades". */
+  gavetaAberta: boolean;
 }) {
   const mostrarNo = selNos.length > 0;
   const mostrarAresta = selArestas.length > 0 && !mostrarNo;
@@ -801,7 +933,11 @@ function Painel({
   const st = n ? estiloNo(n) : null;
 
   return (
-    <div className="pde-props" role="region" aria-label="Propriedades">
+    <div
+      className={`pde-props${gavetaAberta ? ' pde-gaveta-aberta' : ''}`}
+      role="region"
+      aria-label="Propriedades"
+    >
       {total > 1 && (
         <div className="pde-section pde-multi-info">
           {total} itens selecionados — as alterações valem para todos.

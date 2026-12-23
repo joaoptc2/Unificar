@@ -32,7 +32,28 @@ export function larguraTexto(s: string, fs: number, perfil: PerfilPhp = PERFIL_P
   return w * fs;
 }
 
-/** plan_diagram_wrap: linhas que cabem em maxW (quebras explícitas respeitadas). */
+/**
+ * Soma das larguras em "em" de `s` a partir de `inicio`, na ordem dos code
+ * points (a mesma sequência de adições de larguraTexto: o resultado é o mesmo
+ * número, bit a bit, que somar a cadeia inteira desde o começo).
+ */
+function somarEm(inicio: number, s: string, perfil: PerfilPhp): number {
+  let w = inicio;
+  for (const ch of s) w += larguraCaractere(ch, perfil);
+  return w;
+}
+
+/**
+ * plan_diagram_wrap: linhas que cabem em maxW (quebras explícitas respeitadas).
+ *
+ * carga1-01: o PHP mede a tentativa inteira (`$cur . ' ' . $word`) a cada
+ * palavra — custo quadrático numa linha que não quebra (1000 palavras num nó
+ * de 20 000 px: ~20 s de laço de eventos por desenho). Aqui a largura da
+ * linha atual é acumulada: a tentativa soma só o espaço e a palavra nova,
+ * na mesma ordem de adições que a soma desde o começo, então cada
+ * comparação dá exatamente o mesmo resultado (o diferencial de SVG confere
+ * byte a byte) com custo linear.
+ */
 export function quebrarTexto(
   texto: string,
   maxW: number,
@@ -48,26 +69,41 @@ export function quebrarTexto(
       continue;
     }
     let atual = '';
+    // soma em "em" de `atual`, desde 0.0 (larguraTexto(atual) === emAtual * fs)
+    let emAtual = 0.0;
     for (const palavra of para.split(/ +/)) {
       if (palavra === '') continue;
-      const tentativa = atual === '' ? palavra : `${atual} ${palavra}`;
-      if (larguraTexto(tentativa, fs, perfil) <= max) {
-        atual = tentativa;
+      const emTentativa =
+        atual === ''
+          ? somarEm(0.0, palavra, perfil)
+          : somarEm(emAtual + larguraCaractere(' ', perfil), palavra, perfil);
+      if (emTentativa * fs <= max) {
+        atual = atual === '' ? palavra : `${atual} ${palavra}`;
+        emAtual = emTentativa;
         continue;
       }
       if (atual !== '') linhas.push(atual);
-      if (larguraTexto(palavra, fs, perfil) > max) {
+      const emPalavra = somarEm(0.0, palavra, perfil);
+      if (emPalavra * fs > max) {
         let pedaco = '';
+        let emPedaco = 0.0;
         for (const ch of palavra) {
-          if (pedaco !== '' && larguraTexto(pedaco + ch, fs, perfil) > max) {
+          const emCom = emPedaco + larguraCaractere(ch, perfil);
+          if (pedaco !== '' && emCom * fs > max) {
+            // o pedaço recomeça com este caractere (soma desde 0.0, como no PHP)
             linhas.push(pedaco);
-            pedaco = '';
+            pedaco = ch;
+            emPedaco = 0.0 + larguraCaractere(ch, perfil);
+            continue;
           }
           pedaco += ch;
+          emPedaco = emCom;
         }
         atual = pedaco;
+        emAtual = emPedaco;
       } else {
         atual = palavra;
+        emAtual = emPalavra;
       }
     }
     linhas.push(atual);

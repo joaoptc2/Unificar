@@ -47,12 +47,41 @@ export function svgDoDiagrama(
 /** O limite da miniatura gravada (PDG_THUMB_MAX_BYTES): acima disso, nenhuma. */
 export const MINIATURA_MAX_BYTES = 262144;
 
-/** pdg_thumb: miniatura (100% × 100%, sem links, prefixo pdt{id}) ou null acima de 256 KB. */
+const codificador = new TextEncoder();
+/** Os brancos que a quebra de linhas e o trim tiram (" \t\n\r\0\x0B"). */
+// eslint-disable-next-line no-control-regex
+const BRANCOS = /[ \t\n\r\0\x0B]/g;
+
+/**
+ * Um piso para o tamanho, em bytes, da miniatura (carga1-01): o que ela tem
+ * com certeza, sem desenhar. Cada nó vira um `<g class="pd-node" data-id="…"
+ * data-type="…">…</g>` (47 bytes mais o id e o tipo) e, com texto, todos os
+ * caracteres que não são espaço em branco aparecem nas linhas (a quebra só
+ * tira espaços e fins de linha; o escape XML só aumenta). Arestas, formas,
+ * atributos de posição e a moldura do <svg> não entram: o piso fica sempre
+ * abaixo do tamanho real.
+ */
+export function pisoDaMiniatura(dados: Diagrama): number {
+  let bytes = 0;
+  for (const n of dados.nodes) {
+    bytes += 47 + codificador.encode(n.id).length + codificador.encode(n.type).length;
+    const texto = n.text;
+    if (texto !== '') bytes += codificador.encode(texto.replace(BRANCOS, '')).length;
+  }
+  return bytes;
+}
+
+/**
+ * pdg_thumb: miniatura (100% × 100%, sem links, prefixo pdt{id}) ou null
+ * acima de 256 KB. Quando o piso já passa do limite, devolve null sem
+ * desenhar — o mesmo resultado do PHP, sem o custo (carga1-01).
+ */
 export function miniaturaDoDiagrama(
   dados: Diagrama,
   id: number,
   perfil: PerfilPhp = PERFIL_PADRAO,
 ): string | null {
+  if (pisoDaMiniatura(dados) > MINIATURA_MAX_BYTES) return null;
   const svg = svgDoDiagrama(dados, { thumb: true, links: false, id: `pdt${id}` }, perfil);
-  return new TextEncoder().encode(svg).length > MINIATURA_MAX_BYTES ? null : svg;
+  return codificador.encode(svg).length > MINIATURA_MAX_BYTES ? null : svg;
 }

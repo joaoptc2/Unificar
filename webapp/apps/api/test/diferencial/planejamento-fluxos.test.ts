@@ -86,6 +86,35 @@ async function marco(): Promise<number> {
   return a?.id ?? 0;
 }
 
+/**
+ * As chaves dos detalhes da auditoria que guardam ids (fid1-04): só elas viram
+ * marcador. `version`, contagens e posições ficam como estão — num banco
+ * recém-criado o diagrama do PHP tem o id 1 e o do app o 2, e trocar todo
+ * número igual a um id transformava o `version: 2` do app em `<diagrama>`.
+ */
+const CHAVES_DE_ID_NA_AUDITORIA = new Set([
+  'plan_id',
+  'board_id',
+  'diagram_id',
+  'from_diagram',
+  'template_id',
+  'card_id',
+  'item_id',
+]);
+
+/** Os detalhes (JSON) com os ids das chaves de id trocados por marcadores. */
+function normalizarDetalhes(detalhes: string, ids: Record<string, number>): unknown {
+  const troca = (v: string) => {
+    for (const [nome, id] of Object.entries(ids)) if (v === String(id)) return `<${nome}>`;
+    return v;
+  };
+  return JSON.parse(detalhes, (chave: string, v: unknown) =>
+    CHAVES_DE_ID_NA_AUDITORIA.has(chave) && (typeof v === 'number' || typeof v === 'string')
+      ? troca(String(v))
+      : v,
+  );
+}
+
 /** Auditoria da pessoa depois do marco, com os ids trocados por marcadores. */
 async function auditoria(desde: number, ids: Record<string, number>) {
   const linhas = await amb.deps.banco.db
@@ -108,16 +137,7 @@ async function auditoria(desde: number, ids: Record<string, number>) {
     .map((l) => ({
       ...l,
       id: l.id === null ? null : troca(l.id),
-      detalhes:
-        l.detalhes === null
-          ? null
-          : JSON.parse(l.detalhes, (_k, v: unknown) =>
-              typeof v === 'number' || typeof v === 'string'
-                ? Object.values(ids).includes(Number(v))
-                  ? troca(String(v))
-                  : v
-                : v,
-            ),
+      detalhes: l.detalhes === null ? null : normalizarDetalhes(l.detalhes, ids),
     }));
 }
 
@@ -183,6 +203,26 @@ afterAll(async () => {
   await limpar();
   await limparFixtures(amb.deps.banco.db, P);
   await amb.encerrar();
+});
+
+describe('o normalizador da auditoria (fid1-04)', () => {
+  it('troca só as chaves de id: version, contagens e posições iguais a um id ficam como estão', () => {
+    // num banco recém-criado o diagrama do PHP é o 1 e o do app o 2: o version 2 do app não vira marcador
+    expect(normalizarDetalhes('{"title":"T","version":2}', { diagrama: 2 })).toEqual({
+      title: 'T',
+      version: 2,
+    });
+    expect(normalizarDetalhes('{"name":"M","from_diagram":2,"version":1}', { diagrama: 2 })).toEqual({
+      name: 'M',
+      from_diagram: '<diagrama>',
+      version: 1,
+    });
+    expect(normalizarDetalhes('{"board_id":"7","plan_id":7,"sort_order":7}', { quadro: 7 })).toEqual({
+      board_id: '<quadro>',
+      plan_id: '<quadro>',
+      sort_order: 7,
+    });
+  });
 });
 
 // ------------------------------------------------------------------ planos
@@ -875,6 +915,93 @@ describe('diagrama', () => {
     const jPhp = await cliente.baixar(`${PHP}&page=diagrams&action=export&id=${idPhp}&format=json&v=1`);
     const jApp = await app('GET', `${PL}/diagramas/${idApp}/exportar?formato=json&v=1`);
     expect(jApp.body).toBe(jPhp.bytes.toString('utf8'));
+  });
+
+  it('fid1-02: propriedades com o título "0" deixam o título atual nos dois lados (o ?: do PHP)', async () => {
+    const db = amb.deps.banco.db;
+    const titulo = `Diagrama zero ${MARCA}`;
+    await cliente.postar(`${PHP}&page=diagrams`, {
+      action: 'create',
+      title: titulo,
+      kind: 'flowchart',
+      is_public: '1',
+    });
+    const [dp] = await db
+      .select({ id: planDiagrams.id })
+      .from(planDiagrams)
+      .where(eq(planDiagrams.title, titulo))
+      .orderBy(desc(planDiagrams.id))
+      .limit(1);
+    const r = await cliente.postar(`${PHP}&page=diagrams`, {
+      action: 'meta',
+      id: String(dp!.id),
+      title: '0',
+      kind: 'flowchart',
+      description: '',
+      is_public: '1',
+    });
+    expect(r.status).toBe(302);
+    const idApp = json<{ id: number }>(
+      await app('POST', `${PL}/diagramas`, { titulo, tipo: 'flowchart', publico: true }),
+    ).id;
+    const ra = await app('PUT', `${PL}/diagramas/${idApp}/propriedades`, {
+      titulo: '0',
+      tipo: 'flowchart',
+      descricao: '',
+      publico: true,
+    });
+    expect(ra.statusCode, ra.body).toBe(200);
+    const titulos = await db
+      .select({ id: planDiagrams.id, title: planDiagrams.title })
+      .from(planDiagrams)
+      .where(inArray(planDiagrams.id, [dp!.id, idApp]));
+    expect(titulos.map((t) => t.title)).toEqual([titulo, titulo]);
+  });
+
+  it('seg1-03: salvar como modelo com dados de 20 000 níveis cria o modelo com o desenho gravado nos dois lados', async () => {
+    const db = amb.deps.banco.db;
+    const titulo = `Diagrama fundo ${MARCA}`;
+    await cliente.postar(`${PHP}&page=diagrams`, {
+      action: 'create',
+      title: titulo,
+      kind: 'flowchart',
+      is_public: '1',
+    });
+    const [dp] = await db
+      .select({ id: planDiagrams.id, data: planDiagrams.data })
+      .from(planDiagrams)
+      .where(eq(planDiagrams.title, titulo))
+      .orderBy(desc(planDiagrams.id))
+      .limit(1);
+    const fundo = '['.repeat(20_000) + ']'.repeat(20_000);
+    const rp = await cliente.postar(`${PHP}&page=diagrams`, {
+      action: 'save_template',
+      id: String(dp!.id),
+      name: `Modelo fundo php ${MARCA}`,
+      data: fundo,
+    });
+    expect(rp.status).toBe(302);
+    const idApp = json<{ id: number }>(
+      await app('POST', `${PL}/diagramas`, { titulo, tipo: 'flowchart', publico: true }),
+    ).id;
+    // o corpo cru, como o reviewer mandou: o leitor JSON do Fastify aceita os 20 000 níveis
+    const ra = await amb.app.inject({
+      method: 'POST',
+      url: `${PL}/diagramas/${idApp}/modelo`,
+      cookies: comSessao(sessao).cookies,
+      headers: { ...comSessao(sessao).headers, 'content-type': 'application/json' },
+      payload: `{"nome":"Modelo fundo app ${MARCA}","dados":${fundo}}`,
+    });
+    expect(ra.statusCode, ra.body.slice(0, 200)).toBe(200);
+    const modelos = await db
+      .select({ name: planTemplates.name, data: planTemplates.data })
+      .from(planTemplates)
+      .where(inArray(planTemplates.name, [`Modelo fundo php ${MARCA}`, `Modelo fundo app ${MARCA}`]))
+      .orderBy(asc(planTemplates.id));
+    expect(modelos).toHaveLength(2);
+    // os dois com o desenho gravado do próprio diagrama (o em branco, igual nos dois)
+    expect(modelos[0]!.data).toBe(dp!.data);
+    expect(modelos[1]!.data).toBe(dp!.data);
   });
 });
 

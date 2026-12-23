@@ -38,11 +38,12 @@ for (const nome of ['query', 'execute'] as const) {
 
 let amb: AmbienteTeste;
 let sessao: Sessao;
+let sessao2: Sessao;
 let quadro = 0;
 let colunas: { id: number }[] = [];
 
-async function app(method: 'GET' | 'POST', url: string, payload?: unknown) {
-  const s = comSessao(sessao);
+async function app(method: 'GET' | 'POST', url: string, payload?: unknown, outra = false) {
+  const s = comSessao(outra ? sessao2 : sessao);
   return amb.app.inject({
     method,
     url,
@@ -79,6 +80,10 @@ beforeAll(async () => {
   const e = await entrar(amb.app, `${P}gestor`, SENHA);
   if (!e.sessao) throw new Error('login falhou');
   sessao = e.sessao;
+  // a segunda pessoa no mesmo quadro (outra sessão), para os gestos simultâneos
+  const e2 = await entrar(amb.app, `${P}gestor`, SENHA);
+  if (!e2.sessao) throw new Error('login falhou');
+  sessao2 = e2.sessao;
   const r = await app('POST', `${PL}/quadros`, { nome: MARCA });
   expect(r.statusCode, r.body).toBe(200);
   quadro = r.json<{ id: number }>().id;
@@ -143,4 +148,41 @@ describe('mover cartão numa coluna cheia', () => {
     expect(r.statusCode, r.body).toBe(200);
     expect(await ordemDa(colunas[0]!.id)).toEqual(atual.map((c, i) => ({ id: c.id, ordem: i })));
   });
+});
+
+describe('carga1-03: mover para uma coluna enquanto outra pessoa reordena essa coluna', () => {
+  it('20 vezes os dois gestos ao mesmo tempo: nenhum 500 (sem deadlock) e sem posições repetidas', async () => {
+    const c1 = colunas[0]!.id;
+    const c2 = colunas[1]!.id;
+    const contagem: Record<number, number> = {};
+    // c2 com alguns cartões, sem depender dos testes anteriores (o filtro -t roda este sozinho)
+    for (const c of (await ordemDa(c1)).slice(0, 5)) {
+      const r = await app('POST', `${PL}/cartoes/${c.id}/mover`, { colunaId: c2, ids: [c.id] });
+      expect(r.statusCode, r.body).toBe(200);
+    }
+    for (let i = 0; i < 20; i++) {
+      const a = (await ordemDa(c1))[0]!.id;
+      const naC2 = (await ordemDa(c2)).map((c) => c.id);
+      const b = naC2[0]!;
+      const [ra, rb] = await Promise.all([
+        // A solta o topo de c1 no fim de c2
+        app('POST', `${PL}/cartoes/${a}/mover`, { colunaId: c2, ids: [...naC2, a] }),
+        // B, ao mesmo tempo, leva o topo de c2 para o fim de c2
+        app(
+          'POST',
+          `${PL}/cartoes/${b}/mover`,
+          { colunaId: c2, ids: [...naC2.filter((x) => x !== b), b] },
+          true,
+        ),
+      ]);
+      for (const r of [ra, rb]) contagem[r.statusCode] = (contagem[r.statusCode] ?? 0) + 1;
+      const ordens = (await ordemDa(c2)).map((c) => c.ordem);
+      expect(new Set(ordens).size, `posições repetidas na rodada ${i}`).toBe(ordens.length);
+      // A volta para c1, sem concorrência
+      expect((await app('POST', `${PL}/cartoes/${a}/mover`, { colunaId: c1, ids: [a] })).statusCode).toBe(
+        200,
+      );
+    }
+    expect(contagem).toEqual({ 200: 40 });
+  }, 120_000);
 });

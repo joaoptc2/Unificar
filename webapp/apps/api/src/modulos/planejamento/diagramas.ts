@@ -40,7 +40,6 @@ import {
   intPhp,
   linhaDiagrama,
   mbSubstr,
-  miniaturaDoDiagrama,
   nomeArquivoServidor,
   svgDoDiagrama,
   textoDiagrama,
@@ -50,7 +49,20 @@ import {
 import { ErroApi, ParamId, Planejamento as P } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { traduzirEnderecoAntigo } from '../../nucleo/tradutor';
-import { agora, col, idOuNulo, L, M, pode, Recusa, responderRecusa, usuarioId } from './comum';
+import { cargaDeDiagramas, type VagaPesada } from './cargaDiagramas';
+import {
+  agora,
+  col,
+  idOuNulo,
+  L,
+  M,
+  ouNulo,
+  pode,
+  profundidadeMaiorQue,
+  Recusa,
+  responderRecusa,
+  usuarioId,
+} from './comum';
 
 const TIPOS = Object.keys(P.ROTULOS_TIPO_DIAGRAMA);
 const erros = {
@@ -60,8 +72,17 @@ const erros = {
   409: ErroApi,
   413: ErroApi,
   422: ErroApi,
+  429: ErroApi,
   500: ErroApi,
+  503: ErroApi,
 } as const;
+
+/** XPL31: sem vaga para o trabalho pesado — 429 (a mesma pessoa) ou 503 (o processo), com Retry-After. */
+function semVaga(vaga: VagaPesada): Recusa | null {
+  if (vaga === 'pessoa') return new Recusa(429, 'ocupado', M.diagramaPesadoEmAndamento);
+  if (vaga === 'processo') return new Recusa(503, 'ocupado', M.diagramasPesadosOcupado);
+  return null;
+}
 
 /** O mapa de nomes do PHP (diagrams.php:423): só SIPOC e Organograma batem com as sementes (PDP6). */
 const TIPO_POR_NOME: Record<string, P.TipoDiagrama> = {
@@ -200,6 +221,12 @@ export function linksDosNos(
 
 export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
+  const carga = cargaDeDiagramas(app.deps);
+  // a recusa de lotação leva o Retry-After (o cliente tenta de novo em 5 s)
+  app.addHook('onSend', async (_req, reply, corpo) => {
+    if (reply.statusCode === 429 || reply.statusCode === 503) reply.header('retry-after', '5');
+    return corpo;
+  });
   // O tradutor precisa da lista de módulos; importada na hora do pedido (a
   // lista importa este arquivo: na carga, ela ainda não existe).
   const traduzirLinks = async (dados: { nodes: readonly { link?: string }[] }) => {
@@ -250,16 +277,22 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
         .where(and(...conds))
         .orderBy(desc(d.updatedAt))
         .limit(L.listaDiagramas);
-      // miniaturas ainda não gravadas: até 40, feitas na hora, sem gravar
+      // miniaturas ainda não gravadas: até 40, feitas na hora, sem gravar (PL110).
+      // seg1-02/carga1-02: a que já se sabe grande demais nesta versão não é lida nem
+      // refeita (sai o ícone, como no PHP), e as outras param no orçamento de tempo
+      // do pedido (XPL31): o resto sai com o ícone e é tentado na próxima abertura.
+      const versaoDe = new Map(linhas.map((l) => [l.id, l.versao]));
       const faltando = linhas
         .filter((l) => (l.miniatura ?? '') === '')
         .map((l) => l.id)
-        .slice(0, L.miniaturasNaHora);
+        .slice(0, L.miniaturasNaHora)
+        .filter((id) => !carga.grandes.tem(id, versaoDe.get(id) ?? 0));
       const tardias = new Map<number, string>();
-      if (faltando.length > 0) {
-        const dados = await db.select({ id: d.id, data: d.data }).from(d).where(inArray(d.id, faltando));
-        for (const r of dados)
-          tardias.set(r.id, miniaturaDoDiagrama(decodificarDiagrama(r.data), r.id) ?? '');
+      const inicio = performance.now();
+      for (const id of faltando) {
+        if (performance.now() - inicio > L.orcamentoMiniaturasMs) break;
+        const [r] = await db.select({ data: d.data }).from(d).where(eq(d.id, id)).limit(1);
+        if (r) tardias.set(id, carga.miniatura(decodificarDiagrama(r.data), id, versaoDe.get(id) ?? 0) ?? '');
       }
       const [criar, editar, excluir] = await Promise.all([
         pode(req, 'diagrams.create'),
@@ -280,7 +313,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/diagramas/modelos',
     {
-      config: { perm: 'planejamento:diagrams.create' },
+      config: { perm: 'planejamento:diagrams.create', permPagina: 'planejamento:diagrams.view' },
       schema: { response: { 200: P.ModelosDiagramaResposta } },
     },
     async () => {
@@ -318,7 +351,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/diagramas',
     {
-      config: { perm: 'planejamento:diagrams.create' },
+      config: { perm: 'planejamento:diagrams.create', permPagina: 'planejamento:diagrams.view' },
       schema: { body: P.NovoDiagramaEntrada, response: { 200: P.CriadoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -359,7 +392,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
           });
           await t2
             .update(planDiagrams)
-            .set({ thumbnailSvg: miniaturaDoDiagrama(dados, r.insertId) })
+            .set({ thumbnailSvg: carga.miniatura(dados, r.insertId, 1) })
             .where(eq(planDiagrams.id, r.insertId));
           await gravarVersao(
             t2,
@@ -372,6 +405,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
           );
           return r.insertId;
         });
+        carga.canonicos.guardar(novo, 1);
         await autenticado(req).auditar('planejamento.diagram_create', 'plan_diagrams', novo, {
           title: titulo,
           kind: tipo,
@@ -458,7 +492,11 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
     escopo.put(
       '/diagramas/:id/desenho',
       {
-        config: { perm: 'planejamento:diagrams.edit', mensagemPermissao: M.semPermissaoEditarDiagrama },
+        config: {
+          perm: 'planejamento:diagrams.edit',
+          permPagina: 'planejamento:diagrams.view',
+          mensagemPermissao: M.semPermissaoEditarDiagrama,
+        },
         bodyLimit: DIAGRAMA_MAX_BYTES,
         schema: { params: ParamId, response: { 200: P.DesenhoResposta, ...erros } },
         errorHandler: (erro: FastifyError, _req, reply) => {
@@ -469,91 +507,114 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
       async (req, reply) => {
         const uid = usuarioId(req);
         const corpo = req.body as CorpoCru | undefined;
-        const payload = corpo ? decodificarJsonBytes(corpo.bruto, PROFUNDIDADE_DIAGRAMA) : undefined;
-        if (payload === undefined || !ehArray(payload)) {
-          return reply.code(400).send({ erro: 'json', mensagem: M.jsonInvalido });
-        }
+        // XPL31: o desenho grande (acima de 256 KB) ocupa uma vaga da pessoa e do processo
+        const vaga = carga.entrar(uid, corpo?.bruto.length ?? 0);
+        const recusa = semVaga(vaga);
+        if (recusa) return responderRecusa(reply, recusa);
         try {
-          const d = await diagramaVisivel(req, db, req.params.id);
-          let titulo = linhaDiagrama(payload.ler('titulo') ?? d.title, L.tituloDiagrama);
-          if (titulo === '') titulo = d.title;
-          const nota = linhaDiagrama(payload.ler('nota') ?? '', L.notaVersao);
-          const dv = payload.ler('dados');
-          const dados = validarDiagrama(ehArray(dv) ? dv : new ArrayPhp());
-          const novoJson = codificarDiagrama(dados);
-          const base = payload.ler('versaoBase');
-          const versaoBase = typeof base === 'number' && base > 0 ? base : null;
-          let mudou = false;
-          let versao = d.currentVersion;
-          try {
-            versao = await db.transaction(async (tx) => {
-              const t2 = tx as unknown as Db;
-              const [atual] = (await t2.execute(
-                sql`SELECT current_version, title, data FROM plan_diagrams WHERE id = ${d.id} FOR UPDATE`,
-              )) as unknown as [{ current_version: number; title: string; data: string }[]];
-              const linha = atual[0]!;
-              let v = Number(linha.current_version);
-              mudou = novoJson !== codificarDiagrama(decodificarDiagrama(linha.data));
-              if (mudou && versaoBase !== null && versaoBase !== v) {
-                throw new Recusa(409, 'conflito', M.diagramaSalvoEmOutraTela(v));
-              }
-              if (mudou) {
-                v++;
-                await gravarVersao(t2, d.id, v, titulo, novoJson, nota, uid);
-                await t2
-                  .update(planDiagrams)
-                  .set({
-                    title: titulo,
-                    data: novoJson,
-                    thumbnailSvg: miniaturaDoDiagrama(dados, d.id),
-                    currentVersion: v,
-                    updatedBy: uid || null,
-                  })
-                  .where(eq(planDiagrams.id, d.id));
-              } else if (titulo !== linha.title) {
-                await t2
-                  .update(planDiagrams)
-                  .set({ title: titulo, updatedBy: uid || null })
-                  .where(eq(planDiagrams.id, d.id));
-              }
-              return v;
-            });
-          } catch (e) {
-            if (e instanceof Recusa) throw e;
-            if (ehChaveRepetida(e)) {
-              const atual = await acharDiagrama(db, d.id);
-              throw new Recusa(
-                409,
-                'conflito',
-                M.diagramaSalvoEmOutraTela(atual?.currentVersion ?? d.currentVersion),
-              );
-            }
-            // XPL4: a mensagem do banco fica no log do servidor (só o código), não na resposta
-            req.log.error(
-              { codigo: (e as { code?: string }).code, diagrama: d.id },
-              'falha ao gravar diagrama',
-            );
-            throw new Recusa(500, 'interno', M.erroGravarDiagrama);
-          }
-          if (mudou) {
-            await autenticado(req).auditar('planejamento.diagram_save', 'plan_diagrams', d.id, {
-              title: titulo,
-              version: versao,
-            });
-          }
-          return { versao, mudou, titulo, gravadoEm: agora() };
-        } catch (e) {
-          return responderRecusa(reply, e);
+          return await salvarDesenho(req, reply, uid, corpo);
+        } finally {
+          if (typeof vaga === 'function') vaga();
         }
       },
     );
+
+    async function salvarDesenho(
+      req: Parameters<typeof autenticado>[0],
+      reply: Parameters<typeof responderRecusa>[0],
+      uid: number,
+      corpo: CorpoCru | undefined,
+    ) {
+      const payload = corpo ? decodificarJsonBytes(corpo.bruto, PROFUNDIDADE_DIAGRAMA) : undefined;
+      if (payload === undefined || !ehArray(payload)) {
+        return reply.code(400).send({ erro: 'json', mensagem: M.jsonInvalido });
+      }
+      try {
+        const d = await diagramaVisivel(req, db, (req.params as { id: number }).id);
+        let titulo = linhaDiagrama(payload.ler('titulo') ?? d.title, L.tituloDiagrama);
+        if (titulo === '') titulo = d.title;
+        const nota = linhaDiagrama(payload.ler('nota') ?? '', L.notaVersao);
+        const dv = payload.ler('dados');
+        const dados = validarDiagrama(ehArray(dv) ? dv : new ArrayPhp());
+        const novoJson = codificarDiagrama(dados);
+        const base = payload.ler('versaoBase');
+        const versaoBase = typeof base === 'number' && base > 0 ? base : null;
+        let mudou = false;
+        let versao = d.currentVersion;
+        try {
+          versao = await db.transaction(async (tx) => {
+            const t2 = tx as unknown as Db;
+            const [atual] = (await t2.execute(
+              sql`SELECT current_version, title, data FROM plan_diagrams WHERE id = ${d.id} FOR UPDATE`,
+            )) as unknown as [{ current_version: number; title: string; data: string }[]];
+            const linha = atual[0]!;
+            let v = Number(linha.current_version);
+            // seg1-02: o texto que este processo gravou nesta versão já é canônico — compara
+            // direto; senão, como o PHP, com o gravado decodificado e recodificado
+            mudou =
+              novoJson !== linha.data &&
+              (carga.canonicos.tem(d.id, v) ||
+                novoJson !== codificarDiagrama(decodificarDiagrama(linha.data)));
+            if (mudou && versaoBase !== null && versaoBase !== v) {
+              throw new Recusa(409, 'conflito', M.diagramaSalvoEmOutraTela(v));
+            }
+            if (mudou) {
+              v++;
+              await gravarVersao(t2, d.id, v, titulo, novoJson, nota, uid);
+              await t2
+                .update(planDiagrams)
+                .set({
+                  title: titulo,
+                  data: novoJson,
+                  thumbnailSvg: carga.miniatura(dados, d.id, v),
+                  currentVersion: v,
+                  updatedBy: uid || null,
+                })
+                .where(eq(planDiagrams.id, d.id));
+            } else if (titulo !== linha.title) {
+              await t2
+                .update(planDiagrams)
+                .set({ title: titulo, updatedBy: uid || null })
+                .where(eq(planDiagrams.id, d.id));
+            }
+            return v;
+          });
+        } catch (e) {
+          if (e instanceof Recusa) throw e;
+          if (ehChaveRepetida(e)) {
+            const atual = await acharDiagrama(db, d.id);
+            throw new Recusa(
+              409,
+              'conflito',
+              M.diagramaSalvoEmOutraTela(atual?.currentVersion ?? d.currentVersion),
+            );
+          }
+          // XPL4: a mensagem do banco fica no log do servidor (só o código), não na resposta
+          req.log.error(
+            { codigo: (e as { code?: string }).code, diagrama: d.id },
+            'falha ao gravar diagrama',
+          );
+          throw new Recusa(500, 'interno', M.erroGravarDiagrama);
+        }
+        if (mudou) {
+          carga.canonicos.guardar(d.id, versao);
+          await autenticado(req).auditar('planejamento.diagram_save', 'plan_diagrams', d.id, {
+            title: titulo,
+            version: versao,
+          });
+        }
+        return { versao, mudou, titulo, gravadoEm: agora() };
+      } catch (e) {
+        return responderRecusa(reply, e);
+      }
+    }
   });
 
   // ---- propriedades (PL127)
   app.put(
     '/diagramas/:id/propriedades',
     {
-      config: { perm: 'planejamento:diagrams.edit' },
+      config: { perm: 'planejamento:diagrams.edit', permPagina: 'planejamento:diagrams.view' },
       schema: {
         params: ParamId,
         body: P.PropriedadesDiagramaEntrada,
@@ -564,7 +625,9 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
       try {
         const d = await diagramaVisivel(req, db, req.params.id);
         const b = req.body;
-        const titulo = linhaDiagrama(b.titulo ?? d.title, L.tituloDiagrama) || d.title;
+        // fid1-02: o `?:` do PHP — '' e '0' são falsos: o título fica o atual
+        const tituloPedido = linhaDiagrama(b.titulo ?? d.title, L.tituloDiagrama);
+        const titulo = ouNulo(tituloPedido) ?? d.title;
         const tipo = (TIPOS.includes(b.tipo ?? '') ? b.tipo : d.kind) as P.TipoDiagrama;
         const descricao = trimPhp(textoDiagrama(b.descricao ?? '', L.descricaoDiagrama));
         const plano = await planoExiste(db, idOuNulo(b.planoId));
@@ -596,7 +659,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     '/diagramas/:id',
     {
-      config: { perm: 'planejamento:diagrams.delete' },
+      config: { perm: 'planejamento:diagrams.delete', permPagina: 'planejamento:diagrams.view' },
       schema: { params: ParamId, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -699,7 +762,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/diagramas/:id/restaurar',
     {
-      config: { perm: 'planejamento:diagrams.edit' },
+      config: { perm: 'planejamento:diagrams.edit', permPagina: 'planejamento:diagrams.view' },
       schema: { params: ParamId, body: P.RestaurarEntrada, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -713,10 +776,13 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
           .where(and(eq(planDiagramVersions.diagramId, d.id), eq(planDiagramVersions.version, pedida)))
           .limit(1);
         if (!linha) throw new Recusa(404, 'nao_encontrado', M.versaoNaoEncontrada);
-        const dados = decodificarDiagrama(linha.data);
-        const json = codificarDiagrama(dados);
+        const vaga = carga.entrar(uid, Buffer.byteLength(linha.data));
+        const recusa = semVaga(vaga);
+        if (recusa) throw recusa;
         let nova = 0;
         try {
+          const dados = decodificarDiagrama(linha.data);
+          const json = codificarDiagrama(dados);
           nova = await db.transaction(async (tx) => {
             const t2 = tx as unknown as Db;
             const [atual] = (await t2.execute(
@@ -728,17 +794,20 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
               .update(planDiagrams)
               .set({
                 data: json,
-                thumbnailSvg: miniaturaDoDiagrama(dados, d.id),
+                thumbnailSvg: carga.miniatura(dados, d.id, v),
                 currentVersion: v,
                 updatedBy: uid || null,
               })
               .where(eq(planDiagrams.id, d.id));
             return v;
           });
+          carga.canonicos.guardar(d.id, nova);
         } catch (e) {
           if (ehChaveRepetida(e))
             throw new Recusa(409, 'conflito', M.diagramaSalvoEmOutraTela(d.currentVersion));
           throw e;
+        } finally {
+          if (typeof vaga === 'function') vaga();
         }
         await autenticado(req).auditar('planejamento.diagram_restore', 'plan_diagrams', d.id, {
           from_version: pedida,
@@ -755,7 +824,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/diagramas/:id/exportar',
     {
-      config: { perm: 'planejamento:diagrams.export' },
+      config: { perm: 'planejamento:diagrams.export', permPagina: 'planejamento:diagrams.view' },
       schema: { params: ParamId, querystring: P.ConsultaExportarDiagrama },
     },
     async (req, reply) => {
@@ -770,18 +839,28 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
                 .where(and(eq(planDiagramVersions.diagramId, d.id), eq(planDiagramVersions.version, v)))
                 .limit(1)
             : [];
-        const dados = decodificarDiagrama(linha ? linha.data : d.data);
+        const gravado = linha ? linha.data : d.data;
+        const vaga = carga.entrar(usuarioId(req), Buffer.byteLength(gravado));
+        const recusa = semVaga(vaga);
+        if (recusa) throw recusa;
+        let corpoExportado: string;
         const formato = req.query.formato === 'json' ? 'json' : 'svg';
+        try {
+          const dados = decodificarDiagrama(gravado);
+          corpoExportado =
+            formato === 'json'
+              ? codificarDiagramaBonito(dados)
+              : `<?xml version="1.0" encoding="UTF-8"?>\n${svgDoDiagrama(dados, { fit: true, links: true, id: 'pd' })}`;
+        } finally {
+          if (typeof vaga === 'function') vaga();
+        }
         const sufixo = linha ? `-v${v}` : '';
         // PDP14: versão pedida e inexistente usa a atual e audita o número pedido
         await autenticado(req).auditar('planejamento.diagram_export', 'plan_diagrams', d.id, {
           format: formato,
           version: v || d.currentVersion,
         });
-        const corpo =
-          formato === 'json'
-            ? codificarDiagramaBonito(dados)
-            : `<?xml version="1.0" encoding="UTF-8"?>\n${svgDoDiagrama(dados, { fit: true, links: true, id: 'pd' })}`;
+        const corpo = corpoExportado;
         const nome = nomeArquivoServidor(`${d.title}${sufixo}`, formato);
         return reply
           .type(formato === 'json' ? 'application/json; charset=utf-8' : 'image/svg+xml; charset=utf-8')
@@ -799,7 +878,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/diagramas/:id/modelo',
     {
-      config: { perm: 'planejamento:templates.create' },
+      config: { perm: 'planejamento:templates.create', permPagina: 'planejamento:diagrams.view' },
       schema: {
         params: ParamId,
         body: P.SalvarModeloDiagramaEntrada,
@@ -815,8 +894,16 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
         let descricao = linhaDiagrama(b.descricao ?? '', L.descricaoModelo);
         const idModelo = idOuNulo(b.modeloId);
         if (nome === '') nome = mbSubstr(d.title, L.nomeModelo);
-        // o JSON do editor (até 2 MB e 31 níveis, como o json_decode do PHP) ou o gravado
-        const bruto = b.dados === undefined || b.dados === null ? '' : JSON.stringify(b.dados);
+        // o JSON do editor (até 2 MB e 31 níveis, como o json_decode do PHP) ou o gravado.
+        // seg1-03: a profundidade é conferida antes de serializar (sem recursão): mais
+        // fundo que o json_decode aceita cai no diagrama gravado, como no PHP — o
+        // JSON.stringify de 20 000 níveis estourava a pilha (500).
+        const bruto =
+          b.dados === undefined ||
+          b.dados === null ||
+          profundidadeMaiorQue(b.dados, PROFUNDIDADE_DIAGRAMA + 1)
+            ? ''
+            : JSON.stringify(b.dados);
         const dv =
           bruto !== '' && Buffer.byteLength(bruto) <= DIAGRAMA_MAX_BYTES
             ? decodificarJson(bruto, PROFUNDIDADE_DIAGRAMA)

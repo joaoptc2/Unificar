@@ -2,8 +2,10 @@
  * Rotas do Planejamento, de ponta a ponta (inject) — docs/porte-planejamento.md
  * §8.2:
  *  - matriz de permissões lida da tabela §3.2 do próprio documento: cada rota
- *    × sem acesso (403), só a chave da rota (não 403), os perfis gestor,
- *    colaborador e leitor do module.php e o administrador;
+ *    × sem acesso (403), só a chave da rota (não 403 nas do api.php; 403 nas
+ *    que vêm de uma página do PHP, que exige antes o `.view` — seg1-01), a
+ *    chave com a da página, o `.view` negado individualmente sobre o grupo,
+ *    os perfis gestor, colaborador e leitor do module.php e o administrador;
  *  - CSRF; privacidade de quadro (PL69: 404 em todas as rotas) e de diagrama
  *    (PL108: 403 "Este diagrama é privado.");
  *  - diagrama: 413 exatamente acima de 2 097 152 bytes, JSON inválido, UTF-8
@@ -41,7 +43,7 @@ import { destinoDoLink, traduzirEnderecoAntigo } from '../../src/nucleo/tradutor
 import { MODULOS } from '../../src/modulos';
 import { recalcularEmLote } from '../../src/planejamentoRecalcular';
 import { configDeTeste, limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
-import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 
 const M = Planejamento.MENSAGENS_PLANEJAMENTO;
@@ -233,20 +235,30 @@ interface RotaDoc {
   metodo: Metodo;
   caminho: string;
   chaves: string[];
+  /** seg1-01 (PL5): o `.view` da página do PHP, exigido antes da chave da ação (null = rota do api.php). */
+  pagina: string | null;
 }
 
-/** A tabela "3.2 Rotas da API" de docs/porte-planejamento.md (com as alternativas "· /x"). */
+/**
+ * A tabela "3.2 Rotas da API" de docs/porte-planejamento.md (com as alternativas "· /x"): a chave da
+ * ação (uma basta) e, na coluna seguinte, a da página.
+ */
 function rotasDoDocumento(): RotaDoc[] {
   const doc = readFileSync(join(RAIZ_WEBAPP, 'docs', 'porte-planejamento.md'), 'utf8');
   const secao = doc.slice(doc.indexOf('### 3.2 Rotas da API'), doc.indexOf('### 3.3'));
   const rotas: RotaDoc[] = [];
   for (const linha of secao.split('\n')) {
-    const m = /^\|\s*`(GET|POST|PUT|DELETE) ([^`]+)`(?:\s*·\s*`([^`]+)`)?\s*\|\s*([^|]+)\|/.exec(linha);
+    const m = /^\|\s*`(GET|POST|PUT|DELETE) ([^`]+)`(?:\s*·\s*`([^`]+)`)?\s*\|\s*([^|]+)\|\s*([^|]+)\|/.exec(
+      linha,
+    );
     if (!m) continue;
     const chaves = [...m[4]!.matchAll(/`([a-z]+\.[a-z]+)`/g)].map((c) => c[1]!);
+    const pagina = /`([a-z]+\.view)`/.exec(m[5]!)?.[1] ?? null;
     const base = m[2]!.trim();
-    rotas.push({ metodo: m[1] as Metodo, caminho: base, chaves });
-    if (m[3]) rotas.push({ metodo: m[1] as Metodo, caminho: base.replace(/\/[^/]+$/, m[3].trim()), chaves });
+    rotas.push({ metodo: m[1] as Metodo, caminho: base, chaves, pagina });
+    if (m[3]) {
+      rotas.push({ metodo: m[1] as Metodo, caminho: base.replace(/\/[^/]+$/, m[3].trim()), chaves, pagina });
+    }
   }
   return rotas;
 }
@@ -298,15 +310,68 @@ describe('matriz de permissões (§3.2)', () => {
     }
   });
 
-  it('só com a chave da rota: passa da permissão', async () => {
+  it('seg1-01: a tabela marca a página do PHP em todas as rotas de plans/boards/diagrams/templates.php', () => {
+    const comPagina = rotas.filter((r) => r.pagina !== null).map((r) => `${r.metodo} ${r.caminho}`);
+    expect(comPagina).toHaveLength(32);
+    // as do api.php (itens, cartões, colunas) e as que já são o próprio .view ficam sem
     for (const r of rotas) {
-      if (r.caminho.endsWith('/pdf')) continue; // o PDF real tem teste próprio
+      if (/^\/(itens|cartoes|colunas)\b|\/(itens|cartoes|colunas)(\/|$)/.test(r.caminho))
+        expect(r.pagina).toBeNull();
+      if (r.pagina) expect(r.chaves).not.toContain(r.pagina);
+    }
+  });
+
+  it('só com a chave da rota: passa nas do api.php e nas que são o próprio .view; 403 nas da página (seg1-01)', async () => {
+    for (const r of rotas) {
+      if (r.caminho.endsWith('/pdf') && !r.pagina) continue; // o PDF real tem teste próprio
       const nome = `so_${r.chaves[0]!.replace('.', '_')}`;
       if (!sessoes[nome]) await pessoa(nome, [r.chaves[0]!]);
       const res = await pedir(nome, r.metodo, urlDe(r.caminho, e));
+      if (r.pagina) {
+        // no PHP, core_require('<recurso>.view') no topo da página vem antes da ação
+        expect(res.statusCode, `${r.metodo} ${r.caminho} só com ${r.chaves[0]}`).toBe(403);
+        expect(corpo<{ erro: string }>(res).erro).toBe('permissao');
+        continue;
+      }
       expect(res.statusCode, `${r.metodo} ${r.caminho} com ${r.chaves[0]}`).not.toBe(403);
       expect(res.statusCode, `${r.metodo} ${r.caminho}: ${res.body.slice(0, 200)}`).toBeLessThan(500);
     }
+  });
+
+  it('a chave da rota com a da página: passa da permissão', async () => {
+    for (const r of rotas) {
+      if (!r.pagina || r.caminho.endsWith('/pdf')) continue;
+      const nome = `so_${r.chaves[0]!.replace('.', '_')}_${r.pagina.replace('.', '_')}`;
+      if (!sessoes[nome]) await pessoa(nome, [r.chaves[0]!, r.pagina]);
+      const res = await pedir(nome, r.metodo, urlDe(r.caminho, e));
+      expect(res.statusCode, `${r.metodo} ${r.caminho} com ${r.chaves[0]} e ${r.pagina}`).not.toBe(403);
+      expect(res.statusCode, `${r.metodo} ${r.caminho}: ${res.body.slice(0, 200)}`).toBeLessThan(500);
+    }
+  });
+
+  it('seg1-01: o .view negado individualmente sobre a concessão do grupo corta a página inteira', async () => {
+    const db = amb.deps.banco.db;
+    const negadas = ['plans.view', 'boards.view', 'diagrams.view', 'templates.view'];
+    const grupo = await criarGrupo(db, `${P}grupo_todas`);
+    await conceder(db, 'group', grupo, 'planejamento', TODAS);
+    await pessoa('revogado', []);
+    await adicionarAoGrupo(db, grupo, ids.revogado!);
+    await conceder(db, 'user', ids.revogado!, 'planejamento', negadas, false);
+    const e3 = await criarEntidades();
+    for (const r of rotas) {
+      if (r.caminho.endsWith('/pdf')) continue;
+      const res = await pedir('revogado', r.metodo, urlDe(r.caminho, e3));
+      const cortada =
+        (r.pagina !== null && negadas.includes(r.pagina)) || r.chaves.every((c) => negadas.includes(c));
+      expect(res.statusCode, `${r.metodo} ${r.caminho}: ${res.body.slice(0, 200)}`).toBeLessThan(500);
+      if (cortada) expect(res.statusCode, `${r.metodo} ${r.caminho}`).toBe(403);
+      else expect(res.statusCode, `${r.metodo} ${r.caminho}`).not.toBe(403);
+    }
+    // nada foi gravado em nome dela
+    const [n] = await db.execute(
+      sql`SELECT COUNT(*) AS n FROM plan_diagram_versions WHERE created_by = ${ids.revogado!}`,
+    );
+    expect(Number((n as unknown as { n: number }[])[0]!.n)).toBe(0);
   });
 
   it('perfis gestor, colaborador e leitor e o administrador', async () => {
@@ -324,7 +389,8 @@ describe('matriz de permissões (§3.2)', () => {
         // as rotas que apagam vão por último na tabela de cada recurso: aqui, ids novos por perfil não
         // fazem falta — 404/409 depois de uma exclusão também prova que passou da permissão
         const res = await pedir(perfil, r.metodo, urlDe(r.caminho, e2));
-        const pode = r.chaves.some((c) => chaves.includes(c));
+        const pode =
+          r.chaves.some((c) => chaves.includes(c)) && (r.pagina === null || chaves.includes(r.pagina));
         expect(res.statusCode, `${perfil} ${r.metodo} ${r.caminho}: ${res.body.slice(0, 200)}`).toBeLessThan(
           500,
         );

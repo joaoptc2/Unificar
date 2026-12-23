@@ -21,7 +21,7 @@ import { api, ErroDaApi } from '../../api';
 import { VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { Cabecalho, L, M, SemPermissao, useAcaoComAviso, usePlanejamento } from './comum';
+import { Cabecalho, L, M, SemPermissao, useAcaoComAviso, useAlgoPorSalvar, usePlanejamento } from './comum';
 import { Miniatura } from './desenho';
 import { enderecoDosModelos } from './ListaModelos';
 
@@ -235,7 +235,8 @@ function Formulario({ detalhe }: { detalhe: Planejamento.DetalheModeloResposta |
   const [icone, setIcone] = useState(t?.icone ?? 'bi-clipboard2-check');
   const [ordem, setOrdem] = useState(String(t?.ordem ?? 0));
   const [erro, setErro] = useState<string | null>(null);
-  const { executar, ocupado } = useAcaoComAviso();
+  const algo = useAlgoPorSalvar();
+  const { executar, ocupado } = useAcaoComAviso(algo);
 
   // plano
   const plano = t?.tipo === 'plan' ? (detalhe?.conteudo as Planejamento.ConteudoModeloPlano) : null;
@@ -379,7 +380,7 @@ function Formulario({ detalhe }: { detalhe: Planejamento.DetalheModeloResposta |
           {erro}
         </div>
       )}
-      <form className="row g-3" onSubmit={enviar}>
+      <form className="row g-3" onSubmit={enviar} onInput={algo.mexeu}>
         <div className="col-12 col-xl-4">
           <div className="card">
             <div className="card-body row g-3">

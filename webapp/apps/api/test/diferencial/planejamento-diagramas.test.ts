@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ArrayPhp,
   codificarDiagrama,
+  cortarLargura,
   codificarDiagramaBonito,
   decodificarDiagrama,
   decodificarJson,
@@ -323,6 +324,20 @@ describe.each(phps)('diagramas contra o PHP $perfil.versao', ({ perfil, bin }) =
     for (const t of TEXTOS)
       for (const largura of [10, 60, 133.5, 220])
         casos.push({ tipo: 'quebra', texto: t, largura, fs: 12 + (largura % 3) });
+    // carga1-01: a largura acumulada da linha (quebra linear) dá as mesmas linhas
+    // que medir a tentativa inteira, mesmo com centenas de palavras na mesma linha,
+    // larguras de todo tipo e somas em ponto flutuante longas
+    const rq = aleatorio(perfil.versao === '8.3' ? 9183 : 9184);
+    const silabas = ['a', 'iW', 'mé', 'ç', 'lj', 'Ãõ', 'f-t', 'MW@', 'x', '😀', '日本', "i'.", 'Ω'];
+    for (let i = 0; i < 40; i++) {
+      const palavras = Array.from({ length: rq.inteiro(50, 450) }, () =>
+        Array.from({ length: rq.inteiro(1, 6) }, () => rq.escolher(silabas)).join(''),
+      );
+      const texto = palavras.join(rq.chance(0.2) ? '  ' : ' ') + (rq.chance(0.3) ? '\nfim de parágrafo' : '');
+      for (const largura of [7.5, 133.5, 2000, 20000])
+        casos.push({ tipo: 'quebra', texto, largura, fs: rq.escolher([9, 11.5, 14, 22.25]) });
+    }
+    casos.push({ tipo: 'quebra', texto: 'a '.repeat(1000), largura: 19984, fs: 14 });
     const php = rodarHarness<unknown>(bin, casos);
     casos.forEach((c, i) => {
       const v = deJs(c.valor);
@@ -333,6 +348,36 @@ describe.each(phps)('diagramas contra o PHP $perfil.versao', ({ perfil, bin }) =
             ? textoDiagrama(v, c.max as number, perfil)
             : quebrarTexto(c.texto as string, c.largura as number, c.fs as number, perfil);
       expect(ts, `${c.tipo} ${JSON.stringify(c).slice(0, 120)}`).toEqual(php[i]);
+    });
+  });
+
+  it('fid1-01: os cortes com mb_strimwidth (36, 40, 60, 90, 110) com emoji, CJK e símbolos, iguais ao PHP', () => {
+    const rc = aleatorio(perfil.versao === '8.3' ? 3101 : 3102);
+    // um representante de cada faixa larga do mbstring e vizinhos estreitos (o 8.3 e o 8.4 diferem
+    // em 2630-2637 e 268a-268f), além do que os revisores acharam: ✅ ⭐ ❌ ⚡ 🚀 ⌚
+    const amostra = [
+      '✅', '⭐', '❌', '⚡', '🚀', '⌚', '⌛', '☰', '⚊', '☔', '♈', '⚓', '⛔', '⬛', '〇', 'ぁ', '日', '한', '𠀀',
+      '𖿠', '🀄', '🃏', '🆎', '🌀', '🧀', '🫠', 'a', 'Á', 'ç', '—', '…', '·', '☀', '♥', '✓', '☺', '€', ' ',
+    ]; // prettier-ignore
+    const casos: CasoPhp[] = [];
+    const textos = [
+      '✅ Revisar protocolos ' + '🚀'.repeat(30),
+      'Sonda-RV1 ⭐ ' + '⭐'.repeat(30),
+      'Ação ' + '🚀'.repeat(20),
+      'Plano 日本語の文章と한국어 ' + '❌⚡⌚'.repeat(10),
+      ...TEXTOS,
+    ];
+    for (let i = 0; i < 120; i++) {
+      textos.push(Array.from({ length: rc.inteiro(10, 80) }, () => rc.escolher(amostra)).join(''));
+    }
+    for (const texto of textos)
+      for (const largura of [36, 40, 60, 90, 110]) casos.push({ tipo: 'corte', texto, largura });
+    const php = rodarHarness<string>(bin, casos);
+    casos.forEach((c, i) => {
+      expect(
+        cortarLargura(c.texto as string, c.largura as number, '…', perfil),
+        `${String(c.largura)}: ${c.texto as string}`,
+      ).toBe(php[i]);
     });
   });
 

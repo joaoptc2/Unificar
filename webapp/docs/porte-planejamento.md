@@ -54,6 +54,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 14. [Estado no servidor (etapa API)](#14-estado-no-servidor-etapa-api)
 15. [Estado na web (etapa Web)](#15-estado-na-web-etapa-web)
 16. [Integração (etapa Integrar)](#16-integração-etapa-integrar)
+17. [Revisão, rodada 1](#17-revisão-rodada-1)
 
 ---
 
@@ -957,6 +958,12 @@ vertical-align: top; }`.
 - Base `{BASE_PATH}/api/planejamento`; tudo no contexto **autenticado**; toda
   rota declara `config.perm` (a chave `planejamento:<recurso>.<ação>` do PHP;
   lista = qualquer uma). Escritas com CSRF do app (cabeçalho), como as demais.
+  As rotas das páginas `plans.php`, `boards.php`, `diagrams.php` e
+  `templates.php` declaram também `config.permPagina` (o `.view` da página,
+  que o PHP exige com `core_require` antes de qualquer ação; PL5): um gancho
+  do módulo confere a chave da página antes da chave da ação (seg1-01, §17).
+  As rotas da `api.php` (itens, cartões, colunas) não têm a da página, como
+  no PHP.
 - Erro no formato do app (`{erro, mensagem}`, `ErroApi`), com a mensagem exata
   do PHP e o mesmo código onde a API do PHP tinha código (400, 403, 404, 405,
   409, 413, 419); nas ações que no PHP eram formulário (redirecionavam com
@@ -973,67 +980,67 @@ vertical-align: top; }`.
 
 ### 3.2 Rotas da API
 
-| Método e caminho                              | Permissão                   | Requisito   |
-| --------------------------------------------- | --------------------------- | ----------- |
-| `GET /painel`                                 | `dashboard.view`            | PL9–PL17    |
-| `GET /usuarios`                               | `plans.view`, `boards.view` | PL8         |
-| `GET /planos`                                 | `plans.view`                | PL18–PL20   |
-| `GET /planos/modelos`                         | `plans.create`              | PL23        |
-| `POST /planos`                                | `plans.create`              | PL24, PL26  |
-| `GET /planos/:id`                             | `plans.view`                | PL32–PL44   |
-| `GET /planos/:id/edicao`                      | `plans.edit`                | PL24, PL25  |
-| `PUT /planos/:id`                             | `plans.edit`                | PL24, PL25  |
-| `POST /planos/:id/status`                     | `plans.edit`                | PL30        |
-| `POST /planos/:id/arquivar` · `/desarquivar`  | `plans.delete`              | PL28        |
-| `DELETE /planos/:id`                          | `plans.delete`              | PL29        |
-| `GET /planos/:id/papel` · `/pdf`              | `plans.export`              | PL64–PL68   |
-| `GET /planos/:id/itens`                       | `plans.view`                | PL45        |
-| `POST /planos/:id/itens`                      | `plans.edit`                | PL47        |
-| `POST /planos/:id/itens/reordenar`            | `plans.edit`                | PL53        |
-| `PUT /itens/:id`                              | `plans.edit`                | PL48, PL49  |
-| `POST /itens/:id/concluir`                    | `plans.edit`                | PL50        |
-| `POST /itens/:id/mover`                       | `plans.edit`                | PL52        |
-| `DELETE /itens/:id`                           | `plans.edit`                | PL51        |
-| `GET /quadros`                                | `boards.view`               | PL70        |
-| `GET /quadros/modelos`                        | `boards.create`             | PL73        |
-| `POST /quadros`                               | `boards.create`             | PL74–PL77   |
-| `GET /quadros/:id`                            | `boards.view`               | PL81–PL91   |
-| `GET /quadros/:id/estado`                     | `boards.view`               | PL97        |
-| `GET /quadros/:id/configuracao`               | `boards.edit`               | PL71–PL73   |
-| `PUT /quadros/:id`                            | `boards.edit`               | PL74–PL77   |
-| `POST /quadros/:id/arquivar` · `/desarquivar` | `boards.delete`             | PL78        |
-| `GET /quadros/:id/exclusao`                   | `boards.delete`             | XPL17       |
-| `DELETE /quadros/:id`                         | `boards.delete`             | PL79        |
-| `POST /quadros/:id/cartoes`                   | `boards.cards`              | PL93, PL95  |
-| `GET /cartoes/:id`                            | `boards.view`               | PL92        |
-| `PUT /cartoes/:id`                            | `boards.cards`              | PL93, PL94  |
-| `POST /cartoes/:id/mover`                     | `boards.cards`              | PL99        |
-| `DELETE /cartoes/:id`                         | `boards.cards`              | PL100       |
-| `POST /cartoes/:id/checklist/:indice`         | `boards.cards`              | PL101       |
-| `POST /cartoes/:id/comentarios`               | `boards.cards`              | PL102       |
-| `POST /quadros/:id/colunas`                   | `boards.edit`               | PL103       |
-| `POST /quadros/:id/colunas/reordenar`         | `boards.edit`               | PL106       |
-| `PUT /colunas/:id`                            | `boards.edit`               | PL104       |
-| `DELETE /colunas/:id`                         | `boards.edit`               | PL105       |
-| `GET /diagramas`                              | `diagrams.view`             | PL109       |
-| `GET /diagramas/modelos`                      | `diagrams.create`           | PL111       |
-| `POST /diagramas`                             | `diagrams.create`           | PL112       |
-| `GET /diagramas/:id`                          | `diagrams.view`             | PL131       |
-| `PUT /diagramas/:id/desenho`                  | `diagrams.edit`             | PL125       |
-| `PUT /diagramas/:id/propriedades`             | `diagrams.edit`             | PL127       |
-| `DELETE /diagramas/:id`                       | `diagrams.delete`           | PL128       |
-| `GET /diagramas/:id/versoes`                  | `diagrams.view`             | PL130       |
-| `GET /diagramas/:id/versoes/:versao`          | `diagrams.view`             | PL130       |
-| `POST /diagramas/:id/restaurar`               | `diagrams.edit`             | PL126       |
-| `GET /diagramas/:id/exportar`                 | `diagrams.export`           | PL132       |
-| `POST /diagramas/:id/modelo`                  | `templates.create`          | PL129       |
-| `GET /modelos`                                | `templates.view`            | PL142       |
-| `GET /modelos/:id`                            | `templates.edit`            | PL144       |
-| `POST /modelos`                               | `templates.create`          | PL145–PL147 |
-| `PUT /modelos/:id`                            | `templates.edit`            | PL145–PL147 |
-| `POST /modelos/:id/duplicar`                  | `templates.create`          | PL148       |
-| `POST /modelos/:id/alternar`                  | `templates.edit`            | PL149       |
-| `DELETE /modelos/:id`                         | `templates.delete`          | PL150       |
+| Método e caminho                              | Permissão                   | Antes, a da página | Requisito   |
+| --------------------------------------------- | --------------------------- | ------------------ | ----------- |
+| `GET /painel`                                 | `dashboard.view`            | —                  | PL9–PL17    |
+| `GET /usuarios`                               | `plans.view`, `boards.view` | —                  | PL8         |
+| `GET /planos`                                 | `plans.view`                | —                  | PL18–PL20   |
+| `GET /planos/modelos`                         | `plans.create`              | `plans.view`       | PL23        |
+| `POST /planos`                                | `plans.create`              | `plans.view`       | PL24, PL26  |
+| `GET /planos/:id`                             | `plans.view`                | —                  | PL32–PL44   |
+| `GET /planos/:id/edicao`                      | `plans.edit`                | `plans.view`       | PL24, PL25  |
+| `PUT /planos/:id`                             | `plans.edit`                | `plans.view`       | PL24, PL25  |
+| `POST /planos/:id/status`                     | `plans.edit`                | `plans.view`       | PL30        |
+| `POST /planos/:id/arquivar` · `/desarquivar`  | `plans.delete`              | `plans.view`       | PL28        |
+| `DELETE /planos/:id`                          | `plans.delete`              | `plans.view`       | PL29        |
+| `GET /planos/:id/papel` · `/pdf`              | `plans.export`              | `plans.view`       | PL64–PL68   |
+| `GET /planos/:id/itens`                       | `plans.view`                | —                  | PL45        |
+| `POST /planos/:id/itens`                      | `plans.edit`                | —                  | PL47        |
+| `POST /planos/:id/itens/reordenar`            | `plans.edit`                | —                  | PL53        |
+| `PUT /itens/:id`                              | `plans.edit`                | —                  | PL48, PL49  |
+| `POST /itens/:id/concluir`                    | `plans.edit`                | —                  | PL50        |
+| `POST /itens/:id/mover`                       | `plans.edit`                | —                  | PL52        |
+| `DELETE /itens/:id`                           | `plans.edit`                | —                  | PL51        |
+| `GET /quadros`                                | `boards.view`               | —                  | PL70        |
+| `GET /quadros/modelos`                        | `boards.create`             | `boards.view`      | PL73        |
+| `POST /quadros`                               | `boards.create`             | `boards.view`      | PL74–PL77   |
+| `GET /quadros/:id`                            | `boards.view`               | —                  | PL81–PL91   |
+| `GET /quadros/:id/estado`                     | `boards.view`               | —                  | PL97        |
+| `GET /quadros/:id/configuracao`               | `boards.edit`               | `boards.view`      | PL71–PL73   |
+| `PUT /quadros/:id`                            | `boards.edit`               | `boards.view`      | PL74–PL77   |
+| `POST /quadros/:id/arquivar` · `/desarquivar` | `boards.delete`             | `boards.view`      | PL78        |
+| `GET /quadros/:id/exclusao`                   | `boards.delete`             | `boards.view`      | XPL17       |
+| `DELETE /quadros/:id`                         | `boards.delete`             | `boards.view`      | PL79        |
+| `POST /quadros/:id/cartoes`                   | `boards.cards`              | —                  | PL93, PL95  |
+| `GET /cartoes/:id`                            | `boards.view`               | —                  | PL92        |
+| `PUT /cartoes/:id`                            | `boards.cards`              | —                  | PL93, PL94  |
+| `POST /cartoes/:id/mover`                     | `boards.cards`              | —                  | PL99        |
+| `DELETE /cartoes/:id`                         | `boards.cards`              | —                  | PL100       |
+| `POST /cartoes/:id/checklist/:indice`         | `boards.cards`              | —                  | PL101       |
+| `POST /cartoes/:id/comentarios`               | `boards.cards`              | —                  | PL102       |
+| `POST /quadros/:id/colunas`                   | `boards.edit`               | —                  | PL103       |
+| `POST /quadros/:id/colunas/reordenar`         | `boards.edit`               | —                  | PL106       |
+| `PUT /colunas/:id`                            | `boards.edit`               | —                  | PL104       |
+| `DELETE /colunas/:id`                         | `boards.edit`               | —                  | PL105       |
+| `GET /diagramas`                              | `diagrams.view`             | —                  | PL109       |
+| `GET /diagramas/modelos`                      | `diagrams.create`           | `diagrams.view`    | PL111       |
+| `POST /diagramas`                             | `diagrams.create`           | `diagrams.view`    | PL112       |
+| `GET /diagramas/:id`                          | `diagrams.view`             | —                  | PL131       |
+| `PUT /diagramas/:id/desenho`                  | `diagrams.edit`             | `diagrams.view`    | PL125       |
+| `PUT /diagramas/:id/propriedades`             | `diagrams.edit`             | `diagrams.view`    | PL127       |
+| `DELETE /diagramas/:id`                       | `diagrams.delete`           | `diagrams.view`    | PL128       |
+| `GET /diagramas/:id/versoes`                  | `diagrams.view`             | —                  | PL130       |
+| `GET /diagramas/:id/versoes/:versao`          | `diagrams.view`             | —                  | PL130       |
+| `POST /diagramas/:id/restaurar`               | `diagrams.edit`             | `diagrams.view`    | PL126       |
+| `GET /diagramas/:id/exportar`                 | `diagrams.export`           | `diagrams.view`    | PL132       |
+| `POST /diagramas/:id/modelo`                  | `templates.create`          | `diagrams.view`    | PL129       |
+| `GET /modelos`                                | `templates.view`            | —                  | PL142       |
+| `GET /modelos/:id`                            | `templates.edit`            | `templates.view`   | PL144       |
+| `POST /modelos`                               | `templates.create`          | `templates.view`   | PL145–PL147 |
+| `PUT /modelos/:id`                            | `templates.edit`            | `templates.view`   | PL145–PL147 |
+| `POST /modelos/:id/duplicar`                  | `templates.create`          | `templates.view`   | PL148       |
+| `POST /modelos/:id/alternar`                  | `templates.edit`            | `templates.view`   | PL149       |
+| `DELETE /modelos/:id`                         | `templates.delete`          | `templates.view`   | PL150       |
 
 O Gantt (PL43–PL44) e o burndown (PL84) são calculados na API com as datas de
 São Paulo e vão como números; a tela desenha. O papel do plano usa o motor do
@@ -1233,7 +1240,7 @@ renormalizava), então o JSON gravado é o mesmo.
 | XPL2  | "Meus cartões pendentes" no Painel respeita a privacidade do quadro (PDP1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | segurança                                                                               | integração: cartão atribuído em quadro privado de outro, sem ser membro                                                  |
 | XPL3  | Notificação de cartão atribuído e de comentário só a quem vê o quadro (PDP2); sem acesso, nada é gravado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | segurança/LGPD                                                                          | integração: atribuir a quem não é membro de quadro privado                                                               |
 | XPL4  | Falha ao gravar diagrama → 500 "Erro ao gravar o diagrama. Tente novamente." (novo), com o erro só no log do servidor (PDP4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | segurança                                                                               | integração com falha forçada: a mensagem não traz SQL                                                                    |
-| XPL5  | Concorrência no salvar diagrama: o corpo leva `versaoBase`; se a versão gravada mudou e o conteúdo difere → 409 "O diagrama foi salvo em outra tela (versão N). Recarregue antes de salvar de novo." (novo); conteúdo igual → ok sem nova versão; chave única repetida → o mesmo 409, não 500 (PDP5)                                                                                                                                                                                                                                                                                                                                                             | perda de dado                                                                           | integração: duas gravações da mesma base; duas simultâneas                                                               |
+| XPL5  | Concorrência no salvar diagrama: o corpo leva `versaoBase`; se a versão gravada mudou e o conteúdo difere → 409 "O diagrama foi salvo em outra tela (versão N). O seu desenho não foi gravado." (novo); conteúdo igual → ok sem nova versão; chave única repetida → o mesmo 409, não 500 (PDP5). Na tela (web1-05), o 409 abre uma faixa com quem salvou e quando (do histórico) e três saídas: **Sobrescrever** (com confirmação; grava como versão seguinte, e a da outra tela fica no histórico, como no PHP), **Salvar como novo diagrama** (com `diagrams.create`) e **Baixar meu desenho (JSON)**                                                          | perda de dado                                                                           | integração: duas gravações da mesma base; duas simultâneas                                                               |
 | XPL6  | Reordenar e mover (itens, cartões, colunas) numa transação com trava dos irmãos e numeração completa: os que não vieram na lista vão ao fim, na ordem atual (o PHP numera só os listados e deixa empates sob concorrência, `M/pages/api.php:268-273,403-405,507-509`)                                                                                                                                                                                                                                                                                                                                                                                            | integridade                                                                             | integração: lista incompleta e dois movimentos simultâneos                                                               |
 | XPL7  | Tetos explícitos onde o PHP derruba o pedido (modo estrito, erro 1406/1264 → 500): etiquetas unidas acima de 500 (quadro) ou 255 (cartão) → 422 "As etiquetas não cabem no limite de N caracteres (somadas, com as vírgulas)." (novo); texto acima de 65 535 bytes numa coluna TEXT → 422 'O campo "X" passa do tamanho máximo (64 KB).' (novo); ordem do modelo fora do INT → 422 (PDP3); na etapa API, também o custo acima do `DECIMAL(12,2)` → 422 'O campo "Quanto custa (R$)" passa do valor máximo (9.999.999.999,99).' (novo) e a ordem fora do INT, no formulário e ao duplicar → 422 "A ordem do modelo passa do valor máximo (2.147.483.647)." (novo) | defeito do PHP corrigido                                                                | integração: 30 etiquetas de 40 caracteres; descrição de 70 KB                                                            |
 | XPL8  | P2: progresso dos contêineres limitado a 0–100 (o PHP grava, por exemplo, 228 num item vindo de importação com progresso fora da faixa)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | defeito do PHP corrigido (P2)                                                           | gabarito `progress_acima_de_100` com esta exceção                                                                        |
@@ -1252,6 +1259,10 @@ renormalizava), então o JSON gravado é o mesmo.
 | XPL21 | O papel do plano servido pela API não traz a barra nem o `?pdf` que imprime ao abrir (PL68): a barra (imprimir, com/sem capa, voltar) é da tela da web, que abre o papel e oferece o PDF do servidor (`GET /planos/:id/pdf`), como nos Documentos                                                                                                                                                                                                                                                                                                                                                                                                                | impossibilidade técnica (CSP sem script inline)                                         | integração (papel com CSP de nonce; PDF)                                                                                 |
 | XPL22 | A capa de um layout entra no papel do plano depois do sanitizador do núcleo (o mesmo dos Documentos); o PHP usa o `cover_html` do layout cru nesse caminho (PDP17)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | segurança (defesa em camadas)                                                           | o sanitizador é o do núcleo, com os testes dele; sem teste próprio aqui                                                  |
 | XPL23 | Gantt e burndown contam dias do calendário; o PHP conta segundos ÷ 86 400 no fuso de São Paulo, que só difere numa janela que cruza uma troca de horário de verão (datas até fevereiro de 2019)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | impossibilidade técnica (o resultado do PHP nesse caso é uma fração de dia sem sentido) | diferencial da tela (cronograma e burndown iguais em datas atuais)                                                       |
+| XPL30 | Impressão do diagrama numa folha: a página impressa é uma coluna da altura da folha e o desenho ocupa o que sobra do título e dos dados (o PHP usa `height: calc(100vh - 40px)` na figura e o desenho vai para uma 2ª folha, PDP20)                                                                                                                                                                                                                                                                                                                                                                                                                              | defeito do PHP corrigido                                                                | e2e `planejamento-revisao1.spec.ts` web1-06: PDF da rota em A4 e A3 e do Imprimir do editor com 1 página                 |
+| XPL31 | Tetos dos diagramas grandes (o PHP derruba só o pedido; no Node um laço trava todo mundo): desenho acima de 256 KB ocupa uma vaga da pessoa (1) e do processo (2) → 429 "Outro diagrama grande seu ainda está sendo processado…" / 503 "O servidor está processando outros diagramas grandes agora…" (novos), com `Retry-After: 5`; a lista gera miniaturas faltantes só dentro de 250 ms por pedido e guarda na memória as que passariam do teto; miniatura cujo piso já passa do teto não é desenhada (fica nula, como o PHP quando passa do teto)                                                                                                             | carga (seg1-02, carga1-01, carga1-02)                                                   | integração `planejamento-carga.test.ts`                                                                                  |
+| XPL32 | Editor no celular (< 576 px): paleta e propriedades em gaveta aberta pelos botões "Formas" e "Propriedades" da barra (o PHP mantém as duas colunas e deixa 74 px de desenho a 390 px)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | acessibilidade/uso no celular (web1-02)                                                 | e2e web1-02: inserir forma e mudar a cor a 390 px                                                                        |
+| XPL33 | Foco pelo teclado preservado: na árvore do plano, Cancelar/Salvar devolvem o foco ao "Editar" (ou "Adicionar") do item e mover/concluir ao mesmo controle, com `aria-disabled` durante a escrita; no quadro, setas seguidas mantêm o foco no cartão (respostas fora de ordem são ignoradas, os movimentos vão um de cada vez e, com um movimento a caminho, uma releitura velha do quadro não traz o cartão de volta). No PHP o foco vai para o `body` (PDP21)                                                                                                                                                                                                   | acessibilidade (web1-03, web1-04)                                                       | e2e web1-03 e web1-04                                                                                                    |
 
 Texto com UTF-8 inválido dentro de um corpo JSON comum (itens, cartões,
 formulários) chega ao módulo com o caractere trocado por U+FFFD (é o leitor
@@ -1374,6 +1385,32 @@ id = <id do pai>` (só por edição direta no banco ou importação) e editar
   rola). Nada se perde (os itens continuam na Tabela 5W2H e no papel). No
   app, a página do plano rola normalmente (XPL28).
 
+- **PDP20 — Impressão do diagrama em 2 folhas (revisão, rodada 1).**
+  `M/pages/diagrams.php:835`: a figura tem `height: calc(100vh - 40px)` e o
+  título com a linha de dados passa de 40 px, então o SVG (que não se
+  divide) vai inteiro para a 2ª folha e a 1ª sai só com o cabeçalho.
+  Reprodução: `page.pdf()` de
+  `index.php?m=planejamento&page=diagrams&action=print&id=1&size=a4&auto=0`
+  → MediaBox `['842x595','842x595']`; com `size=a3`,
+  `['1191x842','1191x842']`. Corrigido no app (XPL30).
+- **PDP21 — Foco perdido na árvore do plano (revisão, rodada 1).** Depois de
+  mover um item pelo teclado ("Mover para baixo"), o foco vai para
+  `BODY.portal-body`, porque o `renderPlan` de `assets/planejamento/plans.js`
+  refaz a lista com `innerHTML`. Defeito de acessibilidade, não urgente.
+  Corrigido no app (XPL33).
+- **PDP22 — Quebra de texto quadrática no desenho (revisão, rodada 1).**
+  `plan_diagram_wrap` (`M/lib/diagram.php`, perto da linha 366) refaz a
+  largura de toda a linha a cada palavra. Reprodução (carga_deploy): uma lista
+  com 900 nós largos (w=20000, texto `'a '`×1000, 1,8 MB) no PHP 8.4 com
+  `php -S` e `max_execution_time` 30 s respondeu 500 depois de 37,6 s,
+  "Maximum execution time of 30 seconds exceeded in
+  modules/planejamento/lib/diagram.php on line 366"; com os 120 s da
+  produção, cada lista seguraria um processo do FPM por dezenas de segundos
+  (o vizinho foi atendido em 37 ms). Não foi conferido se o salvar do PHP
+  aceita esse desenho. No app a quebra é linear, com as mesmas somas de
+  ponto flutuante do PHP (o SVG continua byte a byte igual), mais os tetos
+  da XPL31.
+
 ---
 
 ## 8. Testes
@@ -1441,8 +1478,9 @@ celular (PLAN-18); `deviceScaleFactor` 1 nas capturas.
 
 Levantadas do código PHP (o que o app novo precisa para fazer o mesmo). Na
 publicação, os privilégios saem daqui e são conferidos pelo próprio MariaDB,
-como nos Documentos; nesta etapa as 10 tabelas entram em
-`deploy/vps/mariadb/webapp-privilegios.txt` com "-".
+como nos Documentos (na especificação, as 10 tabelas entraram em
+`deploy/vps/mariadb/webapp-privilegios.txt` com "-"; na revisão, rodada 1,
+ganharam os GRANT por coluna conferidos pelo MariaDB — carga1-04, §17).
 
 | Tabela                  | Lê                                                                 | Grava                                                                                                                                                                                                                                                                                                                    | Apaga                       |
 | ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
@@ -1883,8 +1921,10 @@ própria página com página nomeada A4 paisagem, sem a janela com
   cartão do quadro com foco (setas mudam de coluna e de posição, anunciadas
   para o leitor de tela), abas do plano com setas, itens da paleta e o painel
   "Sem o mouse" do editor.
-- **Celular.** Abaixo de 576 px a paleta e o painel do editor somem (o
-  desenho, a barra e os atalhos continuam); as colunas do quadro ficam com
+- **Celular.** Abaixo de 576 px a paleta e o painel do editor saem da
+  lateral e abrem como gaveta sobre o desenho, pelos botões "Formas" e
+  "Propriedades" da barra (XPL32; até a revisão, rodada 1, eles sumiam e não
+  havia como inserir uma forma no celular — web1-02); as colunas do quadro ficam com
   260 px e o rótulo do Gantt com 140 px; as tabelas rolam dentro do cartão
   (o rótulo escondido "Operações" deixou de alargar a página).
 
@@ -2192,11 +2232,70 @@ O volume fictício dos testes vem de `test/apoio/planejamentoVolume.ts`
 
 ### 16.10 O que fica para as próximas etapas
 
-- **Publicar:** os privilégios por coluna das 10 tabelas `plan_*` (§9,
-  conferida em §16.5) no `webapp-privilegios.txt` e o script de recálculo no
-  VPS (o comando de §3.4, rodado pelo operador uma vez antes da virada; não
+- **Publicar:** o script de recálculo no VPS (os privilégios por coluna
+  das 10 tabelas `plan_*` foram escritos na revisão, rodada 1 — carga1-04,
+  §17) (o comando de §3.4, rodado pelo operador uma vez antes da virada; não
   há timer a criar).
 - **Revisão e verificação** (as rodadas seguintes da frente): o PDF do plano
   grande e o editor com 2 000 nós no navegador não foram medidos de novo
   nesta etapa (§16.6).
 - **Dono:** os padrões a confirmar de §4 (D1 a D4) e os PDP mantidos.
+
+---
+
+## 17. Revisão, rodada 1
+
+Os 17 achados confirmados da 1ª rodada de revisão (segurança, fidelidade,
+web e carga/implantação) foram corrigidos, cada um com um teste que falhou no
+código de antes e passa no de agora (o defeito foi reintroduzido para provar
+a falha e desfeito em seguida). Nenhum defeito do PHP achado nesta rodada é
+urgente de segurança, LGPD ou perda de dado na produção (PDP20 a PDP22, §7).
+
+Nas telas, a prova foi o e2e `planejamento-revisao1.spec.ts` contra um build
+com as telas e as mensagens de antes (o servidor já corrigido): os 8 testes
+falharam. O ensaio local do VPS (Nginx na frente do Node, usuário de banco
+montado por `webapp-privilegios.txt`) rodou `planejamento.spec.ts` e
+`planejamento-revisao1.spec.ts`: os 17 passaram. Foi esse ensaio que mostrou
+a volta do cartão à coluna do meio que a 1ª versão da correção do web1-03
+ainda tinha (ver a linha do web1-03).
+
+### 17.1 O que mudou, por achado
+
+| Id        | O que mudou                                                                                                                                                                                                                                                                                                                                                                             | Teste (falhou antes → passa)                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| seg1-01   | As 32 rotas das páginas exigem também o `.view` da página (`config.permPagina`, conferido por um gancho `onRequest` do módulo; um gancho `onRoute` recusa no arranque chave fora do catálogo ou que não seja `planejamento:*.view`). A coluna "Antes, a da página" da tabela de §3.2 diz qual. Revogar o `.view` (negação individual sobre a concessão do grupo) corta a página inteira | integração `planejamento-rotas.test.ts`: matriz (só a chave da ação → 403; com a da página → passa), perfis, negação do `.view` sobre o grupo; com o gancho desligado, 2 falhas (200 em vez de 403)                                                                                                                                                                                                                                             |
+| seg1-02   | A lista de diagramas não regera sem limite as miniaturas que passam do teto: orçamento de 250 ms por pedido, lembrança (id → versão) das que passam do teto e piso da miniatura (XPL31)                                                                                                                                                                                                 | integração `planejamento-carga.test.ts`: 12 diagramas de 2 000 nós; sem a lembrança e o orçamento, a lista nunca marcava e levou 96,8 s                                                                                                                                                                                                                                                                                                         |
+| seg1-03   | "Salvar como modelo" com `dados` de profundidade acima do limite cai no desenho em branco, como o `json_decode` do PHP que devolve `null` (antes, 500 interno)                                                                                                                                                                                                                          | diferencial `planejamento-fluxos.test.ts` (20 000 níveis): antes, 500                                                                                                                                                                                                                                                                                                                                                                           |
+| fid1-01   | `cortarLargura` usa a tabela de larguras do `mb_strwidth` do PHP 8.3 e 8.4 (gerada dos binários por `gerar-unicode.mjs`): emoji e CJK contam 2 colunas, como no `mb_strimwidth`                                                                                                                                                                                                         | diferencial `planejamento-diagramas.test.ts` (cortes de 36, 40, 60, 90 e 110 contra o PHP 8.3 e 8.4): antes, 2 falhas                                                                                                                                                                                                                                                                                                                           |
+| fid1-02   | Propriedades com título `"0"` (ou vazio) mantêm o título atual (o `?:` do PHP)                                                                                                                                                                                                                                                                                                          | diferencial `planejamento-fluxos.test.ts`: antes, o título virava "0"                                                                                                                                                                                                                                                                                                                                                                           |
+| fid1-03   | A busca de cartões apara o termo antes de comparar (o `trim()` do `applyFilters`); o campo guarda o que foi digitado                                                                                                                                                                                                                                                                    | e2e `planejamento-revisao1.spec.ts` (" leito", "leito ", " leito ")                                                                                                                                                                                                                                                                                                                                                                             |
+| fid1-04   | O diferencial da auditoria normaliza os ids (plano, quadro, diagrama, modelo, cartão, item) por chave, não por posição                                                                                                                                                                                                                                                                  | `planejamento-fluxos.test.ts`, "o normalizador da auditoria"                                                                                                                                                                                                                                                                                                                                                                                    |
+| web1-01   | Formulários de plano, quadro e modelo, os da árvore e as janelas de cartão e coluna contam como "algo por salvar" (regra web-15): com outra pessoa no navegador, aparece a faixa, o texto fica e nada é gravado nem auditado em nome dela; aberto e não mexido, o envio não sai                                                                                                         | e2e web1-01 (plano e janela do cartão): antes, sem faixa, texto perdido                                                                                                                                                                                                                                                                                                                                                                         |
+| web1-02   | Editor no celular com gaveta "Formas" e "Propriedades" (XPL32)                                                                                                                                                                                                                                                                                                                          | e2e web1-02 (390 px: inserir, mudar a cor, salvar)                                                                                                                                                                                                                                                                                                                                                                                              |
+| web1-03   | Movimentos pelo teclado vão ao servidor um de cada vez; só a resposta do último vale; com um movimento a caminho, uma releitura do quadro que chegue (pedida pela resposta de um movimento anterior) não substitui a tela; o foco volta ao cartão também depois da resposta (XPL33)                                                                                                     | e2e web1-03, com atrasos de rede controlados: (1) duas setas a 30 ms com a 1ª resposta chegando depois da 2ª tecla; (2) a resposta do 3º movimento chega antes da 4ª tecla e a releitura volta com a coluna do meio enquanto o 4º está a caminho. Foco no cartão, colunas vistas sem volta, banco na coluna final. Antes, sem foco; sem a guarda da releitura, a parte 2 via "A fazer, Em andamento, A fazer" (achado no ensaio atrás do Nginx) |
+| web1-04   | Árvore do plano: `aria-disabled` durante a escrita e foco devolvido ao controle do item (XPL33)                                                                                                                                                                                                                                                                                         | e2e web1-04 (Cancelar, Salvar, mover, concluir só pelo teclado)                                                                                                                                                                                                                                                                                                                                                                                 |
+| web1-05   | Conflito no editor: faixa com quem salvou e quando, Sobrescrever (a versão da outra tela fica no histórico), Salvar como novo diagrama e Baixar meu desenho (XPL5)                                                                                                                                                                                                                      | e2e web1-05 (duas abas): versões 4, 3, 2, 1; JSON baixado com a Nota; cópia com o desenho da 2ª aba                                                                                                                                                                                                                                                                                                                                             |
+| web1-06   | Impressão numa folha (XPL30)                                                                                                                                                                                                                                                                                                                                                            | e2e web1-06 (rota A4 e A3, Imprimir do editor): antes, 2 páginas                                                                                                                                                                                                                                                                                                                                                                                |
+| carga1-01 | Quebra de texto linear com as mesmas somas de ponto flutuante do PHP; piso da miniatura (não desenha o que certamente passa do teto); o salvar, o restaurar e o exportar de desenho grande entram nas vagas (XPL31)                                                                                                                                                                     | integração `planejamento-carga.test.ts` (nós largos): antes, laço de 31,8 s no salvar                                                                                                                                                                                                                                                                                                                                                           |
+| carga1-02 | Tetos de diagramas grandes por pessoa e por processo, com 429/503 e `Retry-After: 5` (XPL31); a comparação "mudou?" usa a lembrança do texto canônico em vez de recodificar o gravado                                                                                                                                                                                                   | integração `planejamento-carga.test.ts` (vagas e comparação)                                                                                                                                                                                                                                                                                                                                                                                    |
+| carga1-03 | Mover cartão e reordenar colunas travam primeiro a linha do quadro (`FOR UPDATE`), na mesma ordem para todos: some o impasse (1213) entre movimentos simultâneos                                                                                                                                                                                                                        | integração `planejamento-numeracao.test.ts`: 20 rodadas A/B; antes `{200: 32, 500: 8}`, agora `{200: 40}`                                                                                                                                                                                                                                                                                                                                       |
+| carga1-04 | `webapp-privilegios.txt`: GRANT por coluna das 10 tabelas `plan_*` (INSERT em todas as colunas, porque o Drizzle as lista todas; DELETE só onde o PHP apaga fisicamente; sem regravar `created_by`/`template_id`); comentário corrigido                                                                                                                                                 | `usuario-do-banco.test.ts`: fluxo inteiro com esse usuário e as recusas; com a lista antiga, 2 falhas (lista com "-" e painel 500)                                                                                                                                                                                                                                                                                                              |
+
+### 17.2 Estado final dos requisitos afetados
+
+- **PL5** — feito, agora com a chave da página antes da da ação (era só a da
+  ação).
+- **PL87** (busca do quadro) — feito, com o termo aparado.
+- **PL125, PL127, PL130** (salvar, propriedades, versões do diagrama) —
+  feitos; o conflito do salvar tem saída sem perder o trabalho (XPL5).
+- **PL133** (impressão) — feito, numa folha (XPL30).
+- **PL135 a PL141** (editor) — feitos, também no celular (XPL32).
+- **PL37 a PL41** (árvore) e **PL90** (mover cartão) — feitos, com o foco
+  preservado (XPL33).
+- **§9** — os privilégios por coluna estão escritos e conferidos.
+
+### 17.3 Divergências novas
+
+XPL30 (impressão numa folha), XPL31 (tetos dos diagramas grandes), XPL32
+(editor no celular) e XPL33 (foco preservado), em §6; a XPL5 ganhou a faixa
+do conflito na tela.

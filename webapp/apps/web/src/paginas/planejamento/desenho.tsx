@@ -102,6 +102,14 @@ function baixar(blob: Blob, nome: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+/** web1-05: o JSON do desenho que está na tela (não o gravado), para guardar o trabalho no conflito. */
+export function baixarJson(dados: unknown, titulo: string): void {
+  baixar(
+    new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json;charset=utf-8' }),
+    nomeArquivoNavegador(titulo, 'json'),
+  );
+}
+
 /** Baixa o SVG do desenho atual (exportSvg do editor). */
 export function baixarSvg(dados: unknown, titulo: string): void {
   baixar(

@@ -88,6 +88,10 @@ namespace {
             case 'quebra':
                 $saida[] = plan_diagram_wrap($c['texto'], (float) $c['largura'], (float) $c['fs']);
                 break;
+            case 'corte':
+                // o corte das telas (dashboard.php, boards.php, templates.php, diagrams.php)
+                $saida[] = mb_strimwidth($c['texto'], 0, (int) $c['largura'], '…');
+                break;
             case 'numero':
                 $saida[] = [plan_diagram_f((float) $c['v']), number_format((float) $c['v'], 2, ',', '.'), json_encode(round((float) $c['v'], 2)), (int) round(round((float) $c['v'], 9))];
                 break;

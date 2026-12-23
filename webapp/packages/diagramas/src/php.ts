@@ -8,7 +8,7 @@
  * O "perfil" escolhe o PHP imitado. O padrão é o 8.4, o da produção; o 8.3
  * existe para os diferenciais com o /usr/bin/php local.
  */
-import { C_83, C_84, U_83, U_84 } from './unicode.gerado';
+import { C_83, C_84, U_83, U_84, W_83, W_84 } from './unicode.gerado';
 
 export type VersaoPhp = '8.3' | '8.4';
 
@@ -61,6 +61,13 @@ export function categoriaC(cp: number, perfil: PerfilPhp): boolean {
 /** mb_strtoupper($c) === $c && mb_strtolower($c) !== $c naquele PHP. */
 export function maiusculaMb(cp: number, perfil: PerfilPhp): boolean {
   return perfil.versao === '8.3' ? naFaixa(tabela('U83', U_83), cp) : naFaixa(tabela('U84', U_84), cp);
+}
+
+/** mb_strwidth de um code point naquele PHP: 2 nos largos da tabela do mbstring, 1 nos demais. */
+export function larguraMb(cp: number, perfil: PerfilPhp): 1 | 2 {
+  return (perfil.versao === '8.3' ? naFaixa(tabela('W83', W_83), cp) : naFaixa(tabela('W84', W_84), cp))
+    ? 2
+    : 1;
 }
 
 // ---------------------------------------------------------------- round e number_format

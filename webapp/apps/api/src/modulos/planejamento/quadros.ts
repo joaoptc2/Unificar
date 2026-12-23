@@ -548,6 +548,17 @@ async function numerarComTrava(
   }
 }
 
+/**
+ * carga1-03: trava a linha do quadro antes de mexer na ordem dos cartões ou das colunas. Mover um
+ * cartão para a coluna X (UPDATE do cartão e depois a trava dos cartões de X) enquanto outra pessoa
+ * reordena X (a trava dos cartões de X, que inclui o dela) fazia um ciclo de travas: o InnoDB
+ * desfazia uma das duas (1213) e a pessoa recebia 500. Com o quadro travado primeiro, os gestos do
+ * mesmo quadro passam um de cada vez, sempre na mesma ordem.
+ */
+async function travarQuadro(db: Db, quadroId: number): Promise<void> {
+  await db.execute(sql`SELECT id FROM plan_boards WHERE id = ${quadroId} FOR UPDATE`);
+}
+
 const ParamColuna = z.object({ id: z.coerce.number().int().positive().max(4294967295) });
 
 // ---------------------------------------------------------------- rotas
@@ -590,7 +601,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/quadros/modelos',
     {
-      config: { perm: 'planejamento:boards.create' },
+      config: { perm: 'planejamento:boards.create', permPagina: 'planejamento:boards.view' },
       schema: { response: { 200: P.ModelosQuadroResposta } },
     },
     async () => {
@@ -630,7 +641,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/quadros',
     {
-      config: { perm: 'planejamento:boards.create' },
+      config: { perm: 'planejamento:boards.create', permPagina: 'planejamento:boards.view' },
       schema: { body: P.NovoQuadroEntrada, response: { 200: P.CriadoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -782,7 +793,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/quadros/:id/configuracao',
     {
-      config: { perm: 'planejamento:boards.edit' },
+      config: { perm: 'planejamento:boards.edit', permPagina: 'planejamento:boards.view' },
       schema: {
         params: ParamId,
         response: { 200: P.ConfiguracaoQuadroResposta, 404: ErroApi, 409: ErroApi },
@@ -830,7 +841,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/quadros/:id',
     {
-      config: { perm: 'planejamento:boards.edit' },
+      config: { perm: 'planejamento:boards.edit', permPagina: 'planejamento:boards.view' },
       schema: { params: ParamId, body: P.QuadroEntrada, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -858,7 +869,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
     app.post(
       `/quadros/:id/${acao}`,
       {
-        config: { perm: 'planejamento:boards.delete' },
+        config: { perm: 'planejamento:boards.delete', permPagina: 'planejamento:boards.view' },
         schema: { params: ParamId, response: { 200: P.AvisoResposta, 404: ErroApi } },
       },
       async (req, reply) => {
@@ -889,7 +900,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/quadros/:id/exclusao',
     {
-      config: { perm: 'planejamento:boards.delete' },
+      config: { perm: 'planejamento:boards.delete', permPagina: 'planejamento:boards.view' },
       schema: { params: ParamId, response: { 200: P.ExclusaoQuadroResumo, 404: ErroApi } },
     },
     async (req, reply) => {
@@ -920,7 +931,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     '/quadros/:id',
     {
-      config: { perm: 'planejamento:boards.delete' },
+      config: { perm: 'planejamento:boards.delete', permPagina: 'planejamento:boards.view' },
       schema: {
         params: ParamId,
         body: P.ExcluirQuadroEntrada.optional(),
@@ -1123,6 +1134,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
         const agoraFeito = coluna.isDone;
         await db.transaction(async (tx) => {
           const t2 = tx as unknown as Db;
+          await travarQuadro(t2, q.id);
           await t2.execute(sql`UPDATE plan_board_cards SET column_id = ${coluna.id},
               completed_at = ${agoraFeito ? sql`COALESCE(completed_at, NOW())` : sql`NULL`}
             WHERE id = ${c.id} AND board_id = ${q.id}`);
@@ -1293,6 +1305,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
         const q = await quadroDaApi(req, db, req.params.id, true);
         const ids = listaIds(req.body.ids, L.idsReordenar);
         await db.transaction(async (tx) => {
+          await travarQuadro(tx, q.id);
           await numerarComTrava(tx, 'plan_board_columns', sql`board_id = ${q.id}`, ids);
         });
         return await resposta(q.id);

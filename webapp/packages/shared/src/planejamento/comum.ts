@@ -229,6 +229,11 @@ export const LIMITES_PLANEJAMENTO = {
   diagramaMaxBytes: 2_097_152,
   miniaturaMaxBytes: 262_144,
   profundidadeJsonDiagrama: 32,
+  // Tetos do processo único do Node (novo, XPL31: no PHP cada pedido tem o seu worker)
+  diagramaPesadoBytes: 262_144,
+  diagramasPesadosPorProcesso: 2,
+  orcamentoMiniaturasMs: 250,
+  miniaturasLembradas: 10_000,
   // Modelos (templates.php:25-28; lib.php:258-343)
   nomeModelo: 150,
   descricaoModelo: 500,

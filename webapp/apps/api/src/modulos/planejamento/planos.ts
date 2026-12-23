@@ -486,7 +486,10 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
   // ---- modelos para o "Novo plano" (PL23)
   app.get(
     '/planos/modelos',
-    { config: { perm: 'planejamento:plans.create' }, schema: { response: { 200: P.ModelosPlanoResposta } } },
+    {
+      config: { perm: 'planejamento:plans.create', permPagina: 'planejamento:plans.view' },
+      schema: { response: { 200: P.ModelosPlanoResposta } },
+    },
     async () => {
       const t = planTemplates;
       const linhas = await db
@@ -513,7 +516,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/planos',
     {
-      config: { perm: 'planejamento:plans.create' },
+      config: { perm: 'planejamento:plans.create', permPagina: 'planejamento:plans.view' },
       schema: { body: P.NovoPlanoEntrada, response: { 200: P.CriadoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -625,7 +628,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/planos/:id/edicao',
     {
-      config: { perm: 'planejamento:plans.edit' },
+      config: { perm: 'planejamento:plans.edit', permPagina: 'planejamento:plans.view' },
       schema: { params: ParamId, response: { 200: P.PlanoEmEdicao, 404: ErroApi, 409: ErroApi } },
     },
     async (req, reply) => {
@@ -651,7 +654,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/planos/:id',
     {
-      config: { perm: 'planejamento:plans.edit' },
+      config: { perm: 'planejamento:plans.edit', permPagina: 'planejamento:plans.view' },
       schema: { params: ParamId, body: P.PlanoEntrada, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -676,7 +679,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/planos/:id/status',
     {
-      config: { perm: 'planejamento:plans.edit' },
+      config: { perm: 'planejamento:plans.edit', permPagina: 'planejamento:plans.view' },
       schema: { params: ParamId, body: P.StatusPlanoEntrada, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -697,7 +700,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
     app.post(
       `/planos/:id/${acao}`,
       {
-        config: { perm: 'planejamento:plans.delete' },
+        config: { perm: 'planejamento:plans.delete', permPagina: 'planejamento:plans.view' },
         schema: { params: ParamId, response: { 200: P.AvisoResposta, 404: ErroApi } },
       },
       async (req, reply) => {
@@ -723,7 +726,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     '/planos/:id',
     {
-      config: { perm: 'planejamento:plans.delete' },
+      config: { perm: 'planejamento:plans.delete', permPagina: 'planejamento:plans.view' },
       schema: { params: ParamId, response: { 200: P.AvisoResposta, 404: ErroApi } },
     },
     async (req, reply) => {

@@ -6,15 +6,16 @@
  * confirmação das ações destrutivas. As classes e os textos são os das
  * páginas do PHP (modules/planejamento/pages/*.php).
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Outlet, useNavigate, useOutletContext } from 'react-router';
 import { Planejamento } from '@unificar/shared';
 import { cortarLargura } from '@unificar/diagramas';
-import { ErroDaApi } from '../../api';
+import { ErroDaApi, usuarioAtualDaTela } from '../../api';
 import { avisar } from '../../avisos';
 import { PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import type { ContextoShell } from '../../componentes/Shell';
 import { podeNo, temAcessoAo, type Pode } from '../../permissoes';
+import { registrarAlteracoes } from '../../sessao';
 import '../../estilos/planejamento.css';
 
 export const M = Planejamento.MENSAGENS_PLANEJAMENTO;
@@ -227,7 +228,7 @@ export function mensagemDoErro(e: unknown): string {
  * a tela seguinte mostra. Devolve uma função que roda a ação, mostra o aviso
  * na rota de destino e navega.
  */
-export function useAcaoComAviso() {
+export function useAcaoComAviso(algo?: AlgoPorSalvar) {
   const navegar = useNavigate();
   const [ocupado, setOcupado] = useState(false);
   async function executar(
@@ -236,9 +237,16 @@ export function useAcaoComAviso() {
     aoErro?: (mensagem: string) => void,
   ): Promise<boolean> {
     if (ocupado) return false;
+    // web1-01: outra pessoa entrou na tela depois de o formulário abrir — não envia.
+    if (algo?.outraPessoa()) {
+      if (aoErro) aoErro(M.outraPessoaNaTela);
+      else avisar('erro', M.outraPessoaNaTela);
+      return false;
+    }
     setOcupado(true);
     try {
       const r = await acao();
+      algo?.limpar();
       const para = typeof destino === 'function' ? destino(r) : destino;
       avisar(r.tipo, r.mensagem, para);
       await navegar(para);
@@ -253,6 +261,49 @@ export function useAcaoComAviso() {
     }
   }
   return { executar, ocupado };
+}
+
+export interface AlgoPorSalvar {
+  /** A janela abriu: nada mexido ainda, e quem está na tela passa a ser quem a abriu. */
+  abrir: () => void;
+  /** Um campo mudou (o onInput do formulário ou da janela). */
+  mexeu: () => void;
+  /** Salvou (ou desistiu): nada mais por salvar. */
+  limpar: () => void;
+  /** Quem está na tela não é quem a abriu: nada é enviado em nome da outra pessoa. */
+  outraPessoa: () => boolean;
+}
+
+/**
+ * web1-01 (a regra web-15 do app, como nos Documentos — web-07): o formulário
+ * ou a janela mexidos contam como "algo por salvar" para a sessão
+ * (registrarAlteracoes). Assim, quando outra pessoa entra no mesmo navegador,
+ * a tela não passa para ela em silêncio — aparece a faixa "Outra pessoa
+ * entrou", o texto digitado fica e o token dela não serve para este envio.
+ * Quem abriu fica guardado (a página, ao montar; a janela, no abrir): com
+ * outra pessoa na tela e nada mexido, o envio não sai.
+ */
+export function useAlgoPorSalvar(): AlgoPorSalvar {
+  const mexido = useRef(false);
+  const dono = useRef<number | null>(null);
+  const [api] = useState<AlgoPorSalvar>(() => {
+    dono.current = usuarioAtualDaTela();
+    return {
+      abrir: () => {
+        mexido.current = false;
+        dono.current = usuarioAtualDaTela();
+      },
+      mexeu: () => {
+        mexido.current = true;
+      },
+      limpar: () => {
+        mexido.current = false;
+      },
+      outraPessoa: () => dono.current !== usuarioAtualDaTela(),
+    };
+  });
+  useEffect(() => registrarAlteracoes(() => mexido.current), []);
+  return api;
 }
 
 /** O cabeçalho das páginas: título com ícone à esquerda e os botões à direita. */

@@ -56,10 +56,13 @@ export function TelaQuadro() {
   return <Quadro d={consulta.data} />;
 }
 
-/** "n de m cartão(ões)" — o filtro (visible de boards.js). */
+/**
+ * "n de m cartão(ões)" — o filtro (visible de boards.js). fid1-03: o termo
+ * é aparado antes, como o fS.value.trim() do applyFilters (boards.js:494).
+ */
 function visivel(c: Cartao, f: { q: string; resp: string; etiqueta: string }, eu: number): boolean {
-  if (f.q) {
-    const q = f.q.toLowerCase();
+  const q = f.q.trim().toLowerCase();
+  if (q) {
     if (`${c.titulo} ${c.descricao || ''} ${c.etiquetas.join(' ')}`.toLowerCase().indexOf(q) < 0)
       return false;
   }
@@ -93,10 +96,19 @@ function Quadro({ d }: { d: Detalhe }) {
   const [arrastando, setArrastando] = useState<number | null>(null);
   const [soltura, setSoltura] = useState<{ coluna: number; antes: number | null } | null>(null);
   const focoDepois = useRef<number | null>(null);
+  // web1-03: só a resposta do último movimento vale (as anteriores trariam a coluna intermediária).
+  const ultimoMovimento = useRef(0);
+  // Os movimentos vão ao servidor um de cada vez, na ordem das teclas: o último é o que fica gravado.
+  const filaDeMovimentos = useRef<Promise<unknown>>(Promise.resolve());
+  // Movimentos ainda sem resposta: enquanto houver, uma releitura do quadro que chegue (pedida
+  // pela resposta de um movimento anterior) é velha e traria o cartão de volta à coluna do meio.
+  const movimentosPendentes = useRef(0);
   const podeCartoes = d.pode.cartoes;
 
-  // A resposta do servidor (outra leitura do quadro) substitui o estado local.
+  // A resposta do servidor (outra leitura do quadro) substitui o estado local — menos com um
+  // movimento a caminho (web1-03): a resposta dele relê o quadro de novo quando chegar.
   useEffect(() => {
+    if (movimentosPendentes.current > 0) return;
     setColunas(d.colunas);
     setCartoes(d.cartoes);
   }, [d]);
@@ -135,13 +147,14 @@ function Quadro({ d }: { d: Detalhe }) {
     return { total, feitos };
   }, [cartoes]);
 
-  const ativo = !!(filtro.q || filtro.resp || filtro.etiqueta);
+  const ativo = !!(filtro.q.trim() || filtro.resp || filtro.etiqueta);
   const mostrados = cartoes.filter((c) => visivel(c, filtro, d.usuarioId)).length;
 
   async function mover(cartaoId: number, colunaId: number, ids: number[], dizer?: string) {
     const antes = cartoes;
     const c = cartoes.find((x) => x.id === cartaoId);
     if (!c) return;
+    const pedido = ++ultimoMovimento.current;
     // Otimista: a coluna e a ordem novas na tela antes da resposta.
     setCartoes((l) =>
       l.map((x) => {
@@ -150,17 +163,32 @@ function Quadro({ d }: { d: Detalhe }) {
         return i >= 0 && x.colunaId === colunaId ? { ...x, ordem: i } : x;
       }),
     );
-    try {
-      const r = await api.post(`/planejamento/cartoes/${cartaoId}/mover`, Planejamento.RespostaQuadro, {
+    const envio = filaDeMovimentos.current.then(() =>
+      api.post(`/planejamento/cartoes/${cartaoId}/mover`, Planejamento.RespostaQuadro, {
         colunaId,
         ids,
-      });
-      aplicar(r);
-      if (dizer) setAnuncio(dizer);
+      }),
+    );
+    filaDeMovimentos.current = envio.catch(() => undefined);
+    movimentosPendentes.current += 1;
+    let r: Planejamento.RespostaQuadro;
+    try {
+      r = await envio;
     } catch (e) {
+      movimentosPendentes.current -= 1;
+      if (pedido !== ultimoMovimento.current) return;
       setCartoes(antes);
+      if (dizer) focoDepois.current = cartaoId;
       notificar(mensagemDoErro(e), 'error');
+      void cliente.invalidateQueries({ queryKey: ['planejamento', 'quadro', String(q.id)] });
+      return;
     }
+    movimentosPendentes.current -= 1;
+    if (pedido !== ultimoMovimento.current) return;
+    // Pelo teclado, o foco continua no cartão também depois da resposta (web1-03).
+    if (dizer) focoDepois.current = cartaoId;
+    aplicar(r);
+    if (dizer) setAnuncio(dizer);
   }
 
   // ---- arrastar pelo mouse (boards.js bindDrag)
@@ -388,9 +416,7 @@ function Quadro({ d }: { d: Detalhe }) {
           aria-label="Buscar cartão…"
           style={{ minWidth: '200px' }}
           value={filtro.q}
-          onChange={(e) =>
-            setFiltro((f) => ({ ...f, q: e.target.value.trim() === '' ? '' : e.target.value }))
-          }
+          onChange={(e) => setFiltro((f) => ({ ...f, q: e.target.value }))}
         />
         <select
           className="form-select form-select-sm w-auto"

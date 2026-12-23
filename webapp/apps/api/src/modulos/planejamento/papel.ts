@@ -195,7 +195,7 @@ export const rotasDoPapel: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/planos/:id/papel',
     {
-      config: { perm: 'planejamento:plans.export' },
+      config: { perm: 'planejamento:plans.export', permPagina: 'planejamento:plans.view' },
       schema: { params: ParamId, querystring: P.ConsultaPapelPlano },
     },
     async (req, reply) => {
@@ -223,7 +223,7 @@ export const rotasDoPapel: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/planos/:id/pdf',
     {
-      config: { perm: 'planejamento:plans.export' },
+      config: { perm: 'planejamento:plans.export', permPagina: 'planejamento:plans.view' },
       schema: { params: ParamId, querystring: P.ConsultaPapelPlano },
     },
     async (req, reply) => {

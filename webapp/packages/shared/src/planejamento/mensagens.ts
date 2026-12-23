@@ -114,9 +114,27 @@ export const MENSAGENS_PLANEJAMENTO = {
   jsonInvalido: 'JSON inválido.',
   /** novo (XPL4): o PHP devolvia 'Erro ao gravar: ' + a mensagem da exceção. */
   erroGravarDiagrama: 'Erro ao gravar o diagrama. Tente novamente.',
+  /** novo (XPL31): a mesma pessoa com outro diagrama grande em processamento. */
+  diagramaPesadoEmAndamento:
+    'Outro diagrama grande seu ainda está sendo processado. Aguarde alguns segundos e tente de novo.',
+  /** novo (XPL31): o teto de diagramas grandes do processo. */
+  diagramasPesadosOcupado:
+    'O servidor está processando outros diagramas grandes agora. Tente de novo em alguns segundos.',
   /** novo (XPL5): outra tela salvou antes. */
   diagramaSalvoEmOutraTela: (versao: number) =>
-    `O diagrama foi salvo em outra tela (versão ${versao}). Recarregue antes de salvar de novo.`,
+    `O diagrama foi salvo em outra tela (versão ${versao}). O seu desenho não foi gravado.`,
+  /** novo (XPL5, web1-05): a faixa do editor no conflito, com quem salvou e quando. */
+  conflitoDiagrama: (versao: number, autor: string | null, em: string) =>
+    `A versão ${versao} foi salva em outra tela${autor ? ` por ${autor}` : ''}${em ? ` em ${em}` : ''}. ` +
+    'O seu desenho continua aqui e ainda não foi gravado: sobrescreva (a outra versão fica no histórico), ' +
+    'salve como novo diagrama ou baixe o JSON.',
+  /** novo (XPL5, web1-05). */
+  confirmarSobrescreverDiagrama: (versao: number) =>
+    `Gravar o seu desenho por cima da versão ${versao}? Ela continua no histórico de versões e pode ser restaurada.`,
+  /** novo (XPL5, web1-05). */
+  diagramaSalvoComoNovo: 'O seu desenho foi salvo como um novo diagrama.',
+  /** novo (web1-01): outra pessoa entrou no navegador depois de o formulário abrir. */
+  outraPessoaNaTela: 'Outra pessoa entrou neste navegador. Nada foi enviado; recarregue a página.',
   modeloNaoEncontradoOuInativo: 'Modelo não encontrado ou inativo.',
   diagramaCriado: 'Diagrama criado. Edite-o e clique em Salvar para gravar as alterações.',
   diagramaExcluido: 'Diagrama excluído.',

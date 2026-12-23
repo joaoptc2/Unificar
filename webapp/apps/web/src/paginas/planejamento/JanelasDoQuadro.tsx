@@ -3,12 +3,16 @@
  * pages/boards.php:410-480 e assets/planejamento/boards.js:254-470 (PL90,
  * PL92 a PL107). Mesmos campos, textos e confirmações do PHP; a janela é a
  * do app (Janela: foco preso, Esc fecha, o foco volta a quem abriu).
+ *
+ * web1-01: a janela mexida conta como "algo por salvar" para a sessão (a
+ * faixa "Outra pessoa entrou" em vez de passar a tela para outra pessoa); com
+ * outra pessoa na tela e nada mexido, o envio não sai e a janela fecha.
  */
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Planejamento } from '@unificar/shared';
 import { api } from '../../api';
 import { Janela } from '../../componentes/Janela';
-import { dataBr, dataHoraBr, L, M, mensagemDoErro, notificar } from './comum';
+import { dataBr, dataHoraBr, L, M, mensagemDoErro, notificar, useAlgoPorSalvar } from './comum';
 
 type Detalhe = Planejamento.DetalheQuadroResposta;
 type Cartao = Planejamento.CartaoQuadro;
@@ -60,10 +64,21 @@ export function JanelaCartao({
   const [info, setInfo] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const caixaComentarios = useRef<HTMLDivElement>(null);
+  const algo = useAlgoPorSalvar();
+  /** web1-01: outra pessoa entrou na tela depois de a janela abrir — fecha sem enviar. */
+  const outraPessoa = () => {
+    if (!algo.outraPessoa()) return false;
+    fechar();
+    return true;
+  };
 
   // Abrir (openCard de boards.js): preenche e, num cartão gravado, lê os comentários.
   useEffect(() => {
-    if (!aberta) return;
+    if (!aberta) {
+      algo.limpar();
+      return;
+    }
+    algo.abrir();
     const c = cartao;
     setTitulo(c?.titulo ?? '');
     setColunaId(String(c?.colunaId ?? colunaInicial ?? colunas[0]?.id ?? ''));
@@ -109,7 +124,7 @@ export function JanelaCartao({
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
-    if (!podeCartoes || ocupado) return;
+    if (!podeCartoes || ocupado || outraPessoa()) return;
     const corpo: Planejamento.CartaoEntrada = {
       titulo,
       colunaId: colunaId ? Number(colunaId) : null,
@@ -132,6 +147,7 @@ export function JanelaCartao({
             Planejamento.RespostaQuadro,
             corpo,
           );
+      algo.limpar();
       aplicar(r);
       fechar();
       notificar(M.cartaoSalvo);
@@ -143,7 +159,7 @@ export function JanelaCartao({
   }
 
   async function excluir() {
-    if (!cartao || !window.confirm(`Excluir o cartão "${cartao.titulo}"?`)) return;
+    if (!cartao || outraPessoa() || !window.confirm(`Excluir o cartão "${cartao.titulo}"?`)) return;
     try {
       const r = await api.excluir(`/planejamento/cartoes/${cartao.id}`, Planejamento.RespostaQuadro);
       aplicar(r);
@@ -155,6 +171,7 @@ export function JanelaCartao({
   }
 
   function marcarItem(i: number, feito: boolean) {
+    if (cartao && outraPessoa()) return;
     setChecklist((l) => l.map((k, j) => (j === i ? { ...k, feito } : k)));
     if (cartao) {
       api
@@ -173,7 +190,7 @@ export function JanelaCartao({
 
   async function comentar() {
     const texto = novoComentario.trim();
-    if (!texto || !cartao) return;
+    if (!texto || !cartao || outraPessoa()) return;
     try {
       const r = await api.post(
         `/planejamento/cartoes/${cartao.id}/comentarios`,
@@ -208,7 +225,7 @@ export function JanelaCartao({
       tamanho="lg"
     >
       {() => (
-        <form onSubmit={(e) => void salvar(e)}>
+        <form onSubmit={(e) => void salvar(e)} onInput={algo.mexeu}>
           <div className="modal-body">
             <div className="row g-2">
               <div className="col-md-9">
@@ -577,11 +594,16 @@ export function JanelaColuna({
   const [concluida, setConcluida] = useState(false);
   const [destino, setDestino] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const algo = useAlgoPorSalvar();
   const n = coluna ? cartoes.filter((c) => c.colunaId === coluna.id).length : 0;
   const outras = coluna ? colunas.filter((c) => c.id !== coluna.id) : [];
 
   useEffect(() => {
-    if (!aberta) return;
+    if (!aberta) {
+      algo.limpar();
+      return;
+    }
+    algo.abrir();
     setNome(coluna?.nome ?? '');
     setCor(coluna?.cor ?? '#0d6efd');
     setWip(String(coluna?.wip ?? 0));
@@ -591,9 +613,15 @@ export function JanelaColuna({
   }, [aberta, coluna?.id]);
 
   async function rodar(f: () => Promise<Estado>, sucesso: string | null, fecharDepois: boolean) {
+    // web1-01: outra pessoa entrou na tela depois de a janela abrir — fecha sem enviar.
+    if (algo.outraPessoa()) {
+      fechar();
+      return;
+    }
     setOcupado(true);
     try {
       const r = await f();
+      if (fecharDepois) algo.limpar();
       aplicar(r);
       if (fecharDepois) fechar();
       if (sucesso) notificar(sucesso);
@@ -654,7 +682,7 @@ export function JanelaColuna({
   return (
     <Janela titulo={coluna ? `Coluna: ${coluna.nome}` : 'Nova coluna'} aberta={aberta} fechar={fechar}>
       {() => (
-        <form onSubmit={salvar}>
+        <form onSubmit={salvar} onInput={algo.mexeu}>
           <div className="modal-body row g-2">
             <div className="col-8">
               <label className="form-label small mb-0" htmlFor="colunaNome">

@@ -9,11 +9,18 @@
  * Teclado e leitor de tela: os botões têm nome com o título do item, o
  * alternar diz se está aberto (aria-expanded) e o formulário aberto recebe o
  * foco no primeiro campo.
+ *
+ * web1-04: durante a escrita os controles ficam com aria-disabled (o
+ * disabled tirava o foco do botão apertado); ao fechar o formulário, o foco
+ * volta ao "Editar" (ou ao "Adicionar") do item, e depois de mover ou marcar
+ * concluído volta ao mesmo controle do item — no PHP o foco também se perde
+ * (o renderPlan refaz a lista com innerHTML), defeito anotado em §7.
+ * web1-01: os formulários de item contam como "algo por salvar".
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Planejamento } from '@unificar/shared';
 import { api } from '../../api';
-import { dataBr, L, M, mensagemDoErro, moeda, notificar, SeloTipoItem } from './comum';
+import { dataBr, L, M, mensagemDoErro, moeda, notificar, SeloTipoItem, useAlgoPorSalvar } from './comum';
 
 type Item = Planejamento.ItemPlano;
 type Painel = { tipo: 'editar' | 'adicionar' | 'detalhes'; id: number } | { tipo: 'raiz' } | null;
@@ -67,6 +74,22 @@ export function ArvoreDoPlano({
   const [painel, setPainel] = useState<Painel>(null);
   const [usuarios, setUsuarios] = useState<Planejamento.UsuarioAtivo[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const caixa = useRef<HTMLDivElement>(null);
+  // web1-04: o controle que recebe o foco quando a escrita termina e a lista se refaz.
+  const focoDepois = useRef<{ id: number | null; acao: string } | null>(null);
+  const focar = (id: number | null, acao: string) => {
+    focoDepois.current = { id, acao };
+  };
+  useEffect(() => {
+    const f = focoDepois.current;
+    if (!f || ocupado) return;
+    focoDepois.current = null;
+    const seletor =
+      f.id === null
+        ? `[data-acao="${f.acao}"]`
+        : `li[data-id="${f.id}"] > .plan-item-row [data-acao="${f.acao}"]`;
+    caixa.current?.querySelector<HTMLElement>(seletor)?.focus();
+  });
 
   useEffect(() => {
     setItens(itensIniciais);
@@ -108,7 +131,7 @@ export function ArvoreDoPlano({
   const comFilhos = useMemo(() => new Set(itens.filter((i) => i.paiId).map((i) => i.paiId!)), [itens]);
 
   return (
-    <div className="card">
+    <div className="card" ref={caixa}>
       <div className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>
           <i className="bi bi-diagram-2 me-1" aria-hidden="true" />
@@ -133,6 +156,7 @@ export function ArvoreDoPlano({
             <button
               type="button"
               className="btn btn-sm btn-primary"
+              data-acao="novo-objetivo"
               onClick={() => setPainel({ tipo: 'raiz' })}
             >
               <i className="bi bi-plus-lg me-1" aria-hidden="true" />
@@ -146,7 +170,10 @@ export function ArvoreDoPlano({
           <FormAdicionar
             pai={null}
             ocupado={ocupado}
-            cancelar={() => setPainel(null)}
+            cancelar={() => {
+              focar(null, 'novo-objetivo');
+              setPainel(null);
+            }}
             enviar={async (tipo, titulo) => {
               const ok = await escrever(
                 () =>
@@ -157,7 +184,10 @@ export function ArvoreDoPlano({
                   }),
                 M.itemAdicionado,
               );
-              if (ok) setPainel(null);
+              if (ok) {
+                focar(null, 'novo-objetivo');
+                setPainel(null);
+              }
             }}
           />
         </div>
@@ -197,6 +227,7 @@ export function ArvoreDoPlano({
                 usuarios={usuarios ?? []}
                 ocupado={ocupado}
                 escrever={escrever}
+                focar={focar}
                 planoId={planoId}
               />
             ))}
@@ -218,17 +249,33 @@ interface PropsNo {
   usuarios: Planejamento.UsuarioAtivo[];
   ocupado: boolean;
   escrever: (acao: () => Promise<Planejamento.RespostaItens>, sucesso: string | null) => Promise<boolean>;
+  /** O controle do item (data-acao) que recebe o foco depois da escrita. */
+  focar: (id: number | null, acao: string) => void;
   planoId: number;
 }
 
 function NoDaArvore(props: PropsNo) {
-  const { item: it, itens, podeEditar, recolhidos, alternar, painel, abrir, escrever, planoId } = props;
+  const {
+    item: it,
+    itens,
+    podeEditar,
+    recolhidos,
+    alternar,
+    painel,
+    abrir,
+    escrever,
+    focar,
+    planoId,
+  } = props;
+  const ocupado = props.ocupado;
   const filhos = filhosDe(itens, it.id);
   const recolhido = recolhidos.has(it.id);
   const aberto = painel && 'id' in painel && painel.id === it.id ? painel.tipo : null;
   const classe = `plan-item plan-item-${it.tipo}${it.status === 'done' ? ' is-done' : ''}${it.atrasado ? ' is-overdue' : ''}`;
 
   function concluir(feito: boolean) {
+    if (ocupado) return;
+    focar(it.id, 'concluir');
     void escrever(
       () =>
         api.post(`/planejamento/itens/${it.id}/concluir`, Planejamento.RespostaItens, { concluido: feito }),
@@ -236,12 +283,15 @@ function NoDaArvore(props: PropsNo) {
     );
   }
   function mover(direcao: 'up' | 'down') {
+    if (ocupado) return;
+    focar(it.id, direcao === 'up' ? 'subir' : 'descer');
     void escrever(
       () => api.post(`/planejamento/itens/${it.id}/mover`, Planejamento.RespostaItens, { direcao }),
       null,
     );
   }
   function excluir() {
+    if (ocupado) return;
     const n = contarDescendentes(itens, it.id);
     if (!window.confirm(M.confirmarExcluirItem(it.titulo, n))) return;
     void escrever(
@@ -273,8 +323,10 @@ function NoDaArvore(props: PropsNo) {
             className="form-check-input plan-done"
             title="Marcar concluído"
             aria-label={`Marcar concluído: ${it.titulo}`}
+            data-acao="concluir"
             checked={it.status === 'done'}
-            disabled={it.status === 'cancelled' || props.ocupado}
+            disabled={it.status === 'cancelled'}
+            aria-disabled={ocupado || undefined}
             onChange={(e) => concluir(e.target.checked)}
           />
         )}
@@ -313,6 +365,7 @@ function NoDaArvore(props: PropsNo) {
                 className="btn btn-sm btn-link"
                 title={`Adicionar ${ROT_TIPO[PROXIMO[it.tipo]].toLowerCase()}`}
                 aria-label={`Adicionar ${ROT_TIPO[PROXIMO[it.tipo]].toLowerCase()} em: ${it.titulo}`}
+                data-acao="adicionar"
                 onClick={() => abrir({ tipo: 'adicionar', id: it.id })}
               >
                 <i className="bi bi-plus-circle" aria-hidden="true" />
@@ -323,6 +376,7 @@ function NoDaArvore(props: PropsNo) {
               className="btn btn-sm btn-link"
               title="Editar"
               aria-label={`Editar: ${it.titulo}`}
+              data-acao="editar"
               onClick={() => abrir({ tipo: 'editar', id: it.id })}
             >
               <i className="bi bi-pencil" aria-hidden="true" />
@@ -332,7 +386,8 @@ function NoDaArvore(props: PropsNo) {
               className="btn btn-sm btn-link"
               title="Mover para cima"
               aria-label={`Mover para cima: ${it.titulo}`}
-              disabled={props.ocupado}
+              data-acao="subir"
+              aria-disabled={ocupado || undefined}
               onClick={() => mover('up')}
             >
               <i className="bi bi-arrow-up" aria-hidden="true" />
@@ -342,7 +397,8 @@ function NoDaArvore(props: PropsNo) {
               className="btn btn-sm btn-link"
               title="Mover para baixo"
               aria-label={`Mover para baixo: ${it.titulo}`}
-              disabled={props.ocupado}
+              data-acao="descer"
+              aria-disabled={ocupado || undefined}
               onClick={() => mover('down')}
             >
               <i className="bi bi-arrow-down" aria-hidden="true" />
@@ -352,7 +408,7 @@ function NoDaArvore(props: PropsNo) {
               className="btn btn-sm btn-link text-danger"
               title="Excluir"
               aria-label={`Excluir: ${it.titulo}`}
-              disabled={props.ocupado}
+              aria-disabled={ocupado || undefined}
               onClick={excluir}
             >
               <i className="bi bi-trash" aria-hidden="true" />
@@ -378,22 +434,31 @@ function NoDaArvore(props: PropsNo) {
           <FormEditar
             item={it}
             usuarios={props.usuarios}
-            ocupado={props.ocupado}
-            cancelar={() => abrir(null)}
+            ocupado={ocupado}
+            cancelar={() => {
+              focar(it.id, 'editar');
+              abrir(null);
+            }}
             enviar={async (dados) => {
               const ok = await escrever(
                 () => api.put(`/planejamento/itens/${it.id}`, Planejamento.RespostaItens, dados),
                 M.itemSalvo,
               );
-              if (ok) abrir(null);
+              if (ok) {
+                focar(it.id, 'editar');
+                abrir(null);
+              }
             }}
           />
         )}
         {aberto === 'adicionar' && (
           <FormAdicionar
             pai={it}
-            ocupado={props.ocupado}
-            cancelar={() => abrir(null)}
+            ocupado={ocupado}
+            cancelar={() => {
+              focar(it.id, 'adicionar');
+              abrir(null);
+            }}
             enviar={async (tipo, titulo) => {
               const ok = await escrever(
                 () =>
@@ -404,7 +469,10 @@ function NoDaArvore(props: PropsNo) {
                   }),
                 M.itemAdicionado,
               );
-              if (ok) abrir(null);
+              if (ok) {
+                focar(it.id, 'adicionar');
+                abrir(null);
+              }
             }}
           />
         )}
@@ -437,13 +505,24 @@ function FormAdicionar({
   const [titulo, setTitulo] = useState('');
   const campo = useRef<HTMLInputElement>(null);
   useEffect(() => campo.current?.focus(), []);
+  const algo = useAlgoPorSalvar();
   const tipos = Planejamento.TipoItem.options.filter((k) => !pai || k !== 'objective');
   function submeter(e: FormEvent) {
     e.preventDefault();
+    if (ocupado) return;
+    // web1-01: outra pessoa entrou na tela depois de o formulário abrir — não envia.
+    if (algo.outraPessoa()) {
+      cancelar();
+      return;
+    }
     void enviar(tipo, titulo);
   }
   return (
-    <form className="plan-add-form d-flex flex-wrap gap-2 align-items-center" onSubmit={submeter}>
+    <form
+      className="plan-add-form d-flex flex-wrap gap-2 align-items-center"
+      onSubmit={submeter}
+      onInput={algo.mexeu}
+    >
       <select
         className="form-select form-select-sm w-auto"
         aria-label="Tipo do novo item"
@@ -467,7 +546,7 @@ function FormAdicionar({
         onChange={(e) => setTitulo(e.target.value)}
         style={{ minWidth: '12rem' }}
       />
-      <button className="btn btn-sm btn-primary" disabled={ocupado}>
+      <button className="btn btn-sm btn-primary" aria-disabled={ocupado || undefined}>
         <i className="bi bi-plus-lg" aria-hidden="true" /> Adicionar
       </button>
       <button type="button" className="btn btn-sm btn-outline-secondary" onClick={cancelar}>
@@ -514,8 +593,15 @@ function FormEditar({
     <K extends keyof typeof v>(k: K) =>
     (e: { target: { value: string } }) =>
       setV((a) => ({ ...a, [k]: k === 'progresso' ? Number(e.target.value) : e.target.value }));
+  const algo = useAlgoPorSalvar();
   function submeter(e: FormEvent) {
     e.preventDefault();
+    if (ocupado) return;
+    // web1-01: outra pessoa entrou na tela depois de o formulário abrir — não envia.
+    if (algo.outraPessoa()) {
+      cancelar();
+      return;
+    }
     void enviar({
       titulo: v.titulo,
       tipo: v.tipo,
@@ -534,7 +620,12 @@ function FormEditar({
     });
   }
   return (
-    <form className="plan-edit-form row g-2" onSubmit={submeter} aria-label={`Editar item: ${it.titulo}`}>
+    <form
+      className="plan-edit-form row g-2"
+      onSubmit={submeter}
+      onInput={algo.mexeu}
+      aria-label={`Editar item: ${it.titulo}`}
+    >
       <div className="col-md-8">
         <label className="form-label small mb-0" htmlFor={`${id}-titulo`}>
           O quê (título) *
@@ -736,7 +827,7 @@ function FormEditar({
         <button type="button" className="btn btn-sm btn-outline-secondary" onClick={cancelar}>
           Cancelar
         </button>
-        <button className="btn btn-sm btn-primary" disabled={ocupado}>
+        <button className="btn btn-sm btn-primary" aria-disabled={ocupado || undefined}>
           <i className="bi bi-check-lg me-1" aria-hidden="true" />
           Salvar
         </button>

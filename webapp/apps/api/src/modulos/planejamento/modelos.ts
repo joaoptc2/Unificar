@@ -169,7 +169,7 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/modelos/:id',
     {
-      config: { perm: 'planejamento:templates.edit' },
+      config: { perm: 'planejamento:templates.edit', permPagina: 'planejamento:templates.view' },
       schema: { params: ParamId, response: { 200: P.DetalheModeloResposta, 404: ErroApi } },
     },
     async (req, reply) => {
@@ -270,7 +270,7 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/modelos',
     {
-      config: { perm: 'planejamento:templates.create' },
+      config: { perm: 'planejamento:templates.create', permPagina: 'planejamento:templates.view' },
       schema: { body: P.ModeloEntrada, response: { 200: P.CriadoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -287,7 +287,7 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/modelos/:id',
     {
-      config: { perm: 'planejamento:templates.edit' },
+      config: { perm: 'planejamento:templates.edit', permPagina: 'planejamento:templates.view' },
       schema: { params: ParamId, body: P.ModeloEntrada, response: { 200: P.CriadoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -306,7 +306,7 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/modelos/:id/duplicar',
     {
-      config: { perm: 'planejamento:templates.create' },
+      config: { perm: 'planejamento:templates.create', permPagina: 'planejamento:templates.view' },
       schema: { params: ParamId, response: { 200: P.CriadoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -334,7 +334,7 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/modelos/:id/alternar',
     {
-      config: { perm: 'planejamento:templates.edit' },
+      config: { perm: 'planejamento:templates.edit', permPagina: 'planejamento:templates.view' },
       schema: { params: ParamId, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -360,7 +360,7 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     '/modelos/:id',
     {
-      config: { perm: 'planejamento:templates.delete' },
+      config: { perm: 'planejamento:templates.delete', permPagina: 'planejamento:templates.view' },
       schema: { params: ParamId, response: { 200: P.AvisoResposta, ...erros } },
     },
     async (req, reply) => {

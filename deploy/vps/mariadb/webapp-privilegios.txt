@@ -139,18 +139,25 @@ doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
 
-# ---- Planejamento (etapa 9, webapp/docs/porte-planejamento.md) -----------
-# Declaradas no schema Drizzle na especificação; nenhuma rota ainda. As
-# colunas que a API vai ler e gravar estão em porte-planejamento.md §9 e
-# entram aqui na publicação, conferidas pelo próprio MariaDB coluna a coluna
-# (como nos Documentos). Até lá, o Node não enxerga estas tabelas.
-plan_templates            -                              drizzle
-plan_plans                -                              drizzle
-plan_plan_items           -                              drizzle
-plan_boards               -                              drizzle
-plan_board_members        -                              drizzle
-plan_board_columns        -                              drizzle
-plan_board_cards          -                              drizzle
-plan_card_comments        -                              drizzle
-plan_diagrams             -                              drizzle
-plan_diagram_versions     -                              drizzle
+# ---- Planejamento (etapa 9, webapp/docs/porte-planejamento.md §9) -----
+# carga1-04 (revisão, rodada 1): as colunas que a API lê e grava, conferidas
+# pelo próprio MariaDB (usuario-do-banco.test.ts roda planos, itens, quadros,
+# cartões, colunas, membros, comentários, diagramas, versões e modelos com
+# SÓ estes GRANT). DELETE só onde o PHP apaga fisicamente: modelos
+# personalizados, itens (a subárvore vai pela FK), quadros (colunas, cartões,
+# comentários e membros vão pela FK), membros (a lista é regravada),
+# colunas e cartões. Planos e diagramas: exclusão lógica (deleted_at), sem
+# DELETE; versões e comentários só acrescentam. Ninguém regrava quem criou
+# (created_by) nem o vínculo com o modelo de origem (template_id). O INSERT
+# cobre todas as colunas porque o Drizzle as lista todas no INSERT (as que a
+# rota não manda vão como DEFAULT, e o MariaDB cobra o privilégio delas).
+plan_templates            SELECT(id,kind,name,description,icon,data,is_builtin,active,sort_order,created_by,created_at,updated_at),INSERT(id,kind,name,description,icon,data,is_builtin,active,sort_order,created_by,created_at,updated_at),UPDATE(name,description,icon,data,sort_order,active),DELETE drizzle
+plan_plans                SELECT(id,title,description,kind,status,sector,owner_id,start_date,end_date,progress,template_id,created_by,updated_by,created_at,updated_at,deleted_at),INSERT(id,title,description,kind,status,sector,owner_id,start_date,end_date,progress,template_id,created_by,updated_by,created_at,updated_at,deleted_at),UPDATE(title,description,kind,status,sector,owner_id,start_date,end_date,progress,updated_by,deleted_at) drizzle
+plan_plan_items           SELECT(id,plan_id,parent_id,kind,title,description,where_text,how_text,cost,responsible_id,responsible_name,start_date,due_date,status,priority,progress,indicator,sort_order,completed_at,created_at,updated_at),INSERT(id,plan_id,parent_id,kind,title,description,where_text,how_text,cost,responsible_id,responsible_name,start_date,due_date,status,priority,progress,indicator,sort_order,completed_at,created_at,updated_at),UPDATE(kind,title,description,where_text,how_text,cost,responsible_id,responsible_name,start_date,due_date,status,priority,progress,indicator,sort_order,completed_at),DELETE drizzle
+plan_boards               SELECT(id,name,description,kind,is_private,use_points,sprint_days,sprint_start,labels,plan_id,template_id,created_by,created_at,updated_at,archived_at),INSERT(id,name,description,kind,is_private,use_points,sprint_days,sprint_start,labels,plan_id,template_id,created_by,created_at,updated_at,archived_at),UPDATE(name,description,kind,is_private,use_points,sprint_days,sprint_start,labels,plan_id,updated_at,archived_at),DELETE drizzle
+plan_board_members        SELECT(board_id,user_id,role,added_at),INSERT(board_id,user_id,role,added_at),DELETE drizzle
+plan_board_columns        SELECT(id,board_id,name,color,wip_limit,is_done,sort_order),INSERT(id,board_id,name,color,wip_limit,is_done,sort_order),UPDATE(name,color,wip_limit,is_done,sort_order),DELETE drizzle
+plan_board_cards          SELECT(id,board_id,column_id,title,description,assignee_id,priority,points,labels,color,due_date,checklist,plan_item_id,sort_order,created_by,completed_at,created_at,updated_at),INSERT(id,board_id,column_id,title,description,assignee_id,priority,points,labels,color,due_date,checklist,plan_item_id,sort_order,created_by,completed_at,created_at,updated_at),UPDATE(column_id,title,description,assignee_id,priority,points,labels,color,due_date,checklist,plan_item_id,sort_order,completed_at),DELETE drizzle
+plan_card_comments        SELECT(id,card_id,user_id,body,created_at),INSERT(id,card_id,user_id,body,created_at) drizzle
+plan_diagrams             SELECT(id,title,description,kind,data,thumbnail_svg,plan_id,template_id,is_public,current_version,created_by,updated_by,created_at,updated_at,deleted_at),INSERT(id,title,description,kind,data,thumbnail_svg,plan_id,template_id,is_public,current_version,created_by,updated_by,created_at,updated_at,deleted_at),UPDATE(title,description,kind,data,thumbnail_svg,plan_id,is_public,current_version,updated_by,deleted_at) drizzle
+plan_diagram_versions     SELECT(id,diagram_id,version,title,data,note,created_by,created_at),INSERT(id,diagram_id,version,title,data,note,created_by,created_at) drizzle

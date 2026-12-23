@@ -163,6 +163,12 @@ describe('textos dos avisos × código do PHP', () => {
     'erroGravarDiagrama',
     'custoGrande',
     'ordemGrande',
+    // Revisão, rodada 1: tetos dos diagramas grandes (XPL31), "salvar como novo" do
+    // conflito (XPL5) e a regra de outra pessoa no navegador (web1-01).
+    'diagramaPesadoEmAndamento',
+    'diagramasPesadosOcupado',
+    'diagramaSalvoComoNovo',
+    'outraPessoaNaTela',
   ]);
   /** Os que o PHP monta com uma constante ou com marcação (o texto pronto não aparece literal). */
   const MONTADOS = new Set<string>(['modeloGrande', 'modeloDiagramaArestasDemais', 'semBurndown']);
