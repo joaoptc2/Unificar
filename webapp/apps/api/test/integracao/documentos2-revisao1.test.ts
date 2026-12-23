@@ -317,9 +317,15 @@ describe('importação', () => {
     expect(r.json<Documentos.ResultadoImportacao>()).toMatchObject({ importados: 30, erros: [] });
     const insercoes = consultas.filter((q) => /insert\s+into\s+`?doc_indicator_data_values/i.test(q));
     const leiturasDeVariaveis = consultas.filter((q) => /from\s+`?doc_indicator_variables/i.test(q));
+    // Correção das correções: cada linha confere a assinatura das variáveis
+    // (uma linha só: contagem, maior id e MD5) e só relê o mapa quando ela
+    // muda — aqui, a leitura da rota e a da primeira linha.
+    const assinaturas = leiturasDeVariaveis.filter((q) => /md5\(group_concat/i.test(q));
+    const mapas = leiturasDeVariaveis.filter((q) => !/md5\(group_concat/i.test(q));
     // Antes: 20 INSERTs e 1 SELECT das variáveis por linha (600 + 30).
     expect(insercoes).toHaveLength(30);
-    expect(leiturasDeVariaveis.length).toBeLessThanOrEqual(1);
+    expect(assinaturas).toHaveLength(30);
+    expect(mapas.length).toBeLessThanOrEqual(2);
     const [v] = linhas<{ n: number }>(
       await db().execute(sql`SELECT COUNT(*) AS n FROM doc_indicator_data_values dv
                               JOIN doc_indicator_data d ON d.id = dv.data_id WHERE d.indicator_id = ${id}`),

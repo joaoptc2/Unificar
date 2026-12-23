@@ -25,7 +25,7 @@ import {
   acreditacoesDosIndicadores,
   categoriasDosIndicadores,
   contarIndicadores,
-  indicadorSegueGravavel,
+  conferenciaDaImportacao,
   lancamentosEmLotes,
   lancamentosRecentes,
   listarIndicadores,
@@ -1094,8 +1094,9 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           // ser lido, e toda importação de verdade (por socket, não por inject)
           // parava antes da primeira linha, com "0 lançamentos importados".
           cancelada: () => reply.raw.destroyed || req.raw.socket?.destroyed === true,
-          // seg2-02: XI20 a cada linha (removido ou levado para fora do escopo no meio: para).
-          conferirIndicador: (tx) => indicadorSegueGravavel(req, ind.id, tx),
+          // seg2-02: XI20 a cada linha (removido, levado para fora do escopo ou
+          // a pessoa tirada do setor ou da permissão no meio: para).
+          conferirIndicador: conferenciaDaImportacao(req, ind.id),
         });
         if (!r.ok) {
           if (r.status === 413) return reply.code(413).send({ erro: 'grande', mensagem: r.erro });

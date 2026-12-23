@@ -22,7 +22,8 @@ import {
 } from '@unificar/db';
 import { Documentos, trimPhp } from '@unificar/shared';
 import { autenticado } from '../../../contextos/autenticado';
-import { escopoDe, filtroDeSetor, setorPermitido } from '../escopo';
+import { escopoDe, filtroDeSetor, setorPermitido, vinculadaAoSetorAgora } from '../escopo';
+import { Permissoes } from '../../../nucleo/permissoes';
 
 const D = Documentos;
 const i = docIndicators;
@@ -423,19 +424,60 @@ export async function acharIndicador(
   };
 }
 
+/** De quanto em quanto tempo a importação relê as permissões de quem importa (seg2-02). */
+export const RELER_PERMISSOES_MS = 1000;
+
 /**
- * A trava e a releitura leves de XI20 para gravações em série (seg2-02: a
- * importação, uma vez por linha): só a linha do indicador, com FOR UPDATE,
- * da unidade, não removido e com o setor no escopo de quem grava.
+ * A trava e a releitura de XI20 para gravações em série (seg2-02: a
+ * importação, uma vez por linha, dentro da transação da linha): a linha do
+ * indicador com FOR UPDATE — da unidade, não removido — e o setor dele no
+ * escopo de quem grava. Devolve a função que a importação chama a cada linha.
+ *
+ * Correção das correções: o escopo não é mais o memorizado no começo do
+ * pedido (escopoDe). A cada linha, o vínculo com o setor do indicador é
+ * relido (vinculadaAoSetorAgora, uma consulta pela chave); a cada
+ * `intervaloMs`, as permissões de quem importa também (uma instância nova de
+ * Permissoes: `indicators.import`, `sectors.view_all`, admin e conta ativa).
+ * Antes, tirar a pessoa do setor no meio de uma importação de 60 s não a
+ * parava, enquanto o lançamento avulso no mesmo instante já dava 404.
  */
-export async function indicadorSegueGravavel(req: FastifyRequest, id: number, tx: Db): Promise<boolean> {
+export function conferenciaDaImportacao(
+  req: FastifyRequest,
+  id: number,
+  opcoes: { intervaloMs?: number; agora?: () => number } = {},
+): (tx: Db) => Promise<boolean> {
   const ctx = autenticado(req);
-  const [l] = await tx
-    .select({ setorId: i.sectorId })
-    .from(i)
-    .where(and(eq(i.id, id), eq(i.hospitalId, ctx.sessao.hospitalId), isNull(i.deletedAt)))
-    .for('update');
-  return l !== undefined && setorPermitido(await escopoDe(req), l.setorId);
+  const uid = ctx.usuario.id;
+  const intervalo = opcoes.intervaloMs ?? RELER_PERMISSOES_MS;
+  const agora = opcoes.agora ?? (() => Date.now());
+  // As do começo do pedido (a rota acabou de conferir `indicators.import`).
+  let lidasEm = agora();
+  let podeImportar = true;
+  let veTodos: boolean | null = null;
+  return async (tx) => {
+    const [l] = await tx
+      .select({ setorId: i.sectorId })
+      .from(i)
+      .where(and(eq(i.id, id), eq(i.hospitalId, ctx.sessao.hospitalId), isNull(i.deletedAt)))
+      .for('update');
+    if (!l) return false;
+    if (veTodos === null) veTodos = (await escopoDe(req)).total;
+    if (agora() - lidasEm >= intervalo) {
+      // Na transação da linha, depois da trava: o que já foi gravado antes dela.
+      const [ativa] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.id, uid), eq(users.active, true)))
+        .limit(1);
+      const p = new Permissoes(tx);
+      podeImportar = ativa !== undefined && (await p.pode(uid, 'documentos', 'indicators.import'));
+      veTodos = ativa !== undefined && (await p.pode(uid, 'documentos', 'sectors.view_all'));
+      lidasEm = agora();
+    }
+    if (!podeImportar) return false;
+    if (!l.setorId || l.setorId <= 0 || veTodos) return true;
+    return vinculadaAoSetorAgora(tx, req, l.setorId);
+  };
 }
 
 export interface VariavelDoIndicador {

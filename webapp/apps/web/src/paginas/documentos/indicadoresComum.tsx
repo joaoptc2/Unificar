@@ -218,7 +218,18 @@ export function Sparkline({
 }
 
 /** Seta da tendência da lista: verde para cima, vermelha para baixo, traço cinza (DI19). */
-export function SetaTendencia({ tendencia }: { tendencia: Documentos.Tendencia | null }) {
+export function SetaTendencia({
+  tendencia,
+  recorte = null,
+}: {
+  tendencia: Documentos.Tendencia | null;
+  /**
+   * carga1-03: a lista cortou a série deste indicador nos `recorte`
+   * lançamentos mais recentes (limiteDasSeries); a seta ganha um "*", que o
+   * aviso acima da lista explica.
+   */
+  recorte?: number | null;
+}) {
   if (!tendencia) return <>—</>;
   const icone = { up: 'bi-arrow-up-short', down: 'bi-arrow-down-short', stable: 'bi-dash' }[
     tendencia.direcao
@@ -226,11 +237,18 @@ export function SetaTendencia({ tendencia }: { tendencia: Documentos.Tendencia |
   const cor = { up: 'success', down: 'danger', stable: 'secondary' }[tendencia.direcao];
   const rotulo = { up: 'Subindo', down: 'Descendo', stable: 'Estável' }[tendencia.direcao];
   const dica = `${pct1(Math.abs(tendencia.variacaoPct))}%`;
+  const doRecorte = recorte !== null ? Documentos.MENSAGENS_INDICADORES.tendenciaRecortada(recorte) : null;
   return (
-    <span title={dica}>
+    <span title={doRecorte ? `${dica} (${doRecorte})` : dica}>
       <i className={`bi ${icone} text-${cor} doc-seta-tendencia`} aria-hidden="true" />
+      {doRecorte && (
+        <span aria-hidden="true" className="doc-tendencia-recortada">
+          *
+        </span>
+      )}
       <span className="visually-hidden">
         {rotulo}, {dica}
+        {doRecorte ? `, ${doRecorte}` : ''}
       </span>
     </span>
   );

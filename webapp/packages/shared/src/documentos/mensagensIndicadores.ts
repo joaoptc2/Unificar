@@ -102,7 +102,9 @@ export const MENSAGENS_INDICADORES = {
     'A exportação deste indicador passa do limite de tamanho (observações longas ou variáveis demais).',
   /** app (carga1-03): a lista cortou as séries mais longas para caber no teto do pedido. */
   seriesLimitadas: (pontos: number) =>
-    `Indicadores com muitos lançamentos: a tendência de cada um usa os ${pontos} lançamentos mais recentes.`,
+    `Indicadores com muitos lançamentos (marcados com *): a tendência de cada um usa os ${pontos} lançamentos mais recentes.`,
+  /** app (carga1-03): o texto para leitor de tela da tendência calculada sobre a série cortada. */
+  tendenciaRecortada: (pontos: number) => `dos ${pontos} lançamentos mais recentes`,
 } as const;
 
 /** Tamanho das colunas (sql/modules/documentos.sql), conferido antes de gravar (XI19). */

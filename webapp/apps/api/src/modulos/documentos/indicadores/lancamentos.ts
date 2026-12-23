@@ -11,7 +11,7 @@ import { docIndicatorData, docIndicatorDataValues, docIndicatorVariables, type D
 import { Documentos, trimPhp } from '@unificar/shared';
 import { diaValido } from '../../../nucleo/datas';
 import type { VariavelDoIndicador } from './consultas';
-import { vazioPhp } from './consultas';
+import { linhasDe, vazioPhp } from './consultas';
 import { textoDoFloat } from './gravacao';
 
 const D = Documentos;
@@ -120,6 +120,37 @@ export class DataJaUsada extends Error {
 }
 
 /**
+ * O mapa código → id das variáveis do indicador como estão agora (o
+ * `$code_to_id` do indicator_data_upsert do PHP: código exato, sem
+ * normalizar).
+ */
+export async function mapaDasVariaveis(tx: Db, indicadorId: number): Promise<Map<string, number>> {
+  const vars = await tx
+    .select({ id: docIndicatorVariables.id, codigo: docIndicatorVariables.code })
+    .from(docIndicatorVariables)
+    .where(eq(docIndicatorVariables.indicatorId, indicadorId));
+  return new Map(vars.map((x) => [x.codigo, x.id]));
+}
+
+/**
+ * As variáveis do indicador resumidas numa linha (carga1-06, correção das
+ * correções): quantas são, o maior id e o MD5 de "id:código" em ordem de id.
+ * Muda quando uma variável entra, sai ou troca de código (só de maiúsculas,
+ * XI18). A importação a lê em cada linha, depois da trava do indicador, e só
+ * relê o mapa código → id quando ela muda — uma consulta de uma linha em vez
+ * das N variáveis a cada linha.
+ */
+export async function assinaturaDasVariaveis(tx: Db, indicadorId: number): Promise<string> {
+  const [l] = linhasDe<{ n: number | string; maior: number | string | null; resumo: string | null }>(
+    await tx.execute(sql`
+      SELECT COUNT(*) AS n, MAX(id) AS maior,
+             MD5(GROUP_CONCAT(id, ':', code ORDER BY id SEPARATOR '\n')) AS resumo
+        FROM doc_indicator_variables WHERE indicator_id = ${indicadorId}`),
+  );
+  return `${Number(l?.n ?? 0)}/${l?.maior ?? ''}/${l?.resumo ?? ''}`;
+}
+
+/**
  * indicator_data_upsert (DI63), dentro da transação de quem chama: procura
  * o lançamento daquela data (com a trava); não removido → UPDATE de valor,
  * observações e quem lançou e apaga os valores das variáveis; removido →
@@ -127,7 +158,8 @@ export class DataJaUsada extends Error {
  * variável do indicador (código desconhecido é ignorado), todos num INSERT
  * só (carga1-06: o PHP faz um por variável; com 200 variáveis a importação
  * fazia 200 por linha). `idDasVariaveis` (código → id) poupa reler as
- * variáveis a cada linha da importação; sem ele, são lidas aqui.
+ * variáveis a cada linha da importação (que o confere com
+ * assinaturaDasVariaveis antes de cada linha); sem ele, são lidas aqui.
  */
 export async function gravarLancamento(
   tx: Db,
@@ -177,14 +209,7 @@ export async function gravarLancamento(
   }
   const codigos = Object.keys(valoresVariaveis);
   if (codigos.length > 0) {
-    let porCodigo = idDasVariaveis;
-    if (!porCodigo) {
-      const vars = await tx
-        .select({ id: docIndicatorVariables.id, codigo: docIndicatorVariables.code })
-        .from(docIndicatorVariables)
-        .where(eq(docIndicatorVariables.indicatorId, indicadorId));
-      porCodigo = new Map(vars.map((x) => [x.codigo, x.id]));
-    }
+    const porCodigo = idDasVariaveis ?? (await mapaDasVariaveis(tx, indicadorId));
     const linhas: { dataId: number; variableId: number; value: string }[] = [];
     for (const codigo of codigos) {
       const variavelId = porCodigo.get(codigo);

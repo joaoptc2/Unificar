@@ -110,6 +110,31 @@ describe('fid1-03: as datas da importação que o PHP grava certas', () => {
     ['2026-01-11T10:00', '2026-01-11'],
     ['2026-01-11 10:00:00.5', '2026-01-11'],
     ['2024-2-29', '2024-02-29'],
+    // Correção das correções: o ano de 2 dígitos com hífen, com a regra de
+    // século do MariaDB e do strtotime (00–69 → 20xx, 70–99 → 19xx).
+    ['26-01-05', '2026-01-05'],
+    ['26-1-5', '2026-01-05'],
+    ['00-01-01', '2000-01-01'],
+    ['69-12-31', '2069-12-31'],
+    ['70-01-01', '1970-01-01'],
+    ['99-12-31', '1999-12-31'],
+    ['24-2-29', '2024-02-29'],
+    ['26-01-05 10:00', '2026-01-05'],
+    ['26-01-05T10:00:59', '2026-01-05'],
+    // ... o de 3 dígitos com hífen, como o ano que é, e a hora com 1 dígito
+    // em cada parte, depois de espaços ou de T (o strtotime e o MariaDB leem
+    // a mesma data).
+    ['126-1-5', '0126-01-05'],
+    ['999-12-31', '0999-12-31'],
+    ['126-01-05 10:00', '0126-01-05'],
+    ['2026-1-09 1:2', '2026-01-09'],
+    ['2026/1/9 1:2', '2026-01-09'],
+    ['2026-01-09 7:5:9', '2026-01-09'],
+    ['2026-01-09 1:2:03', '2026-01-09'],
+    ['2026-01-09T7', '2026-01-09'],
+    ['2026/01/09T10:00', '2026-01-09'],
+    ['2026-01-09  10:00', '2026-01-09'],
+    ['26-01-09 1:2', '2026-01-09'],
   ])('%j → %s', (texto, data) => {
     expect(dataDaImportacao(texto)).toBe(data);
   });
@@ -130,7 +155,23 @@ describe('fid1-03: as datas da importação que o PHP grava certas', () => {
     '2025-2-29',
     'tomorrow',
     '+2026-01-05',
-    '26-01-05',
+    '26/01/05', // ano de 2 dígitos com barra ou ponto: o strtotime lê outra data (XI8)
+    '12/01/05',
+    '26.01.05',
+    '6-01-05', // ano de 1 dígito: o strtotime lê 2006 e o MariaDB grava 0006
+    '1-1-1',
+    '126/01/05', // ano de 3 dígitos com barra (o strtotime recusa)
+    '000-01-01',
+    '2026-01-09 10', // hora sem minutos depois de espaço (o strtotime recusa)
+    '2026-01-09T25',
+    '2026-01-09t10:00', // t minúsculo: o MariaDB recusa
+    '2026-01-09 24:00',
+    '2026-01-09 23:60',
+    '26-02-29',
+    '26-13-01',
+    '26-00-05',
+    '00-00-00',
+    '26-01-05 25:00',
     '2026-01',
     '',
   ])('%j é "data inválida"', (texto) => {

@@ -152,12 +152,17 @@ test('web1-02: Dashboard e Planos de ação acompanham o foco trocado em outra a
     await painel;
     await expect(a.getByLabel('Setor em foco:').locator('option:checked')).toHaveText('Enfermagem (ENF)');
 
-    await a.goto('/app/documentos/planos-de-acao');
+    // Correção das correções: nos planos, o foco trocado em B é um setor (não
+    // "todos"): um setorEmFocoId fixo em 0 deixaria o topo em "Todos os
+    // setores" com a lista filtrada pela Enfermagem — e o teste falharia.
     await focarSetor(b, 'Todos os setores');
+    await a.goto('/app/documentos/planos-de-acao');
+    await expect(a.getByLabel('Setor em foco:').locator('option:checked')).toHaveText('Todos os setores');
+    await focarSetor(b, 'Enfermagem (ENF)');
     const planos = a.waitForResponse((r) => r.url().includes('/api/documentos/planos-de-acao'));
     await voltarParaAba(a);
     await planos;
-    await expect(a.getByLabel('Setor em foco:').locator('option:checked')).toHaveText('Todos os setores');
+    await expect(a.getByLabel('Setor em foco:').locator('option:checked')).toHaveText('Enfermagem (ENF)');
   } finally {
     await focarSetor(b, 'Todos os setores');
   }

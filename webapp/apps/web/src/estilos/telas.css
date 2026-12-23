@@ -326,6 +326,13 @@ body.papel-corpo {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+/* O reboot do Bootstrap põe `word-wrap: break-word` no próprio <code>, que
+   vence o `anywhere` herdado e não reduz a largura mínima: a fórmula sem
+   espaço alargava a tabela até o fim dela (web2-04, correção das correções). */
+.doc-quebra code,
+.doc-tabela-configuracao code {
+  overflow-wrap: anywhere;
+}
 /* Observações dos não controlados numa linha cortada (style="max-width:420px"). */
 .doc-observacoes {
   max-width: 420px;

@@ -10,7 +10,8 @@
  * variáveis, pela coluna `valor`), cabeçalho por código e por rótulo, em
  * maiúsculas e com espaços, aspas com `;`, linha em branco, linha curta, data
  * repetida (o upsert), datas da revisão 1 (fid1-03: AAAA-M-D, AAAA/MM/DD,
- * AAAAMMDD, com hora), ponto de milhar na variável e na coluna `valor`,
+ * AAAAMMDD, com hora), o ano de 2 ou 3 dígitos com hífen e a hora com 1
+ * dígito (correção das correções), ponto de milhar na variável e na coluna `valor`,
  * divisão por zero, arquivo de 0 byte (fid1-02) e mais de dez erros.
  *
  * As divergências aprovadas ficam fora do corpus e têm caso próprio: BOM e
@@ -214,6 +215,10 @@ const CORPUS: Caso[] = [
   { nome: 'linha em branco', tipo: 'valor', csv: 'data;valor\n01/08/2026;1\n\n01/09/2026;2\n' },
   { nome: 'aspas com ponto e vírgula', tipo: 'valor', csv: 'data;valor;observacoes\n01/08/2026;1;"texto; com ponto e vírgula"\n01/09/2026;2;"aspas ""duplas"""\n"01/10/2026";"3,5";"<b>tag</b> & cia"\n' },
   { nome: 'datas da revisão 1 (fid1-03)', tipo: 'valor', csv: 'data;valor\n2026-1-5;1\n2026/01/07;2\n2026/1/8;3\n20260112;4\n2026-01-13 10:00;5\n2026-01-14T10:30;6\n2026-01-15 10:00:59;7\n2026-2-3;8\n' },
+  // fid1-03 (correção das correções): ano de 2 dígitos com hífen, regra de século do MariaDB;
+  // ano de 3 dígitos com hífen e hora com 1 dígito em cada parte
+  { nome: 'ano de 2 dígitos com hífen (fid1-03)', tipo: 'valor', csv: 'data;valor\n26-01-05;1\n26-1-6;2\n05-01-26;3\n69-12-31;4\n70-01-02;5\n99-12-31;6\n00-01-01;7\n26-01-08 10:00;8\n26-01-09T10:30;9\n24-2-29;10\n26-13-01;11\n26-01-32;12\n' },
+  { nome: 'ano de 3 dígitos e hora com 1 dígito (fid1-03)', tipo: 'valor', csv: 'data;valor\n126-1-5;1\n999-12-31;2\n2026-1-09 1:2;3\n2026/1/10 1:2;4\n2026-01-11 7:5:9;5\n2026-01-12T7;6\n2026/01/13T10:00;7\n2026-01-14  10:00;8\n26-01-15 1:2;9\n126/01/05;10\n2026-01-16 10;11\n2026-01-17T25;12\n2026-01-18 23:60;13\n' },
   { nome: 'divisão por zero', tipo: 'variaveis', csv: 'data;num;den\n01/08/2026;1;0\n01/09/2026;0;5\n' },
   { nome: 'variável inválida ou vazia', tipo: 'variaveis', csv: 'data;num;den\n01/08/2026;abc;100\n01/09/2026;;100\n01/10/2026;1;\n' },
   { nome: 'valor vazio ou inválido', tipo: 'valor', csv: 'data;valor\n01/08/2026;\n01/09/2026;abc\n01/10/2026;1e3\n' },
@@ -357,23 +362,33 @@ describe('divergências aprovadas da importação', () => {
     });
   });
 
-  it('XI8: fora do domínio aceito pelo app — o PHP grava (ano de 2 dígitos, hora sem os dois dígitos, mês 00); o app recusa', async () => {
-    const bytes = Buffer.from('data;valor\n26-01-05;1\n2026-1-06 1:2;2\n2026-00-07;3\n');
+  it('XI8: o PHP valida uma data e grava outra (ano de 2 dígitos com barra ou ponto, ano de 1 dígito, mês 00); o app recusa', async () => {
+    // Com barra e ponto, o strtotime do PHP lê outra data (12/01/05 = 01/12/2005;
+    // 26.01.06 = 26/01/2006) e o MariaDB grava 2012-01-05 e 2026-01-06; com o
+    // ano de 1 dígito, 2006 na validação e 0006 no banco; com mês 00, dezembro
+    // do ano anterior na validação e a data zero no banco (PDI23).
+    const bytes = Buffer.from('data;valor\n12/01/05;1\n26.01.06;2\n6-01-08;3\n2026-01-00;4\n2026-00-07;5\n');
     const { doPhp, doApp } = await criarGemeos('valor');
     expect(await importarNoPhp(doPhp, bytes, 'datas.csv')).toEqual({
       ok: true,
-      importados: 3,
-      total: 3,
+      importados: 5,
+      total: 5,
       quantosErros: 0,
       erros: [],
     });
-    expect((await gravados(doPhp)).map((l) => l.data)).toEqual(['2026-00-07', '2026-01-05', '2026-01-06']);
+    expect((await gravados(doPhp)).map((l) => l.data)).toEqual([
+      '0006-01-08',
+      '2012-01-05',
+      '2026-00-07',
+      '2026-01-00',
+      '2026-01-06',
+    ]);
     expect(await importarNoApp(doApp, bytes, 'datas.csv')).toEqual({
       ok: true,
       importados: 0,
-      total: 3,
-      quantosErros: 3,
-      erros: [2, 3, 4].map((l) => M.linhaDataInvalida(l)),
+      total: 5,
+      quantosErros: 5,
+      erros: [2, 3, 4, 5, 6].map((l) => M.linhaDataInvalida(l)),
     });
   });
 });

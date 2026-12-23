@@ -420,6 +420,13 @@ export function Indicadores() {
               {MI.listaLimitada(Documentos.TETOS_INDICADORES.indicadoresNaLista, dados.totalAntesDoTeto)}
             </div>
           )}
+          {/* carga1-03: as séries mais longas foram cortadas no teto do pedido. */}
+          {dados.limiteDasSeries !== null && (
+            <div className="alert alert-info py-2 small" role="note">
+              <i className="bi bi-info-circle me-1" aria-hidden="true" />
+              {MI.seriesLimitadas(dados.limiteDasSeries)}
+            </div>
+          )}
 
           {dados.grupos.length === 0 ? (
             <div className="card border-0 shadow-sm">
@@ -450,6 +457,7 @@ export function Indicadores() {
                 <TabelaDaCategoria
                   key={g.categoria}
                   grupo={g}
+                  limiteDasSeries={dados.limiteDasSeries}
                   removendo={removendo}
                   remover={(ind) => void remover(ind)}
                 />
@@ -551,10 +559,12 @@ function Graficos({ dados }: { dados: Documentos.ListaIndicadoresResposta }) {
 
 function TabelaDaCategoria({
   grupo,
+  limiteDasSeries,
   removendo,
   remover,
 }: {
   grupo: Documentos.ListaIndicadoresResposta['grupos'][number];
+  limiteDasSeries: number | null;
   removendo: number | null;
   remover: (ind: Documentos.ItemListaIndicador) => void;
 }) {
@@ -655,7 +665,12 @@ function TabelaDaCategoria({
                     <PontoSituacao situacao={ind.situacao} />
                   </td>
                   <td className="text-center" data-rotulo="Tendência">
-                    <SetaTendencia tendencia={ind.tendencia} />
+                    <SetaTendencia
+                      tendencia={ind.tendencia}
+                      recorte={
+                        limiteDasSeries !== null && ind.lancamentos > limiteDasSeries ? limiteDasSeries : null
+                      }
+                    />
                   </td>
                   <td data-rotulo="Evolução">
                     <Sparkline valores={ind.sparkline} situacao={ind.situacao} casas={ind.casas} />

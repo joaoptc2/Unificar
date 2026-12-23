@@ -66,6 +66,32 @@ async function calcularEscopo(req: FastifyRequest): Promise<Escopo> {
   return { total: false, ids: linhas.map((l) => l.id) };
 }
 
+/**
+ * O vínculo da pessoa com UM setor, lido agora (sem o memo do pedido): as
+ * mesmas condições de calcularEscopo — o vínculo em doc_user_sectors e o
+ * setor ativo, não excluído e da unidade da sessão. É a releitura das
+ * gravações em série (a importação, uma por linha; seg2-02 da correção das
+ * correções), que não podem seguir no escopo do começo do pedido.
+ */
+export async function vinculadaAoSetorAgora(db: Db, req: FastifyRequest, setorId: number): Promise<boolean> {
+  const ctx = autenticado(req);
+  const [l] = await db
+    .select({ id: docSectors.id })
+    .from(docUserSectors)
+    .innerJoin(docSectors, eq(docSectors.id, docUserSectors.sectorId))
+    .where(
+      and(
+        eq(docUserSectors.userId, ctx.usuario.id),
+        eq(docUserSectors.sectorId, setorId),
+        isNull(docSectors.deletedAt),
+        sql`${docSectors.isActive} = 1`,
+        eq(docSectors.hospitalId, ctx.sessao.hospitalId),
+      ),
+    )
+    .limit(1);
+  return l !== undefined;
+}
+
 /** doc_sector_allowed(): setor nulo ou ≤ 0 (institucional) sempre; senão, escopo total ou o setor no escopo. */
 export function setorPermitido(e: Escopo, setorId: number | null | undefined): boolean {
   if (!setorId || setorId <= 0) return true;

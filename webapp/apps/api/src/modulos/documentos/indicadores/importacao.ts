@@ -9,6 +9,9 @@
  * (seg1-01 — um cabeçalho de 2 milhões de colunas prendia o processo por
  * mais de um minuto), as variáveis lidas uma vez e os valores de cada linha
  * num INSERT só (carga1-06), as datas que o PHP grava certas (fid1-03).
+ * Correção das correções: o mapa das variáveis conferido a cada linha
+ * (carga1-06), o escopo relido sem o memo do pedido (seg2-02) e o ano de 2
+ * ou 3 dígitos com hífen e a hora com 1 dígito (fid1-03).
  * Diferencial: test/diferencial/documentos-importacao.test.ts.
  */
 import { Documentos, trimPhp } from '@unificar/shared';
@@ -16,7 +19,7 @@ import type { Db } from '@unificar/db';
 import type { IndicadorEncontrado, VariavelDoIndicador } from './consultas';
 import { vazioPhp } from './consultas';
 import { diaValido } from '../../../nucleo/datas';
-import { cabeNaColuna, gravarLancamento } from './lancamentos';
+import { assinaturaDasVariaveis, cabeNaColuna, gravarLancamento, mapaDasVariaveis } from './lancamentos';
 
 const D = Documentos;
 const M = D.MENSAGENS_INDICADORES;
@@ -214,11 +217,19 @@ export function indiceDoCabecalho(cabecalho: readonly string[]): (agulha: string
 /**
  * A data de uma linha do CSV (fid1-03): `dd/mm/aaaa` (a conversão do PHP) e,
  * do ano para o dia, `AAAA-M-D` ou `AAAA/M/D` (dia e mês com 1 ou 2
- * dígitos, a hora `hh:mm[:ss]` depois de espaço ou `T` ignorada) e
- * `AAAAMMDD` — as formas que o strtotime aceita e o MariaDB grava na data
- * pretendida. Sempre com dia de calendário real e ano ≥ 1 (XI8); o resto
- * ("05-01-2026", "1/8/2026", "2026-02-30"), que o PHP manda ao banco e
- * falha ou grava outra data, é "data inválida".
+ * dígitos) e `AAAAMMDD` — as formas que o strtotime aceita e o MariaDB grava
+ * na data pretendida. Correção das correções (fid1-03): também o ano de 2 ou
+ * 3 dígitos com hífen — `AA-M-D` com a regra de século do strtotime e do
+ * MariaDB (00–69 → 2000–2069, 70–99 → 1970–1999) e `AAA-M-D` como o ano que
+ * é (0126) — e a hora depois de espaços ou de `T`, com 1 ou 2 dígitos em cada
+ * parte (`1:2`, `7:5:9`, `T7`), ignorada. Fora disso, "data inválida": as
+ * formas em que o PHP valida uma data e grava outra — ano de 2 dígitos com
+ * barra ou ponto (o strtotime lê `12/01/05` como 01/12/2005 e `26.01.06`
+ * como 26/01/2006; o MariaDB grava 2012-01-05 e 2026-01-06), ano de 1
+ * dígito (`6-01-08`: 2006 na validação, 0006 no banco), mês ou dia zero
+ * (PDI23) — e o resto do texto livre do strtotime, que o MariaDB recusa
+ * ("tomorrow", "05-01-2026", "2026-02-30"). Sempre com dia de calendário real
+ * e ano ≥ 1 (XI8).
  */
 export function dataDaImportacao(texto: string): string | null {
   const t = trimPhp(texto);
@@ -226,15 +237,29 @@ export function dataDaImportacao(texto: string): string | null {
   let iso: string | null = null;
   const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
   if (dmy) iso = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
-  const amd = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(t);
+  // O ano de 2 ou 3 dígitos só com hífen (com barra o strtotime lê outra data ou recusa).
+  const amd =
+    /^(\d{4}|\d{2,3}(?=-))([-/])(\d{1,2})\2(\d{1,2})(?:(?: +|T)(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?|T(\d{1,2}))?$/.exec(
+      t,
+    );
   if (!iso && amd) {
-    const [h, m, sg] = [amd[5], amd[6], amd[7]].map((x) => (x === undefined ? 0 : Number(x)));
+    const [h, m, sg] = [amd[5] ?? amd[8], amd[6], amd[7]].map((x) => (x === undefined ? 0 : Number(x)));
     if (h! > 23 || m! > 59 || sg! > 59) return null;
-    iso = `${amd[1]}-${dois(amd[3]!)}-${dois(amd[4]!)}`;
+    iso = `${anoComSeculo(amd[1]!)}-${dois(amd[3]!)}-${dois(amd[4]!)}`;
   }
   const compacta = /^(\d{4})(\d{2})(\d{2})$/.exec(t);
   if (!iso && compacta) iso = `${compacta[1]}-${compacta[2]}-${compacta[3]}`;
   return iso !== null && diaValido(iso) ? iso : null;
+}
+
+/**
+ * O ano com 4 dígitos: o de 3 como é (126 → 0126) e o de 2 com a regra de
+ * século do MariaDB e do strtotime (00–69 → 20xx, 70–99 → 19xx).
+ */
+function anoComSeculo(ano: string): string {
+  if (ano.length === 4) return ano;
+  if (ano.length === 3) return `0${ano}`;
+  return `${Number(ano) <= 69 ? '20' : '19'}${ano}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -362,8 +387,15 @@ async function importarRegistros(
     }
   }
 
-  // As variáveis do indicador, uma vez para a importação inteira (carga1-06).
-  const idDasVariaveis = new Map(c.variaveis.map((v) => [v.codigo, v.id]));
+  // O mapa código → id das variáveis (carga1-06) não é relido a cada linha:
+  // a linha confere a assinatura das variáveis depois da trava do indicador e
+  // só relê o mapa quando ela muda (correção das correções). Antes, o mapa
+  // era o do começo: se outra pessoa tirava uma variável no meio, cada linha
+  // seguinte batia na chave estrangeira com o id velho ("erro ao gravar");
+  // agora grava sem o valor da variável que saiu, como o PHP (que relê o
+  // mapa em cada indicator_data_upsert).
+  let idDasVariaveis: ReadonlyMap<string, number> = new Map(c.variaveis.map((v) => [v.codigo, v.id]));
+  let assinaturaVista: string | null = null;
   const erros: string[] = [];
   let importados = 0;
   let linha = 1;
@@ -444,6 +476,15 @@ async function importarRegistros(
     try {
       gravou = await c.db.transaction(async (tx) => {
         if (c.conferirIndicador && !(await c.conferirIndicador(tx))) return false;
+        if (comValores) {
+          // Depois da trava: a edição que mexe nas variáveis trava o
+          // indicador antes, então ou já terminou ou espera esta linha.
+          const assinatura = await assinaturaDasVariaveis(tx, c.indicador.id);
+          if (assinatura !== assinaturaVista) {
+            idDasVariaveis = await mapaDasVariaveis(tx, c.indicador.id);
+            assinaturaVista = assinatura;
+          }
+        }
         await gravarLancamento(tx, c.indicador.id, dataOk, valor, obs, c.lancadoPor, valores, idDasVariaveis);
         return true;
       });

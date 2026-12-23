@@ -36,6 +36,11 @@ export function Importacao() {
     // (foco da janela, invalidação) que falhe não pode desmontar o envio.
     refetchOnWindowFocus: false,
     staleTime: Infinity,
+    // vc2-web-01 (correção das correções): sem cache depois de sair da tela,
+    // como o lançamento e o formulário. Com o `staleTime` infinito e o cache
+    // guardado, voltar à importação pela própria aba mostrava o "Formato
+    // esperado" de antes, mesmo com as variáveis trocadas em outra aba.
+    gcTime: 0,
   });
   useTituloDaTela(consulta.data ? `Importar Dados — ${consulta.data.indicador.nome}` : 'Importar Dados');
 
