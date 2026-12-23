@@ -789,12 +789,14 @@ tabela nova: o chat não precisa de tabela só do Node (presença e
 
 ## 10. Colunas lidas e gravadas
 
-Para o levantamento único de privilégios (etapa 11). Nesta etapa as dez
+Para o levantamento único de privilégios (etapa 11). Na etapa API as dez
 tabelas entraram em `deploy/vps/mariadb/webapp-privilegios.txt` por TABELA,
-com só as operações de cada uma (o recorte por coluna, como o dos
-Documentos, fica para o levantamento), e as duas chaves `chat.*` entraram na
+com só as operações de cada uma, e as duas chaves `chat.*` entraram na
 visão `unificar_webapp_configuracoes` (`webapp-visoes.sql`); com esses
 GRANT, o fluxo inteiro do chat roda em `usuario-do-banco.test.ts` (§12.4).
+**Na etapa deploy o recorte passou a ser por coluna**, levantado pelo
+próprio MariaDB (§14.2); a tabela abaixo é o que a API faz, e a §14.2 diz o
+que o banco recusa.
 
 | Tabela                     | Lê                                                                                                                                   | Grava                                                                                                                                                                                                                                                   |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -822,11 +824,12 @@ GRANT, o fluxo inteiro do chat roda em `usuario-do-banco.test.ts` (§12.4).
 - **P2 — Etapa 11 (virada):** a rota pública de `/index.php` usa o
   `pedidoDoChatJsAntigo` (§3.5) e precisa levar `index.php?m=auth&a=login`
   à entrada do app (o tradutor do núcleo não mapeia `m=auth&a=login`);
-  o Nginx ganha `location /app/api/chat/` com `client_max_body_size` de 1m
-  (11m na rota do anexo, 1m na do emoji); o recorte por coluna dos GRANT do
-  chat (hoje por tabela, §10); ligar o timer `unificar-tarefa@chat-retencao`;
+  ligar o timer `unificar-tarefa@chat-retencao` (`TAREFAS_NODE=1`);
   `uploads/chat/attachments` e `uploads/chat/emojis` no `ReadWritePaths` da
-  unit e no `permissoes.sh`.
+  unit da API e no modo "sem PHP" do `permissoes.sh` (§14.5). Feitos na
+  etapa deploy (§14): o `location /app/api/chat/` do Nginx (11m no anexo,
+  1m no resto), o recorte por coluna dos GRANT e o complemento da unit da
+  retenção com o `ReadWritePaths` só de `uploads/chat/attachments`.
 - **P3 — Telas:** feito na etapa das telas (§13): o `semTelas` saiu do
   `modulo.ts` e os requisitos da tela (CH27, CH34, D3, XC8, XC11) estão nas
   telas e no e2e. Os casos do roteiro dos testadores reescritos para o app
@@ -1162,3 +1165,204 @@ Documentos).
   (o `ref` ainda vazio). Não é do chat; fica com a frente que cuida das telas
   de Documentos.
 - P2 (etapa 11) da §11.
+
+---
+
+## 14. Estado no deploy (etapa deploy)
+
+Etapa deploy concluída em 23/12/2026. **Preparado, não ligado:** o
+`cron.executor` continua `php`, o timer da retenção só é ativado com
+`TAREFAS_NODE=1` e o chat que as pessoas usam continua sendo o do PHP. O
+runbook é o `deploy/vps/README.md` §20 (Nginx, banco, tarefas agendadas,
+diagnóstico, ensaio).
+
+### 14.1 A retenção não deixa arquivo para trás
+
+Achado desta etapa, no código do módulo (não no PHP): o `apagarSemErro`
+engolia qualquer erro do `unlink`. Na caixa da unit (`ProtectSystem=strict`)
+sem o `ReadWritePaths` da pasta, ou com a pasta ainda do usuário do PHP, o
+`unlink` falha com `EROFS` ou `EACCES` — e a rotina apagava as linhas e
+deixava os arquivos no disco, sem nada que os achasse depois (anexos de
+mensagens que passaram do prazo continuariam guardados: o oposto do §10,
+item 20). Agora (`retencao.ts`, `anexos.ts`):
+
+- antes de qualquer mudança no banco, `pastaDosAnexos` confere que
+  `UPLOADS_DIR/chat/attachments` é pasta e aceita apagar (`W_OK | X_OK`).
+  Sem `UPLOADS_DIR`: `FalhaDaRetencao('SEM_PASTA')`. Sem gravação: a linha
+  `tarefa=chat-retencao pasta_dos_anexos=sem_gravacao codigo=<errno>` e
+  `FalhaDaRetencao('PASTA_SEM_GRAVACAO')`. Pasta ausente (nenhum anexo
+  gravado ainda) segue; `--simular` não confere (só conta);
+- `apagarArquivos` devolve `{ apagados, falhas }` (o que já não existia não
+  conta como falha); com falha, as contagens no journal e
+  `FalhaDaRetencao('ANEXOS_NAO_APAGADOS')` — as linhas já saíram, e os
+  arquivos que ficaram não têm mais linha: a pré-conferência deixa esse caso
+  para uma troca de dono no meio da rodada, e a falha é avisada;
+- o executor do núcleo escreve só o nome e o código
+  (`tarefa=chat-retencao erro=RetencaoChat codigo=<código>`), sai com 1 (a
+  unit fica em `failed` e o `OnFailure=` avisa) e o registro fica `falha`;
+- o registro ganha `arquivosApagados` (os arquivos que saíram do disco).
+
+Testes: `chat-tarefas.test.ts` (pasta sem gravação e `UPLOADS_DIR` vazio:
+sai com erro antes de apagar qualquer linha; com a pasta certa, apaga) e o
+passo 5 do `tarefas` do ensaio (§14.6), que prova os dois errnos de verdade
+na imitação da caixa.
+
+### 14.2 Privilégios por coluna, levantados pelo MariaDB
+
+O mesmo método dos Documentos: o SQL que o módulo manda de verdade,
+repetido com `PREPARE` por um usuário que só tem a lista (o MariaDB confere
+os privilégios ao preparar, sem executar), e cada coluna tirada uma a uma.
+
+- **Captura** (um `--require` que registra as sentenças `chat_` do `mysql2`,
+  com o usuário e a origem): `chat-rotas.test.ts` (736), as do usuário
+  restrito no `usuario-do-banco.test.ts` (196), `chat-tarefas.test.ts` (41)
+  e o e2e do chat inteiro com a API ligada no usuário restrito
+  (`E2E_API_DB_USER`, 1 135; os 12 testes do `chat.spec.ts` passaram assim).
+- **Repetição:** 127 sentenças distintas; com só a lista, **12 recusas, todas
+  do código de teste** (preparo e limpeza de fixture e conferências diretas
+  no banco: `DELETE` em `chat_channels` e `chat_presence`, `INSERT` com
+  `is_general` ou `created_at`, `SELECT` de `reaction_count`, de
+  `chat_mentions` e de `status` por `user_id`, e o `details` da auditoria).
+- **Mínimo:** as 85 sentenças do app (as do usuário restrito e as de origem
+  no módulo) passam com a lista inteira, e **cada coluna e cada DELETE da
+  lista faz falta a pelo menos uma**. O primeiro recorte tinha
+  `SELECT(user_id)` em `chat_presence` (sobrava: saiu) e não tinha
+  `SELECT(status, last_seen_at)`, que o `INSERT ... ON DUPLICATE KEY UPDATE
+status = VALUES(status)` / `last_seen_at = NOW()` pede (regra do MariaDB:
+  o UPDATE lê as colunas que reescreve).
+- **Estático:** os 85 textos SQL do código do módulo (com os fragmentos
+  dinâmicos trocados por valores) também preparam sem recusa — cobre os
+  caminhos que os testes não percorrem.
+
+O que fica de fora (o banco recusa):
+
+| Tabela                                             | Fora                                                                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `chat_channels`                                    | DELETE (canal só arquiva); trocar `slug`, `type`, `created_by`, `is_general` ou as datas; INSERT dos padrões        |
+| `chat_channel_members`                             | UPDATE de papel ou canal (só `last_read_message_id`); `notifications`                                               |
+| `chat_messages`                                    | trocar `channel_id`, `user_id`, `parent_id`, `type` ou `created_at`; ler ou gravar `metadata`; ler `reaction_count` |
+| `chat_message_reactions`, `chat_channel_favorites` | UPDATE; `created_at` na leitura                                                                                     |
+| `chat_message_attachments`                         | UPDATE (repontar o arquivo de um anexo); ler `user_id` e `created_at`                                               |
+| `chat_mentions`                                    | tudo menos INSERT de `message_id`, `user_id`, `type`, `created_at` (o `ON DELETE CASCADE` não pede privilégio)      |
+| `chat_channel_categories`                          | `is_collapsed`; ler `created_by`, `created_at`                                                                      |
+| `chat_custom_emojis`                               | UPDATE                                                                                                              |
+| `chat_presence`                                    | `status_text`, `status_emoji`, `timezone`; ler `user_id`; DELETE                                                    |
+| tabelas do PHP fora do schema (`chat_polls`, ...)  | tudo                                                                                                                |
+
+O `usuario-do-banco.test.ts` ganhou o teste da forma da lista (por coluna;
+sem DELETE onde não há exclusão física; sem reescrever autor, canal ou
+data; exatamente as dez tabelas) e, no fluxo do chat, as recusas
+(`ER_COLUMNACCESS_DENIED_ERROR` e `ER_TABLEACCESS_DENIED_ERROR`).
+
+### 14.3 Nginx: limites de corpo do chat
+
+`location /app/api/chat/` dentro do `/app/` (prefixo comum, para as
+negações de oculto e de `.map` continuarem valendo): **11 MB** só no
+`POST /app/api/chat/canais/<id>/mensagens/anexo` (o `PERFIL_CHAT.tetos.pedido`
+da API: 10 MB de arquivo mais o multipart) e **1 MB** no resto, inclusive o
+envio de emoji (`PERFIL_EMOJI` cabe em 1 MB). Acima de 11 MB, o
+`@unificar_chat_grande` responde o mesmo 413 em JSON que o Node daria
+(`Chat.MENSAGENS_CHAT.envioGrande`), com HSTS e `no-store`.
+`/uploads/chat/attachments` continua negado (`location ^~ /uploads/chat/`
+do `unificar.conf`, sem exceção para `attachments`). O
+`implantacao.test.ts` confere tudo isso contra as rotas registradas da API
+(nenhuma rota de envio nova fora da regra, nenhuma rota do chat acima de
+1 MB, o texto do 413 igual dos dois lados), e o `smoke-test.sh --app`
+confere de fora (`/app/chat` com o shell; 401 em JSON sem sessão nas rotas
+da API; 413 acima de 11 MB no anexo; 2 MB no anexo chegam ao Node; 2 MB no
+resto, 413; `/uploads/chat/attachments/` negado).
+
+### 14.4 A tarefa agendada e a caixa
+
+- `unificar-tarefa@chat-retencao.timer`: 03:40 (+ até 5 min),
+  `Persistent=true` — depois do backup (02:40 + até 15 min), antes da
+  limpeza (04:20). Instalado e **desligado** (só `TAREFAS_NODE=1` ativa).
+- `unificar-tarefa@chat-retencao.service.d/anexos.conf` (renderizado pelo
+  `provisionar.sh` com `webapp_chat_escrita`, do `UPLOADS_DIR` do
+  `webapp.env`, caminho conferido): `After=unificar-backup.service` (só
+  ordena) e `ReadWritePaths=-<UPLOADS_DIR>/chat/attachments` — **só** a pasta
+  dos anexos, nem os emojis nem os avatares. A unit modelo continua sem
+  `ReadWritePaths`.
+- O `smoke-test.sh --tarefas` confere o complemento (só a pasta dos anexos)
+  e a unit modelo sem gravação; o `implantacao.test.ts` confere o modelo do
+  complemento e o `webapp_chat_escrita` (caminho com barra no fim, vazio,
+  relativo, `..`, `/`).
+
+### 14.5 Pastas do chat até a etapa 11
+
+Sem grupo compartilhado com o PHP (plano §4.5): `uploads/chat/attachments`
+(0750) e `uploads/chat/emojis` continuam do usuário do PHP, e o Node não lê
+nem grava nelas (o ensaio confere esse isolamento). A unit da API não ganhou
+`uploads/chat/*` no `ReadWritePaths` nesta etapa (plano §6, item 15: "No D").
+Consequências até o modo "sem PHP" do `permissoes.sh` (etapa 11):
+
+- no VPS de testes, enviar ou baixar anexo e enviar emoji pelo `/app/chat`
+  falham (sem gravação); o texto, as reações, os canais e a configuração
+  funcionam;
+- a retenção, se ligada antes, sai com 1 todo dia sem apagar nada (§14.1);
+- contra o ensaio (`E2E_URL`), o `chat.spec.ts` pula os dois testes que
+  gravam em `uploads/chat/` (anexos e emoji), e o do service worker manda a
+  mensagem sem anexo; o teste da configuração foi dividido para as
+  categorias e o prazo de exclusão continuarem rodando lá.
+
+Na etapa 11: dono das duas pastas passa ao usuário do Node (modo "sem PHP"),
+a unit da API ganha as duas no `ReadWritePaths`, o isolamento do ensaio
+troca de lado e os desvios por `EXTERNO` do `chat.spec.ts` saem.
+
+### 14.6 Ensaio local
+
+Roteiro pelo `locks/ensaio.sh`: `subir --recriar-banco`, `validar`,
+`webapp`, `smoke-test.sh --app` (com as conferências do chat), o
+`chat.spec.ts` contra o ensaio (Nginx, Node na caixa, usuário de banco de
+produção), `tarefas`, `parar`, `limpar`. O passo 5 do `tarefas`
+(`tarefas_chat`) prova, com mensagens e arquivos fictícios (um canal com
+prazo de 7 dias, uma mensagem vencida com anexo, uma recente, uma excluída
+com texto e anexo, e um arquivo de controle em `uploads/chat/emojis`):
+
+| Passo                                                 | Resultado esperado                                                                                                                                                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| complemento                                           | `ReadWritePaths=-<raiz>/uploads/chat/attachments` e nenhuma outra pasta                                                                                                                |
+| a. executor `php`                                     | sai com 0, "executor é o PHP", nada apagado                                                                                                                                            |
+| b. executor `node`, pasta do PHP (0750)               | sai com 1, `codigo=EACCES`, `erro=RetencaoChat codigo=PASTA_SEM_GRAVACAO`, nada apagado, registro `falha`                                                                              |
+| c. pasta do Node (sem PHP imitado), sem o complemento | sai com 1, `codigo=EROFS`, nada apagado                                                                                                                                                |
+| d. com os dois                                        | vencida e os 2 anexos (linha e arquivo) apagados, texto da excluída limpo, recente e controle intactos; registro `ok` com `arquivosApagados: 2`; journal sem texto nem nome de arquivo |
+| e. `permissoes.sh`                                    | a pasta volta ao PHP (`unificar:unificar 0750`)                                                                                                                                        |
+
+### 14.7 Decisões do dono nesta etapa (padrão a confirmar pelo dono)
+
+- **D1 — Retenção (§10, item 20):** rotina diária às 03:40, depois do backup
+  da noite (um prazo curto demais posto por engano num canal é recuperável
+  pelo backup da mesma noite); apaga os anexos (linha e arquivo) das
+  mensagens vencidas e das excluídas, e o texto das excluídas; auditoria,
+  registro e journal só com ids e contagens, nada do conteúdo. Trocar a
+  hora: `AGENDA_RETENCAO` (`retencao.ts`) e o `OnCalendar` do timer (o
+  `implantacao.test.ts` exige os dois iguais).
+- **D2 — Polling 2 s / 8 s / 30 s:** mantido (medido, §12.3). Nada no Nginx
+  para conexões longas (sem SSE nem WebSocket); o polling passa pelos
+  limites comuns de `/app/` e pelo 1 MB do chat.
+- **D3 — Imagem externa só como link:** a CSP do app continua sem origem
+  externa em `img-src`; nada a configurar no Nginx.
+
+### 14.8 Testes desta etapa
+
+- `test/integracao/usuario-do-banco.test.ts`: a forma da lista do chat e as
+  recusas por coluna e por tabela no fluxo do chat.
+- `test/integracao/chat-tarefas.test.ts`: a retenção sai com erro antes de
+  apagar qualquer linha sem pasta gravável ou sem `UPLOADS_DIR`; conta
+  `arquivosApagados`.
+- `test/unidade/implantacao.test.ts`: o complemento da retenção, o
+  `webapp_chat_escrita` e o Nginx × API do chat (11 MB, 1 MB, rotas de
+  envio, texto do 413, negação de `/uploads/chat/`).
+- `deploy/vps/smoke-test.sh --app` e `--tarefas`; o `tarefas_chat` do
+  ensaio (§14.6); o `chat.spec.ts` contra o ensaio.
+
+### 14.9 Pendências desta etapa
+
+- **Etapa 11 (virada):** §14.5 (dono das pastas, `ReadWritePaths` da unit
+  da API, os desvios por `EXTERNO` do e2e); ligar o timer (`TAREFAS_NODE=1`) só depois
+  do modo "sem PHP"; P2 da §11 (rota pública do `index.php`).
+- **Arquivo que não sai depois das linhas** (`ANEXOS_NAO_APAGADOS`): fica no
+  disco sem linha; nenhum comando lista arquivos sem linha (o do plano §8.3
+  confere o contrário: linha sem arquivo). Proposta: incluir
+  `uploads/chat/attachments` numa conferência de órfãos na etapa 11.
+- P1 (núcleo) continua.

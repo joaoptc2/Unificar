@@ -7,11 +7,18 @@
  * Roda por `node dist/tarefas.js chat-retencao`, com o executor único, a
  * trava do MariaDB e o registro de execução do núcleo. Registro e journal só
  * com contagens: nenhum texto, nome, canal ou arquivo.
+ *
+ * Nada de anexo para trás calado (porte-chat.md §14.1): antes de apagar
+ * qualquer linha, a rotina confere que pode apagar na pasta dos anexos (no
+ * VPS, a unificar-tarefa@chat-retencao só grava ali, pela ReadWritePaths do
+ * complemento dela); sem isso, sai com erro sem tocar no banco. Um arquivo
+ * que existe e não sai no fim também termina a rotina com erro (a unit fica
+ * em "failed" e o monitoramento avisa), depois de contar o que saiu.
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import type { DeclaracaoTarefa } from '../../nucleo/tarefas/tipos';
-import { apagarArquivos, raizesDoChat } from './anexos';
+import { apagarArquivos, pastaDosAnexos, raizesDoChat } from './anexos';
 import { comoDb } from './comum';
 import { linhas } from './consultas';
 import { apagarAnexosDasMensagens, APAGAR_TEXTO_DA_EXCLUIDA } from './mensagens';
@@ -25,8 +32,25 @@ export interface ContagensRetencao {
   canais: number;
   respostas: number;
   raizes: number;
+  /** Anexos (linhas) das mensagens apagadas ou limpas. */
   anexos: number;
+  /** Arquivos desses anexos apagados do disco (o que já não existia não conta). */
+  arquivosApagados: number;
   excluidasLimpas: number;
+}
+
+/**
+ * A rotina não pôde cumprir o prazo sem deixar arquivo para trás. O executor
+ * do núcleo escreve só o `name` e o `code` no journal (nunca a mensagem).
+ */
+export class FalhaDaRetencao extends Error {
+  override readonly name = 'RetencaoChat';
+  constructor(
+    readonly code: 'SEM_PASTA' | 'PASTA_SEM_GRAVACAO' | 'ANEXOS_NAO_APAGADOS',
+    readonly causa?: string,
+  ) {
+    super(code);
+  }
 }
 
 const lista = (ids: readonly number[]) =>
@@ -158,6 +182,14 @@ export const tarefaRetencao: DeclaracaoTarefa = {
   async executar(ctx) {
     const { db } = ctx.banco;
     const raizes = raizesDoChat(ctx.config);
+    if (!ctx.simular) {
+      const pasta = await pastaDosAnexos(raizes);
+      if (pasta === 'sem_pasta') throw new FalhaDaRetencao('SEM_PASTA');
+      if (typeof pasta === 'object') {
+        ctx.linha(`tarefa=chat-retencao pasta_dos_anexos=sem_gravacao codigo=${pasta.codigo}`);
+        throw new FalhaDaRetencao('PASTA_SEM_GRAVACAO', pasta.codigo);
+      }
+    }
     const canais = await linhas<{ id: number; retention_days: number }>(
       db,
       sql`SELECT id, retention_days FROM chat_channels WHERE retention_days IS NOT NULL AND retention_days > 0 ORDER BY id`,
@@ -167,6 +199,7 @@ export const tarefaRetencao: DeclaracaoTarefa = {
       respostas: 0,
       raizes: 0,
       anexos: 0,
+      arquivosApagados: 0,
       excluidasLimpas: 0,
     };
     const arquivos: string[] = [];
@@ -183,7 +216,20 @@ export const tarefaRetencao: DeclaracaoTarefa = {
     c.excluidasLimpas = e.n;
     arquivos.push(...e.arquivos);
     c.anexos = arquivos.length;
-    if (!ctx.simular) await apagarArquivos(raizes, arquivos);
+    if (!ctx.simular) {
+      const { apagados, falhas } = await apagarArquivos(raizes, arquivos);
+      c.arquivosApagados = apagados;
+      if (falhas > 0) {
+        // As contagens vão para o journal antes do erro (o registro da
+        // execução guarda só a falha).
+        ctx.linha(
+          `tarefa=chat-retencao canais=${c.canais} respostas=${c.respostas} raizes=${c.raizes} ` +
+            `anexos=${c.anexos} arquivosApagados=${apagados} arquivosNaoApagados=${falhas} ` +
+            `excluidasLimpas=${c.excluidasLimpas}`,
+        );
+        throw new FalhaDaRetencao('ANEXOS_NAO_APAGADOS');
+      }
+    }
     return { situacao: 'ok', motivo: null, contagens: { ...c } };
   },
 };

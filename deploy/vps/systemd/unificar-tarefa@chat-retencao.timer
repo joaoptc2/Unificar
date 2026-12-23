@@ -3,10 +3,11 @@
 # os anexos e o texto das mensagens excluídas. Persistent=true: se a máquina
 # estava desligada, roda na volta.
 # Só é ativado no dia da virada (TAREFAS_NODE=1 no unificar.env).
-# A agenda é a do código (AGENDA_RETENCAO; o implantacao.test.ts confere).
-# Pendente para a etapa 11: o complemento com o ReadWritePaths de
-# uploads/chat/attachments (sem ele, a tarefa apaga as linhas e não consegue
-# apagar os arquivos).
+# A agenda é a do código (AGENDA_RETENCAO; o implantacao.test.ts confere):
+# depois do backup do dia (02:40 + até 15 min; o complemento ordena com
+# After=) e antes da limpeza (04:20). O complemento
+# unificar-tarefa@chat-retencao.service.d/anexos.conf dá à unit a gravação
+# SÓ em uploads/chat/attachments.
 [Unit]
 Description=Unificar - agenda da tarefa chat-retencao (diária)
 

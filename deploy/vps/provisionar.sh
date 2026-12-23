@@ -613,16 +613,17 @@ timers_das_tarefas() {
 # Os timers só ligam com TAREFAS_NODE=1 (plano §8.5): até o dia da virada,
 # ficam instalados e desligados.
 webapp_tarefas() {
-    local smtp escrita t nome
+    local smtp escrita chat t nome
     install -d -m 0755 /usr/local/lib/unificar
     install -m 0644 "$AQUI/lib/comum.sh" /usr/local/lib/unificar/comum.sh
     install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
     install -m 0755 "$AQUI/executor.sh" /usr/local/sbin/unificar-executor
     smtp=$(webapp_smtp_rede "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
     escrita=$(webapp_limpeza_escrita "$WEBAPP_ENV")
+    chat=$(webapp_chat_escrita "$WEBAPP_ENV")
     webapp_renderizar_tarefas "$AQUI/systemd" /etc/systemd/system \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
-        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" \
+        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" CHAT_ESCRITA="$chat" \
         TAREFA_FALHOU_BIN=/usr/local/sbin/unificar-tarefa-falhou
     # Tarefa que saiu do código (o timer ficou de uma versão anterior): para e sai.
     for t in $(timers_das_tarefas); do
@@ -640,6 +641,7 @@ webapp_tarefas() {
     systemd-analyze verify /etc/systemd/system/unificar-tarefa@*.timer \
         || lembrar "systemd-analyze verify reclamou das units das tarefas (acima)."
     printf '    fila-email, rede: %s\n' "$(grep -h '^IPAddress' /etc/systemd/system/unificar-tarefa@fila-email.service.d/smtp.conf 2>/dev/null | tr '\n' ' ' || echo '?')"
+    printf '    chat-retencao, gravação: %s\n' "$(grep -h '^ReadWritePaths' /etc/systemd/system/unificar-tarefa@chat-retencao.service.d/anexos.conf 2>/dev/null || echo 'nenhuma (UPLOADS_DIR vazio)')"
     # Toda tarefa do código publicado tem o seu timer?
     if [[ -f $WEBAPP_ATUAL/api/dist/tarefas.js ]]; then
         while IFS= read -r nome; do

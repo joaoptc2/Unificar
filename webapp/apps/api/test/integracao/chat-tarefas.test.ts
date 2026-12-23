@@ -151,11 +151,77 @@ describe('chat-retencao pelo comando', () => {
     )) as unknown as [{ v: string }[]];
     const registro = JSON.parse(reg!.v) as Nucleo.RegistroExecucao;
     expect(registro.situacao).toBe('ok');
-    expect(registro.contagens).toMatchObject({ raizes: 1, anexos: 2 });
+    expect(registro.contagens).toMatchObject({ raizes: 1, anexos: 2, arquivosApagados: 2 });
     for (const texto of [r.saida, simulado.saida, reg!.v]) {
       expect(texto).not.toContain(MARCA);
       expect(texto).not.toContain('Ficticio');
       expect(texto).not.toContain(P);
+    }
+  });
+
+  it('sem poder apagar na pasta dos anexos, ou sem UPLOADS_DIR: sai com erro antes de apagar qualquer linha', async () => {
+    await definirSettings(banco.db, { 'cron.executor': 'node' });
+    const canal = await criarCanal(banco.db, {
+      nome: `${P}semPasta`,
+      retencao: 1,
+      membros: [[autor, 'member']],
+    });
+    const velha = await criarMensagem(banco.db, {
+      canal,
+      autor,
+      conteudo: `${MARCA} sem pasta`,
+      idadeSegundos: 5 * 86400,
+    });
+    // Rodando como root, a falta de permissão da pasta não se reproduz: no
+    // lugar dela, um arquivo comum (sem gravação e sem travessia possível).
+    // A falta de permissão de verdade (dono errado) e o disco somente leitura
+    // (a unit sem a ReadWritePaths) são provados no ensaio local, pela unit.
+    const bloqueada = mkdtempSync(join(tmpdir(), 'chat10-retencao-bloqueada-'));
+    mkdirSync(join(bloqueada, 'chat'));
+    writeFileSync(join(bloqueada, 'chat', 'attachments'), '');
+    try {
+      for (const [uploads, codigo] of [
+        [bloqueada, 'PASTA_SEM_GRAVACAO'],
+        ['', 'SEM_PASTA'],
+      ] as const) {
+        const linhas: string[] = [];
+        const r = await executarTarefa('chat-retencao', {
+          banco,
+          config: configDeTeste({ UPLOADS_DIR: uploads }),
+          modulos: MODULOS,
+          simular: false,
+          saida: (l) => linhas.push(l),
+        });
+        expect(r, codigo).toBe(Nucleo.SAIDA_TAREFA.falha);
+        expect(linhas.join('\n')).toContain(`erro=RetencaoChat codigo=${codigo}`);
+        expect(linhas.join('\n')).not.toContain(bloqueada);
+        const [[ainda]] = (await banco.db.execute(
+          sql`SELECT COUNT(*) AS n FROM chat_messages WHERE id = ${velha}`,
+        )) as unknown as [{ n: number }[]];
+        expect(Number(ainda!.n), `${codigo}: nada apagado`).toBe(1);
+        const [[reg]] = (await banco.db.execute(
+          sql`SELECT setting_value AS v FROM settings WHERE setting_key = ${Nucleo.chaveExecucao('chat-retencao')}`,
+        )) as unknown as [{ v: string }[]];
+        expect((JSON.parse(reg!.v) as Nucleo.RegistroExecucao).situacao).toBe('falha');
+      }
+      // com a pasta de volta, a mesma execução cumpre o prazo
+      rmSync(join(bloqueada, 'chat', 'attachments'));
+      mkdirSync(join(bloqueada, 'chat', 'attachments'));
+      expect(
+        await executarTarefa('chat-retencao', {
+          banco,
+          config: configDeTeste({ UPLOADS_DIR: bloqueada }),
+          modulos: MODULOS,
+          simular: false,
+          saida: () => {},
+        }),
+      ).toBe(Nucleo.SAIDA_TAREFA.ok);
+      const [[foi]] = (await banco.db.execute(
+        sql`SELECT COUNT(*) AS n FROM chat_messages WHERE id = ${velha}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(foi!.n)).toBe(0);
+    } finally {
+      rmSync(bloqueada, { recursive: true, force: true });
     }
   });
 });

@@ -8,6 +8,9 @@
  * Nenhuma linha daqui grava em log o nome do arquivo, o caminho ou o
  * conteúdo.
  */
+import { constants } from 'node:fs';
+import { access, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Chat } from '@unificar/shared';
 import type { Config } from '../../config';
@@ -118,17 +121,53 @@ export async function validarEGuardar(
   };
 }
 
-/** Apaga do disco os arquivos dos tokens (só dentro de uploads/chat; sem erro se já não existem). */
-export async function apagarArquivos(raizes: RaizesDeArquivo, tokens: readonly string[]): Promise<number> {
-  let n = 0;
+/**
+ * Apaga do disco os arquivos dos tokens (só dentro de uploads/chat). O que já
+ * não existe não conta; o que existe e não saiu (sem permissão, disco
+ * somente leitura) conta em `falhas` — a rotina de retenção não deixa um
+ * anexo para trás calada (porte-chat.md §14.1).
+ */
+export async function apagarArquivos(
+  raizes: RaizesDeArquivo,
+  tokens: readonly string[],
+): Promise<{ apagados: number; falhas: number }> {
+  let apagados = 0;
+  let falhas = 0;
   for (const token of tokens) {
     const real = await caminhoDoToken(PERFIL_CHAT, raizes, token);
-    if (real) {
-      await apagarSemErro(real);
-      n++;
+    if (!real) continue;
+    try {
+      await unlink(real);
+      apagados++;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') falhas++;
     }
   }
-  return n;
+  return { apagados, falhas };
+}
+
+/**
+ * A pasta dos anexos (uploads/chat/attachments) aceita apagar arquivos? A
+ * rotina de retenção pergunta ANTES de apagar qualquer linha: com a pasta sem
+ * gravação (a unit sem a ReadWritePaths dela, ou o dono errado), apagar as
+ * linhas deixaria os arquivos no disco sem nada que os achasse depois.
+ * 'ausente' = a pasta não existe (nenhum anexo foi gravado); 'sem_pasta' =
+ * UPLOADS_DIR vazio (não há onde procurar os arquivos). Só o código do erro,
+ * nunca o caminho.
+ */
+export async function pastaDosAnexos(
+  raizes: RaizesDeArquivo,
+): Promise<'gravavel' | 'ausente' | 'sem_pasta' | { codigo: string }> {
+  if (!raizes.uploads) return 'sem_pasta';
+  const pasta = join(raizes.uploads, 'chat', 'attachments');
+  try {
+    if (!(await stat(pasta)).isDirectory()) return { codigo: 'ENOTDIR' };
+    await access(pasta, constants.W_OK | constants.X_OK);
+    return 'gravavel';
+  } catch (e) {
+    const codigo = (e as NodeJS.ErrnoException).code ?? 'ERRO';
+    return codigo === 'ENOENT' ? 'ausente' : { codigo };
+  }
 }
 
 /**

@@ -16,6 +16,12 @@
  * apagam canais, conversas diretas e mensagens das contas do chat, as
  * categorias "E2E ", os emojis "e2e_" e a janela de exclusão (apoio/chat.ts).
  * Nenhum erro de console nem recusa de CSP em nenhuma tela.
+ *
+ * Contra o ensaio do VPS (E2E_URL), o que grava em uploads/chat/ fica de
+ * fora — os testes de anexos e de emoji personalizado são pulados e o do
+ * service worker manda a mensagem sem anexo: até o modo "sem PHP" do
+ * permissoes.sh (etapa 11), essas pastas são do usuário do PHP e o Node não
+ * grava nelas (docs/porte-chat.md, §14.5).
  */
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
@@ -33,6 +39,7 @@ import {
   PNG,
   sufixo,
 } from './apoio/chat';
+import { EXTERNO } from './apoio/externo';
 import { chamarApi, semRolagemHorizontal, vigiar } from './apoio/telas';
 
 const banco = abrirBanco();
@@ -366,6 +373,7 @@ test('reagir, citar, responder em thread, fixar (só a moderadora) e favoritar',
 test('anexos: imagem com prévia sob a CSP, arquivo com tamanho, só quem participa baixa', async ({
   browser,
 }) => {
+  test.skip(EXTERNO, 'grava em uploads/chat/attachments: no VPS, a pasta é do PHP até a etapa 11');
   const ana = await abrirComo(browser, 'chatAna');
   const bia = await abrirComo(browser, 'chatBia');
   const leo = await abrirComo(browser, 'chatLeitor');
@@ -672,13 +680,9 @@ test('permissões: o leitor só lê, a consulta só vê a configuração, sem ch
   await vania.contexto.close();
 });
 
-test('configuração do módulo: categorias na lista do chat, emoji personalizado (com o teto) no seletor e na mensagem, prazo de exclusão', async ({
-  browser,
-}) => {
+test('configuração do módulo: categorias na lista do chat e prazo de exclusão', async ({ browser }) => {
   const moa = await abrirComo(browser, 'chatMod');
   const vigia = vigiar(moa.contexto);
-  // O emoji grande demais é recusado (413 ou 422, conforme o corpo chega): o erro de rede esperado.
-  vigia.permitir(/status of 4(13|22) .*\/api\/chat\/configuracao\/emojis/);
   const s = sufixo();
   const canal = `e2e-categoria-${s}`;
   const idCanal = await criarCanal(moa.page, canal);
@@ -707,7 +711,38 @@ test('configuração do módulo: categorias na lista do chat, emoji personalizad
     await expect(moa.page.getByText('Categoria removida.')).toBeVisible();
     await expect(moa.page.locator('tbody tr').filter({ hasText: `E2E Renomeada ${s}` })).toHaveCount(0);
 
+    // Mensagens: o prazo de exclusão fica salvo.
+    await moa.page.getByRole('link', { name: 'Mensagens', exact: true }).click();
+    const prazo = moa.page.getByLabel('Prazo para excluir a própria mensagem');
+    await prazo.selectOption('300');
+    await moa.page.getByLabel('Moderadores podem excluir a qualquer momento').check();
+    await moa.page.getByRole('button', { name: 'Salvar' }).click();
+    await expect(moa.page.getByText('Configurações salvas.')).toBeVisible();
+    await moa.page.reload();
+    await expect(prazo).toHaveValue('300');
+    await expect(moa.page.getByLabel('Moderadores podem excluir a qualquer momento')).toBeChecked();
+    vigia.conferir();
+  } finally {
+    await banco.pool.query(
+      "DELETE FROM settings WHERE setting_key IN ('chat.delete_window_seconds', 'chat.moderator_bypass_delete_window')",
+    );
+    await moa.contexto.close();
+  }
+});
+
+test('configuração do módulo: emoji personalizado (com o teto) no seletor e na mensagem', async ({
+  browser,
+}) => {
+  test.skip(EXTERNO, 'grava em uploads/chat/emojis: no VPS, a pasta é do PHP até a etapa 11');
+  const moa = await abrirComo(browser, 'chatMod');
+  const vigia = vigiar(moa.contexto);
+  // O emoji grande demais é recusado (413 ou 422, conforme o corpo chega): o erro de rede esperado.
+  vigia.permitir(/status of 4(13|22) .*\/api\/chat\/configuracao\/emojis/);
+  const s = sufixo();
+  const idCanal = await criarCanal(moa.page, `e2e-emoji-${s}`);
+  try {
     // Emojis: o teto de 256 KB, depois um emoji de verdade.
+    await moa.page.goto('/app/admin/chat');
     await moa.page.getByRole('link', { name: 'Emojis personalizados' }).click();
     await expect(moa.page.getByText('PNG, GIF, JPG ou WebP, até 256 KB.', { exact: false })).toBeVisible();
     await moa.page.getByLabel('Nome').fill(`e2e_grande_${s}`);
@@ -740,22 +775,8 @@ test('configuração do módulo: categorias na lista do chat, emoji personalizad
     await moa.page.getByRole('button', { name: `Excluir o emoji :${emoji}:` }).click();
     await expect(moa.page.getByText('Emoji removido.')).toBeVisible();
     await expect(moa.page.locator('tbody tr').filter({ hasText: emoji })).toHaveCount(0);
-
-    // Mensagens: o prazo de exclusão fica salvo.
-    await moa.page.getByRole('link', { name: 'Mensagens', exact: true }).click();
-    const prazo = moa.page.getByLabel('Prazo para excluir a própria mensagem');
-    await prazo.selectOption('300');
-    await moa.page.getByLabel('Moderadores podem excluir a qualquer momento').check();
-    await moa.page.getByRole('button', { name: 'Salvar' }).click();
-    await expect(moa.page.getByText('Configurações salvas.')).toBeVisible();
-    await moa.page.reload();
-    await expect(prazo).toHaveValue('300');
-    await expect(moa.page.getByLabel('Moderadores podem excluir a qualquer momento')).toBeChecked();
     vigia.conferir();
   } finally {
-    await banco.pool.query(
-      "DELETE FROM settings WHERE setting_key IN ('chat.delete_window_seconds', 'chat.moderator_bypass_delete_window')",
-    );
     await moa.contexto.close();
   }
 });
@@ -833,18 +854,24 @@ test('status "Não perturbe" fica depois de reabrir; teclado no seletor e no men
   await expect(mais).toBeFocused();
 
   // Uma mensagem com anexo, baixado, e o cache do service worker sem /app/api.
-  await ana.page.locator('[data-teste="anexo-do-chat"]').setInputFiles({
-    name: 'cache-e2e.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from('Texto fictício.\n'),
-  });
-  await enviar(ana.page, 'com anexo');
-  const cartao = ana.page.locator('.attachment-card').filter({ hasText: 'cache-e2e.txt' });
-  const baixou = ana.page.waitForEvent('download');
-  await cartao.click();
-  await baixou;
+  // Contra o ensaio do VPS, sem o anexo (uploads/chat/ é do PHP até a etapa 11).
+  const texto = EXTERNO ? 'sem anexo' : 'com anexo';
+  if (!EXTERNO) {
+    await ana.page.locator('[data-teste="anexo-do-chat"]').setInputFiles({
+      name: 'cache-e2e.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Texto fictício.\n'),
+    });
+  }
+  await enviar(ana.page, texto);
+  if (!EXTERNO) {
+    const cartao = ana.page.locator('.attachment-card').filter({ hasText: 'cache-e2e.txt' });
+    const baixou = ana.page.waitForEvent('download');
+    await cartao.click();
+    await baixou;
+  }
   await ana.page.reload();
-  await expect(mensagem(ana.page, 'com anexo')).toBeVisible();
+  await expect(mensagem(ana.page, texto)).toBeVisible();
   const emCache = await ana.page.evaluate(async () => {
     const urls: string[] = [];
     for (const nome of await caches.keys()) {

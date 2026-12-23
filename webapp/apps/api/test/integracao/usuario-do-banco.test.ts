@@ -30,10 +30,13 @@
  *  - permissão negada NÃO vira "tabela ausente": sem o SELECT em
  *    doc_documents, a exclusão de um layout falha em vez de apagá-lo
  *    (nucleo/errosBanco.ts).
- * Comunicação (etapa 10, porte-chat.md §10): com esses GRANT (por tabela) o
- * chat inteiro roda — canais, membros, mensagens, thread, menção, reação,
- * fixar, anexo, exclusão, conversa direta, presença, busca, a configuração
- * (as duas chaves chat.* pela visão) e a rotina de retenção.
+ * Comunicação (etapa 10, porte-chat.md §14.2): com esses GRANT (por coluna,
+ * levantados pelo próprio MariaDB) o chat inteiro roda — canais, membros,
+ * mensagens, thread, menção, reação, fixar, anexo, exclusão, conversa
+ * direta, presença, busca, a configuração (as duas chaves chat.* pela visão)
+ * e a rotina de retenção; o que ficou de fora (reescrever o autor, o canal ou
+ * a data de uma mensagem, ler o metadata, apagar canal, ler as menções, as
+ * tabelas do chat que o Node não usa) é recusado.
  * O e2e no ensaio local (deploy/vps/ensaio/ensaio-local.sh webapp-testar)
  * roda o fluxo inteiro da Intranet com esse usuário.
  */
@@ -234,6 +237,33 @@ describe('a lista de privilégios do Node', () => {
       DELETE: 'tabela',
     });
     expect(daLista.get('doc_indicators')).toEqual({ SELECT: ['sector_id', 'deleted_at'] });
+  });
+
+  it('Comunicação: só por coluna, sem DELETE onde não há exclusão física, sem reescrever autor, canal ou data', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const usadas = ['chat_channels', 'chat_channel_members', 'chat_messages', 'chat_message_reactions',
+      'chat_message_attachments', 'chat_mentions', 'chat_channel_categories', 'chat_custom_emojis',
+      'chat_channel_favorites', 'chat_presence']; // prettier-ignore
+    for (const t of usadas)
+      for (const [op, cols] of Object.entries(daLista.get(t) ?? {}))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+    // canais nunca são apagados; menções só nascem; presença não é apagada
+    for (const t of ['chat_channels', 'chat_mentions', 'chat_presence'])
+      expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined();
+    expect(daLista.get('chat_mentions')).toEqual({ INSERT: ['message_id', 'user_id', 'type', 'created_at'] });
+    const msg = daLista.get('chat_messages')!;
+    for (const c of ['id', 'channel_id', 'user_id', 'parent_id', 'type', 'created_at', 'metadata'])
+      expect(msg.UPDATE, `chat_messages UPDATE(${c})`).not.toContain(c);
+    expect(msg.SELECT).not.toContain('metadata');
+    const canais = daLista.get('chat_channels')!;
+    for (const c of ['id', 'slug', 'type', 'created_by', 'is_general', 'created_at'])
+      expect(canais.UPDATE, `chat_channels UPDATE(${c})`).not.toContain(c);
+    expect(daLista.get('chat_channel_members')!.UPDATE).toEqual(['last_read_message_id']);
+    for (const t of ['chat_message_reactions', 'chat_message_attachments', 'chat_custom_emojis', 'chat_channel_favorites'])
+      expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined(); // prettier-ignore
+    // as tabelas do chat que o Node não usa (enquetes, tarefas, reuniões...) ficam fora da lista
+    const doChat = lista.filter((l) => l.tabela.startsWith('chat_')).map((l) => l.tabela);
+    expect(doChat.sort()).toEqual([...usadas].sort());
   });
 });
 
@@ -1093,6 +1123,29 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       )) as unknown as [{ n: number }[]];
       expect(Number(sobra[0]!.n)).toBe(0);
       expect(linhas.join('\n')).not.toContain('fictícia');
+
+      // o que o recorte por coluna deixa de fora, o banco recusa
+      const coluna = { code: 'ER_COLUMNACCESS_DENIED_ERROR' };
+      const tabela = { code: 'ER_TABLEACCESS_DENIED_ERROR' };
+      await expect(conexao.query('UPDATE chat_messages SET user_id = 0 WHERE id = 0')).rejects.toMatchObject(
+        coluna,
+      );
+      await expect(conexao.query('UPDATE chat_messages SET created_at = NOW() WHERE id = 0')).rejects.toMatchObject(coluna); // prettier-ignore
+      await expect(conexao.query('SELECT metadata FROM chat_messages LIMIT 1')).rejects.toMatchObject(coluna);
+      await expect(conexao.query("UPDATE chat_channels SET type = 'public' WHERE id = 0")).rejects.toMatchObject(coluna); // prettier-ignore
+      await expect(conexao.query('DELETE FROM chat_channels WHERE id = 0')).rejects.toMatchObject(tabela);
+      await expect(conexao.query('SELECT id FROM chat_mentions LIMIT 1')).rejects.toMatchObject(tabela);
+      await expect(conexao.query('UPDATE chat_message_attachments SET file_path = 0 WHERE id = 0')).rejects.toMatchObject(tabela); // prettier-ignore
+      await expect(conexao.query('SELECT status_text FROM chat_presence LIMIT 1')).rejects.toMatchObject(
+        coluna,
+      );
+      for (const t of ['chat_polls', 'chat_tasks', 'chat_settings', 'chat_bookmarks']) {
+        const [existe] = (await db.execute(
+          sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = ${t}`,
+        )) as unknown as [{ n: number }[]];
+        if (Number(existe[0]!.n) > 0)
+          await expect(conexao.query(`SELECT 1 FROM \`${t}\` LIMIT 1`), t).rejects.toMatchObject(tabela);
+      }
     } finally {
       await limparChat(db, P);
       await db.execute(
