@@ -97,16 +97,22 @@ describe('acessos padrão do Moodle (AD118, DA3): Access::set + migrate_role_gra
     const banco = bancoDaCopia(COPIA);
     try {
       const db = banco.db;
-      const semLinha = (
+      const comLinha = (
         (await db.execute(sql`SELECT slug FROM modules`)) as unknown as [{ slug: string }[]]
       )[0].map((l) => l.slug);
-      // Um módulo do catálogo sem linha em modules e cujo preset grava algo
-      // (no módulo 'todos' o preset completo não grava nada: herança).
-      const alvo = SLUGS.find(
-        (s) => !semLinha.includes(s) && !CATALOGO[s].todos && Object.keys(presetsDoModulo(s)).length > 0,
+      // Um módulo do catálogo cujo preset grava algo (no módulo 'todos' o
+      // preset completo não grava nada: herança), de preferência um que já
+      // está sem linha em modules — o banco recém-instalado não tem a de
+      // enfermagem nem a de meu.
+      const candidatos = SLUGS.filter(
+        (s) => !CATALOGO[s].todos && Object.keys(presetsDoModulo(s)).length > 0,
       );
-      // O banco recém-criado não tem linha para os módulos sem SQL próprio.
-      expect(alvo, 'algum módulo do catálogo sem linha em modules').toBeTruthy();
+      const alvo = candidatos.find((s) => !comLinha.includes(s)) ?? candidatos[0];
+      expect(alvo, 'algum módulo do catálogo com preset').toBeTruthy();
+      // Outro teste pode ter aberto Administração > Módulos no banco de testes
+      // antes da cópia (o GET do PHP insere as linhas que faltam, AD49): na
+      // cópia, a linha sai, como no banco instalado.
+      await db.execute(sql`DELETE FROM modules WHERE slug = ${alvo!}`);
       const preset = Object.keys(presetsDoModulo(alvo!))[0]!;
       const idPhp = await criar(db, `${P}pda23php`);
       const idApp = await criar(db, `${P}pda23app`);
