@@ -2,7 +2,10 @@
  * Endereços antigos da Manutenção → telas do app (docs/porte-manutencao.md
  * MA100–MA103; DM7). Lidos como o roteador do PHP os lê (M/index.php:22-79,
  * M/pages/equipment.php:20-28): `page` em minúsculas só [a-z0-9-] (padrão
- * dashboard), `action` em minúsculas só [a-z_], ids pelo (int) do PHP.
+ * dashboard), ids pelo (int) do PHP. O `action` é lido como cada página o
+ * lê (fid2-01): só a de equipamentos o normaliza (minúsculas, só [a-z_],
+ * equipment.php:20); as outras comparam o valor cru (`$_GET['action'] ===
+ * 'plans'`) e qualquer outro valor mostra a lista.
  *
  * Os endereços impressos e distribuídos (QR das etiquetas já coladas, links
  * dos locais com QR e links anônimos) respondem PARA SEMPRE: o app continua
@@ -73,7 +76,10 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
   }
 
   const pagina = (q.texto('page') ?? 'dashboard').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'dashboard';
-  const acao = (q.texto('action') ?? '').toLowerCase().replace(/[^a-z_]/g, '');
+  // fid2-01: cru, como calibration/cleaning/inspections/maintenance/stock/service_orders.php o comparam.
+  const acao = q.texto('action') ?? '';
+  // Só equipment.php normaliza: strtolower e preg_replace('/[^a-z_]/', '').
+  const acaoDeEquipamentos = acao.toLowerCase().replace(/[^a-z_]/g, '');
   const id = () => inteiroPositivoPhp(q.texto('id'));
 
   switch (pagina) {
@@ -83,7 +89,7 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
       return { caminho: '/', exato: false };
 
     case 'equipment': {
-      const a = acao === '' ? 'list' : acao;
+      const a = acaoDeEquipamentos === '' ? 'list' : acaoDeEquipamentos;
       if (a === 'lookup') {
         return {
           caminho: '/manutencao/equipamentos/buscar',

@@ -572,10 +572,15 @@ describe('rotina inteira da Manutenção (passos 0 a 5): PHP × Node no mesmo ba
     esvaziarCaixa();
     const saidaPhp = cronPhp(PHP_B);
     const r = await rodarComandoDasTarefas(['manutencao-rotina'], NODE_B);
-    expect(r.codigo, r.saida).toBe(0);
-    // A OS do plano que falha derruba o resto do passo 1 nos dois lados (o PHP pega o erro do laço todo).
+    // carga2-04 (XM128): o passo com erro sai no registro e no código de saída (o PHP sai com 0).
+    expect(r.codigo, r.saida).toBe(1);
+    expect(r.saida).toMatch(/situacao=falha .*motivo=erro comErro=preventivas/);
+    // O PHP pega o erro no laço todo e o resto do passo 1 para (PDM124); o Node isola o plano
+    // (seg2-01, XM127): só a linha com o id, e os planos seguintes seguem. Como o plano que
+    // falha é o último pela chave, as OS dos dois lados continuam as mesmas.
     expect(saidaPhp).toContain('ERRO em preventivas');
-    expect(r.saida).toContain('manutencao-rotina: ERRO no passo preventivas.');
+    expect(r.saida).toContain(`manutencao-rotina: ERRO no plano #${planoFalha} (passo preventivas).`);
+    expect(r.saida).not.toContain('ERRO no passo preventivas.');
     expect(r.saida).not.toContain('falha de teste');
     const osPhp = await osDaRotina(php, osP0);
     const osNode = await osDaRotina(node, osN0);

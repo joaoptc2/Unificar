@@ -11,6 +11,7 @@
  *
  * As linhas das OS saem já formatadas como o PHP formata (datas e custo).
  */
+import { sql, type SQL } from 'drizzle-orm';
 import { formatarDataPhp, numeroBr } from './comum';
 
 const BOM = '﻿';
@@ -52,9 +53,19 @@ export async function mapearCedendo<A, B>(itens: readonly A[], f: (a: A) => B): 
 }
 
 /**
- * Os pedaços de `linhas` já escritas por `escrever`, LINHAS_POR_VEZ por vez,
+ * carga2-01: o tamanho de um pedaço (em unidades de texto). Antes o pedaço
+ * era de LINHAS_POR_VEZ linhas, qualquer que fosse o tamanho delas: 490
+ * observações de 65 000 quebras viravam um texto só de 223 MB na impressão.
+ */
+export const TEXTO_POR_PEDACO = 256 * 1024;
+
+/**
+ * Os pedaços de `linhas` já escritas por `escrever` — até LINHAS_POR_VEZ
+ * linhas ou TEXTO_POR_PEDACO de texto (carga2-01), o que vier antes —,
  * cedendo a vez entre um e outro: a resposta sai em fluxo, sem montar (nem
- * converter para bytes) um texto de 10 a 15 MB num trecho só.
+ * converter para bytes) um texto grande num trecho só. O Readable.from de
+ * quem envia só pede o pedaço seguinte quando o anterior saiu (a
+ * contrapressão do fluxo).
  */
 async function* emLotes<A>(
   inicio: string,
@@ -63,13 +74,36 @@ async function* emLotes<A>(
   fim: string,
 ): AsyncGenerator<string> {
   yield inicio;
-  for (let i = 0; i < linhas.length; i += LINHAS_POR_VEZ) {
-    if (i > 0) await cederAVez();
-    let pedaco = '';
-    for (const l of linhas.slice(i, i + LINHAS_POR_VEZ)) pedaco += escrever(l);
-    yield pedaco;
+  let pedaco = '';
+  let noPedaco = 0;
+  for (const l of linhas) {
+    pedaco += escrever(l);
+    noPedaco++;
+    if (noPedaco >= LINHAS_POR_VEZ || pedaco.length >= TEXTO_POR_PEDACO) {
+      yield pedaco;
+      pedaco = '';
+      noPedaco = 0;
+      await cederAVez();
+    }
   }
+  if (pedaco !== '') yield pedaco;
   if (fim !== '') yield fim;
+}
+
+/**
+ * carga2-01 (XM131): os bytes que uma coluna de texto ocupa na SAÍDA, contados
+ * no banco antes de ler as linhas — na impressão, o escape do HTML (e(), com
+ * o nl2br: cada quebra vira "<br />" e a quebra, cada aspa e apóstrofo uma
+ * entidade de 6 bytes, `&` 5, `<` e `>` 4) e a célula; no CSV, as aspas
+ * dobradas, as duas aspas do campo e o apóstrofo da fórmula (XM7). O teto das
+ * exportações (32 MB) passa a valer para o que de fato é escrito: 490
+ * observações de 65 000 quebras somavam 32 MB no banco e 223 MB na impressão.
+ */
+export function bytesNaSaida(coluna: SQL, formato: 'csv' | 'print'): SQL {
+  const x = sql`COALESCE(${coluna}, '')`;
+  const quantos = (c: string) => sql`(LENGTH(${x}) - LENGTH(REPLACE(${x}, ${c}, '')))`;
+  if (formato === 'csv') return sql`(LENGTH(${x}) + ${quantos('"')} + 3)`;
+  return sql`(LENGTH(${x}) + 6 * ${quantos('\n')} + 6 * ${quantos('\r')} + 5 * ${quantos('"')} + 5 * ${quantos("'")} + 4 * ${quantos('&')} + 3 * ${quantos('<')} + 3 * ${quantos('>')} + 9)`;
 }
 
 /** O mesmo arquivo de arquivoCsv, em pedaços (carga2-02). */

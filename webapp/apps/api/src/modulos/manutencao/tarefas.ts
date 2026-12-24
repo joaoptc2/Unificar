@@ -12,6 +12,12 @@
  * fim a auditoria cron_run (os=N calib=N stock=N codes=N), mesmo com
  * passos em erro. `--simular` conta sem gravar nada (nem a auditoria).
  *
+ * carga2-04 (XM128): com algum passo em erro (inclusive o erro engolido de um
+ * plano ou de um gestor), a rodada termina tudo o que pode, audita e devolve
+ * situação "falha" com os passos em `comErro`: o registro diz quais, o
+ * comando sai com 1 e o OnFailure da unit dispara. O PHP só registrava o erro
+ * no man_cron_log e saía com 0.
+ *
  * O registro e a saída levam só contagens (MA223, MA270), nunca nomes.
  */
 import { Manutencao } from '@unificar/shared';
@@ -40,7 +46,7 @@ export const tarefaManutencaoRotina: DeclaracaoTarefa = {
     }
 
     // Passos 0 a 4 (M/cron/run.php:122-317), antes do passo 5, na ordem do PHP.
-    const passos = await executarPassos(db, ctx.config, ctx.linha, ctx.parar);
+    const { comErro, ...passos } = await executarPassos(db, ctx.config, ctx.linha, ctx.parar);
 
     // Passo 5 (M/cron/run.php:319-337). carga1-03: depois do SIGTERM não começa
     // (até 5 000 códigos passariam do TimeoutStopSec); a auditoria e o registro
@@ -56,7 +62,10 @@ export const tarefaManutencaoRotina: DeclaracaoTarefa = {
           codigos = await atribuirEmLote(db, Manutencao.LIMITES_MANUTENCAO.codigosPorLoteRotina, () => {
             falhas++;
           });
-          if (falhas > 0) ctx.linha(`manutencao-rotina: ${falhas} equipamento(s) sem código por falha.`);
+          if (falhas > 0) {
+            ctx.linha(`manutencao-rotina: ${falhas} equipamento(s) sem código por falha.`);
+            comErro.push('codigos');
+          }
         }
         restam = await contarSemCodigo(db);
         ctx.linha(
@@ -64,15 +73,18 @@ export const tarefaManutencaoRotina: DeclaracaoTarefa = {
         );
       } catch {
         ctx.linha('manutencao-rotina: ERRO no passo codigos.');
+        comErro.push('codigos');
       }
     }
 
     // Auditoria da rodada (M/cron/run.php:341), uma por rodada.
-    await auditarRodada(db, passos, codigos, ctx.linha);
+    if (!(await auditarRodada(db, passos, codigos, ctx.linha))) comErro.push('auditoria');
+    const contagens = { ...passos, codigos, restam, ...(comErro.length > 0 ? { comErro } : {}) };
+    if (comErro.length > 0) return { situacao: 'falha', motivo: 'erro', contagens };
     return {
       situacao: 'ok',
       motivo: ctx.parar.aborted ? 'interrompida' : null,
-      contagens: { ...passos, codigos, restam },
+      contagens,
     };
   },
 };

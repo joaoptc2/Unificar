@@ -89,6 +89,20 @@ describe('endereços antigos da Manutenção', () => {
     ['m=manutencao&page=cleaning&from=+2027-01-01', '/app/manutencao/limpeza?de=todas', true],
     ['m=manutencao&page=cleaning&from=2027-01-01', '/app/manutencao/limpeza?de=2027-01-01', true],
     ['m=manutencao&page=cleaning&action=plans', '/app/manutencao/limpeza/checklists', true],
+    // fid2-01: as páginas da parte (b) comparam o `action` cru (só equipment.php normaliza):
+    // outra caixa ou caracteres a mais mostram a lista no PHP.
+    ['m=manutencao&page=cleaning&action=PLANS', '/app/manutencao/limpeza', false],
+    ['m=manutencao&page=cleaning&action=re-cord', '/app/manutencao/limpeza', false],
+    ['m=manutencao&page=inspections&action=Routes', '/app/manutencao/inspecoes', false],
+    ['m=manutencao&page=inspections&action=EXECUTE', '/app/manutencao/inspecoes', false],
+    [
+      'm=manutencao&page=calibration&action=EXECUTE&equipment_id=3',
+      '/app/manutencao/calibracao?equipamento=3',
+      false,
+    ],
+    ['m=manutencao&page=stock&action=EDIT&id=4', '/app/manutencao/estoque', false],
+    ['m=manutencao&page=maintenance&action=ADD', '/app/manutencao/preventivas', false],
+    ['m=manutencao&page=service-orders&action=EDIT&id=1', '/app/manutencao/os', false],
     ['m=manutencao&page=cleaning&action=record', '/app/manutencao/limpeza/registrar', true],
     [
       'm=manutencao&page=cleaning&action=record&schedule_id=9',

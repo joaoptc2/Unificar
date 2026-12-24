@@ -23,7 +23,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog } from '@unificar/db';
 import { CATALOGO, Manutencao } from '@unificar/shared';
 import { exigirViewNaEscrita } from '../../src/modulos/manutencao/comum';
-import { MTBF_LINHAS, mtbfDias } from '../../src/modulos/manutencao/rotasGestao';
+import { linhasEmFluxo, mtbfDias, type FluxoDeLinhas } from '../../src/modulos/manutencao/rotasGestao';
+import { isoSaoPaulo } from '../../src/nucleo/datas';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -914,11 +915,29 @@ describe('inspeções', () => {
 // LGPD: log e auditoria
 // ---------------------------------------------------------------------------
 
-describe('indicadores: MTBF em páginas (medições, §18.16)', () => {
-  it('o MTBF não depende do tamanho da página, e o pedido lê até 20 000 corretivas de uma vez', async () => {
-    // Antes eram páginas de 5 000: 100 000 OS custavam 4 leituras ordenadas e
-    // 840 ms no Indicadores (o PHP lê tudo de uma vez, 238 ms).
-    expect(MTBF_LINHAS).toBeGreaterThanOrEqual(20_000);
+/** O laço do PHP (indicators.php:30-47) sobre todas as corretivas lidas de uma vez: a referência. */
+async function mtbfDeReferencia(hid: number): Promise<number> {
+  const rows = (
+    (await db().execute(sql`
+      SELECT equipment_id AS e, created_at AS c FROM man_service_orders
+      WHERE hospital_id = ${hid} AND type = 'corrective' AND equipment_id IS NOT NULL
+      ORDER BY equipment_id, created_at, id`)) as unknown as [{ e: number; c: string }[]]
+  )[0];
+  const diffs: number[] = [];
+  const prev = new Map<number, number>();
+  for (const r of rows) {
+    const t = Date.parse(isoSaoPaulo(r.c));
+    const a = prev.get(r.e);
+    if (a !== undefined && (t - a) / 86_400_000 > 0) diffs.push((t - a) / 86_400_000);
+    prev.set(r.e, t);
+  }
+  return diffs.length > 0
+    ? Manutencao.arredondarComoPhp(diffs.reduce((x, y) => x + y, 0) / diffs.length, 1)
+    : 0;
+}
+
+describe('indicadores: MTBF numa passada só (carga2-02)', () => {
+  it('uma consulta ordenada, sem LIMIT, lida em fluxo; o valor do laço do PHP (horário de verão de 2018 incluído)', async () => {
     const e1 = await criarEquipamento(db(), `${P}mtbf 1`);
     const e2 = await criarEquipamento(db(), `${P}mtbf 2`);
     // Duas no mesmo segundo (intervalo 0, fora da média), datas do horário de
@@ -935,12 +954,51 @@ describe('indicadores: MTBF em páginas (medições, §18.16)', () => {
     ];
     for (const [eq, quando, tipo] of datas)
       await criarOs(db(), `${P}mtbf ${quando}`, { equipmentId: eq, type: tipo, createdAt: quando });
-    const inteiro = await mtbfDias(db(), 1);
-    for (const porPagina of [1, 2, 3, 7]) expect(await mtbfDias(db(), 1, porPagina)).toBe(inteiro);
+    const consultas: string[] = [];
+    const fluxo = linhasEmFluxo(amb.deps.banco.pool);
+    const contado: FluxoDeLinhas = (c, v) => {
+      consultas.push(c);
+      return fluxo(c, v);
+    };
+    const valor = await mtbfDias(contado, 1);
+    expect(consultas).toHaveLength(1);
+    expect(consultas[0]).not.toMatch(/LIMIT/i);
+    expect(valor).toBe(await mtbfDeReferencia(1));
     const r = await amb.app.inject({ method: 'GET', url: `${MAN}/indicadores`, ...comSessao(sessoes.admin) });
     expect(r.statusCode).toBe(200);
-    expect(r.json<{ mtbfDias: number | null }>().mtbfDias).toBe(inteiro > 0 ? inteiro : null);
+    expect(r.json<{ mtbfDias: number | null }>().mtbfDias).toBe(valor > 0 ? valor : null);
   });
+
+  it('45 000 corretivas de outra unidade (antes: 3 leituras ordenadas da unidade inteira): uma consulta só e o mesmo valor', async () => {
+    const [h] = (await db().execute(
+      sql`INSERT INTO man_hospitals (name) VALUES (${`${P}unidade mtbf (fictícia)`})`,
+    )) as unknown as [{ insertId: number }];
+    const hid = h.insertId;
+    try {
+      const eqs: number[] = [];
+      for (let i = 0; i < 7; i++)
+        eqs.push(await criarEquipamento(db(), `${P}mtbf grande ${i}`, { hospitalId: hid }));
+      await db().execute(
+        sql.raw(`INSERT INTO man_service_orders (hospital_id, equipment_id, os_number, type, priority, status, title, created_at)
+                 SELECT ${hid}, ELT(1 + seq % 7, ${eqs.join(',')}), CONCAT('${P}m', seq), 'corrective', 'medium', 'open',
+                        CONCAT('${P}mtbf grande ', seq), '2016-01-01 00:00:00' + INTERVAL (seq * 3517) SECOND
+                 FROM seq_1_to_45000`),
+      );
+      const consultas: string[] = [];
+      const fluxo = linhasEmFluxo(amb.deps.banco.pool);
+      const valor = await mtbfDias((c, v) => {
+        consultas.push(c);
+        return fluxo(c, v);
+      }, hid);
+      expect(consultas).toHaveLength(1);
+      expect(valor).toBeGreaterThan(0);
+      expect(valor).toBe(await mtbfDeReferencia(hid));
+    } finally {
+      await db().execute(sql`DELETE FROM man_service_orders WHERE hospital_id = ${hid}`);
+      await db().execute(sql`DELETE FROM man_equipment WHERE hospital_id = ${hid}`);
+      await db().execute(sql`DELETE FROM man_hospitals WHERE id = ${hid}`);
+    }
+  }, 120_000);
 });
 
 describe('LGPD', () => {

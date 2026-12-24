@@ -17,6 +17,15 @@ export const ContagensRotinaManutencao = z
     notificacoesApagadas: Contagem,
     codigos: Contagem,
     restam: Contagem,
+    /**
+     * seg2-01/carga2-04: os passos que deram erro nesta rodada (só os nomes
+     * fixos); com algum, a rodada sai como falha (código 1) para o OnFailure.
+     */
+    comErro: z
+      .array(
+        z.enum(['atrasos', 'preventivas', 'calibracao', 'estoque', 'notificacoes', 'codigos', 'auditoria']),
+      )
+      .optional(),
   })
   .strict();
 export type ContagensRotinaManutencao = z.infer<typeof ContagensRotinaManutencao>;
@@ -83,3 +92,21 @@ export const TEXTOS_ROTINA_MANUTENCAO = {
   auditoria: (os: number, calib: number, estoque: number, codigos: number) =>
     `os=${os} calib=${calib} stock=${estoque} codes=${codigos}`,
 } as const;
+
+/** O maior id de plano (INT): o sufixo da descrição da OS nunca passa disto. */
+const MAIOR_ID_DE_PLANO = 4_294_967_295;
+
+/**
+ * seg2-01: bytes UTF-8 do maior sufixo que a rotina acrescenta à descrição
+ * do plano na OS ("\nGerado automaticamente pelo plano de manutenção #<id>").
+ */
+export const BYTES_SUFIXO_DESCRICAO_OS = new TextEncoder().encode(
+  TEXTOS_ROTINA_MANUTENCAO.preventiva.descricaoOs('', MAIOR_ID_DE_PLANO),
+).length;
+
+/**
+ * seg2-01 (XM127): a descrição do plano cabe na OS que a rotina gera — a
+ * coluna TEXT de 65 535 bytes menos o maior sufixo. Acima disso, o INSERT da
+ * OS falhava com "Data too long" em toda rodada.
+ */
+export const DESCRICAO_PLANO_BYTES_MAX = 65_535 - BYTES_SUFIXO_DESCRICAO_OS;

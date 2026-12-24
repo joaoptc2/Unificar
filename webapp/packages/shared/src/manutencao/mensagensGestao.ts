@@ -76,6 +76,11 @@ export const MENSAGENS_GESTAO_MANUTENCAO = {
     `Mostrando ${mostradas.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')} ${coisas} (o limite de tamanho da lista); use os filtros ou exclua os que não servem mais para ver os outros.`,
   /** seg1-02: as vagas das listas inteiras e a fila estão cheias (503). */
   listasLotadas: 'Muitas listas grandes sendo montadas agora. Tente de novo em instantes.',
+  /** carga2-02/carga2-03: as vagas de leitura pesada (Indicadores, ANVISA) estão cheias (503). */
+  leiturasLotadas: 'Muitos relatórios sendo calculados agora. Tente de novo em instantes.',
+  /** seg2-03: a cópia dos itens que cada execução grava (DM107) não caberia no registro. */
+  checklistGrandeDemais:
+    'Os itens do checklist são longos demais: cada execução guarda uma cópia deles e ela não caberia no registro. Encurte os itens ou divida o checklist.',
   /** seg1-02: a exportação passaria do teto de bytes (LIMITES_GESTAO_MANUTENCAO.exportacaoBytes). */
   exportacaoGrandeDemais: (mb: number) =>
     `A exportação passaria de ${mb} MB de texto: o arquivo não foi gerado. Use o filtro para exportar em partes.`,

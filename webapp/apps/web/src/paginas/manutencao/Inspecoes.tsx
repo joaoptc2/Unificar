@@ -160,11 +160,8 @@ export function Inspecoes() {
                             {pct}% ({i.ok}/{i.pontos})
                           </span>
                         </td>
-                        <td
-                          data-rotulo="Obs"
-                          className="text-muted man-quebra"
-                          title={i.observacao ?? undefined}
-                        >
+                        <td data-rotulo="Obs" className="text-muted man-quebra">
+                          {/* seg2-02: a lista já traz a observação cortada como o PHP; a inteira está no detalhe. */}
                           {R.cortarComoMbStrimwidth(i.observacao ?? '', 40, '...')}
                         </td>
                         <td data-rotulo="Anexos" className="acoes-inline">

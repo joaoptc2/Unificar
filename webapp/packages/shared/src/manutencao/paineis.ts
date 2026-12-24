@@ -130,5 +130,14 @@ export const AnvisaResposta = z.object({
     }),
   ),
   semPlano: z.array(EquipamentoAnvisa.extend({ criticidade: z.string() })),
+  /**
+   * carga2-03 (XM133): o total de cada lista sem o corte (cada uma vai até os
+   * tetos das listas inteiras, DM114); maior que o mostrado = cortada.
+   */
+  totais: z.object({
+    calibracoesVencidas: z.number().int().nonnegative(),
+    manutencoesAtrasadas: z.number().int().nonnegative(),
+    semPlano: z.number().int().nonnegative(),
+  }),
 });
 export type AnvisaResposta = z.infer<typeof AnvisaResposta>;

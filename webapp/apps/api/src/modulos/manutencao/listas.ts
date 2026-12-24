@@ -63,6 +63,69 @@ export async function cortarLista(
   return { ids: linhas.map((l) => Number(l.id)), total, cortada: linhas.length < total };
 }
 
+/**
+ * carga2-03: o mesmo corte de `cortarLista` sobre uma consulta qualquer (com
+ * junções): `consulta` é um SELECT sem ORDER BY, e `ordem` e `bytes` usam as
+ * colunas dele pelo apelido `q`. Devolve as linhas que cabem, na ordem, e o
+ * total sem o corte.
+ */
+export async function consultaCortada<T>(
+  db: Executor,
+  q: { consulta: SQL; ordem: SQL; bytes: SQL },
+  tetos: { linhas: number; bytes: number } = { linhas: LG.listaInteiraLinhas, bytes: LG.listaInteiraBytes },
+): Promise<{ linhas: T[]; total: number; cortada: boolean }> {
+  const r = (await db.execute(sql`
+    SELECT * FROM (
+      SELECT q.*,
+             ROW_NUMBER() OVER (ORDER BY ${q.ordem}) AS corte_n,
+             SUM(${q.bytes}) OVER (ORDER BY ${q.ordem} ROWS UNBOUNDED PRECEDING) AS corte_acumulado,
+             COUNT(*) OVER () AS corte_total
+        FROM (${q.consulta}) q
+    ) t
+    WHERE t.corte_n <= ${tetos.linhas} AND t.corte_acumulado <= ${tetos.bytes}
+    ORDER BY t.corte_n`)) as [Record<string, unknown>[]];
+  const brutas = r[0];
+  let total = brutas.length > 0 ? Number(brutas[0]!.corte_total) : 0;
+  if (brutas.length === 0) {
+    const c = (await db.execute(sql`SELECT COUNT(*) AS n FROM (${q.consulta}) q`)) as [
+      { n: number | string }[],
+    ];
+    total = Number(c[0][0]?.n ?? 0);
+  }
+  const linhas = brutas.map((l) => {
+    const { corte_n: _n, corte_acumulado: _a, corte_total: _t, ...resto } = l;
+    return resto as T;
+  });
+  return { linhas, total, cortada: linhas.length < total };
+}
+
+/**
+ * carga2-02/carga2-03: as leituras pesadas que não são listas da tela (o MTBF
+ * do Indicadores, o relatório ANVISA): 2 ao mesmo tempo, fila de 32, espera
+ * de 20 s; lotado, 503 com Retry-After. Sem vaga por pessoa: duas abas da
+ * mesma pessoa só esperam a vez.
+ */
+const vagasDeLeituraPesada = new Vagas(2, 32, 20_000);
+
+export async function leituraPesadaComVaga<T>(
+  reply: FastifyReply,
+  trabalho: () => Promise<T>,
+): Promise<T | FastifyReply> {
+  let soltar: () => void;
+  try {
+    soltar = await vagasDeLeituraPesada.entrar();
+  } catch (e) {
+    if (!(e instanceof Lotado)) throw e;
+    reply.header('retry-after', '10');
+    return reply.code(503).send({ erro: 'ocupado', mensagem: G.leiturasLotadas });
+  }
+  try {
+    return await trabalho();
+  } finally {
+    soltar();
+  }
+}
+
 /** A ordem das linhas `ids` (a do corte) aplicada ao resultado já lido. */
 export function naOrdem<T extends { id: number }>(ids: readonly number[], linhas: readonly T[]): T[] {
   const pos = new Map(ids.map((id, i) => [id, i]));

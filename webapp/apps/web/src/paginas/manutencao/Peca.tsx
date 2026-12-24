@@ -22,7 +22,16 @@ import {
   SemPermissao,
   useManutencao,
 } from './comum';
-import { campoDe, CHAVE_GESTAO, ErroNaJanela, G, LG, mensagemDe, rotulo } from './gestao';
+import {
+  campoDe,
+  CHAVE_GESTAO,
+  ErroNaJanela,
+  G,
+  LG,
+  mensagemDe,
+  rotulo,
+  useAlteracoesDoFormulario,
+} from './gestao';
 
 const R = Manutencao;
 
@@ -94,6 +103,8 @@ function EdicaoDaPeca({ detalhe }: { detalhe: Manutencao.PecaDetalhe }) {
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
   const [salvando, setSalvando] = useState(false);
+  // web2-01: o que foi digitado aqui conta como "algo por salvar" (web1-03).
+  const alteracoes = useAlteracoesDoFormulario();
   const C = LG.colunas;
 
   async function salvar(e: FormEvent<HTMLFormElement>) {
@@ -115,6 +126,7 @@ function EdicaoDaPeca({ detalhe }: { detalhe: Manutencao.PecaDetalhe }) {
         localizacao: campo('localizacao'),
         descricao: campo('descricao'),
       });
+      alteracoes.limpar();
       avisarManutencao(r.tipo, r.mensagem, '/manutencao/estoque');
       await cliente.invalidateQueries({ queryKey: ['manutencao'] });
       await navegar('/manutencao/estoque');
@@ -129,7 +141,7 @@ function EdicaoDaPeca({ detalhe }: { detalhe: Manutencao.PecaDetalhe }) {
   return (
     <div className="card border-0 shadow-sm">
       <div className="card-body">
-        <form onSubmit={(e) => void salvar(e)}>
+        <form onSubmit={(e) => void salvar(e)} onChange={alteracoes.mexeu}>
           <ErroNaJanela erro={erro} vez={vez} />
           <div className="row g-3">
             <div className="col-md-4">
@@ -295,6 +307,7 @@ function Movimentacao({ detalhe }: { detalhe: Manutencao.PecaDetalhe }) {
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
   const [enviando, setEnviando] = useState(false);
+  const alteracoes = useAlteracoesDoFormulario();
 
   async function lancar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -308,6 +321,7 @@ function Movimentacao({ detalhe }: { detalhe: Manutencao.PecaDetalhe }) {
         quantidade: campoDe(f, 'quantidade'),
         motivo: campoDe(f, 'motivo'),
       });
+      alteracoes.limpar();
       avisarManutencao(r.tipo, r.mensagem, '/manutencao/estoque');
       await cliente.invalidateQueries({ queryKey: ['manutencao'] });
       await navegar('/manutencao/estoque');
@@ -331,6 +345,7 @@ function Movimentacao({ detalhe }: { detalhe: Manutencao.PecaDetalhe }) {
           className="row g-2 align-items-end"
           aria-labelledby="mov-titulo"
           onSubmit={(e) => void lancar(e)}
+          onChange={alteracoes.mexeu}
         >
           <div className="col-md-3">
             <label className="form-label" htmlFor="mov-tipo">

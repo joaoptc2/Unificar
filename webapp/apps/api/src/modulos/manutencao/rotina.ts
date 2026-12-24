@@ -7,7 +7,9 @@
  * (calibrações), 3 (estoque), 4 (notificações lidas antigas), 5 (códigos,
  * tarefas.ts), auditoria. Cada passo isolado: o erro de um não impede os
  * seguintes, e a linha do journal leva só o nome do passo (nunca a mensagem
- * com valores; §3.5 do núcleo).
+ * com valores; §3.5 do núcleo). No passo 1, também cada plano é isolado
+ * (seg2-01): o erro de um plano não impede os outros. Os passos com erro vão
+ * em `comErro` e a rodada sai como falha (carga2-04, XM128).
  *
  * O envio de cada aviso (MA222) é o man_cron_push_notification do PHP:
  * cortes da U6 (caberNoAviso: título 189 + "…"), os gestores da chave,
@@ -29,7 +31,7 @@ import { configDoEmail } from '../../nucleo/email/config';
 import { diasAte, hojeSaoPaulo } from '../../nucleo/datas';
 import { lerConfiguracao } from '../../nucleo/settings';
 import { caberNoAviso, gestoresDoAviso, notificarUmComEmail, type AvisoDoModulo } from './avisos';
-import { chaveDuplicada, numeroDeOs, SLUG } from './comum';
+import { bytesUtf8, chaveDuplicada, cortarEmBytes, numeroDeOs, SLUG } from './comum';
 import { BASE_DA_PROXIMA_DATA, proximaDataDoPlano } from './proximaData';
 
 const TX = Manutencao.TEXTOS_ROTINA_MANUTENCAO;
@@ -59,6 +61,33 @@ export const TETO_LIMPEZA_NOTIFICACOES: number = Nucleo.LIMPEZA.tetoPorAlvo;
 export const LOTE_DA_ROTINA = 500;
 
 const linhas = <T>(r: unknown): T[] => (r as [T[]])[0];
+
+/** Os passos (nomes fixos do registro, `comErro`). */
+export type PassoDaRotina = NonNullable<Manutencao.ContagensRotinaManutencao['comErro']>[number];
+
+/**
+ * Falhas de uma rodada (carga2-04): os erros que a rotina engole para seguir
+ * — o de um gestor num aviso, o de um plano no passo 1 — contam aqui, e o
+ * passo em que aconteceram entra em `comErro`.
+ */
+export interface Falhas {
+  n: number;
+}
+
+/**
+ * seg2-01 (XM127): a descrição da OS que o passo 1 grava — a do plano mais o
+ * sufixo, com o trim() do PHP — cortada por bytes (sem partir um caractere)
+ * para caber na coluna TEXT. A API não deixa gravar descrição de plano maior
+ * que DESCRICAO_PLANO_BYTES_MAX; o corte vale para o plano legado (gravado
+ * pelo PHP, que aceitava até 65 535 bytes e então nunca gerava a OS).
+ */
+export function descricaoDaOs(descricao: string | null, planoId: number): string {
+  const inteira = trimPhp(TX.preventiva.descricaoOs(descricao, planoId));
+  if (bytesUtf8(inteira) <= TEXTO_BYTES) return inteira;
+  const sufixo = TX.preventiva.descricaoOs('', planoId);
+  return trimPhp(cortarEmBytes(descricao ?? '', TEXTO_BYTES - bytesUtf8(sufixo)) + sufixo);
+}
+const TEXTO_BYTES = Manutencao.LIMITES_GESTAO_MANUTENCAO.colunas.textoBytes;
 
 /**
  * man_cron_push_notification (MA222): grava, para cada gestor que ainda não
@@ -99,6 +128,7 @@ export async function enviarAvisoDaRotina(
   chave: string,
   comEmail = true,
   mesmoTextoBasta = false,
+  falhas?: Falhas,
 ): Promise<boolean> {
   const aviso = caberNoAviso(avisoInteiro);
   let criou = false;
@@ -109,7 +139,9 @@ export async function enviarAvisoDaRotina(
       await notificarUmComEmail(db, aviso, g, { email: comEmail });
       criou = true;
     } catch {
-      // Como o PHP: o erro de um gestor não impede os outros (sem valores no log).
+      // Como o PHP: o erro de um gestor não impede os outros (sem valores no log);
+      // carga2-04: conta, e o passo sai em `comErro`.
+      if (falhas) falhas.n++;
     }
   }
   return criou;
@@ -153,6 +185,7 @@ async function passoAtrasos(
   db: Db,
   comEmail: boolean,
   c: ContagensDosPassos,
+  falhas: Falhas,
   parar?: AbortSignal,
 ): Promise<void> {
   if (!AVISO_DE_ATRASO_NA_ROTINA) return;
@@ -180,6 +213,7 @@ async function passoAtrasos(
       TX.atraso.permissao,
       comEmail,
       true,
+      falhas,
     );
     if (criou) c.atrasos++;
   }
@@ -190,11 +224,19 @@ async function passoAtrasos(
  * unidades viram OS; a reivindicação (UPDATE com a next_date lida) e a OS
  * vão na MESMA transação — se a OS falhar, o plano volta e a próxima rodada
  * tenta de novo. Duas rodadas ao mesmo tempo não criam duas OS.
+ *
+ * seg2-01: cada plano é isolado — o erro de um (a transação dele desfeita)
+ * vira uma linha no journal só com o id do plano e conta em `falhas`, e os
+ * planos seguintes, de todas as unidades, seguem. Antes o erro saía do laço:
+ * um plano com descrição longa demais para a OS travava, em toda rodada, a
+ * geração das OS de todos os planos de id maior.
  */
 async function passoPreventivas(
   db: Db,
   comEmail: boolean,
   c: ContagensDosPassos,
+  falhas: Falhas,
+  linha: Linha,
   parar?: AbortSignal,
 ): Promise<void> {
   // seg1-03: sem a descrição aqui (ela vem dentro da transação de cada plano).
@@ -227,46 +269,55 @@ async function passoPreventivas(
     } catch {
       continue;
     }
-    const os = await db.transaction(async (tx) => {
-      const [r] = await tx.execute(sql`
-        UPDATE man_maintenance_plans SET next_date = ${proxima}, last_executed = NOW()
-        WHERE id = ${p.id} AND next_date = ${p.proxima} AND status = 'active'`);
-      if ((r as unknown as { affectedRows: number }).affectedRows === 0) return null;
-      // seg1-03: a descrição de UM plano por vez, já reivindicado.
-      const [d] = linhas<{ descricao: string | null }>(
-        await tx.execute(sql`SELECT description AS descricao FROM man_maintenance_plans WHERE id = ${p.id}`),
-      );
-      const descricao = d?.descricao ?? null;
-      for (let tentativa = 0; ; tentativa++) {
-        const numero = numeroDeOs();
-        try {
-          const [ins] = await tx.execute(sql`
-            INSERT INTO man_service_orders
-              (hospital_id, equipment_id, os_number, type, priority, status, title, description, scheduled_date, created_at)
-            VALUES (${p.hid}, ${p.equipamentoId}, ${numero}, 'preventive', 'medium', 'open',
-                    ${TX.preventiva.tituloOs(p.titulo)}, ${trimPhp(TX.preventiva.descricaoOs(descricao, p.id))},
-                    ${p.proxima}, NOW())`);
-          return { id: (ins as unknown as { insertId: number }).insertId, numero };
-        } catch (e) {
-          if (tentativa < 4 && chaveDuplicada(e, 'uk_man_os_number')) continue;
-          throw e;
+    try {
+      const os = await db.transaction(async (tx) => {
+        const [r] = await tx.execute(sql`
+          UPDATE man_maintenance_plans SET next_date = ${proxima}, last_executed = NOW()
+          WHERE id = ${p.id} AND next_date = ${p.proxima} AND status = 'active'`);
+        if ((r as unknown as { affectedRows: number }).affectedRows === 0) return null;
+        // seg1-03: a descrição de UM plano por vez, já reivindicado.
+        const [d] = linhas<{ descricao: string | null }>(
+          await tx.execute(
+            sql`SELECT description AS descricao FROM man_maintenance_plans WHERE id = ${p.id}`,
+          ),
+        );
+        const descricao = descricaoDaOs(d?.descricao ?? null, p.id);
+        for (let tentativa = 0; ; tentativa++) {
+          const numero = numeroDeOs();
+          try {
+            const [ins] = await tx.execute(sql`
+              INSERT INTO man_service_orders
+                (hospital_id, equipment_id, os_number, type, priority, status, title, description, scheduled_date, created_at)
+              VALUES (${p.hid}, ${p.equipamentoId}, ${numero}, 'preventive', 'medium', 'open',
+                      ${TX.preventiva.tituloOs(p.titulo)}, ${descricao}, ${p.proxima}, NOW())`);
+            return { id: (ins as unknown as { insertId: number }).insertId, numero };
+          } catch (e) {
+            if (tentativa < 4 && chaveDuplicada(e, 'uk_man_os_number')) continue;
+            throw e;
+          }
         }
-      }
-    });
-    if (!os) continue;
-    await enviarAvisoDaRotina(
-      db,
-      {
-        tipo: TX.preventiva.tipo,
-        titulo: TX.preventiva.titulo(p.titulo),
-        mensagem: TX.preventiva.mensagem(os.numero, p.equipamento),
-        link: TX.preventiva.link(os.id),
-      },
-      TX.preventiva.permissao,
-      comEmail,
-    );
-    // Como o $osCreated do PHP: conta à medida que anda (o erro de um plano no meio deixa a contagem parcial).
-    c.os++;
+      });
+      if (!os) continue;
+      await enviarAvisoDaRotina(
+        db,
+        {
+          tipo: TX.preventiva.tipo,
+          titulo: TX.preventiva.titulo(p.titulo),
+          mensagem: TX.preventiva.mensagem(os.numero, p.equipamento),
+          link: TX.preventiva.link(os.id),
+        },
+        TX.preventiva.permissao,
+        comEmail,
+        false,
+        falhas,
+      );
+      // Como o $osCreated do PHP: conta à medida que anda.
+      c.os++;
+    } catch {
+      // Só o id do plano (nunca o título nem a mensagem do erro, que pode ter valores).
+      falhas.n++;
+      linha(`manutencao-rotina: ERRO no plano #${p.id} (passo preventivas).`);
+    }
   }
 }
 
@@ -275,6 +326,7 @@ async function passoCalibracoes(
   db: Db,
   comEmail: boolean,
   c: ContagensDosPassos,
+  falhas: Falhas,
   parar?: AbortSignal,
 ): Promise<void> {
   const rows = emPaginas(
@@ -324,7 +376,7 @@ async function passoCalibracoes(
         link: link(titulo, T2.aVencer.link, r.equipamentoId),
       };
     }
-    if (await enviarAvisoDaRotina(db, aviso, T2.permissao, comEmail)) c.calibracoes++;
+    if (await enviarAvisoDaRotina(db, aviso, T2.permissao, comEmail, false, falhas)) c.calibracoes++;
   }
 }
 
@@ -333,6 +385,7 @@ async function passoEstoque(
   db: Db,
   comEmail: boolean,
   c: ContagensDosPassos,
+  falhas: Falhas,
   parar?: AbortSignal,
 ): Promise<void> {
   const pecas = emPaginas(
@@ -356,6 +409,8 @@ async function passoEstoque(
       },
       TX.estoque.permissao,
       comEmail,
+      false,
+      falhas,
     );
     if (criou) c.estoque++;
   }
@@ -405,6 +460,11 @@ async function emailLigado(db: Db, config: Config): Promise<boolean> {
   }
 }
 
+/** O resultado dos passos 0 a 4: as contagens e os passos com erro (carga2-04). */
+export interface ResultadoDosPassos extends ContagensDosPassos {
+  comErro: PassoDaRotina[];
+}
+
 /** Os passos 0 a 4 de uma rodada de verdade. `tetoNotificacoes` só muda nos testes. */
 export async function executarPassos(
   db: Db,
@@ -412,31 +472,40 @@ export async function executarPassos(
   linha: Linha,
   parar: AbortSignal,
   tetoNotificacoes = TETO_LIMPEZA_NOTIFICACOES,
-): Promise<ContagensDosPassos> {
+): Promise<ResultadoDosPassos> {
   const c: ContagensDosPassos = { atrasos: 0, os: 0, calibracoes: 0, estoque: 0, notificacoesApagadas: 0 };
+  const comErro: PassoDaRotina[] = [];
   const comEmail = await emailLigado(db, config);
-  const passo = async (nome: string, f: () => Promise<void>) => {
+  /**
+   * Um passo isolado: o erro que sai dele vira a linha "ERRO no passo X." e
+   * os seguintes rodam (como o PHP). carga2-04: o passo com erro — inclusive
+   * o engolido no meio (um gestor, um plano) — entra em `comErro`.
+   */
+  const passo = async (nome: PassoDaRotina, f: (falhas: Falhas) => Promise<void>) => {
     if (parar.aborted) return;
+    const falhas: Falhas = { n: 0 };
     try {
-      await f();
+      await f(falhas);
     } catch {
       linha(`manutencao-rotina: ERRO no passo ${nome}.`);
+      falhas.n++;
     }
+    if (falhas.n > 0) comErro.push(nome);
   };
-  await passo('atrasos', async () => {
-    await passoAtrasos(db, comEmail, c, parar);
+  await passo('atrasos', async (falhas) => {
+    await passoAtrasos(db, comEmail, c, falhas, parar);
     linha(`Atrasos: ${c.atrasos} plano(s) com aviso novo.`);
   });
-  await passo('preventivas', async () => {
-    await passoPreventivas(db, comEmail, c, parar);
+  await passo('preventivas', async (falhas) => {
+    await passoPreventivas(db, comEmail, c, falhas, linha, parar);
     linha(`Preventivas: ${c.os} OS criadas.`);
   });
-  await passo('calibracao', async () => {
-    await passoCalibracoes(db, comEmail, c, parar);
+  await passo('calibracao', async (falhas) => {
+    await passoCalibracoes(db, comEmail, c, falhas, parar);
     linha(`Calibração: ${c.calibracoes} notificações geradas.`);
   });
-  await passo('estoque', async () => {
-    await passoEstoque(db, comEmail, c, parar);
+  await passo('estoque', async (falhas) => {
+    await passoEstoque(db, comEmail, c, falhas, parar);
     linha(`Estoque: ${c.estoque} notificações geradas.`);
   });
   await passo('notificacoes', async () => {
@@ -458,7 +527,7 @@ export async function executarPassos(
       linha('Notificações antigas: limpeza desligada na Administração, nada removido.');
     }
   });
-  return c;
+  return { ...c, comErro };
 }
 
 /** `--simular`: as mesmas contagens sem gravar nada. */
@@ -490,15 +559,19 @@ export async function simularPassos(db: Db): Promise<ContagensDosPassos> {
   };
 }
 
-/** A auditoria da rodada (MA223): cron_run, system, sem usuário nem id, só números. */
+/** A auditoria da rodada (MA223): cron_run, system, sem usuário nem id, só números. Devolve se gravou. */
 export async function auditarRodada(
   db: Db,
   c: ContagensDosPassos,
   codigos: number,
   linha: Linha,
-): Promise<void> {
+): Promise<boolean> {
+  let gravou = true;
   const log = {
-    error: () => linha('manutencao-rotina: a auditoria cron_run falhou.'),
+    error: () => {
+      gravou = false;
+      linha('manutencao-rotina: a auditoria cron_run falhou.');
+    },
   } as unknown as FastifyBaseLogger;
   await registrarAuditoria(
     db,
@@ -513,4 +586,5 @@ export async function auditarRodada(
     },
     log,
   );
+  return gravou;
 }

@@ -183,13 +183,32 @@ export function lerMarcacoesLimpeza(texto: string | null): MarcacoesLimpeza {
   return { itens: null, marcados: [] };
 }
 
-/** Grava o formato do app: a cópia dos itens e um 0/1 por item (as posições fora da lista não entram, XM109). */
+/**
+ * Grava o formato do app: a cópia dos itens e um 0/1 por item (as posições
+ * fora da lista não entram, XM109). seg2-03 (XM129): se a cópia passar de
+ * `tetoBytes` (a coluna TEXT), grava só as marcações, no formato do PHP
+ * (`[1,0,…]`) — a execução é registrada como no PHP, e o detalhe mostra os
+ * itens do checklist de hoje (DM109). Só um checklist legado chega aqui: a
+ * API não aceita gravar um cuja cópia não caiba (`bytesDaCopiaDoChecklist`).
+ */
 export function gravarMarcacoesLimpeza(
   itens: readonly string[],
   posicoesMarcadas: readonly number[],
+  tetoBytes = 65_535,
 ): string {
   const marcadas = new Set(posicoesMarcadas);
-  return jsonComoPhp({ versao: 2, itens, marcados: itens.map((_, i) => (marcadas.has(i) ? 1 : 0)) });
+  const marcados = itens.map((_, i) => (marcadas.has(i) ? 1 : 0));
+  const comCopia = jsonComoPhp({ versao: 2, itens, marcados });
+  return new TextEncoder().encode(comCopia).length <= tetoBytes ? comCopia : jsonComoPhp(marcados);
+}
+
+/**
+ * seg2-03: os bytes do `checked_items` que cada execução do checklist vai
+ * gravar (a cópia dos itens e um 0/1 por item; o tamanho não depende do que
+ * a pessoa marca).
+ */
+export function bytesDaCopiaDoChecklist(itens: readonly string[]): number {
+  return new TextEncoder().encode(gravarMarcacoesLimpeza(itens, [], Number.POSITIVE_INFINITY)).length;
 }
 
 /**

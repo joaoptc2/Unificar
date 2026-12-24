@@ -12,7 +12,14 @@ import { Manutencao } from '@unificar/shared';
 import { api } from '../../api';
 import { useTituloDaTela } from '../../titulo';
 import { CarregandoNoCartao, FalhaNoCartao, formatarData, SemPermissao, useManutencao } from './comum';
-import { BotoesDeExportar, CartaoNumero, CHAVE_GESTAO, mensagemDe, rotulo } from './gestao';
+import {
+  AvisoDeListaCortada,
+  BotoesDeExportar,
+  CartaoNumero,
+  CHAVE_GESTAO,
+  mensagemDe,
+  rotulo,
+} from './gestao';
 
 const R = Manutencao;
 
@@ -76,31 +83,37 @@ export function Anvisa() {
               icone="bi-rulers"
               cor="danger"
               corDoValor="danger"
-              valor={d.calibracoesVencidas.length}
+              valor={d.totais.calibracoesVencidas}
               rotulo="Calibrações Vencidas"
             />
             <CartaoNumero
               icone="bi-exclamation-triangle"
               cor="warning"
               corDoValor="warning"
-              valor={d.manutencoesAtrasadas.length}
+              valor={d.totais.manutencoesAtrasadas}
               rotulo="Manutenções Atrasadas"
             />
             <CartaoNumero
               icone="bi-clipboard-x"
               cor="info"
               corDoValor="info"
-              valor={d.semPlano.length}
+              valor={d.totais.semPlano}
               rotulo="Sem Plano Preventivo"
             />
           </div>
 
           <h2 className="alert alert-danger fw-semibold mb-2 fs-6">
             <i className="bi bi-rulers me-1" aria-hidden="true" /> Calibrações Vencidas (
-            {d.calibracoesVencidas.length})
+            {d.totais.calibracoesVencidas})
           </h2>
           <div className="card border-0 shadow-sm mb-4">
             <div className="card-body p-0">
+              <AvisoDeListaCortada
+                mostradas={d.calibracoesVencidas.length}
+                total={d.totais.calibracoesVencidas}
+                cortada={d.calibracoesVencidas.length < d.totais.calibracoesVencidas}
+                coisas="calibrações vencidas"
+              />
               <div className="table-responsive">
                 <table className="table table-sm table-hover mb-0 tabela-empilhada">
                   <caption className="visually-hidden">Calibrações vencidas</caption>
@@ -159,10 +172,16 @@ export function Anvisa() {
 
           <h2 className="alert alert-warning fw-semibold mb-2 fs-6">
             <i className="bi bi-tools me-1" aria-hidden="true" /> Manutenções Preventivas Atrasadas (
-            {d.manutencoesAtrasadas.length})
+            {d.totais.manutencoesAtrasadas})
           </h2>
           <div className="card border-0 shadow-sm mb-4">
             <div className="card-body p-0">
+              <AvisoDeListaCortada
+                mostradas={d.manutencoesAtrasadas.length}
+                total={d.totais.manutencoesAtrasadas}
+                cortada={d.manutencoesAtrasadas.length < d.totais.manutencoesAtrasadas}
+                coisas="manutenções atrasadas"
+              />
               <div className="table-responsive">
                 <table className="table table-sm table-hover mb-0 tabela-empilhada">
                   <caption className="visually-hidden">Manutenções preventivas atrasadas</caption>
@@ -215,10 +234,16 @@ export function Anvisa() {
 
           <h2 className="alert alert-info fw-semibold mb-2 fs-6">
             <i className="bi bi-clipboard-x me-1" aria-hidden="true" /> Equipamentos sem Plano Preventivo (
-            {d.semPlano.length})
+            {d.totais.semPlano})
           </h2>
           <div className="card border-0 shadow-sm mb-4">
             <div className="card-body p-0">
+              <AvisoDeListaCortada
+                mostradas={d.semPlano.length}
+                total={d.totais.semPlano}
+                cortada={d.semPlano.length < d.totais.semPlano}
+                coisas="equipamentos sem plano"
+              />
               <div className="table-responsive">
                 <table className="table table-sm table-hover mb-0 tabela-empilhada">
                   <caption className="visually-hidden">Equipamentos sem plano preventivo</caption>

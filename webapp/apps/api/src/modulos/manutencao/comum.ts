@@ -191,6 +191,19 @@ export function bytesUtf8(texto: string): number {
   return Buffer.byteLength(texto, 'utf8');
 }
 
+/**
+ * O começo de `texto` que cabe em `max` bytes UTF-8, sem partir um caractere
+ * (seg2-01: a descrição da OS gerada pela rotina na coluna TEXT).
+ */
+export function cortarEmBytes(texto: string, max: number): string {
+  const b = Buffer.from(texto, 'utf8');
+  if (b.length <= max) return texto;
+  let n = Math.max(0, max);
+  // Recua até o começo de um caractere (os bytes de continuação são 10xxxxxx).
+  while (n > 0 && (b[n]! & 0xc0) === 0x80) n--;
+  return b.subarray(0, n).toString('utf8');
+}
+
 /** O erro (do mysql2 ou embrulhado pelo Drizzle) é a violação da chave única `chave` (1062)? */
 export function chaveDuplicada(erro: unknown, chave: string): boolean {
   let atual: unknown = erro;
@@ -204,6 +217,13 @@ export function chaveDuplicada(erro: unknown, chave: string): boolean {
   }
   return false;
 }
+
+/**
+ * A verdade do PHP para um texto do banco (fid2-02): null, '' e '0' são
+ * falsos (o `$x ? … : …` do PHP); qualquer outro texto é verdadeiro.
+ */
+export const verdadePhp = (v: string | null | undefined): v is string =>
+  v !== null && v !== undefined && v !== '' && v !== '0';
 
 /** trim() do PHP sobre um campo que pode faltar. */
 export const aparar = (v: string | undefined | null): string => trimPhp(v ?? '');

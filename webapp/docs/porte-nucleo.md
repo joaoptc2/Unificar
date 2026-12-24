@@ -978,7 +978,12 @@ a próxima rodada, ou uma limpeza recusada, até o dia seguinte).
   `sem_backup_do_dia`, `erro`; `contagens` só com números (limpeza:
   `{ "total": N, "porAlvo": { "audit": N, ... }, "pulados": ["doc_history"],
 "comErro": ["logs"] }` — nomes de alvo, nunca a mensagem do erro). Datas no
-  formato do banco, em -03:00.
+  formato do banco, em -03:00. A `falha` vem do erro que escapa da tarefa
+  (sem contagens) ou, desde a revisão 2 da Manutenção parte (b) (carga2-04,
+  `porte-manutencao.md` §18.18), da própria tarefa, que terminou o que pôde
+  e devolve `{ situacao: 'falha', motivo: 'erro', contagens }` (a
+  `manutencao-rotina` com os passos em `comErro`): nos dois casos o comando
+  sai com 1 e o `OnFailure=` da unit avisa.
 
 - Journal: `tarefa=<nome> situacao=<...> duracao_ms=<n> <chave>=<n> ...`
   (só nomes fixos e números).

@@ -16,6 +16,7 @@
 import { Readable } from 'node:stream';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool as MysqlPool } from 'mysql2/promise';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import multipart from '@fastify/multipart';
 import {
@@ -61,6 +62,7 @@ import {
   bytesUtf8,
   chaveDuplicada,
   comView,
+  verdadePhp,
   formatarDataPhp,
   likeContendo,
   nomeDaOrganizacao,
@@ -69,8 +71,15 @@ import {
   paginar,
   unidadeDa,
 } from './comum';
-import { cspDaImpressao, mapearCedendo, pedacosDaImpressao, pedacosDoCsv } from './csv';
-import { FOLGA_LINHA, cortarLista, listaComVaga, naOrdem } from './listas';
+import { bytesNaSaida, cspDaImpressao, mapearCedendo, pedacosDaImpressao, pedacosDoCsv } from './csv';
+import {
+  FOLGA_LINHA,
+  consultaCortada,
+  cortarLista,
+  leituraPesadaComVaga,
+  listaComVaga,
+  naOrdem,
+} from './listas';
 import { MENSAGENS_ENVIO } from './fotos';
 import { BASE_DA_PROXIMA_DATA, DataDoPlanoInvalida, proximaDataDoPlano } from './proximaData';
 import { falhar, recusar } from './rotasConfiguracao';
@@ -212,48 +221,75 @@ const linhas = <T>(r: unknown): T[] => (r as [T[]])[0];
 // Rotas
 // ---------------------------------------------------------------------------
 
+/** As linhas de uma consulta, uma a uma (carga2-02): `mtbfDias` recebe a do pool (`linhasEmFluxo`). */
+export type FluxoDeLinhas = <T>(consulta: string, valores: unknown[]) => AsyncIterable<T>;
+
 /**
- * Linhas por consulta do MTBF. Cada página relê e ordena as OS da unidade
- * (não há índice por tipo e equipamento): com 5 000, 100 000 OS custavam 4
- * leituras e 840 ms no Indicadores; com 20 000, uma até 20 000 corretivas
- * (as medições de §18.16). O teto segura a memória de um pedido (~3 MB).
+ * carga2-02: a consulta em fluxo pelo pool do mysql2 — as linhas chegam aos
+ * poucos (a leitura pausa quando o processo não dá conta), uma consulta só,
+ * sem montar a lista inteira na memória.
  */
-export const MTBF_LINHAS = 20_000;
+export function linhasEmFluxo(pool: MysqlPool): FluxoDeLinhas {
+  const nucleo = (pool as unknown as { pool: PoolDoNucleo }).pool;
+  return <T>(consulta: string, valores: unknown[]) =>
+    nucleo.query({ sql: consulta, values: valores }).stream({ highWaterMark: 1000 }) as AsyncIterable<T>;
+}
+interface PoolDoNucleo {
+  query(o: { sql: string; values: unknown[] }): { stream(o: { highWaterMark: number }): unknown };
+}
 
 /**
  * MTBF em dias (MA258, `M/pages/indicators.php:30-47`): as corretivas por
  * equipamento e `created_at`, a diferença entre uma e a seguinte do mesmo
  * equipamento (`strtotime` no fuso de São Paulo, só as positivas), a média
- * com o `round` do PHP a 1 casa; 0 sem intervalo. Lidas em páginas por chave
- * de `porPagina` linhas (o resultado não depende do tamanho da página).
+ * com o `round` do PHP a 1 casa; 0 sem intervalo.
+ *
+ * carga2-02 (XM132): uma passada só, como o PHP — uma consulta ordenada lida
+ * em fluxo. Antes, páginas de 20 000 por chave: cada página filtrava e
+ * reordenava todas as corretivas da unidade (sem índice que sirva), e 300 mil
+ * corretivas levavam 13 s (o PHP, 0,7 s). O deslocamento de São Paulo
+ * (horário de verão até 2019) é calculado uma vez por hora de parede.
  */
-export async function mtbfDias(db: Db, hid: number, porPagina = MTBF_LINHAS): Promise<number> {
-  const intervalos: number[] = [];
-  let cursor: { e: number; c: string; id: number } | null = null;
-  let anterior: { e: number; t: number } | null = null;
-  for (;;) {
-    const pag: { id: number; e: number; c: string }[] = linhas(
-      await db.execute(sql`
-        SELECT id, equipment_id AS e, created_at AS c FROM man_service_orders
-        WHERE hospital_id = ${hid} AND type = 'corrective' AND equipment_id IS NOT NULL
-        ${cursor ? sql`AND (equipment_id, created_at, id) > (${cursor.e}, ${cursor.c}, ${cursor.id})` : sql``}
-        ORDER BY equipment_id, created_at, id LIMIT ${porPagina}`),
+export async function mtbfDias(fluxo: FluxoDeLinhas, hid: number): Promise<number> {
+  const deslocamentos = new Map<string, number>();
+  const instante = (c: string): number => {
+    const parede = Date.UTC(
+      Number(c.slice(0, 4)),
+      Number(c.slice(5, 7)) - 1,
+      Number(c.slice(8, 10)),
+      Number(c.slice(11, 13)),
+      Number(c.slice(14, 16)),
+      Number(c.slice(17, 19)),
     );
-    for (const r of pag) {
-      const t = Date.parse(isoSaoPaulo(r.c));
-      if (anterior && anterior.e === r.e) {
-        const d = (t - anterior.t) / 86_400_000;
-        if (d > 0) intervalos.push(d);
-      }
-      anterior = { e: r.e, t };
+    const hora = c.slice(0, 13);
+    let d = deslocamentos.get(hora);
+    if (d === undefined) {
+      d = parede - Date.parse(isoSaoPaulo(c));
+      if (deslocamentos.size > 200_000) deslocamentos.clear();
+      deslocamentos.set(hora, d);
     }
-    if (pag.length < porPagina) break;
-    const u = pag[pag.length - 1]!;
-    cursor = { e: u.e, c: u.c, id: u.id };
+    return parede - d;
+  };
+  let soma = 0;
+  let quantos = 0;
+  let anterior: { e: number; t: number } | null = null;
+  for await (const r of fluxo<{ e: number; c: string }>(
+    `SELECT equipment_id AS e, created_at AS c FROM man_service_orders
+     WHERE hospital_id = ? AND type = 'corrective' AND equipment_id IS NOT NULL
+     ORDER BY equipment_id, created_at, id`,
+    [hid],
+  )) {
+    const t = instante(r.c);
+    if (anterior && anterior.e === r.e) {
+      const d = (t - anterior.t) / 86_400_000;
+      if (d > 0) {
+        soma += d;
+        quantos++;
+      }
+    }
+    anterior = { e: r.e, t };
   }
-  return intervalos.length > 0
-    ? arredondarComoPhp(intervalos.reduce((a, b) => a + b, 0) / intervalos.length, 1)
-    : 0;
+  return quantos > 0 ? arredondarComoPhp(soma / quantos, 1) : 0;
 }
 
 export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
@@ -462,8 +498,14 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       config: { perm: 'manutencao:indicators.view' },
       schema: { response: { 200: Manutencao.IndicadoresResposta } },
     },
-    async (req) => {
+    async (req, reply) => {
       const hid = unidadeDa(req);
+      // carga2-02: o MTBF lê todas as corretivas da unidade — numa vaga de leitura pesada (503 se lotar).
+      const mtbfOuResposta = await leituraPesadaComVaga(reply, () =>
+        mtbfDias(linhasEmFluxo(app.deps.banco.pool), hid),
+      );
+      if (typeof mtbfOuResposta !== 'number') return mtbfOuResposta;
+      const mtbf = mtbfOuResposta;
       const porStatus = linhas<{ chave: string; total: number }>(
         await db.execute(
           sql`SELECT status AS chave, COUNT(*) AS total FROM man_service_orders WHERE hospital_id = ${hid} GROUP BY status`,
@@ -472,7 +514,6 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       const mapa = new Map(porStatus.map((s) => [s.chave, Number(s.total)]));
       const totalOs = [...mapa.values()].reduce((a, b) => a + b, 0);
       const mttr = await mttrHoras(db, hid);
-      const mtbf = await mtbfDias(db, hid);
       const mttrR = mttr === null ? 0 : arredondarComoPhp(mttr, 1);
       const disponibilidade =
         mtbf > 0 && mttrR > 0 ? arredondarComoPhp((mtbf * 24 * 100) / (mtbf * 24 + mttrR), 1) : 100;
@@ -579,108 +620,122 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/anvisa',
     { config: { perm: 'manutencao:anvisa.view' }, schema: { response: { 200: Manutencao.AnvisaResposta } } },
-    async (req) => {
-      const hid = unidadeDa(req);
-      const hoje = hojeSaoPaulo();
-      const ident = (a: string | null) => (a ? formatarCodigo(a) || null : null);
-      const calib = linhas<{
-        id: number;
-        codigo: string | null;
-        asset: string | null;
-        nome: string;
-        serie: string | null;
-        setor: string | null;
-        data: string;
-        proxima: string;
-        orgao: string | null;
-        resultado: string;
-      }>(
-        await db.execute(sql`
-          SELECT e.id, e.code AS codigo, e.asset_code AS asset, e.name AS nome, e.serial_number AS serie,
-                 s.name AS setor, ec.calibration_date AS data, ec.next_date AS proxima,
-                 ec.responsible_body AS orgao, ec.result AS resultado
-          FROM man_equipment e
-          INNER JOIN man_equipment_calibrations ec ON ec.id = (
-            SELECT ec2.id FROM man_equipment_calibrations ec2 WHERE ec2.equipment_id = e.id
-            ORDER BY ec2.calibration_date DESC, ec2.id DESC LIMIT 1)
-          LEFT JOIN man_sectors s ON s.id = e.sector_id
-          WHERE e.hospital_id = ${hid} AND ec.next_date < CURDATE()
-          ORDER BY ec.next_date ASC, e.id ASC`),
-      );
-      const planos = linhas<{
-        id: number;
-        titulo: string;
-        frequencia: string;
-        proxima: string;
-        ultima: string | null;
-        equipamento: string | null;
-        codigo: string | null;
-        setor: string | null;
-      }>(
-        await db.execute(sql`
-          SELECT mp.id, mp.title AS titulo, mp.frequency AS frequencia, mp.next_date AS proxima,
-                 mp.last_executed AS ultima, e.name AS equipamento, e.code AS codigo, s.name AS setor
-          FROM man_maintenance_plans mp
-          LEFT JOIN man_equipment e ON e.id = mp.equipment_id
-          LEFT JOIN man_sectors s ON s.id = e.sector_id
-          WHERE mp.hospital_id = ${hid} AND mp.status = 'active' AND mp.next_date < CURDATE()
-          ORDER BY mp.next_date ASC, mp.id ASC`),
-      );
-      const sem = linhas<{
-        id: number;
-        codigo: string | null;
-        asset: string | null;
-        nome: string;
-        serie: string | null;
-        criticidade: string;
-        setor: string | null;
-      }>(
-        await db.execute(sql`
-          SELECT e.id, e.code AS codigo, e.asset_code AS asset, e.name AS nome, e.serial_number AS serie,
-                 e.criticality AS criticidade, s.name AS setor
-          FROM man_equipment e LEFT JOIN man_sectors s ON s.id = e.sector_id
-          WHERE e.hospital_id = ${hid} AND e.status = 'active'
-            AND e.id NOT IN (SELECT mp.equipment_id FROM man_maintenance_plans mp
-                             WHERE mp.status = 'active' AND mp.equipment_id IS NOT NULL)
-          ORDER BY e.name ASC, e.id ASC`),
-      );
-      const atraso = (d: string) => -(diasAte(d, hoje) ?? 0);
-      return {
-        calibracoesVencidas: calib.map((c) => ({
-          id: c.id,
-          identificacao: ident(c.asset),
-          codigo: c.codigo,
-          nome: c.nome,
-          serie: c.serie,
-          setor: c.setor,
-          ultimaCalibracao: c.data,
-          vencimento: c.proxima,
-          diasAtraso: atraso(c.proxima),
-          orgao: c.orgao,
-          resultado: c.resultado,
-        })),
-        manutencoesAtrasadas: planos.map((p) => ({
-          planoId: p.id,
-          plano: p.titulo,
-          equipamento: p.equipamento,
-          equipamentoCodigo: p.codigo,
-          setor: p.setor,
-          frequencia: p.frequencia,
-          dataPrevista: p.proxima,
-          diasAtraso: atraso(p.proxima),
-          ultimaExecucao: p.ultima,
-        })),
-        semPlano: sem.map((e) => ({
-          id: e.id,
-          identificacao: ident(e.asset),
-          codigo: e.codigo,
-          nome: e.nome,
-          serie: e.serie,
-          setor: e.setor,
-          criticidade: e.criticidade,
-        })),
-      };
-    },
+    async (req, reply) =>
+      // carga2-03 (XM133): as três listas inteiras do PHP, cada uma até os tetos das listas
+      // (DM114: 5 000 linhas ou 8 MB de texto), numa vaga de leitura pesada. No PHP o
+      // memory_limit derrubava só o pedido; aqui 3 pedidos de 151 MB derrubavam o processo.
+      leituraPesadaComVaga(reply, async () => {
+        const hid = unidadeDa(req);
+        const hoje = hojeSaoPaulo();
+        const ident = (a: string | null) => (a ? formatarCodigo(a) || null : null);
+        const tam = (...colunas: string[]) =>
+          sql.raw(`${colunas.map((c) => `COALESCE(LENGTH(q.${c}), 0)`).join(' + ')} + ${FOLGA_LINHA}`);
+        const calib = await consultaCortada<{
+          id: number;
+          codigo: string | null;
+          asset: string | null;
+          nome: string;
+          serie: string | null;
+          setor: string | null;
+          data: string;
+          proxima: string;
+          orgao: string | null;
+          resultado: string;
+        }>(db, {
+          consulta: sql`
+            SELECT e.id, e.code AS codigo, e.asset_code AS asset, e.name AS nome, e.serial_number AS serie,
+                   s.name AS setor, ec.calibration_date AS data, ec.next_date AS proxima,
+                   ec.responsible_body AS orgao, ec.result AS resultado
+            FROM man_equipment e
+            INNER JOIN man_equipment_calibrations ec ON ec.id = (
+              SELECT ec2.id FROM man_equipment_calibrations ec2 WHERE ec2.equipment_id = e.id
+              ORDER BY ec2.calibration_date DESC, ec2.id DESC LIMIT 1)
+            LEFT JOIN man_sectors s ON s.id = e.sector_id
+            WHERE e.hospital_id = ${hid} AND ec.next_date < CURDATE()`,
+          ordem: sql`q.proxima ASC, q.id ASC`,
+          bytes: tam('codigo', 'asset', 'nome', 'serie', 'setor', 'orgao'),
+        });
+        const planos = await consultaCortada<{
+          id: number;
+          titulo: string;
+          frequencia: string;
+          proxima: string;
+          ultima: string | null;
+          equipamento: string | null;
+          codigo: string | null;
+          setor: string | null;
+        }>(db, {
+          consulta: sql`
+            SELECT mp.id, mp.title AS titulo, mp.frequency AS frequencia, mp.next_date AS proxima,
+                   mp.last_executed AS ultima, e.name AS equipamento, e.code AS codigo, s.name AS setor
+            FROM man_maintenance_plans mp
+            LEFT JOIN man_equipment e ON e.id = mp.equipment_id
+            LEFT JOIN man_sectors s ON s.id = e.sector_id
+            WHERE mp.hospital_id = ${hid} AND mp.status = 'active' AND mp.next_date < CURDATE()`,
+          ordem: sql`q.proxima ASC, q.id ASC`,
+          bytes: tam('titulo', 'equipamento', 'codigo', 'setor'),
+        });
+        const sem = await consultaCortada<{
+          id: number;
+          codigo: string | null;
+          asset: string | null;
+          nome: string;
+          serie: string | null;
+          criticidade: string;
+          setor: string | null;
+        }>(db, {
+          consulta: sql`
+            SELECT e.id, e.code AS codigo, e.asset_code AS asset, e.name AS nome, e.serial_number AS serie,
+                   e.criticality AS criticidade, s.name AS setor
+            FROM man_equipment e LEFT JOIN man_sectors s ON s.id = e.sector_id
+            WHERE e.hospital_id = ${hid} AND e.status = 'active'
+              AND e.id NOT IN (SELECT mp.equipment_id FROM man_maintenance_plans mp
+                               WHERE mp.status = 'active' AND mp.equipment_id IS NOT NULL)`,
+          ordem: sql`q.nome ASC, q.id ASC`,
+          bytes: tam('codigo', 'asset', 'nome', 'serie', 'setor'),
+        });
+        const atraso = (d: string) => -(diasAte(d, hoje) ?? 0);
+        return {
+          calibracoesVencidas: calib.linhas.map((c) => ({
+            id: c.id,
+            identificacao: ident(c.asset),
+            codigo: c.codigo,
+            nome: c.nome,
+            serie: c.serie,
+            setor: c.setor,
+            ultimaCalibracao: c.data,
+            vencimento: c.proxima,
+            diasAtraso: atraso(c.proxima),
+            orgao: c.orgao,
+            resultado: c.resultado,
+          })),
+          manutencoesAtrasadas: planos.linhas.map((p) => ({
+            planoId: p.id,
+            plano: p.titulo,
+            equipamento: p.equipamento,
+            equipamentoCodigo: p.codigo,
+            setor: p.setor,
+            frequencia: p.frequencia,
+            dataPrevista: p.proxima,
+            diasAtraso: atraso(p.proxima),
+            ultimaExecucao: p.ultima,
+          })),
+          semPlano: sem.linhas.map((e) => ({
+            id: e.id,
+            identificacao: ident(e.asset),
+            codigo: e.codigo,
+            nome: e.nome,
+            serie: e.serie,
+            setor: e.setor,
+            criticidade: e.criticidade,
+          })),
+          totais: {
+            calibracoesVencidas: calib.total,
+            manutencoesAtrasadas: planos.total,
+            semPlano: sem.total,
+          },
+        };
+      }),
   );
 
   // ===================================================== CALENDÁRIO (MA235-MA236)
@@ -736,7 +791,8 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
           ordem: [p.data ?? '', 0, p.id] as const,
           data: p.data ?? '',
           tipo: 'manutencao' as const,
-          titulo: p.titulo + (p.equipamento ? ` - ${p.equipamento}` : ''),
+          // fid2-02: a verdade do PHP (`$r['equip_name'] ? …`): o nome "0" não ganha o sufixo.
+          titulo: p.titulo + (verdadePhp(p.equipamento) ? ` - ${p.equipamento}` : ''),
         })),
         ...calibs.map((c) => ({
           ordem: [c.data, 1, c.id] as const,
@@ -864,7 +920,8 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
         return recusar(reply, G.planoObrigatorios);
       if (!dataDigitadaValida(d.proximaData)) return recusar(reply, G.proximaDataInvalida, 'proximaData');
       if (tamanho(d.titulo) > C.tituloPlano) return recusar(reply, G.tituloPlanoLongo, 'titulo');
-      if (d.descricao !== null && bytesUtf8(d.descricao) > C.textoBytes)
+      // seg2-01 (XM127): a descrição cabe na OS que a rotina gera (TEXT menos o sufixo "Gerado automaticamente...").
+      if (d.descricao !== null && bytesUtf8(d.descricao) > Manutencao.DESCRICAO_PLANO_BYTES_MAX)
         return recusar(reply, M.textoLongo('A descrição'), 'descricao');
       // XM105: o equipamento tem de ser da unidade (o PHP gravava o de outra, PDM102).
       if (!(await equipamentoDaUnidade(hid, d.equipamentoId)))
@@ -895,7 +952,8 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       if (d.titulo === '' || d.proximaData === '') return recusar(reply, G.planoEdicaoObrigatorios);
       if (!dataDigitadaValida(d.proximaData)) return recusar(reply, G.proximaDataInvalida, 'proximaData');
       if (tamanho(d.titulo) > C.tituloPlano) return recusar(reply, G.tituloPlanoLongo, 'titulo');
-      if (d.descricao !== null && bytesUtf8(d.descricao) > C.textoBytes)
+      // seg2-01 (XM127): a descrição cabe na OS que a rotina gera (TEXT menos o sufixo "Gerado automaticamente...").
+      if (d.descricao !== null && bytesUtf8(d.descricao) > Manutencao.DESCRICAO_PLANO_BYTES_MAX)
         return recusar(reply, M.textoLongo('A descrição'), 'descricao');
       const [existe] = await db
         .select({ id: mp.id })
@@ -1366,16 +1424,18 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     const status = Manutencao.ConsultaExportacaoCalibracoes.parse(req.query).status;
     const onde = and(eq(ca.hospitalId, hid), filtroSituacao(status));
     const teto = config.MAN_CSV_MAX_LINHAS;
+    // seg1-02 / carga2-01 (XM131): o teto de bytes conta o texto como sai no arquivo (escapado).
+    const saida = (c: SQL) => bytesNaSaida(c, formato);
     const [c] = await db
       .select({
         n: sql<number>`COUNT(*)`.mapWith(Number),
-        // seg1-02: as observações vão inteiras no arquivo (até 64 KB cada): teto de bytes também.
         bytes:
-          sql<number>`COALESCE(SUM(COALESCE(LENGTH(${ca.observations}), 0) + COALESCE(LENGTH(${ca.responsibleBody}), 0) + COALESCE(LENGTH(${ca.responsiblePerson}), 0) + ${FOLGA_LINHA}), 0)`.mapWith(
+          sql<number>`COALESCE(SUM(${saida(sql`${manEquipment.name}`)} + ${saida(sql`${manEquipment.assetCode}`)} + ${saida(sql`${manEquipment.code}`)} + ${saida(sql`${ca.responsibleBody}`)} + ${saida(sql`${ca.responsiblePerson}`)} + ${saida(sql`${ca.observations}`)} + ${FOLGA_LINHA}), 0)`.mapWith(
             Number,
           ),
       })
       .from(ca)
+      .innerJoin(manEquipment, eq(manEquipment.id, ca.equipmentId))
       .where(onde);
     if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
     if ((c?.bytes ?? 0) > LG.exportacaoBytes)
@@ -1926,6 +1986,9 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       return recusar(reply, G.textoCurtoLongo('O título', C.tituloChecklist), 'titulo');
     const json = Manutencao.jsonComoPhp(d.itens);
     if (bytesUtf8(json) > C.textoBytes) return recusar(reply, M.textoLongo('Os itens'), 'itens');
+    // seg2-03 (XM129): a cópia que cada execução grava (DM107) tem de caber no checked_items.
+    if (Manutencao.bytesDaCopiaDoChecklist(d.itens) > C.textoBytes)
+      return recusar(reply, G.checklistGrandeDemais, 'itens');
     if (d.instrucoes !== null && bytesUtf8(d.instrucoes) > C.textoBytes)
       return recusar(reply, M.textoLongo('As instruções'), 'instrucoes');
     if (!(await setorDaUnidade(hid, d.setorId))) return recusar(reply, G.setorInvalido, 'setorId');
@@ -2196,7 +2259,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
           executedByName: d.responsavel,
           executedByUser: autenticado(req).usuario.id,
           // DM107: a cópia dos itens junto das marcações.
-          checkedItems: Manutencao.gravarMarcacoesLimpeza(itens, d.marcados),
+          checkedItems: Manutencao.gravarMarcacoesLimpeza(itens, d.marcados, C.textoBytes),
           compliancePct: conformidade,
           photoPath: foto?.token ?? null,
           signatureData: assinatura,
@@ -2229,16 +2292,19 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   async function exportarLimpeza(req: FastifyRequest, reply: FastifyReply, formato: 'csv' | 'print') {
     const hid = unidadeDa(req);
     const teto = config.MAN_CSV_MAX_LINHAS;
+    // seg1-02 / carga2-01 (XM131): o teto de bytes conta o texto como sai no arquivo (escapado).
+    const saida = (c: SQL) => bytesNaSaida(c, formato);
     const [c] = await db
       .select({
         n: sql<number>`COUNT(*)`.mapWith(Number),
-        // seg1-02: as observações vão inteiras no arquivo (até 64 KB cada): teto de bytes também.
         bytes:
-          sql<number>`COALESCE(SUM(COALESCE(LENGTH(${ce.observation}), 0) + COALESCE(LENGTH(${ce.executedByName}), 0) + ${FOLGA_LINHA}), 0)`.mapWith(
+          sql<number>`COALESCE(SUM(${saida(sql`${manSectors.name}`)} + ${saida(sql`${cs.title}`)} + ${saida(sql`${ce.executedByName}`)} + ${saida(sql`${ce.observation}`)} + ${FOLGA_LINHA}), 0)`.mapWith(
             Number,
           ),
       })
       .from(ce)
+      .leftJoin(manSectors, eq(manSectors.id, ce.sectorId))
+      .leftJoin(cs, eq(cs.id, ce.scheduleId))
       .where(eq(ce.hospitalId, hid));
     if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
     if ((c?.bytes ?? 0) > LG.exportacaoBytes)
@@ -2460,6 +2526,17 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     foto: ie.photoPath,
   };
 
+  /**
+   * seg2-02 (XM130): os pontos e os OK de cada inspeção contados no banco
+   * (JSON_TABLE, a mesma leitura de lerResultadosInspecao: só lista JSON;
+   * ponto que não é objeto ou com status fora de pass/fail/na conta como
+   * "não se aplica"), sem trazer os resultados (até 64 KB por linha).
+   */
+  const pontosDaInspecao = (filtro: SQL) => sql`
+    (SELECT COUNT(*) FROM JSON_TABLE(
+       IF(JSON_VALID(ie.results) AND JSON_TYPE(ie.results) = 'ARRAY', ie.results, '[]'),
+       '$[*]' COLUMNS (st LONGTEXT PATH '$.status')) AS jt WHERE ${filtro})`;
+
   app.get(
     '/inspecoes',
     {
@@ -2468,20 +2545,48 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const hid = unidadeDa(req);
-      const rows = await db
-        .select(colunasInspecao)
-        .from(ie)
-        .leftJoin(ir, eq(ir.id, ie.routeId))
-        .where(eq(ie.hospitalId, hid))
-        .orderBy(desc(ie.createdAt), desc(ie.id))
-        .limit(LG.listaRecentes + 1);
+      // seg2-02 (XM130): a lista mostra a observação como o PHP (mb_strimwidth(…, 40, '...'),
+      // inspections.php:486): bastam 41 caracteres para decidir o corte. O texto inteiro e os
+      // pontos ficam no GET /inspecoes/:id. Antes, 200 linhas com resultados e observação de
+      // 64 KB davam 12,8 MB por pedido, e 24 pedidos ao mesmo tempo esgotavam o heap.
+      const rows = linhas<{
+        id: number;
+        em: string;
+        rota: string | null;
+        executor: string | null;
+        pontos: number | string;
+        ok: number | string;
+        observacao: string | null;
+        foto: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT ie.id, ie.created_at AS em, ir.title AS rota, ie.executed_by_name AS executor,
+                 ${pontosDaInspecao(sql`1 = 1`)} AS pontos,
+                 ${pontosDaInspecao(sql`BINARY jt.st = 'pass'`)} AS ok,
+                 LEFT(ie.observation, 41) AS observacao, ie.photo_path AS foto
+          FROM man_inspection_executions ie
+          LEFT JOIN man_inspection_routes ir ON ir.id = ie.route_id
+          WHERE ie.hospital_id = ${hid}
+          ORDER BY ie.created_at DESC, ie.id DESC
+          LIMIT ${LG.listaRecentes + 1}`),
+      );
       const [k] = linhas<{ n: number }>(
         await db.execute(
           sql`SELECT COUNT(*) AS n FROM man_inspection_executions WHERE hospital_id = ${hid} AND created_at >= DATE_SUB(NOW(), INTERVAL ${LG.janelaCartoesDias} DAY)`,
         ),
       );
       return {
-        itens: rows.slice(0, LG.listaRecentes).map(linhaInspecao),
+        itens: rows.slice(0, LG.listaRecentes).map((r) => ({
+          id: r.id,
+          em: r.em,
+          rota: r.rota,
+          executor: r.executor,
+          pontos: Number(r.pontos),
+          ok: Number(r.ok),
+          observacao:
+            r.observacao === null ? null : Manutencao.cortarComoMbStrimwidth(r.observacao, 40, '...'),
+          temFoto: Boolean(r.foto),
+        })),
         inspecoes30Dias: Number(k?.n ?? 0),
         cortada: rows.length > LG.listaRecentes,
       };
