@@ -61,6 +61,7 @@ import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { limparSvg } from '../../src/nucleo/aparencia/svg';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -706,6 +707,48 @@ describe('Aparência do PHP: o SVG limpo no navegador (U8)', () => {
     const original = await desenho(dataUrl(svg), largura, altura);
     const limpo = await desenho(dataUrl(saidas[`legitimo:${nome}`]!), largura, altura);
     expect(limpo.equals(original), `"${nome}" mudou de aparência depois da limpeza`).toBe(true);
+  });
+});
+
+/**
+ * Junção da etapa 4 (24/12/2026): com o limparSvg do app (svg.ts, XA3) no
+ * mesmo branch da U8, o mesmo corpus passa pelos dois. Os dois decidem igual
+ * (recusar ou gravar limpo) e nada do que um deles grava roda script ou busca
+ * fora. O que ainda difere é o que a U8 deixou registrado em
+ * docs/correcoes-legado.md ("Diferenças em relação ao app novo") e
+ * webapp/docs/porte-aparencia.md (§6, PDA1): a lista fica aqui, com o motivo,
+ * e o app não muda sem decisão do dono.
+ */
+const DIVERGENCIAS_PHP_APP: Record<string, string> = {
+  'ataque:style com url externo e @import':
+    'o app descarta o <s:style> pelo prefixo e grava o resto; o PHP anda pelo espaço de nomes, lê o @import e recusa',
+  'legitimo:Illustrator com recursos de edição (entidades ns_* e PGF em CDATA)':
+    'o PHP aceita o subconjunto da Adobe (entidades ns_*) e o CDATA; o app recusa DOCTYPE com entidade e CDATA',
+  'legitimo:Illustrator com <style> em CDATA': 'o PHP aceita <style> em CDATA; o app recusa CDATA',
+  'legitimo:<style> em CDATA escrito à mão': 'o PHP aceita <style> em CDATA; o app recusa CDATA',
+};
+
+describe('Aparência: PHP (U8) × app (svg.ts) no mesmo corpus', () => {
+  const casos = [
+    ...Object.entries(ATAQUES).map(([k, v]) => [`ataque:${k}`, v.svg] as const),
+    ...Object.entries(LEGITIMOS).map(([k, v]) => [`legitimo:${k}`, v.svg] as const),
+  ];
+  it.each(casos.map(([k]) => k))('%s: a mesma decisão nos dois (ou a divergência registrada)', (chave) => {
+    const entrada = casos.find(([k]) => k === chave)![1];
+    const app = limparSvg(new Uint8Array(Buffer.from(entrada)));
+    const php = saidas[chave] ?? null;
+    if (app !== null) expect(perigos(app), app.slice(0, 400)).toEqual([]);
+    const motivo = DIVERGENCIAS_PHP_APP[chave];
+    if (motivo === undefined) {
+      expect(app === null ? 'recusa' : 'grava', `app × PHP em "${chave}"`).toBe(
+        php === null ? 'recusa' : 'grava',
+      );
+    } else {
+      expect(
+        app === null ? 'recusa' : 'grava',
+        `divergência registrada deixou de existir: ${motivo}`,
+      ).not.toBe(php === null ? 'recusa' : 'grava');
+    }
   });
 });
 

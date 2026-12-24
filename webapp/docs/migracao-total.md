@@ -551,8 +551,10 @@ herdam.
 > modelo desde a revisão 1) e os GRANT de `brand_themes`. Decisões abertas
 > para o dono: as quatro de §4 de lá (fontes empacotadas, CSS livre como
 > arquivo, SVG por lista de permissões, CSP sem o PHP) e os defeitos do PHP
-> PDA1 (XSS por SVG), PDA2 (perda de configuração com várias unidades) e
-> PDA17 (o mural leva o IP de quem abre o Início a terceiros).
+> PDA2 (perda de configuração com várias unidades) e PDA17 (o mural leva o
+> IP de quem abre o Início a terceiros). O PDA1 (XSS por SVG) foi corrigido
+> no PHP pela U8 em 23/12/2026; o que ainda difere do app fica registrado em
+> §6 de lá (junção da etapa 4, 24/12/2026).
 
 #### N9. Assistente (IA)
 
