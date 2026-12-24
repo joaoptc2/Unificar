@@ -81,6 +81,21 @@ async function portaLivre(): Promise<number> {
   return porta;
 }
 
+/**
+ * A porta fixa pedida pela variável de ambiente `variavel` (ex.:
+ * MAN_PHP_PORTA), mais o deslocamento do arquivo; sem a variável, undefined —
+ * e o iniciar() usa a primeira livre de FAIXA_PORTAS_PHP_TESTE (ou a que o
+ * sistema der). Nenhum teste tem porta fixa por padrão: no branch principal
+ * as frentes e as rodadas dividem a máquina, e cada uma tem a sua faixa.
+ */
+export function portaPedida(variavel: string, deslocamento = 0): number | undefined {
+  const base = Number(process.env[variavel] ?? '');
+  return Number.isInteger(base) && base > 0 ? base + deslocamento : undefined;
+}
+
+/** O php -S não conseguiu ouvir na porta (outro processo já está nela). */
+class PortaOcupada extends Error {}
+
 export class ServidorPhp {
   private constructor(
     private readonly processo: ChildProcess,
@@ -100,7 +115,15 @@ export class ServidorPhp {
    * servidor, apagada no parar() — sem isso elas ficam na pasta padrão do PHP
    * (/var/lib/php/sessions), com o que o teste pôs nelas (ex.: o segredo do
    * 2FA em configuração). `porta`: uma porta fixa (a faixa reservada à
-   * etapa); sem ela, uma livre sorteada pelo sistema.
+   * etapa); sem ela, a primeira livre de FAIXA_PORTAS_PHP_TESTE ou uma
+   * sorteada pelo sistema.
+   *
+   * O servidor só conta como pronto quando é ESTE php que responde: a porta
+   * fixa ocupada é recusada antes de subir, e o 200 do login só vale com o
+   * processo vivo e o aviso "Development Server (<url>) started" no log dele
+   * — sem isso, com a porta ocupada, o teste falava em silêncio com o php -S
+   * de outra frente (e com o banco dela). Na porta tirada da faixa, se outro
+   * processo a pegou entre a escolha e o php ouvir, tenta a próxima livre.
    */
   static async iniciar(
     banco: string,
@@ -109,7 +132,31 @@ export class ServidorPhp {
   ): Promise<ServidorPhp> {
     const config = ambiente.UNIFICAR_CONFIG ?? CONFIG_PHP;
     conferirConfigPhp(config, banco, ambiente);
-    const porta = opcoes.porta ?? (await portaLivre());
+    if (opcoes.porta !== undefined) {
+      if ((await ouvir(opcoes.porta)) === null) {
+        throw new Error(
+          `A porta ${opcoes.porta} pedida para o php -S já está em uso (outro servidor responderia no lugar ` +
+            'deste): escolha outra ou deixe sem porta fixa, para usar a primeira livre de FAIXA_PORTAS_PHP_TESTE.',
+        );
+      }
+      return ServidorPhp.subir(banco, config, ambiente, opcoes, opcoes.porta);
+    }
+    for (let tentativa = 1; ; tentativa++) {
+      try {
+        return await ServidorPhp.subir(banco, config, ambiente, opcoes, await portaLivre());
+      } catch (e) {
+        if (!(e instanceof PortaOcupada) || tentativa >= 5) throw e;
+      }
+    }
+  }
+
+  private static async subir(
+    banco: string,
+    config: string,
+    ambiente: Record<string, string>,
+    opcoes: { raizPublica?: string; sessoesProprias?: boolean },
+    porta: number,
+  ): Promise<ServidorPhp> {
     const saida: string[] = [];
     const servida = opcoes.raizPublica ?? RAIZ;
     const sessoes = opcoes.sessoesProprias ? mkdtempSync(join(tmpdir(), 'php-sessoes-')) : null;
@@ -131,26 +178,44 @@ export class ServidorPhp {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // Fecha (processo terminado e saídas lidas até o fim) em qualquer caso:
+    // a promessa nasce antes de qualquer espera, para não perder o evento.
+    const fechou = new Promise<void>((ok) => processo.once('close', () => ok()));
+    const vivo = () => processo.exitCode === null && processo.signalCode === null;
+    const url = `http://127.0.0.1:${porta}`;
+    // O começo do log deste processo: o aviso de que ESTE php ouviu na porta,
+    // ou o de que não conseguiu (porta ocupada).
+    let inicio = '';
     const guardar = (b: Buffer) => {
-      saida.push(b.toString());
+      const texto = b.toString();
+      saida.push(texto);
       if (saida.length > 200) saida.shift();
+      if (inicio.length < 16_384) inicio += texto;
     };
     processo.stdout.on('data', guardar);
     processo.stderr.on('data', guardar);
-    const url = `http://127.0.0.1:${porta}`;
+    const ouviu = () => inicio.includes(`Development Server (${url}) started`);
+    const recusou = () => /Failed to listen on .*Address already in use/.test(inicio);
+    const desistir = async (): Promise<never> => {
+      if (vivo()) processo.kill();
+      await fechou;
+      if (sessoes) rmSync(sessoes, { recursive: true, force: true });
+      if (recusou())
+        throw new PortaOcupada(`php -S não ouviu na porta ${porta}: ${saida.join('').slice(-500)}`);
+      throw new Error(`php -S não subiu: ${saida.join('').slice(-2000)}`);
+    };
     const limite = Date.now() + 15_000;
     for (;;) {
-      try {
-        const r = await fetch(`${url}/index.php?m=auth&a=login`, { redirect: 'manual' });
-        if (r.status === 200) break;
-      } catch {
-        // ainda subindo
+      if (recusou()) await desistir();
+      if (ouviu() && vivo()) {
+        try {
+          const r = await fetch(`${url}/index.php?m=auth&a=login`, { redirect: 'manual' });
+          if (r.status === 200 && vivo()) break;
+        } catch {
+          // ainda subindo
+        }
       }
-      if (Date.now() > limite || processo.exitCode !== null) {
-        processo.kill();
-        if (sessoes) rmSync(sessoes, { recursive: true, force: true });
-        throw new Error(`php -S não subiu: ${saida.join('').slice(-2000)}`);
-      }
+      if (Date.now() > limite || !vivo()) await desistir();
       await new Promise((r) => setTimeout(r, 100));
     }
     return new ServidorPhp(processo, url, saida, sessoes);

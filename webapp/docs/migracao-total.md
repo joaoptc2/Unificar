@@ -227,8 +227,8 @@ backup externo tem cópias recentes e um ensaio de restauração.
      somente leitura dos planos que já perderam a OS fica para a etapa 11
      (§5, junção da etapa 7b).
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
-     Manutenção parte b, Meu espaço e etapa 11): ficam no PHP até a virada,
-     com teste e divergência registrada no app (decisão de 24/12/2026).
+     Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
+     divergência registrada no app (decisão de 24/12/2026).
 4. **Nenhuma mudança nova no PHP enquanto ele estiver em produção**, além de
    segurança, LGPD ou perda de dado urgentes, sempre com teste e repetidas no
    TypeScript. Isso congela o alvo do porte. Os candidatos achados no

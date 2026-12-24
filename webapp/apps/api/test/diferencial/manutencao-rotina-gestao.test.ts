@@ -46,7 +46,7 @@ import {
   nomeDaCopia,
   rodarComandoDasTarefas,
 } from '../apoio/nucleo';
-import { CONFIG_PHP, ClientePhp, RAIZ, ServidorPhp } from '../apoio/servidorPhp';
+import { CONFIG_PHP, ClientePhp, RAIZ, ServidorPhp, portaPedida } from '../apoio/servidorPhp';
 
 const P = 'mt7rg_';
 const SENHA = 'Senha@Forte1';
@@ -60,7 +60,11 @@ const GET_D = nomeDaCopia('manrot_get_d');
 const BANCOS = [BASE, PHP_A, NODE_A, PHP_B, NODE_B, NODE_C, GET_D];
 /** O título do plano cuja OS falha no par B (gatilho do banco, XM121). */
 const TITULO_FALHA = `${P}plano que falha`;
-const PORTA_PHP = (Number(process.env.MAN_PHP_PORTA ?? '') || 8802) + 1;
+/**
+ * Sem MAN_PHP_PORTA, a primeira porta livre de FAIXA_PORTAS_PHP_TESTE (ou a
+ * que o sistema der); com ela, essa porta mais o deslocamento deste arquivo.
+ */
+const PORTA_PHP = portaPedida('MAN_PHP_PORTA', 1);
 
 let pasta = '';
 let configPhp = '';

@@ -54,7 +54,7 @@ import {
   type CronDeTeste,
   type EmailCapturado,
 } from '../apoio/rotinaManutencao';
-import { ClientePhp, RAIZ, ServidorPhp } from '../apoio/servidorPhp';
+import { ClientePhp, RAIZ, ServidorPhp, portaPedida } from '../apoio/servidorPhp';
 
 const SEMEADO = nomeDaCopia('msb');
 const PHP_A = nomeDaCopia('msb_php');
@@ -65,7 +65,11 @@ const GET = nomeDaCopia('msb_get');
 const BANCOS = [SEMEADO, PHP_A, NODE_A, NODE_EMAIL, TROCA, GET];
 /** A senha das contas do ambiente de testes (só existe nele). */
 const SENHA_AMBIENTE = 'Teste@2026';
-const PORTA_PHP = (Number(process.env.MAN_PHP_PORTA ?? '') || 8802) + 3;
+/**
+ * Sem MAN_PHP_PORTA, a primeira porta livre de FAIXA_PORTAS_PHP_TESTE (ou a
+ * que o sistema der); com ela, essa porta mais o deslocamento deste arquivo.
+ */
+const PORTA_PHP = portaPedida('MAN_PHP_PORTA', 3);
 const TX = Manutencao.TEXTOS_ROTINA_MANUTENCAO;
 const ATRASO = TX.atraso.titulo;
 

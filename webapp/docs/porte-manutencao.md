@@ -33,11 +33,15 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md) e
 - **XM**_n_ é uma **divergência deliberada** (§5): segurança, LGPD, defeito do
   PHP corrigido no app ou impossibilidade técnica, cada uma justificada e com
   o teste que a prova.
-- **PDM**_n_ é um **defeito do PHP achado neste porte** (§6), com a
-  reprodução. Pela regra da migração total (plano, §2, itens 3 e 4), o
-  defeito é corrigido **só no app novo**; o PHP só recebe o que for urgente de
-  segurança, LGPD ou perda de dado — e isso é decisão do orquestrador, não
-  desta frente.
+- **PDM**_n_ é um **defeito do PHP achado neste porte** (§6; os da parte b
+  na §18.6), com a reprodução. Pela regra da migração total (plano, §2,
+  itens 3 e 4), o defeito é corrigido **só no app novo**. Desde a decisão do
+  dono de 24/12/2026 ([`migracao-total.md`](migracao-total.md#2-princípios),
+  abertura e §2), o PHP em produção não recebe mais correção, nem a urgente
+  de segurança, LGPD ou perda de dado: os defeitos achados (PDM2 a PDM26 da
+  parte a e PDM101 a PDM124 da parte b, inclusive o PDM121, de perda de
+  dado) ficam registrados aqui e no PHP até a virada. O PDM1 foi corrigido
+  no PHP antes dessa decisão, pela correção urgente U7 de 23/12/2026 (XM10).
 - **DM**_n_ é uma **decisão tomada por padrão** (§4), registrada como
   "padrão a confirmar pelo dono" e escrita de forma a ser trocada sem refazer
   o resto.

@@ -32,13 +32,17 @@ import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/a
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { chavesDoPreset } from '../apoio/manutencao';
-import { ClientePhp, ServidorPhp } from '../apoio/servidorPhp';
+import { ClientePhp, ServidorPhp, portaPedida } from '../apoio/servidorPhp';
 
 const P = 'mt7lei_';
 const SENHA = 'Senha@Forte1';
 const MAN = `${API}/manutencao`;
 const PHP_MAN = 'index.php?m=manutencao&page=';
-const PORTA_PHP = (Number(process.env.MAN_PHP_PORTA ?? '') || 8802) + 4;
+/**
+ * Sem MAN_PHP_PORTA, a primeira porta livre de FAIXA_PORTAS_PHP_TESTE (ou a
+ * que o sistema der); com ela, essa porta mais o deslocamento deste arquivo.
+ */
+const PORTA_PHP = portaPedida('MAN_PHP_PORTA', 4);
 
 let amb: AmbienteTeste;
 let php: ServidorPhp;

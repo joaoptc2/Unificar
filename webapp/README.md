@@ -89,6 +89,11 @@ com `UNIFICAR_DB_NAME=unificar_webapp_test`; os de fluxo e de
 interoperação sobem também o PHP de verdade (`php -S` numa porta livre, na
 raiz do repositório, ou, nos de Documentos, numa raiz pública temporária que
 divide o `uploads/` com a API) e fazem login nele como uma pessoa faria.
+Numa máquina dividida, `FAIXA_PORTAS_PHP_TESTE=<início>-<fim>` faz o
+`php -S` usar a primeira porta livre da faixa. Uma porta fixa pedida (como
+`MAN_PHP_PORTA` ou `ENF_PHP_PORTA`) que já esteja ocupada é recusada antes
+de subir, e o servidor só conta como pronto quando é o próprio `php -S` que
+responde (`apps/api/test/apoio/servidorPhp.ts`).
 
 O PHP dos testes (vitest e e2e) lê o config versionado
 `apps/api/test/apoio/config-teste.php` (`UNIFICAR_CONFIG`, exportado pelo
