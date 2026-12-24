@@ -271,7 +271,9 @@ test('CHAT-08: mencionar uma pessoa; o sino leva à mensagem', async ({ browser 
   await sino(b).click();
   const aviso = listaDoSino(b).filter({ hasText: `${RH} mencionou você em #Geral` });
   await aviso.click();
-  await expect(b).toHaveURL(/\/app\/chat\/canal\/\d+#msg-\d+$/);
+  // o link gravado é o da lista do chat do PHP: o tradutor marca `entrar=0`
+  // (não entra em canal pelo link; fid1-02, XC35) e leva o `#msg-N`.
+  await expect(b).toHaveURL(/\/app\/chat\/canal\/\d+\?entrar=0#msg-\d+$/);
   await expect(mensagem(b, 'pode conferir? (teste)')).toHaveClass(/message-highlight/);
   for (const p of [a, b]) await p.context().close();
 });
