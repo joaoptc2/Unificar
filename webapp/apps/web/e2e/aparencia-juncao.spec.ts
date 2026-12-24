@@ -7,7 +7,8 @@
  * quadro scrum com o burndown aberto e o editor de diagramas com alterações por
  * salvar. E o burndown desenha com as cores do tema (coresDoTema, AP23), não
  * com as fixas do PHP, e as relê quando a pessoa troca o tema. Na junção da
- * etapa 3, as telas da Conta e da Administração passam pela mesma medida.
+ * etapa 3, as telas da Conta e da Administração passam pela mesma medida; na
+ * da etapa 5, as da Busca Fonada da CCIH.
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -18,6 +19,7 @@ import { devolverAparencia, gravarChaveDaMarca, guardarAparencia, marcaPadrao } 
 import { abrirBanco } from './apoio/banco';
 import { abaixoDoMinimo, medirContraste } from './apoio/contraste';
 import type { NomeConta } from './apoio/contas';
+import { idDaCirurgia, PACIENTES } from './apoio/enfermagem';
 import { idDaOs, idDoEquipamento, MAN, TOKENS } from './apoio/manutencao';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 
@@ -325,6 +327,44 @@ for (const { modo, aparelho, esquema } of MODOS) {
       await banco.pool.query('DELETE FROM mail_queue WHERE to_email = ?', [FILA_J3]);
       await contexto.close();
     }
+  });
+}
+
+/**
+ * Busca Fonada da CCIH (junção da etapa 5): painel, lista de pacientes, a
+ * ficha com o alerta vermelho e a com os retornos de 60/90 dias, cadastro,
+ * edição, relatório, roteiro, importação e listas, nos três modos do tema,
+ * sem texto abaixo de 4,5:1 (3:1 no grande). Só lê: as cirurgias são as
+ * semeadas pelo apoio/enfermagem.ts.
+ */
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`Enfermagem no tema ${modo} (aparelho ${aparelho}): painel, lista, fichas, cadastro, relatório, roteiro, importação e listas sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const vermelho = await idDaCirurgia(PACIENTES.vermelho);
+    const protese = await idDaCirurgia(PACIENTES.protese);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'enfCcih');
+    const falhas: string[] = [];
+    for (const caminho of [
+      '/app/enfermagem',
+      '/app/enfermagem/pacientes',
+      `/app/enfermagem/cirurgias/${vermelho}`,
+      `/app/enfermagem/cirurgias/${protese}`,
+      `/app/enfermagem/cirurgias/${protese}/editar`,
+      '/app/enfermagem/cirurgias/nova',
+      '/app/enfermagem/relatorio',
+      '/app/enfermagem/roteiro',
+      '/app/enfermagem/importar',
+      '/app/enfermagem/listas',
+    ]) {
+      falhas.push(...(await medirTela(page, caminho, 'main')));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await contexto.close();
   });
 }
 

@@ -986,7 +986,10 @@ indicadores mensais, importação por CSV, listas de procedimentos e médicos.
 > `webapp-privilegios.txt`), o roteiro
 > [`roteiro-enfermagem.md`](roteiro-enfermagem.md) no lugar do
 > `docs/roteiro-de-testes/enfermagem.md` e, se a base da produção passar de
-> uns 25 mil cirurgias, o `memory_limit` do PHP (PDE15, para o retorno).
+> uns 25 mil cirurgias, o `memory_limit` do PHP (PDE15). Desde 23/12/2026 não
+> há prazo de retorno ao PHP (§2, item 1): o `memory_limit` vale para o PHP
+> até o D e para a contingência R2 sobre o retrato da virada, até a manhã de
+> D+1 (§8.12).
 > Decisões abertas para o dono: PE1 a PE9 e PDE8, PDE11, PDE12 e C14 (§4 e
 > §6 de lá); no PHP em produção, PDE9 (nome do paciente no título da aba) e
 > PDE16 (percentual do relatório no PHP 8.4).
