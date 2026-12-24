@@ -1315,7 +1315,9 @@ indicação); "servidor" = sem parte de tela além do que a etapa API entregou.
   (`fontesDeImagemDoChat`, `anexos.ts`): `uploads/chat/emojis/` e
   `uploads/chat/avatars/` do PHP (públicos, servidos pelo Nginx) e a prévia
   dos anexos pela API (`/app/api/chat/anexos/`); nenhum `'self'` inteiro
-  (`documentos-correcoes.test.ts`).
+  (`documentos-correcoes.test.ts`). _Junção com o principal (24/12/2026,
+  §19.9): as duas pastas e o endereço dos emojis saem da base dos uploads
+  (`UPLOADS_URL`, XA4 da etapa 4), não mais do `LEGACY_URL` direto._
 - **Foco.** Ao abrir um canal o foco vai para a caixa de mensagem, como no
   PHP, menos em telas de toque (o teclado virtual cobriria a conversa); a
   busca abre com o foco no campo (o `autofocus` do PHP). Depois de uma
@@ -2843,6 +2845,16 @@ O merge em `integra/10` acertou o que a §19.8 listava:
   `m=auth&a=profile`): caso no `chat-enderecos.test.ts` e, contra o PHP de
   verdade, no `nucleo-tradutor.test.ts` (o 302 para o perfil do núcleo e o
   mesmo destino nos dois endereços).
+- **Base dos uploads** (XA4 da etapa 4, `nucleo/uploads.ts`): o endereço
+  dos emojis (`urlDoEmoji`) e as duas pastas do chat no `img-src` da CSP do
+  app inteiro (`fontesDeImagemDoChat`) eram montados do `LEGACY_URL` direto.
+  Com `UPLOADS_URL=/uploads` (o `webapp.env` da virada), a CSP continuava
+  listando o endereço do PHP e os emojis apontavam para ele — o
+  `aparencia.test.ts` ("logos da base dos uploads") falhou no `pnpm test`
+  da junção. Passaram a `baseDosUploads`/`baseAbsolutaDosUploads`, como os
+  logos e as imagens dos layouts: com `UPLOADS_URL` vazio, o mesmo
+  `<LEGACY_URL>/uploads` de antes. Teste: `chat-emojis-uploads.test.ts`
+  (falha sem a correção).
 - **Configuração na Administração**: os painéis vêm do `/me` (etapa 3,
   `paineisNaTela`); o chat entrou em `TELAS_DOS_PAINEIS`
   (`paginas/admin/paineis.tsx`) com as abas categorias, emojis e mensagens,

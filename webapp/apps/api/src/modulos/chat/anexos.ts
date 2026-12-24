@@ -29,6 +29,7 @@ import {
   type PerfilArquivo,
   type RaizesDeArquivo,
 } from '../../nucleo/arquivos';
+import { baseAbsolutaDosUploads, baseDosUploads } from '../../nucleo/uploads';
 import { RecusaChat } from './comum';
 import { mbSubstr } from './regras';
 
@@ -197,36 +198,39 @@ export async function enviarAnexo(
 }
 
 /**
- * Endereço público da imagem de um emoji (Upload::url): a raiz do PHP
- * (LEGACY_URL) + o caminho gravado, só para caminhos de emoji do chat
- * (emojis/ e, dos migrados, avatars/); outro caminho → null.
- */
-/**
  * As fontes de imagem que a tela do chat precisa na CSP do app (img-src),
  * como o seg-01 pede — só pastas e rotas certas, nunca a origem inteira:
  * os emojis personalizados (uploads/chat/emojis e os migrados em
- * uploads/chat/avatars, públicos, onde o PHP os serve) e a prévia dos anexos
- * de imagem, que só sai pela API, a quem participa do canal (CH29).
+ * uploads/chat/avatars, públicos, onde o Nginx os serve) e a prévia dos
+ * anexos de imagem, que só sai pela API, a quem participa do canal (CH29).
+ * A base dos emojis é a dos uploads (XA4 de docs/porte-aparencia.md, junção
+ * da etapa 10 — porte-chat.md §19.9): com UPLOADS_URL vazio,
+ * `<LEGACY_URL>/uploads`, o mesmo endereço de antes; com UPLOADS_URL=/uploads
+ * (a virada), o próprio domínio, sem o endereço do PHP.
  */
-export function fontesDeImagemDoChat(config: Pick<Config, 'LEGACY_URL' | 'origem' | 'BASE_PATH'>): string[] {
-  let base: URL;
-  try {
-    base = new URL(config.LEGACY_URL, `${config.origem}/`);
-  } catch {
-    base = new URL('/', `${config.origem}/`);
-  }
-  const raiz = `${base.origin}${base.pathname.replace(/\/+$/, '')}`;
+export function fontesDeImagemDoChat(
+  config: Pick<Config, 'UPLOADS_URL' | 'LEGACY_URL' | 'origem' | 'BASE_PATH'>,
+): string[] {
+  const raiz = baseAbsolutaDosUploads(config);
   return [
-    `${raiz}/uploads/chat/emojis/`,
-    `${raiz}/uploads/chat/avatars/`,
+    `${raiz}/chat/emojis/`,
+    `${raiz}/chat/avatars/`,
     `${config.origem}${config.BASE_PATH}/api/chat/anexos/`,
   ];
 }
 
-export function urlDoEmoji(config: Pick<Config, 'LEGACY_URL'>, caminho: string): string | null {
+/**
+ * Endereço público da imagem de um emoji (Upload::url): a base dos uploads
+ * (UPLOADS_URL; vazio = `<LEGACY_URL>/uploads`, XA4) + o caminho gravado
+ * depois de `uploads/`, só para caminhos de emoji do chat (emojis/ e, dos
+ * migrados, avatars/); outro caminho → null.
+ */
+export function urlDoEmoji(
+  config: Pick<Config, 'UPLOADS_URL' | 'LEGACY_URL'>,
+  caminho: string,
+): string | null {
   const c = caminho.replace(/^\/+/, '');
   if (!/^uploads\/chat\/(?:emojis|avatars)\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(c) || c.includes('..'))
     return null;
-  const base = config.LEGACY_URL.endsWith('/') ? config.LEGACY_URL : `${config.LEGACY_URL}/`;
-  return `${base}${c}`;
+  return `${baseDosUploads(config)}/${c.slice('uploads/'.length)}`;
 }
