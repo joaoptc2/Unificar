@@ -13,23 +13,25 @@ import { NOTIFICACOES_SEMEADAS, SEMEADOS, idDoSetor } from './apoio/documentos';
 import { entrar, vigiar } from './apoio/telas';
 import { aviso, filtrar, focarSetor, titulosDaLista } from './apoio/telasDocumentos';
 
-test('DOC-01: menu do módulo — só os itens da parte 1, todos no app', async ({ page }) => {
+test('DOC-01: menu do módulo — completo, nas posições do PHP (DI2)', async ({ page }) => {
   const vigia = vigiar(page);
   await entrar(page, 'docQualidade');
   await page.goto('/app/documentos');
-  // X16: /documentos leva aos controlados (o Dashboard é da parte 2, ainda não portada).
-  await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Documentos controlados' })).toBeVisible();
-  await expect(page).toHaveTitle(/^Documentos controlados — /);
+  // A entrada do módulo é o Dashboard (DI86; porte-documentos-parte2.md, §14).
+  await expect(page).toHaveURL(/\/app\/documentos$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page).toHaveTitle(/^Dashboard — /);
 
   const menu = page.getByRole('complementary', { name: 'Menu: Documentos' });
   const rotulos = await menu.locator('.portal-sidebar-label').allInnerTexts();
   // A conta tem dashboard.view, indicators.view e actions.view (o perfil da
-  // Qualidade), mas o menu mostra só o que existe no app (migracao-total.md,
-  // §6, item 2): Dashboard, Indicadores e Planos de Ação entram com a parte 2.
+  // Qualidade): o menu é o do PHP, sem exclusões (porte-documentos-parte2.md, §3.3).
   expect(rotulos).toEqual([
+    'Dashboard',
     'Documentos controlados',
     'Documentos não controlados',
+    'Indicadores',
+    'Planos de Ação',
     'Layouts de documentos',
     'Configurações do módulo',
   ]);
@@ -41,23 +43,36 @@ test('DOC-01: menu do módulo — só os itens da parte 1, todos no app', async 
   // Nenhum link do menu (nem da tela) aponta para o PHP.
   for (const href of await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
     expect(href).not.toMatch(/index\.php/);
-  await expect(menu.getByRole('link', { name: 'Documentos controlados' })).toHaveAttribute(
-    'href',
-    '/app/documentos/controlados',
-  );
-  await expect(menu.getByRole('link', { name: 'Documentos controlados' })).toHaveClass(/active/);
-  await expect(menu.getByRole('link', { name: 'Configurações do módulo' })).toHaveAttribute(
-    'href',
-    '/app/admin/documentos',
-  );
-  await expect(menu.getByRole('link', { name: 'Layouts de documentos' })).toHaveAttribute(
-    'href',
-    '/app/admin/layouts',
-  );
+  const destinos: [string, string][] = [
+    ['Dashboard', '/app/documentos'],
+    ['Documentos controlados', '/app/documentos/controlados'],
+    ['Documentos não controlados', '/app/documentos/nao-controlados'],
+    ['Indicadores', '/app/documentos/indicadores'],
+    ['Planos de Ação', '/app/documentos/planos-de-acao'],
+    ['Layouts de documentos', '/app/admin/layouts'],
+    ['Configurações do módulo', '/app/admin/documentos'],
+  ];
+  for (const [nome, href] of destinos)
+    await expect(menu.getByRole('link', { name: nome, exact: true })).toHaveAttribute('href', href);
+  await expect(menu.getByRole('link', { name: 'Dashboard' })).toHaveClass(/active/);
+  await expect(menu.getByRole('link', { name: 'Documentos controlados' })).not.toHaveClass(/active/);
 
   await menu.getByRole('link', { name: 'Documentos não controlados' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Documentos não controlados' })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Documentos não controlados' })).toHaveClass(/active/);
+  // Indicadores e Planos de Ação: as telas da parte 2, com o item do menu aceso.
+  for (const [url, titulo, item] of [
+    ['/app/documentos/indicadores', 'Indicadores', 'Indicadores'],
+    ['/app/documentos/planos-de-acao', 'Planos de Ação', 'Planos de Ação'],
+  ] as const) {
+    await page.goto(url);
+    await expect(page.getByRole('heading', { level: 1, name: titulo }), url).toBeVisible();
+    await expect(menu.getByRole('link', { name: item, exact: true }), url).toHaveClass(/active/);
+    await expect(page.getByText('Documento não encontrado'), url).toHaveCount(0);
+  }
+  // Um endereço desconhecido sob indicadores: a página desconhecida do módulo.
+  await page.goto('/app/documentos/indicadores/xyz/abc');
+  await expect(page.getByText('Página não encontrada neste módulo.')).toBeVisible();
   vigia.conferir();
 });
 

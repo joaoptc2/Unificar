@@ -331,7 +331,29 @@ body.papel-corpo {
     text-align: left;
   }
 }
+/* Palavra longa sem espaço quebra em vez de alargar a página (web2-04 da
+   revisão 2 da parte 2: categoria, unidade, rótulo e unidade de variável).
+   min-width: 0 deixa o item de flex/grid encolher abaixo da palavra. */
 .doc-quebra {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.badge.doc-quebra,
+.input-group-text.doc-quebra {
+  white-space: normal;
+  text-align: left;
+}
+/* A tabela de configuração da visualização: a unidade na Meta e no Benchmark
+   e os rótulos das variáveis não alargam a coluna além da tela. */
+.doc-tabela-configuracao td {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+/* O reboot do Bootstrap põe `word-wrap: break-word` no próprio <code>, que
+   vence o `anywhere` herdado e não reduz a largura mínima: a fórmula sem
+   espaço alargava a tabela até o fim dela (web2-04, correção das correções). */
+.doc-quebra code,
+.doc-tabela-configuracao code {
   overflow-wrap: anywhere;
 }
 /* Observações dos não controlados numa linha cortada (style="max-width:420px"). */
@@ -941,4 +963,217 @@ body.man-publico .man-cartao-manutencao {
     padding: 0;
     max-width: none;
   }
+}
+
+/* ---------- Documentos, parte 2 (assets/documentos/style.css do PHP) ----------
+   Os cartões de número do Dashboard e dos indicadores (stat-card), os fundos
+   translúcidos dos ícones pela cor de estado da marca, o ponto da situação e
+   os cartões que são links (kpi-link). */
+.doc-modulo .stat-card {
+  border: none;
+  border-radius: 0.75rem;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+.doc-modulo .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--portal-shadow-hover, 0 4px 15px rgba(0, 0, 0, 0.1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-modulo .stat-card,
+  .doc-modulo .stat-card:hover {
+    transition: none;
+    transform: none;
+  }
+}
+.doc-modulo .stat-card .stat-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+}
+.doc-modulo .stat-card .stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.doc-modulo .stat-card .stat-label {
+  font-size: 0.78rem;
+  color: var(--portal-muted, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+@media (max-width: 576px) {
+  .doc-modulo .stat-card .stat-value {
+    font-size: 1.2rem;
+  }
+}
+/* Os textos de estado com a cor legível da marca (assets/core/app.css do PHP:
+   .text-warning e companhia usam --portal-*-text, não o tom do fundo). Sem
+   isto o amarelo e o ciano do Bootstrap ficam abaixo do contraste AA. */
+.doc-modulo .text-success {
+  color: var(--portal-success-text, var(--portal-success, #198754)) !important;
+}
+.doc-modulo .text-warning {
+  color: var(--portal-warning-text, var(--portal-warning, #ffc107)) !important;
+}
+.doc-modulo .text-danger {
+  color: var(--portal-danger-text, var(--portal-danger, #dc3545)) !important;
+}
+.doc-modulo .text-info {
+  color: var(--portal-info-text, var(--portal-info, #0dcaf0)) !important;
+}
+/* .bg-light com a superfície e o texto do tema (assets/core/app.css do PHP):
+   a fórmula em <code class="bg-light"> fica no texto do tema, não no rosa do
+   Bootstrap, e o fundo acompanha o tema escuro. */
+.doc-modulo .bg-light,
+.doc-modulo .text-bg-light {
+  background-color: var(--portal-surface-2, #f8f9fa) !important;
+  color: var(--portal-text, #212529) !important;
+}
+/* Como no PHP: o ícone encolhe antes do texto, e o rótulo só quebra entre
+   palavras. No celular estreito (abaixo de 360px), a palavra longa também
+   quebra, para a página não rolar de lado. */
+@media (max-width: 359.98px) {
+  .doc-cartao-texto {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+/* "Mín / Máx" (style="font-size:1.1rem" do PHP). */
+.doc-modulo .stat-card .stat-value.doc-valor-menor {
+  font-size: 1.1rem;
+}
+.bg-primary-bg-opacity-10 {
+  background-color: rgba(var(--portal-primary-rgb, 13, 110, 253), 0.1);
+}
+.bg-success-bg-opacity-10 {
+  background-color: rgba(var(--portal-success-rgb, 16, 185, 129), 0.1);
+}
+.bg-warning-bg-opacity-10 {
+  background-color: rgba(var(--portal-warning-rgb, 245, 158, 11), 0.1);
+}
+.bg-danger-bg-opacity-10 {
+  background-color: rgba(var(--portal-danger-rgb, 239, 68, 68), 0.1);
+}
+.bg-info-bg-opacity-10 {
+  background-color: rgba(var(--portal-info-rgb, 59, 130, 246), 0.1);
+}
+.bg-secondary-bg-opacity-10 {
+  background-color: rgba(100, 116, 139, 0.1);
+  background-color: color-mix(in srgb, var(--portal-muted, #64748b) 10%, transparent);
+}
+.ind-status-dot {
+  font-size: 0.65rem;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.kpi-link {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+}
+.kpi-link .stat-card.active {
+  outline: 2px solid var(--portal-primary, #0d6efd);
+}
+.kpi-link:focus-visible {
+  outline: 2px solid var(--portal-primary, #0d6efd);
+  outline-offset: 2px;
+  border-radius: 0.75rem;
+}
+/* A âncora #conformidade não fica escondida sob o topo fixo. */
+.doc-ancora {
+  scroll-margin-top: calc(var(--portal-topbar-h, 56px) + 1rem);
+}
+.doc-ancora:focus {
+  outline: none;
+}
+/* Tabela de indicadores: a coluna do nome (style="width:28%") e a da evolução (110px). */
+@media (min-width: 768px) {
+  .doc-col-indicador {
+    width: 28%;
+  }
+  .doc-col-evolucao {
+    width: 110px;
+  }
+}
+/* O selo da acreditação na lista (style="font-size:.55rem"). */
+.doc-selo-acreditacao {
+  font-size: 0.55rem;
+}
+/* A seta da tendência (style="font-size:1.1rem"). */
+.doc-seta-tendencia {
+  font-size: 1.1rem;
+}
+/* A linha de evolução (o canvas .dash-spark, altura 25). */
+.doc-sparkline {
+  display: block;
+  width: 100px;
+  max-width: 100%;
+  height: 25px;
+}
+/* Gráficos: a caixa tem a altura do canvas do PHP; o Chart.js ocupa a caixa. */
+.doc-grafico {
+  position: relative;
+  width: 100%;
+}
+.doc-grafico-alto {
+  height: 260px;
+}
+.doc-grafico-medio {
+  height: 200px;
+}
+.doc-grafico-baixo {
+  height: 120px;
+}
+.doc-grafico-alternar {
+  font-size: 0.78rem;
+}
+.doc-grafico-tabela caption {
+  color: var(--portal-muted, #64748b);
+}
+/* Tabela da configuração do indicador: o rótulo não quebra em duas linhas estreitas. */
+.doc-tabela-configuracao th {
+  white-space: nowrap;
+  font-weight: 600;
+  width: 1%;
+}
+/* Testador da fórmula (style="width:90px" do PHP). */
+.doc-teste-var {
+  width: 90px;
+}
+/* A prévia do lançamento (text-dark do PHP), legível nos dois temas. */
+.doc-previa-valor {
+  color: var(--portal-text, #212529);
+}
+/* O exemplo do CSV (style="font-size:.75rem"). */
+.doc-exemplo-csv {
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.doc-foco-resultado:focus {
+  outline: none;
+}
+
+/* web1-04 (revisão 1 da parte 2): contraste de 4,5:1 nas telas de indicadores. */
+.alert-danger .btn-outline-danger:not(:hover):not(:focus-visible) {
+  color: var(--portal-danger-text, #842029);
+  border-color: var(--portal-danger-text, #842029);
+}
+.card code,
+.alert code,
+.table code {
+  color: var(--bs-emphasis-color, #212529);
+}
+.table-danger .text-muted {
+  color: var(--portal-danger-text, #842029) !important;
 }

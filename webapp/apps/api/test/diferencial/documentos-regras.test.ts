@@ -782,9 +782,57 @@ describe('CSV — fputcsv byte a byte', () => {
         linhas: linhas.map((x) => Object.values(x)),
       })),
     );
+    // seg2-01 (revisão 2 da parte 2): a aspa depois de '\' é dobrada no app (RFC
+    // 4180) e não no PHP. Os arquivos sem "\"" em nenhum campo continuam byte a
+    // byte iguais ao PHP; TODOS, lidos como as planilhas leem (fgetcsv sem
+    // escape, do próprio PHP), devolvem exatamente os campos gravados.
+    const comBarraAspa = (linhas: Record<string, string>[]) =>
+      linhas.some((l) => [...Object.keys(l), ...Object.values(l)].some((c) => c.includes('\\"')));
+    let iguais = 0;
+    let divergentes = 0;
     for (const [i, linhas] of arquivos.entries()) {
-      expect(Buffer.from(arquivoCsv(linhas), 'utf8').toString('base64'), `arquivo ${i}`).toBe(php[i]);
+      const app = Buffer.from(arquivoCsv(linhas), 'utf8').toString('base64');
+      if (comBarraAspa(linhas)) {
+        divergentes++;
+        continue;
+      }
+      expect(app, `arquivo ${i}`).toBe(php[i]);
+      iguais++;
     }
+    // (o sorteio é fixo: 34 arquivos sem \" e 167 com)
+    expect(iguais).toBeGreaterThanOrEqual(30);
+    expect(divergentes).toBeGreaterThanOrEqual(100);
+    const lidos = consultarDocumentosPhp<(string | null)[][]>(
+      arquivos.map((linhas) => ({
+        tipo: 'lerCsvRfc4180',
+        base64: Buffer.from(arquivoCsv(linhas), 'utf8').toString('base64'),
+      })),
+    );
+    for (const [i, linhas] of arquivos.entries()) {
+      const esperado = linhas[0]
+        ? [Object.keys(linhas[0]), ...linhas.map((l) => Object.values(l))]
+        : [[null]];
+      expect(lidos[i], `arquivo ${i} lido pelo RFC 4180`).toEqual(esperado);
+    }
+  });
+
+  it('seg2-01: \\" no campo não abre célula nova com fórmula (o PHP abre)', () => {
+    const campo = 'x\\";=1+1;y';
+    const linha = { Data: '01/01/2026', Obs: campo };
+    const [php, lidoApp] = consultarDocumentosPhp<unknown>([
+      { tipo: 'csv', cabecalho: ['Data', 'Obs'], linhas: [Object.values(linha)] },
+      { tipo: 'lerCsvRfc4180', base64: Buffer.from(arquivoCsv([linha]), 'utf8').toString('base64') },
+    ]);
+    // o PHP (fputcsv com escape '\') grava a aspa sem dobrar
+    expect(Buffer.from(php as string, 'base64').toString('utf8')).toBe(
+      '\ufeffData;Obs\n01/01/2026;"x\\";=1+1;y"\n',
+    );
+    // o app dobra; lido pelo RFC 4180, o campo volta inteiro, numa célula só
+    expect(arquivoCsv([linha])).toBe('\ufeffData;Obs\n01/01/2026;"x\\"";=1+1;y"\n');
+    expect(lidoApp).toEqual([
+      ['Data', 'Obs'],
+      ['01/01/2026', campo],
+    ]);
   });
 });
 
@@ -959,27 +1007,16 @@ function linhasDeTexto(bytes: number): Buffer {
 // Menu lateral (D4)
 // ---------------------------------------------------------------------------
 
-/**
- * Itens da parte 2 no menu do PHP (Dashboard, Indicadores, Planos de Ação):
- * o app só mostra o que já existe nele (migracao-total.md, §6, item 2), e
- * eles voltam ao menu, e saem deste filtro, com o porte da parte 2 (etapa 2).
- */
-const CHAVES_DA_PARTE_2 = new Set(['dashboard', 'indicators', 'indicators-actions']);
+/** Os itens da parte 2 (Dashboard, Indicadores, Planos de Ação), de volta ao menu do app (DI2). */
+const CHAVES_DA_PARTE_2 = ['dashboard', 'indicators', 'indicators-actions'];
 
 interface SecaoComparada {
   titulo: string;
   itens: { rotulo: string; icone: string; chave: string }[];
 }
 
-/** O menu do PHP sem os itens da parte 2 (e sem a seção que ficar vazia). */
-function semParte2(secoes: SecaoComparada[]): SecaoComparada[] {
-  return secoes
-    .map((sec) => ({ ...sec, itens: sec.itens.filter((it) => !CHAVES_DA_PARTE_2.has(it.chave)) }))
-    .filter((sec) => sec.itens.length > 0);
-}
-
 describe('menu lateral — module.php + Layout::render × menuDosDocumentos', () => {
-  it('mesmas seções, itens, rótulos, ícones e chaves para cada pessoa (sem a parte 2), com o link do painel', async () => {
+  it('mesmas seções, itens, rótulos, ícones e chaves para cada pessoa (com a parte 2, sem exclusões), com o link do painel', async () => {
     const pessoas = [
       'aprova',
       'semAprovar',
@@ -1001,13 +1038,13 @@ describe('menu lateral — module.php + Layout::render × menuDosDocumentos', ()
         titulo: sec.titulo,
         itens: sec.itens.map((it) => ({ rotulo: it.rotulo, icone: it.icone, chave: it.chave })),
       }));
-      expect(ts, p).toEqual(semParte2(php[i]!));
+      expect(ts, p).toEqual(php[i]);
       // Todo item é uma rota do app: nenhum endereço do PHP.
       for (const it of menu.flatMap((sec) => sec.itens)) expect(it.rota, p).toMatch(/^\/[a-z]/);
     }
-    // O filtro não é vazio: no PHP, quem tem a parte 2 vê os três itens.
+    // Quem tem a parte 2 vê os três itens nas posições do PHP.
     const doAdmin = php[pessoas.indexOf('admin')]!.flatMap((sec) => sec.itens.map((it) => it.chave));
-    expect(doAdmin.filter((c) => CHAVES_DA_PARTE_2.has(c))).toEqual([...CHAVES_DA_PARTE_2]);
+    expect(doAdmin.filter((c) => CHAVES_DA_PARTE_2.includes(c))).toEqual(CHAVES_DA_PARTE_2);
     expect(php[pessoas.indexOf('parte2')]!.length).toBeGreaterThan(0);
     expect(php[pessoas.indexOf('config')]).toEqual([
       {

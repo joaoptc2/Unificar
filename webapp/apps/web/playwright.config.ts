@@ -106,6 +106,23 @@ const EXCLUSIVOS = new RegExp(
  */
 const MODULO_DESLIGADO = /@modulo-desligado/;
 
+/**
+ * Arquivos que não rodam ao lado de outro worker (Documentos, parte 2): olham
+ * estado global (o contador do sino, que soma os módulos de contas que outros
+ * arquivos também usam) ou medem tempo contra o PHP vivo e o envio com a rede
+ * estrangulada. Rodam no projeto `chromium-sozinho`, depois das faixas
+ * "chromium" e "manutencao", um de cada vez e sem nada ao lado. Os demais
+ * specs que a parte 2 também queria sozinhos (documentos-correcoes2,
+ * documentos-listas, documentos-permissoes, intranet-permissoes,
+ * nucleo-auditoria) já estão em EXCLUSIVOS e rodam no fim. Arquivo novo usa
+ * contas próprias e fica fora desta lista.
+ */
+const SOZINHOS = [
+  'documentos-interoperacao.spec.ts',
+  'interoperacao-php.spec.ts',
+  'nucleo-notificacoes.spec.ts',
+].map((arquivo) => `**/${arquivo}`);
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/preparar.ts',
@@ -120,27 +137,31 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  // Cinco faixas, cada uma com um worker. As specs de antes da Manutenção
+  // Seis faixas, cada uma com um worker. As specs de antes da Manutenção
   // dividem contas e estado global (nenhum layout ativo, a contagem do sino e
   // a auditoria de quem acabou de agir) e foram escritas para rodar uma de
   // cada vez: continuam assim na faixa "chromium". As da Manutenção (contas,
   // dados e notificações só do módulo) andam ao lado, na faixa "manutencao".
-  // As que desligam um módulo inteiro (MODULO_DESLIGADO) só começam quando as
-  // duas acabam; depois delas, um de cada vez, os testes marcados com
-  // EXCLUSIVO_TAG (etapa 3: o cron que notifica todos os gestores, a migração
-  // pendente que põe o aviso em toda tela do admin, a unidade padrão) que
-  // ficam em specs de fora de EXCLUSIVOS. Os specs que mudam o estado de todo o portal ou contam o que
-  // é de todos (EXCLUSIVOS) rodam por último, um de cada vez, como "teardown"
-  // de um projeto vazio do qual os outros dependem (o teardown roda mesmo
-  // depois de uma falha). Com `--workers=2` as duas primeiras correm juntas;
-  // com o padrão (1 worker), tudo em fila. Um spec só, sem os exclusivos no
-  // fim: --no-deps.
+  // Os SOZINHOS (Documentos, parte 2) começam quando as duas acabam, sem nada
+  // ao lado ("chromium-sozinho"). As que desligam um módulo inteiro
+  // (MODULO_DESLIGADO) vêm depois; depois delas, um de cada vez, os testes
+  // marcados com EXCLUSIVO_TAG (etapa 3: o cron que notifica todos os
+  // gestores, a migração pendente que põe o aviso em toda tela do admin, a
+  // unidade padrão) que ficam em specs de fora de EXCLUSIVOS. Os specs que
+  // mudam o estado de todo o portal ou contam o que é de todos (EXCLUSIVOS)
+  // rodam por último, um de cada vez, como "teardown" de um projeto vazio do
+  // qual os outros dependem (o teardown roda mesmo depois de uma falha). Cada
+  // faixa depende só da anterior na fila (as outras vêm por ela). Uma falha
+  // numa faixa impede as seguintes (menos o teardown): conserte a origem e
+  // rode de novo. Com `--workers=2` as duas primeiras correm juntas; com o
+  // padrão (1 worker), tudo em fila. Um spec só, sem os exclusivos no fim:
+  // --no-deps.
   projects: [
     { name: 'base', testMatch: /(?!)/, teardown: 'exclusivos' },
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, EXCLUSIVOS],
+      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, EXCLUSIVOS, ...SOZINHOS],
       grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
       dependencies: ['base'],
       workers: 1,
@@ -154,13 +175,21 @@ export default defineConfig({
       workers: 1,
     },
     {
+      name: 'chromium-sozinho',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: SOZINHOS,
+      grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
+      dependencies: ['chromium', 'manutencao'],
+      workers: 1,
+    },
+    {
       name: 'modulo-desligado',
       use: { ...devices['Desktop Chrome'] },
       grep: MODULO_DESLIGADO,
       grepInvert: EXCLUSIVO,
       // Os specs EXCLUSIVOS que desligam módulo já rodam sozinhos, no fim.
       testIgnore: EXCLUSIVOS,
-      dependencies: ['base', 'chromium', 'manutencao'],
+      dependencies: ['chromium-sozinho'],
       workers: 1,
     },
     {
@@ -171,7 +200,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       grep: EXCLUSIVO,
       testIgnore: EXCLUSIVOS,
-      dependencies: ['base', 'chromium', 'manutencao', 'modulo-desligado'],
+      dependencies: ['modulo-desligado'],
       workers: 1,
     },
     {

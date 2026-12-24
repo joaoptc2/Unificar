@@ -79,7 +79,7 @@ import {
   type DocumentoLeve,
   type FiltroLista,
 } from './consultas';
-import { arquivoCsv, carimboSaoPaulo } from './csv';
+import { arquivoCsv, carimboSaoPaulo, semFormula } from './csv';
 import { acharSetorAtivo, escopoDe, setorEmFoco, setorPermitido, setoresOferecidos } from './escopo';
 import {
   Recusa,
@@ -99,6 +99,7 @@ import {
   validarFormulario,
   type DadosColetados,
 } from './regras';
+import { rotasDosIndicadores } from './indicadores/rotas';
 import { rotasDaConfiguracao } from './rotasConfiguracao';
 import { rotasDeNotificacoes } from './rotasNotificacoes';
 import {
@@ -463,12 +464,13 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     const data = D.dataComoPhp;
     const dataHora = D.dataHoraComoPhp;
     const dados = linhas.map((l) => {
+      // PD16 (seg1-04): texto livre com fórmula no começo sai neutralizado.
       const linha: Record<string, string> = {
-        Código: l.codigo ?? '',
-        Título: l.titulo,
-        Categoria: l.categoria,
-        Setor: l.setor ?? '',
-        Responsável: l.responsavel ?? '',
+        Código: semFormula(l.codigo ?? ''),
+        Título: semFormula(l.titulo),
+        Categoria: semFormula(l.categoria),
+        Setor: semFormula(l.setor ?? ''),
+        Responsável: semFormula(l.responsavel ?? ''),
       };
       if (controlados) {
         const dias = l.validade ? diasAte(l.validade, hoje) : null;
@@ -477,7 +479,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         linha.Situação = dias === null ? 'Sem validade' : D.situacaoDaValidade(dias).rotulo;
       }
       linha.Origem = l.origem === 'editor' ? 'Editor' : 'Arquivo';
-      linha.Arquivo = falsoPhp(l.nomeArquivo) ? '' : (l.nomeArquivo ?? '');
+      linha.Arquivo = semFormula(falsoPhp(l.nomeArquivo) ? '' : (l.nomeArquivo ?? ''));
       linha.Versão = `v${l.versaoAtual}`;
       linha['Cadastrado em'] = dataHora(l.criadoEm);
       return linha;
@@ -1583,6 +1585,11 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------------
   await app.register(rotasDaConfiguracao, { prefix: '/configuracao' });
   await app.register(rotasDeNotificacoes);
+
+  // Parte 2 (docs/porte-documentos-parte2.md §3): indicadores, lançamentos,
+  // importação e exportação, planos de ação e o Dashboard, no mesmo escopo
+  // (o multipart registrado acima vale para a importação).
+  await app.register(rotasDosIndicadores);
 };
 
 /**

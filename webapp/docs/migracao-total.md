@@ -1160,6 +1160,23 @@ Para documentos controlados com validade entre hoje e hoje +
   (branch da etapa 2), que espera o PHP parar, tem de passar a comparar PHP e
   Node, que agora gravam o mesmo título.
 
+> **Etapa 2 (23/12/2026).** DOC2 a DOC9 portados no branch
+> `migracao/etapa2-documentos-parte2` (a juntar ao principal): o módulo
+> Documentos está inteiro no app, com o Dashboard e a Conformidade como
+> entrada `/documentos`, os itens do menu como rotas internas (o que faltava
+> do DOC1, fora o mapa 301 da virada), o motor de fórmulas único em
+> `packages/shared`, a importação com tetos e BOM/Latin-1, os planos de ação
+> e a rotina de vencimento como a tarefa `documentos-vencimentos` do
+> agendador (de hora em hora, executor único). Os riscos acima: categorias e
+> acreditações no escopo (XI9); periodicidades legadas preservadas (XI5);
+> DP-25 corrigido no app com a leitura F7 (XI23); lista com teto de 500 e
+> aviso, séries com teto; remover variável pede confirmação (XI6); diferencial
+> da análise contra o `analysis.php`; relançar uma data removida reaproveita
+> a linha (XI24); os avisos a gestores de todos os setores continuam como no
+> PHP até o dono decidir (§10, item 24). Detalhe, padrões a confirmar e
+> defeitos do PHP achados: [`porte-documentos-parte2.md`](porte-documentos-parte2.md)
+> (§5, §6 e §20).
+
 #### INT. Intranet (portada no piloto)
 
 Fechada em 09/12/2026 ([`piloto-intranet.md`](piloto-intranet.md)). Falta o
@@ -2770,6 +2787,29 @@ e com uma contingência curta (até a manhã de D+1).
 > ponta alta das horas que a faixa previa para ela, e o núcleo que falta
 > deve ser contado do mesmo jeito. As horas são de trabalho: etapas em
 > paralelo, em ramos próprios, encurtam o calendário, não as horas.
+
+> **Etapa 2 medida (23/12/2026).** A etapa 2 (Documentos parte 2) portou as ~6 100
+> linhas previstas (5 728 dos arquivos só dela, 174 de SQL e os trechos divididos
+> com a parte 1; [`porte-documentos-parte2.md`](porte-documentos-parte2.md), §21)
+> em 27 h 25 de relógio com todo o rigor (~225 linhas por hora) e 24 h 08 no
+> nível 1 (~255 por hora), contra as 13 a 15 h desta seção. Construir saiu a
+> ~365 linhas por hora; revisar, verificar e corrigir levou 39% do tempo (42
+> achados, quase todos de memória e carga, de gesto da SPA e de fidelidade fina).
+> Parte da diferença é do ambiente (duas retomadas depois de reinícios e a máquina
+> dividida entre frentes). Pela regra acima, a faixa do bloco A não vale como está:
+> no ritmo medido, o resto do bloco A (29 700 linhas) fica em ~117 h no nível 1,
+> em vez de 64 a 74 h — a refazer quando outra etapa do bloco A fechar.
+>
+> Conciliação na junção (24/12/2026): são horas de relógio de parede, com as
+> frentes em paralelo na mesma máquina (como na nota da etapa 3), e outras
+> duas etapas do bloco A já fecharam: a Manutenção parte (a) saiu em ~24,7 h
+> no nível 3, dentro da faixa prevista
+> ([`porte-manutencao.md`](porte-manutencao.md), §17.5), e o Planejamento em
+> ~385 linhas por hora no nível 1, logo abaixo dos 400
+> ([`porte-planejamento.md`](porte-planejamento.md), §21.4). Com as três, a
+> faixa do bloco A vale para os módulos de tela e CRUD; o ritmo desta etapa
+> (~255 por hora) vale para os de memória e carga, e os ~117 h acima são o
+> teto do resto do bloco A, não a conta nova.
 
 > **Etapa 3 medida (24/12/2026).** A etapa 3 (Conta e Administração) portou
 > ~6 560 linhas de PHP (5 240 de código; `porte-administracao.md` §21) — mais

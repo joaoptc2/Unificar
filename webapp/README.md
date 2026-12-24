@@ -135,13 +135,30 @@ acesso, operador e só `sectors.view` —, os do núcleo — a leitora que receb
 as notificações, o gestor que entra na Administração sem ser admin global e
 uma conta sem notificação —, os da Busca Fonada da CCIH — os presets CCIH,
 operador e visualizador e as contas de uma chave só (`ccih.view`,
-`ccih.import`, `ccih.config`, `ccih.export`) — e sem acesso), com a senha
+`ccih.import`, `ccih.config`, `ccih.export`) —, os da parte 2 de Documentos
+— o gestor dos indicadores, a analista só de leitura em todos os setores, o
+restrito e a leitora da CCIH, o funcionário e a conta só com
+`indicators.view` — e sem acesso), com a senha
 do admin do banco local, e apaga o que uma execução anterior deixou (títulos
 "E2E ..."). Para Documentos, o `e2e/apoio/documentos.ts` recria os setores
 (Qualidade, Enfermagem, Manutenção, CCIH e o Geral da instalação), quem
 participa de cada um, os cinco documentos de exemplo do roteiro (todos
-fictícios) e três notificações do módulo; os e2e `documentos-*.spec.ts`
-cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
+fictícios) e três notificações do módulo; o `e2e/apoio/indicadores.ts`
+recria três indicadores de exemplo ("E2E ...": um da Qualidade com 14
+lançamentos e fórmula, um da CCIH fora da meta e um sem setor e sem dados) e
+dois planos de ação (um atrasado). Os e2e `documentos-*.spec.ts` cobrem os
+casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14) e os da
+parte 2 (`documentos-indicadores.spec.ts`, que grava só nos indicadores que
+cria, e `documentos-indicadores-telas.spec.ts`, que só lê os de exemplo;
+`docs/porte-documentos-parte2.md`, §14) e os das revisões da parte 2
+(`documentos-revisao1-parte2.spec.ts` a `documentos-revisao3-parte2.spec.ts`,
+§17 a §19). Cada arquivo da parte 2 usa contas
+que nenhum outro usa, para rodar ao lado de outro worker; os arquivos que
+mexem em estado global do banco (desativam um módulo) ou o olham (auditoria
+de todos, contador do sino de contas divididas), ou medem tempo contra o PHP
+vivo estão em `SOZINHOS` no
+`playwright.config.ts` e, com `--workers=2`, rodam depois dos demais, um de
+cada vez. Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
@@ -437,6 +454,22 @@ cd apps/api && MEDIR_MANUTENCAO=1 MEDIR_MANUTENCAO_SAIDA=/caminho/medicoes.jsonl
   [MAN_PHP_PORTA=<porta>] npx vitest run test/integracao/manutencao-medicoes.test.ts
 ```
 
+### Medição de Documentos (parte 2)
+
+Só em banco de teste e fora do `pnpm test`: o arquivo cria uma cópia do
+banco com o volume de um hospital grande e fictício (2 000 indicadores, uma
+série de 60 000 lançamentos, 3 000 ações e 3 000 documentos), mede pela API
+de verdade a lista, o Dashboard, a visualização, a série, as exportações, a
+importação de 5 000 linhas e a rotina de vencimento (no Node e no
+`cron.php`, numa segunda cópia) e apaga as cópias no fim. Só números na
+saída; resultados em `docs/porte-documentos-parte2.md`, §16.5.
+
+```bash
+cd apps/api && MEDIR_DOC2=1 MEDIR_DOC2_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/documentos2-medicoes.test.ts
+```
+
 ### Roteiro dos testadores no ambiente de testes
 
 Os casos de `docs/roteiro-<módulo>.md` (o roteiro de `docs/roteiro-de-testes/`
@@ -455,6 +488,16 @@ A Manutenção (`e2e-ambiente/manutencao.roteiro.ts`, `docs/roteiro-manutencao.m
 faz login várias vezes por minuto: num app local, suba a API com
 `RATE_LIMIT_LOGIN_PER_MIN` acima de 20. O MAN-30 (a rotina disparada à mão)
 só roda com `AMBIENTE_COMANDO_ROTINA`.
+
+Para Documentos (`e2e-ambiente/documentos.roteiro.ts`,
+`docs/roteiro-documentos.md`), o DOC-39 e o DOC-40 pedem a rotina de
+vencimento disparada antes, com o executor no Node
+(`node apps/api/dist/tarefas.js documentos-vencimentos`):
+
+```bash
+cd apps/web && AMBIENTE_URL=http://localhost:3100 AMBIENTE_VENCIMENTOS_RODOU=1 \
+  npx playwright test -c playwright.ambiente.config.ts e2e-ambiente/documentos.roteiro.ts
+```
 
 ### Planejamento: roteiro, diferenciais e medição
 
@@ -626,7 +669,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   filtros, CSV e paginação, setor em foco, formulário com arquivo ou editor,
   visualização com fluxo, ciência e versões, papel com impressão e PDF,
   notificações do módulo; `src/paginas/admin/documentos`: setores,
-  usuários do setor e categorias), e as telas dos serviços do núcleo
+  usuários do setor e categorias), de Documentos parte 2
+  (`docs/porte-documentos-parte2.md`, §14: Dashboard e Conformidade como
+  entrada do módulo, lista e painel dos indicadores, galeria de modelos,
+  cadastro e edição com o "Testar fórmula", visualização com os gráficos,
+  lançamento, importação de CSV e planos de ação; gráficos pelo Chart.js
+  empacotado no build, em `src/componentes/Grafico.tsx`, cada um com a tabela
+  equivalente para leitor de tela), e as telas dos serviços do núcleo
   (`docs/porte-nucleo.md`, §13): o sino unificado no topo de todas as telas
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
@@ -661,9 +710,9 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   pacotes `@fontsource/*`, copiadas para `{BASE}/fontes/` no build (nada do
   Google Fonts) e fora do pré-cache do service worker. O topo, o
   menu e o Início mostram só os
-  módulos e as telas que existem no app: os itens da parte 2 do menu
-  (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da
-  migração total, 12/12/2026). E2e em `apps/web/e2e`.
+  módulos e as telas que existem no app (os itens da parte 2 do menu —
+  Dashboard, Indicadores, Planos de Ação — voltaram com as telas dela). E2e em
+  `apps/web/e2e`.
 - `packages/shared` — contratos Zod, catálogo de permissões gerado (PermKey),
   normalização de login/CPF, regras da senha.
 - `packages/db` — pool mysql2 e schema Drizzle das tabelas que o app toca.

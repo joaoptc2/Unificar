@@ -93,24 +93,6 @@ export function PaginaDesconhecidaDoModulo() {
   return <PaginaDeErroDoModulo status={404} mensagem={M.paginaNaoEncontrada} />;
 }
 
-/**
- * /documentos (X16): o PHP abre o Dashboard; enquanto ele não for portado
- * (etapa 2 da migração total), o app leva aos controlados quando há
- * documents.view, senão ao primeiro item do menu — que só tem telas do app.
- */
-export function EntradaDosDocumentos() {
-  const { pode, modulo } = useDocumentos();
-  const navegar = useNavigate();
-  const destino = pode('documents.view')
-    ? '/documentos/controlados'
-    : modulo?.menu.flatMap((s) => s.itens)[0]?.rota;
-  useEffect(() => {
-    if (destino) void navegar(destino, { replace: true });
-  }, [destino, navegar]);
-  if (!destino) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
-  return null;
-}
-
 // ---------------------------------------------------------------------------
 // Formatos (M/includes/helpers.php:202-210)
 // ---------------------------------------------------------------------------

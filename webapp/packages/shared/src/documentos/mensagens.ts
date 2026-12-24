@@ -137,5 +137,14 @@ export const AVISOS_POR_CODIGO = {
   'arquivo-enviado': MENSAGENS_DOCUMENTOS.arquivoEnviadoUseDownload,
   /** web-02: o "Baixar" (link) no teto de downloads da pessoa (X14). */
   'downloads-demais': MENSAGENS_DOCUMENTOS.downloadsDemais,
+  /** Parte 2 (XI26): o CSV de um indicador que não existe (ou saiu do escopo) volta à lista com o aviso. */
+  'indicador-nao-encontrado': 'Indicador não encontrado.',
+  /** Parte 2 (carga1-01): o CSV passaria do teto de bytes da exportação; volta à visualização com o aviso. */
+  'exportacao-grande':
+    'A exportação deste indicador passa do limite de tamanho (observações longas ou variáveis demais).',
+  /** Parte 2 (web2-01): o CSV no teto de exportações (da pessoa ou do processo) volta à visualização. */
+  'exportacoes-demais': MENSAGENS_DOCUMENTOS.exportacoesDemais,
+  /** Parte 2 (web2-01): o CSV sem a permissão de exportar (tirada depois de abrir a tela). */
+  'sem-permissao': MENSAGENS_DOCUMENTOS.semPermissao,
 } as const;
 export type CodigoAviso = keyof typeof AVISOS_POR_CODIGO;

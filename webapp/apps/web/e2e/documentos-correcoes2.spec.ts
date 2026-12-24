@@ -403,7 +403,11 @@ test('web-12: envio do arquivo com progresso anunciado (role=status) e o foco no
   const grande = pdfDeTeste('progresso');
   await page.getByLabel('Arquivo', { exact: true }).setInputFiles({
     ...grande,
-    buffer: Buffer.concat([grande.buffer, Buffer.alloc(500 * 1024, 0x20)]),
+    // ~1,5 MB a 100 KB/s: o estado do envio fica na tela uns 15 s, com folga
+    // para as conferências abaixo mesmo com a máquina carregada (com 500 KB,
+    // o envio às vezes acabava antes de o foco ser olhado, e a tela já tinha
+    // ido para o documento).
+    buffer: Buffer.concat([grande.buffer, Buffer.alloc(1536 * 1024, 0x20)]),
   });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
@@ -416,6 +420,11 @@ test('web-12: envio do arquivo com progresso anunciado (role=status) e o foco no
   await page.getByRole('button', { name: 'Cadastrar' }).click();
   const estado = page.locator('[data-testid="progresso-do-envio"]');
   await expect(estado).toBeVisible();
+  // O foco vai para o estado do envio logo depois do clique (com a máquina
+  // carregada, um instante depois): olhado primeiro, enquanto o envio anda.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')))
+    .toBe('progresso-do-envio');
   await expect(estado).toHaveAttribute('role', 'status');
   await expect(estado).toContainText(/Enviando o arquivo… \d+% — não feche esta tela/);
   // A porcentagem anda.
@@ -424,9 +433,6 @@ test('web-12: envio do arquivo com progresso anunciado (role=status) e o foco no
       timeout: 10_000,
     })
     .toBeGreaterThan(0);
-  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
-    'progresso-do-envio',
-  );
   await expect(page).toHaveURL(/\/app\/documentos\/\d+$/, { timeout: 30_000 });
   await expect(aviso(page, 'Documento cadastrado com sucesso!')).toBeVisible();
   await cdp.send('Network.emulateNetworkConditions', {

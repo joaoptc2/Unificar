@@ -1,9 +1,10 @@
 /**
- * Tabelas do módulo Documentos que a parte 1 do porte lê ou grava
- * (docs/porte-documentos.md, §9): documentos, versões, linha do tempo,
+ * Tabelas do módulo Documentos que o porte lê ou grava: a parte 1
+ * (docs/porte-documentos.md, §9) — documentos, versões, linha do tempo,
  * ciência, categorias, setores e o vínculo usuário ↔ setor, mais
- * doc_hospitals (destino das chaves estrangeiras) e doc_indicators (só a
- * contagem da aba Setores; o resto é da parte 2).
+ * doc_hospitals (destino das chaves estrangeiras) — e a parte 2
+ * (docs/porte-documentos-parte2.md, §10) — indicadores, variáveis,
+ * lançamentos, valores das variáveis e planos de ação.
  *
  * Escrito à mão a partir do information_schema de um banco recém-criado
  * (sql/modules/documentos.sql + migrações 004, 012 e 013) e conferido por
@@ -341,5 +342,126 @@ export const docIndicators = mysqlTable(
     index('idx_doc_ind_responsible').on(t.responsibleUserId),
     index('idx_doc_ind_accreditation').on(t.accreditation),
     index('fk_doc_ind_created_by').on(t.createdBy),
+  ],
+);
+
+/**
+ * Variáveis de um indicador (parte 2, docs/porte-documentos-parte2.md §10).
+ * Apagar uma variável apaga em cascata os valores dela nos lançamentos
+ * (fk_doc_idv_variable): o app pede confirmação antes (XI6).
+ */
+export const docIndicatorVariables = mysqlTable(
+  'doc_indicator_variables',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    indicatorId: int('indicator_id', { unsigned: true })
+      .notNull()
+      .references(() => docIndicators.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    /** Comparado sem diferenciar maiúsculas pela collation da chave única (XI18). */
+    code: varchar('code', { length: 30 }).notNull(),
+    label: varchar('label', { length: 150 }).notNull(),
+    unit: varchar('unit', { length: 50 }),
+    displayOrder: int('display_order').notNull().default(0),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+  },
+  (t) => [
+    uniqueIndex('uk_doc_indvar_code').on(t.indicatorId, t.code),
+    index('idx_doc_indvar_indicator').on(t.indicatorId),
+  ],
+);
+
+/**
+ * Lançamentos. A exclusão é lógica (deleted_at) e a chave única
+ * (indicador, data) conta as linhas removidas: relançar uma data removida
+ * reaproveita a linha (XI24, padrão a confirmar). `value` é DECIMAL(15,4)
+ * e vai ao banco como o texto do float do PHP (DI64).
+ */
+export const docIndicatorData = mysqlTable(
+  'doc_indicator_data',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    indicatorId: int('indicator_id', { unsigned: true })
+      .notNull()
+      .references(() => docIndicators.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    referenceDate: date('reference_date', { mode: 'string' }).notNull(),
+    value: decimal('value', { precision: 15, scale: 4 }).notNull(),
+    observations: text('observations'),
+    recordedBy: int('recorded_by', { unsigned: true }).references(() => users.id, {
+      onDelete: 'set null',
+      onUpdate: 'cascade',
+    }),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+    deletedAt: datetime('deleted_at', { mode: 'string' }),
+  },
+  (t) => [
+    uniqueIndex('uk_doc_inddata_indicator_date').on(t.indicatorId, t.referenceDate),
+    index('idx_doc_inddata_indicator').on(t.indicatorId),
+    index('idx_doc_inddata_date').on(t.referenceDate),
+    index('fk_doc_inddata_recorded_by').on(t.recordedBy),
+  ],
+);
+
+/** Valores das variáveis de cada lançamento (DECIMAL(18,6), texto do float do PHP). */
+export const docIndicatorDataValues = mysqlTable(
+  'doc_indicator_data_values',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    dataId: int('data_id', { unsigned: true })
+      .notNull()
+      .references(() => docIndicatorData.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    variableId: int('variable_id', { unsigned: true })
+      .notNull()
+      .references(() => docIndicatorVariables.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    value: decimal('value', { precision: 18, scale: 6 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('uk_doc_datavar').on(t.dataId, t.variableId),
+    index('idx_doc_idv_data').on(t.dataId),
+    index('idx_doc_idv_variable').on(t.variableId),
+  ],
+);
+
+/**
+ * Planos de ação (PDCA). `data_id` e `created_at` existem e nenhuma tela os
+ * usa; a exclusão é lógica e não há tela de exclusão (DI81). O ON UPDATE de
+ * updated_at fica de fora: o app grava updated_at = NOW() onde o PHP grava.
+ */
+export const docIndicatorActions = mysqlTable(
+  'doc_indicator_actions',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    indicatorId: int('indicator_id', { unsigned: true })
+      .notNull()
+      .references(() => docIndicators.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    dataId: int('data_id', { unsigned: true }).references(() => docIndicatorData.id, {
+      onDelete: 'set null',
+      onUpdate: 'cascade',
+    }),
+    title: varchar('title', { length: 200 }).notNull(),
+    description: text('description'),
+    actionType: mysqlEnum('action_type', ['corrective', 'preventive', 'improvement'])
+      .notNull()
+      .default('corrective'),
+    rootCause: text('root_cause'),
+    verification: text('verification'),
+    verifiedAt: datetime('verified_at', { mode: 'string' }),
+    responsible: varchar('responsible', { length: 150 }),
+    dueDate: date('due_date', { mode: 'string' }),
+    status: mysqlEnum('status', ['pending', 'in_progress', 'done', 'cancelled']).notNull().default('pending'),
+    completedAt: datetime('completed_at', { mode: 'string' }),
+    createdBy: int('created_by', { unsigned: true }).references(() => users.id, {
+      onDelete: 'set null',
+      onUpdate: 'cascade',
+    }),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+    updatedAt: datetime('updated_at', { mode: 'string' }).notNull().default(agora),
+    deletedAt: datetime('deleted_at', { mode: 'string' }),
+  },
+  (t) => [
+    index('idx_doc_ia_indicator').on(t.indicatorId),
+    index('idx_doc_ia_status').on(t.status),
+    index('idx_doc_ia_due').on(t.dueDate),
+    index('fk_doc_ia_data').on(t.dataId),
+    index('fk_doc_ia_created_by').on(t.createdBy),
   ],
 );

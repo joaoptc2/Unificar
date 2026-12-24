@@ -132,9 +132,6 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/manutencao\/locais-qr(\/|$)/.test(caminho)) return 'qr-locations';
   if (/^\/manutencao\/notificacoes(\/|$)/.test(caminho)) return 'notifications';
   if (/^\/manutencao(\/|$)/.test(caminho)) return '';
-  // Documentos (o menu_key de cada controller do PHP): a lista dos
-  // controlados e a dos não controlados; nas telas de um documento, o tipo
-  // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.
   // Busca Fonada da CCIH (o 'active' de cada página do PHP): a ficha e o
   // cadastro marcam "Pacientes"; o Painel só na própria rota (senão o link
   // /enfermagem ficaria ativo em todas as telas do módulo).
@@ -145,6 +142,15 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/enfermagem\/importar\/?$/.test(caminho)) return 'importar';
   if (/^\/enfermagem\/listas\/?$/.test(caminho)) return 'config';
   if (/^\/enfermagem\//.test(caminho)) return '';
+  // Documentos (o menu_key de cada controller do PHP): a lista dos
+  // controlados e a dos não controlados; nas telas de um documento, o tipo
+  // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.
+  // Parte 2 (DI3): o Dashboard na entrada; lista, cadastro, edição,
+  // visualização, lançamento, importação e modelos em "Indicadores"; os
+  // planos em "Planos de Ação".
+  if (/^\/documentos\/?$/.test(caminho)) return 'dashboard';
+  if (/^\/documentos\/indicadores(\/|$)/.test(caminho)) return 'indicators';
+  if (/^\/documentos\/planos-de-acao(\/|$)/.test(caminho)) return 'indicators-actions';
   if (/^\/documentos\/nao-controlados\/?$/.test(caminho)) return 'documents-uncontrolled';
   // Planejamento (o 'active' de cada página do PHP: dashboard, plans, boards, diagrams, templates).
   if (/^\/planejamento\/?$/.test(caminho)) return 'dashboard';

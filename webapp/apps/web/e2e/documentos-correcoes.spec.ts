@@ -121,16 +121,13 @@ test('seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem
   expect(recusasDeImagem.some((r) => r.startsWith('img-src') && r.includes('/app/api/documentos/'))).toBe(
     true,
   );
-  // Só as ações das rotas que a isca chama (baixar, imprimir/PDF do alvo e o
-  // CSV): os outros arquivos do e2e rodam ao mesmo tempo com a mesma conta
-  // (--workers=2) e auditam o que fazem (ex.: "category_created" do DOC-28).
+  // Só as linhas que as iscas gravariam (download, impressão e PDF do alvo ou
+  // da isca; a exportação CSV): com --workers=2 outro arquivo de teste usa a
+  // mesma conta ao mesmo tempo (categorias, setores, outros documentos).
   const auditadas = await consultar<{ action: string }>(
-    `SELECT action FROM audit_log
-      WHERE id > ? AND user_id = ? AND module = 'documentos'
-        AND (action = 'documents_exported'
-             OR (action IN ('document_downloaded', 'document_printed')
-                 AND (details = ? OR details LIKE ?)))`,
-    [marco, quem, `id=${alvo}`, `id=${alvo},%`],
+    `SELECT action FROM audit_log WHERE id > ? AND user_id = ? AND module = 'documentos'
+       AND (action = 'documents_exported' OR details REGEXP ?)`,
+    [marco, quem, `^(id|doc)=(${alvo}|${isca})(,|$)`],
   );
   expect(auditadas.map((a) => a.action)).toEqual([]);
 });
@@ -237,8 +234,13 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   // ensaio (E2E_URL) ela é a do servidor, e valem o banco e a tela.
   const pasta = EXTERNO ? null : join(UPLOADS_E2E, 'documentos', 'hospital_1');
   const arquivos = async () => (pasta ? readdir(pasta).catch(() => [] as string[]) : []);
-  const temporarios = async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length;
-  const antes = new Set((await arquivos()).filter((n) => !n.startsWith('.')));
+  const temporarios = async () => (await arquivos()).filter((n) => n.startsWith('.envio-'));
+  const gravados = async () => (await arquivos()).filter((n) => !n.startsWith('.'));
+  // Com --workers=2 outro arquivo de teste envia arquivos para a mesma pasta ao
+  // mesmo tempo: conta-se o temporário DESTE envio e, no fim, só o que não é de
+  // nenhum documento gravado.
+  const antes = new Set(await gravados());
+  const meus = new Set<string>();
   await page.goto('/app/documentos/novo?tipo=nao-controlado');
   await page.getByLabel('Título').fill(titulo);
   await page.getByLabel('Categoria').selectOption({ index: 1 });
@@ -258,12 +260,19 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   });
   await page.getByRole('button', { name: 'Cadastrar' }).click();
   // O envio está andando: o temporário do arquivo existe na pasta.
-  if (pasta) await expect.poll(temporarios).toBe(1);
+  if (pasta) {
+    await expect
+      .poll(async () => {
+        for (const t of await temporarios()) meus.add(t);
+        return meus.size;
+      })
+      .toBeGreaterThan(0);
+  }
   await page.waitForTimeout(pasta ? 1_000 : 2_000);
   await page.getByRole('link', { name: 'Cancelar' }).click();
   await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
   // O servidor viu a conexão fechar: o temporário sai na hora.
-  if (pasta) await expect.poll(temporarios).toBe(0);
+  if (pasta) await expect.poll(async () => (await temporarios()).filter((t) => meus.has(t))).toEqual([]);
   // Bem depois de o envio terminar (uns 6 s), se ainda estivesse andando. A
   // limitação continua ligada: desligá-la aqui faz o Chromium reenviar o
   // pedido já cancelado (um efeito da emulação de rede, não da tela).
@@ -274,20 +283,22 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   // Nenhum arquivo órfão: a pasta é a de todo o e2e, e os outros arquivos de
   // teste enviam documentos ao mesmo tempo (--workers=2); todo arquivo novo
   // tem de ser de um documento gravado (o envio cancelado não grava nenhum).
+  // O poll dá tempo ao envio de outro arquivo de gravar a linha dele.
   await expect
     .poll(
       async () => {
-        const novos = (await arquivos()).filter((n) => !n.startsWith('.') && !antes.has(n));
-        const orfaos: string[] = [];
-        for (const nome of novos) {
-          const [l] = await consultar<{ n: number }>(
-            `SELECT (SELECT COUNT(*) FROM doc_documents WHERE file_path = ?)
-                  + (SELECT COUNT(*) FROM doc_document_versions WHERE file_path = ?) AS n`,
-            [nome, nome],
-          );
-          if (Number(l?.n ?? 0) === 0) orfaos.push(nome);
-        }
-        return orfaos;
+        const novos = (await gravados()).filter((n) => !antes.has(n));
+        if (novos.length === 0) return [];
+        const deDocumentos = new Set(
+          (
+            await consultar<{ f: string }>(
+              `SELECT file_path AS f FROM doc_documents WHERE file_path IN (?)
+               UNION SELECT file_path FROM doc_document_versions WHERE file_path IN (?)`,
+              [novos, novos],
+            )
+          ).map((l) => l.f),
+        );
+        return novos.filter((n) => !deDocumentos.has(n));
       },
       { timeout: 15_000 },
     )

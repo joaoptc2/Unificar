@@ -28,8 +28,10 @@
 #                       confere o proxy para o Node — cabeçalhos sem duplicata
 #                       (a CSP é a do Node, o HSTS é o do Nginx), cache, saúde
 #                       da API, a negação de caminhos que escapam de /app/,
-#                       os Documentos (telas, API só com sessão, limites de
-#                       corpo do Nginx iguais aos da API e, com --raiz, a
+#                       os Documentos, partes 1 e 2 (telas, Dashboard,
+#                       indicadores e planos, API só com sessão, limites de
+#                       corpo do Nginx iguais aos da API — a gravação de
+#                       documento e a importação CSV — e, com --raiz, a
 #                       pasta uploads/documentos dividida com o PHP) e, com
 #                       --log-acesso, o canal sem rastro fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
@@ -836,7 +838,49 @@ if [[ $APP -eq 1 ]]; then
     buscar "$BASE/app/api/documentos/configuracao/categorias" -X POST -H "Origin: $BASE" \
         -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
     if [[ $COD == 413 ]]; then ok "o resto da API dos Documentos com 2 MB → 413 (1 MB, o limite da API)"; else falha "configuração dos Documentos com 2 MB → HTTP $COD (esperado 413)"; fi
-    rm -f "$TMP/2mb.bin"
+
+    # ---- Documentos, parte 2: indicadores, planos de ação e Dashboard -------
+    # A entrada dos Documentos é o Dashboard; a API exige sessão (o CSV da
+    # exportação também); a importação CSV aceita o arquivo de 2 MB da API
+    # (+ o envelope do multipart) e, acima, o mesmo 413 em JSON da API.
+    for caminho in /app/documentos /app/documentos/indicadores /app/documentos/planos-de-acao; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/documentos/painel /app/api/documentos/indicadores /app/api/documentos/indicadores/modelos \
+                   /app/api/documentos/indicadores/1 /app/api/documentos/indicadores/1/serie \
+                   '/app/api/documentos/indicadores/1/exportar?formato=csv' /app/api/documentos/indicadores/1/importacao \
+                   /app/api/documentos/planos-de-acao; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    # 2 MB + o envelope (2112 KB): passa no Nginx da importação e chega ao
+    # Node, que pede a sessão — com o 1 MB do resto, um CSV que a API
+    # aceita morreria no Nginx.
+    { printf -- '--smoke\r\nContent-Disposition: form-data; name="arquivo"; filename="smoke.csv"\r\nContent-Type: text/csv\r\n\r\n'
+      cat "$TMP/2mb.bin"; printf -- '\r\n--smoke--\r\n'; } >"$TMP/importacao.bin"
+    buscar "$BASE/app/api/documentos/indicadores/1/importacao" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/importacao.bin"
+    if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+        ok "importação CSV com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+    else
+        falha "importação CSV com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+    fi
+    buscar "$BASE/app/api/documentos/indicadores/1/importacao" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 2162689' -H 'Expect:' --data-binary ''
+    if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q 'limite de 2 MB' "$TMP/corpo"; then
+        ok "importação CSV acima de 2 MB (+ o envelope) → 413 em JSON, com a mensagem da API"
+    else
+        falha "importação CSV acima do teto → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+    fi
+    buscar "$BASE/app/api/documentos/indicadores" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 413 ]]; then ok "o resto da API dos indicadores com 2 MB → 413 (1 MB)"; else falha "cadastro de indicador com 2 MB → HTTP $COD (esperado 413)"; fi
+    rm -f "$TMP/2mb.bin" "$TMP/importacao.bin"
     negado "/uploads/documentos/"
     negado "/uploads/documentos/hospital_1/"
 

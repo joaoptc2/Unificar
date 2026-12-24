@@ -385,6 +385,50 @@ const EsquemaAmbiente = z
     DOCUMENTOS_CSV_SIMULTANEOS: z.coerce.number().int().min(1).max(20).default(2),
     DOCUMENTOS_CSV_FILA: z.coerce.number().int().min(0).max(100).default(6),
     DOCUMENTOS_CSV_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
+
+    // Indicadores (Documentos, parte 2) — docs/porte-documentos-parte2.md, XI2 e XI13.
+    /** Importação CSV: tamanho máximo do arquivo (o arquivo inteiro fica na memória durante a leitura). */
+    DOCUMENTOS_IMPORTACAO_MAX_BYTES: z.coerce.number().int().min(1024).max(52428800).default(2097152),
+    /** Importação CSV: linhas depois do cabeçalho (acima, o arquivo é recusado antes de gravar). */
+    DOCUMENTOS_IMPORTACAO_MAX_LINHAS: z.coerce.number().int().min(1).max(1000000).default(5000),
+    /** Importação CSV: tempo máximo de gravação; passou, para com o total já gravado. */
+    DOCUMENTOS_IMPORTACAO_TEMPO_MS: z.coerce.number().int().min(1000).default(60000),
+    /** Importações em andamento por pessoa e no processo (o resto recebe 429). */
+    DOCUMENTOS_IMPORTACOES_POR_PESSOA: z.coerce.number().int().min(1).max(10).default(1),
+    DOCUMENTOS_IMPORTACOES_MAX: z.coerce.number().int().min(1).max(50).default(2),
+    /** Pontos de UMA série lidos para a lista e a análise (acima, os mais recentes, com aviso). */
+    DOCUMENTOS_SERIE_MAX_PONTOS: z.coerce.number().int().min(100).max(1000000).default(50000),
+    /**
+     * Pontos de TODAS as séries lidos num pedido da lista de indicadores
+     * (carga1-03): acima, as séries mais longas são cortadas nos lançamentos
+     * mais recentes, com aviso. O PHP carrega tudo e morre no memory_limit.
+     */
+    DOCUMENTOS_LISTA_MAX_PONTOS: z.coerce.number().int().min(1000).max(10000000).default(200000),
+    /**
+     * Tamanho (bytes) da resposta da exportação CSV/JSON de um indicador
+     * (carga1-01, carga2-03): estimado no banco antes de ler os lançamentos,
+     * com o pior caso do escape das observações (aspas e barras viram 2
+     * bytes); acima, recusada. Durante a saída em fluxo, os bytes escritos
+     * também são contados, e a resposta é cortada se passar do teto.
+     */
+    DOCUMENTOS_EXPORTACAO_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(65536)
+      .max(1073741824)
+      .default(64 * 1024 * 1024),
+    /**
+     * Tempo máximo (ms) de uma exportação de indicador, da vaga à entrega
+     * (carga2-02): quem lê devagar demais tem a conexão cortada e a vaga volta.
+     * 10 minutos dão ~110 KB/s para uma exportação no teto de bytes.
+     */
+    DOCUMENTOS_EXPORTACAO_TEMPO_MS: z.coerce.number().int().min(1000).default(600000),
+    /**
+     * Lista de indicadores e série de um indicador em andamento por pessoa
+     * (carga2-05): acima, 429 — uma pessoa com muitas abas ou um script não
+     * ocupa sozinha o pool de conexões do banco.
+     */
+    DOCUMENTOS_LISTA_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

@@ -82,6 +82,7 @@ import { notificar } from '../../src/nucleo/notificacoes';
 import { conferirSenha, gerarHashSenha } from '../../src/nucleo/senhas';
 import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { executarTarefa } from '../../src/nucleo/tarefas/executor';
+import { executarVencimentos } from '../../src/modulos/documentos/indicadores/vencimentos';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
 import { diasAtras, limparEnfermagem } from '../apoio/enfermagem';
@@ -327,7 +328,18 @@ describe('a lista de privilégios do Node', () => {
       UPDATE: ['read_at'],
       DELETE: 'tabela',
     });
-    expect(daLista.get('doc_indicators')).toEqual({ SELECT: ['sector_id', 'deleted_at'] });
+    // Parte 2 (porte-documentos-parte2.md §8): por coluna, sem exclusão física
+    // onde ela é lógica, e a unidade e o autor do indicador não mudam.
+    for (const t of ['doc_indicators', 'doc_indicator_variables', 'doc_indicator_data', 'doc_indicator_data_values', 'doc_indicator_actions'])
+      for (const [op, cols] of Object.entries(daLista.get(t) ?? {}))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela'); // prettier-ignore
+    for (const t of ['doc_indicators', 'doc_indicator_data', 'doc_indicator_actions'])
+      expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined();
+    for (const c of ['id', 'hospital_id', 'created_by', 'created_at'])
+      expect(daLista.get('doc_indicators')!.UPDATE).not.toContain(c);
+    expect(daLista.get('doc_indicator_actions')!.UPDATE).toEqual([
+      'status', 'updated_at', 'completed_at', 'verification', 'verified_at', 'indicator_id',
+    ]); // prettier-ignore
   });
 
   it('carga1-04: Planejamento por coluna, sem DELETE onde a exclusão é lógica, sem regravar quem criou', () => {
@@ -583,7 +595,18 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         ['SELECT ip_address FROM doc_document_acknowledgments LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ["UPDATE notifications SET link = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
         ["UPDATE notifications SET title = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
-        ['SELECT name, formula FROM doc_indicators LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        // Parte 2: exclusão lógica (sem DELETE), a unidade e o autor não mudam,
+        // a ação não é reescrita e só a parte 2 lê as tabelas dela.
+        ['DELETE FROM doc_indicators WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['DELETE FROM doc_indicator_data WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['DELETE FROM doc_indicator_actions WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['UPDATE doc_indicators SET hospital_id = 2 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['UPDATE doc_indicators SET created_by = NULL WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ["UPDATE doc_indicator_actions SET title = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['UPDATE doc_indicator_data SET indicator_id = 1 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['UPDATE doc_indicator_data_values SET value = 1 WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['SELECT root_cause FROM doc_indicator_actions LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['SELECT COUNT(*) FROM doc_indicator_imports', 'ER_TABLEACCESS_DENIED_ERROR'],
         ['SELECT cnpj FROM doc_hospitals LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['DELETE FROM doc_documents WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
         ['DELETE FROM doc_document_versions WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
@@ -2201,6 +2224,168 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         (SELECT id FROM users WHERE username = ${`${P}enfadm`})`);
       if (estavaAtivo === false) await definirModuloAtivo(db, 'enfermagem', false);
       if (estavaAtivo === null) await db.execute(sql`DELETE FROM modules WHERE slug = 'enfermagem'`);
+    }
+  });
+  it('Documentos (parte 2) com esse usuário: indicadores, lançamentos, importação, exportação, planos, painel e a tarefa de vencimento', async () => {
+    const db = raiz.deps.banco.db;
+    const DOC = `${API}/documentos`;
+    const [m] = (await db.execute(
+      sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = 'doc_indicators'`,
+    )) as unknown as [{ n: number }[]];
+    if (Number(m[0]!.n) === 0) return; // instalação sem o módulo Documentos
+    const [ativo] = (await db.execute(
+      sql`SELECT active FROM modules WHERE slug = 'documentos'`,
+    )) as unknown as [{ active: number }[]];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'documentos', true);
+    const nome = `${P}Indicador fictício`;
+    try {
+      const hash = await gerarHashSenha('Senha@Forte1');
+      const adminId = await criarUsuario(db, {
+        username: `${P}indadm`,
+        hash,
+        admin: true,
+        email: `${P}indadm@example.com`,
+      });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}indadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        corpo?: unknown,
+        esperado = 200,
+      ) => {
+        const multi =
+          corpo instanceof Object && 'payload' in (corpo as object) && 'headers' in (corpo as object);
+        const r = await restrito.app.inject({
+          method,
+          url,
+          ...comSessao(
+            sessao,
+            corpo === undefined
+              ? {}
+              : multi
+                ? (corpo as { headers: Record<string, string> }).headers
+                : { 'content-type': 'application/json' },
+          ),
+          ...(corpo === undefined
+            ? {}
+            : { payload: multi ? (corpo as { payload: Buffer }).payload : JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(esperado);
+        return r;
+      };
+      const campos = {
+        nome,
+        periodicidade: 'monthly',
+        unidade: '%',
+        meta: '90',
+        formula: 'a / b * 100',
+        variaveis: [
+          { codigo: 'a', rotulo: 'A', unidade: '' },
+          { codigo: 'b', rotulo: 'B', unidade: '' },
+        ],
+      };
+      await pedir('GET', `${DOC}/indicadores/modelos`);
+      await pedir('GET', `${DOC}/indicadores/formulario`);
+      const id = (await pedir('POST', `${DOC}/indicadores`, campos)).json<{ id: number }>().id;
+      await pedir('GET', `${DOC}/indicadores/${id}/formulario`);
+      await pedir('PUT', `${DOC}/indicadores/${id}`, { ...campos, unidade: 'pontos' });
+      const l = (
+        await pedir('POST', `${DOC}/indicadores/${id}/lancamentos`, {
+          data: '2026-01-01',
+          valoresVariaveis: { a: '1', b: '2' },
+        })
+      ).json<{ id: number }>();
+      await pedir('POST', `${DOC}/indicadores/${id}/lancamentos`, {
+        data: '2026-01-01',
+        valoresVariaveis: { a: '2', b: '2' },
+      });
+      await pedir('GET', `${DOC}/indicadores/${id}/lancamento?lancamento=${l.id}`);
+      await pedir('DELETE', `${DOC}/indicadores/${id}/lancamentos/${l.id}`);
+      // XI24: relançar a data removida reaproveita a linha (UPDATE de deleted_at)
+      const reuso = await pedir('POST', `${DOC}/indicadores/${id}/lancamentos`, {
+        data: '2026-01-01',
+        valoresVariaveis: { a: '3', b: '4' },
+      });
+      expect(reuso.json()).toMatchObject({ id: l.id, reaproveitado: true });
+      // XI6: remover a variável com valores pede confirmação; confirmada, apaga
+      await pedir(
+        'PUT',
+        `${DOC}/indicadores/${id}`,
+        { ...campos, formula: 'a', variaveis: [campos.variaveis[0]] },
+        409,
+      );
+      await pedir('PUT', `${DOC}/indicadores/${id}`, {
+        ...campos,
+        formula: 'a',
+        variaveis: [campos.variaveis[0]],
+        confirmarRemocaoDeVariaveis: true,
+      });
+      const csv = multipart(
+        {},
+        { arquivo: { nome: 'd.csv', tipo: 'text/csv', bytes: Buffer.from('data;a\n2026-02-01;5\n') } },
+      );
+      await pedir('GET', `${DOC}/indicadores/${id}/importacao`);
+      await pedir('POST', `${DOC}/indicadores/${id}/importacao`, csv);
+      await pedir('GET', `${DOC}/indicadores/${id}`);
+      await pedir('GET', `${DOC}/indicadores/${id}/serie`);
+      await pedir('GET', `${DOC}/indicadores/${id}/exportar?formato=csv`);
+      await pedir('GET', `${DOC}/indicadores/${id}/exportar`);
+      await pedir('GET', `${DOC}/indicadores`);
+      await pedir('POST', `${DOC}/planos-de-acao`, {
+        indicadorId: String(id),
+        titulo: `${P}Ação fictícia`,
+        prazo: '2027-01-01',
+      });
+      const planos = (await pedir('GET', `${DOC}/planos-de-acao?indicador=${id}`)).json<{
+        itens: { id: number }[];
+      }>();
+      const acao = planos.itens[0]!.id;
+      await pedir('POST', `${DOC}/planos-de-acao/${acao}/situacao`, {
+        situacao: 'done',
+        verificacao: 'Fictícia',
+      });
+      const outro = (await pedir('POST', `${DOC}/indicadores`, { ...campos, nome: `${nome} 2` })).json<{
+        id: number;
+      }>().id;
+      await pedir('POST', `${DOC}/planos-de-acao/${acao}/vinculo`, { indicadorId: String(outro) });
+      await pedir('GET', `${DOC}/painel`);
+      await pedir('DELETE', `${DOC}/indicadores/${outro}`);
+
+      // A tarefa de vencimento com esse usuário, simulando (as gravações dela — notificar() e
+      // enfileirar() — já passam pelo teste do núcleo acima; aqui, sem efeito no banco
+      // compartilhado): lê gestores (e-mail, is_admin, concessões), documentos e o dedupe.
+      await db.execute(
+        sql`INSERT INTO doc_documents (hospital_id, title, category, is_controlled, status, expiration_date, notify_days_before, source)
+            VALUES (1, ${`${P}Documento fictício`}, 'POPs', 1, 'approved', CURDATE(), 30, 'upload')`,
+      );
+      const r = await executarVencimentos(restrito.deps.banco, restrito.deps.config, {
+        simular: true,
+        linha: () => {},
+      });
+      expect(r.contagens.falhas).toBe(0);
+      expect(r.contagens.vencendo).toBeGreaterThanOrEqual(1);
+      expect(r.contagens.notificacoes).toBeGreaterThanOrEqual(1);
+      expect(adminId).toBeGreaterThan(0);
+    } finally {
+      await db.execute(sql`DELETE FROM doc_documents WHERE title LIKE ${`${P}%`}`);
+      await db.execute(sql`DELETE v FROM doc_indicator_data_values v JOIN doc_indicator_data d ON d.id = v.data_id
+                            JOIN doc_indicators i ON i.id = d.indicator_id WHERE i.name LIKE ${`${P}%`}`);
+      await db.execute(
+        sql`DELETE d FROM doc_indicator_data d JOIN doc_indicators i ON i.id = d.indicator_id WHERE i.name LIKE ${`${P}%`}`,
+      );
+      await db.execute(
+        sql`DELETE a FROM doc_indicator_actions a JOIN doc_indicators i ON i.id = a.indicator_id WHERE i.name LIKE ${`${P}%`}`,
+      );
+      await db.execute(
+        sql`DELETE v FROM doc_indicator_variables v JOIN doc_indicators i ON i.id = v.indicator_id WHERE i.name LIKE ${`${P}%`}`,
+      );
+      await db.execute(sql`DELETE FROM doc_indicators WHERE name LIKE ${`${P}%`}`);
+      await db.execute(sql`DELETE FROM notifications WHERE message LIKE ${`%${P}%`}`);
+      await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+      if (estavaAtivo === null) await db.execute(sql`DELETE FROM modules WHERE slug = 'documentos'`);
+      else if (estavaAtivo === false) await definirModuloAtivo(db, 'documentos', false);
     }
   });
 });

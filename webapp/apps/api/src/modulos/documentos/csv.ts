@@ -4,28 +4,45 @@
  * "\n". Diferencial: test/diferencial/documentos-regras.test.ts (arquivo
  * byte a byte contra o PHP).
  *
- * Paridade (PD16): campos que começam com '=', '+', '-' ou '@' não são
- * neutralizados — corrigir nos dois lados juntos.
+ * PD16 corrigido só no app (migracao-total.md §2, item 3; seg1-04 da
+ * revisão 1 da parte 2): os campos de TEXTO LIVRE (título, código,
+ * categoria, setor, responsável, nome do arquivo; observações e rótulos dos
+ * indicadores) que começam com '=', '+', '-', '@', tabulação ou retorno
+ * saem com um apóstrofo na frente (semFormula) — o PHP grava crus e o Excel
+ * os lê como fórmula. Os campos que o sistema formata (datas, números,
+ * situação, versão) ficam como estão.
+ *
+ * Revisão 2 da parte 2 (seg2-01): a aspa depois de uma barra invertida
+ * também é dobrada (RFC 4180). O fputcsv do PHP com escape '\' não a dobra
+ * ("x\";=1+1" sai como "x\";=1+1"), e as planilhas, que não conhecem o
+ * escape, fecham a célula ali: o resto do campo vira células novas, que
+ * podem começar com '=' — o semFormula do começo do campo não as alcança.
+ * Só os campos que contêm \" mudam de bytes; o resto continua igual ao PHP
+ * (inclusive o campo com barra invertida sai entre aspas, como lá).
  */
 
 const BOM = '﻿';
 
-/** Uma linha do fputcsv($f, $campos, ';', '"', '\\') do PHP 8 (php_fputcsv, ext/standard/file.c). */
+/**
+ * Um campo de texto livre que começa com '=', '+', '-', '@', tabulação ou
+ * retorno vira texto no Excel (apóstrofo na frente). Só nos campos que a
+ * pessoa digita: os números formatados pelo sistema ("-12,50") ficam como
+ * estão.
+ */
+export function semFormula(texto: string): string {
+  return /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto;
+}
+
+/**
+ * Uma linha do fputcsv($f, $campos, ';', '"', '\\') do PHP 8 (php_fputcsv,
+ * ext/standard/file.c): o mesmo critério para pôr o campo entre aspas, mas
+ * toda aspa dobrada, também a que vem depois de '\' (seg2-01: o resultado é
+ * CSV do RFC 4180, que as planilhas leem célula por célula).
+ */
 export function linhaCsv(campos: readonly string[]): string {
   return (
     campos
-      .map((campo) => {
-        if (!/[;"\\\n\r\t ]/.test(campo)) return campo;
-        let saida = '"';
-        let escapado = false;
-        for (const c of campo) {
-          if (c === '\\') escapado = true;
-          else if (!escapado && c === '"') saida += '"';
-          else escapado = false;
-          saida += c;
-        }
-        return `${saida}"`;
-      })
+      .map((campo) => (/[;"\\\n\r\t ]/.test(campo) ? `"${campo.replaceAll('"', '""')}"` : campo))
       .join(';') + '\n'
   );
 }

@@ -9,6 +9,10 @@
  * que existe e, quando tem âncora, a um título (slug do GitHub) ou a um
  * <a id="..."> que existe no arquivo de destino.
  *
+ * Confere também que, nos documentos de porte (webapp/docs), cada id da
+ * seção "Defeitos do PHP achados" é definido uma vez só (PDI21 chegou a ser
+ * dois defeitos diferentes).
+ *
  * Também amarra o estado das decisões no índice (correcoes-legado.md): o
  * resíduo do L10 foi decidido pelo dono (reenvio da senha padrão) e não pode
  * voltar a aparecer como pendente.
@@ -161,6 +165,55 @@ describe('caminhos de teste citados nos documentos', () => {
 
   it.each(documentos)('%s: cada teste citado entre crases existe', (doc) => {
     expect(testesQueFaltam(readFileSync(join(RAIZ, doc), 'utf8'))).toEqual([]);
+  });
+});
+
+/**
+ * Os ids definidos na seção "Defeitos do PHP achados" de um documento (linha
+ * de tabela "| PDI21 | ..." ou item "- **PDI21** — ...") que aparecem mais de
+ * uma vez. Um id repetido faz uma citação ("PDI21") apontar para dois
+ * defeitos — foi o que a revisão 2 da parte 2 achou (fid2-06).
+ */
+function idsRepetidosDosDefeitos(texto: string): string[] {
+  const vistos = new Map<string, number>();
+  let dentro = false;
+  let cerca = false;
+  for (const linha of texto.split('\n')) {
+    if (/^\s*(```|~~~)/.test(linha)) cerca = !cerca;
+    if (cerca) continue;
+    if (/^## /.test(linha)) dentro = /defeitos do php/i.test(linha);
+    if (!dentro) continue;
+    const m = /^\|\s*([A-Z]{1,4}\d+)\s*\|/.exec(linha) ?? /^- \*\*([A-Z]{1,4}\d+)\*\* —/.exec(linha);
+    if (m) vistos.set(m[1]!, (vistos.get(m[1]!) ?? 0) + 1);
+  }
+  return [...vistos].filter(([, n]) => n > 1).map(([id]) => id);
+}
+
+describe('ids dos defeitos do PHP (webapp/docs)', () => {
+  it('o conferidor acha um id repetido entre a tabela e a lista da seção, e ignora as outras seções', () => {
+    const texto = [
+      '## 6. Defeitos do PHP achados',
+      '| PDI21 | a | b |',
+      '| PDI22 | a | b |',
+      '- **PDI21** — outro defeito',
+      '## 17. Revisão',
+      '| PDI22 | citado de novo, fora da seção |',
+    ].join('\n');
+    expect(idsRepetidosDosDefeitos(texto)).toEqual(['PDI21']);
+  });
+
+  const comDefeitos = mds('webapp/docs').filter((f) =>
+    /^## .*defeitos do php/im.test(readFileSync(join(RAIZ, f), 'utf8')),
+  );
+
+  it('os documentos de porte têm a seção', () => {
+    expect(comDefeitos).toEqual(
+      expect.arrayContaining(['webapp/docs/porte-documentos.md', 'webapp/docs/porte-documentos-parte2.md']),
+    );
+  });
+
+  it.each(comDefeitos)('%s: cada id de defeito do PHP é definido uma vez só', (doc) => {
+    expect(idsRepetidosDosDefeitos(readFileSync(join(RAIZ, doc), 'utf8'))).toEqual([]);
   });
 });
 

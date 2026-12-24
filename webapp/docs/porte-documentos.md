@@ -31,6 +31,14 @@ quebrá-la (§5.4). A rotina `cron/check_expiring.php` também continua no PHP
 > e o app continua lendo os dados e os links antigos
 > ([`arquitetura.md`](arquitetura.md), §9; plano, §2).
 
+> **Etapa 2 (23/12/2026).** A parte 2 foi portada
+> ([`porte-documentos-parte2.md`](porte-documentos-parte2.md)): o Dashboard,
+> os indicadores, os planos de ação e a rotina de vencimento também estão no
+> app, e o menu leva a eles por rotas internas. A entrada `/documentos`
+> passou a abrir o Dashboard (XI29 da parte 2, que substitui o X16 desta
+> parte), e o CSV da lista de documentos ganhou a neutralização de fórmula e
+> as aspas da RFC 4180 (notas no fim deste documento).
+
 Etapas desta parte, como no piloto (`piloto-intranet.md`): **especificar**
 (este documento, os contratos Zod, o schema Drizzle e as dependências),
 implementar a **API**, as **telas**, **integrar** com o PHP vivo,
@@ -3610,3 +3618,27 @@ não mudou.
   aberto; a etapa não mexeu nas telas nem no envio.
 - A medição no VPS (§15.5, §16.7) continua pendente; o F4 e o G3 calibrado
   não foram refeitos (acima).
+
+## Nota posterior: PD16 corrigido no app (23/12/2026)
+
+Na revisão 1 da parte 2 (seg1-04, `porte-documentos-parte2.md` §17), o CSV da
+lista de documentos passou a neutralizar fórmula (apóstrofo antes de `=`,
+`+`, `-`, `@`, tabulação e retorno) em Código, Título, Categoria, Setor,
+Responsável e Arquivo (`semFormula` em `modulos/documentos/csv.ts`). O PD16
+deixa de ser paridade: é uma divergência de segurança, a mesma da XI22 da
+parte 2. Nos campos sem esses começos o CSV continua igual ao do PHP byte a
+byte (`documentos-fluxos.test.ts`).
+
+## Nota posterior: CSV com barra e aspas (23/12/2026)
+
+Na revisão 2 da parte 2 (seg2-01, `porte-documentos-parte2.md` §18), o CSV
+da lista de documentos e o do indicador passaram a dobrar as aspas sempre, como
+manda a RFC 4180 — também depois de uma barra invertida. O `fputcsv` do PHP
+(D33, escape `\`) escreve `\"` como está: um leitor RFC 4180 (Excel,
+LibreOffice) fecha o campo nessa aspa e o resto da célula vira outro campo,
+que pode começar com `=` e escapar da neutralização de fórmula (PDI25 da
+parte 2). O D33 continua igual ao PHP byte a byte em tudo o mais — BOM,
+separador, quando um campo vai entre aspas, cabeçalho, arquivo vazio —; os
+dois só diferem nos campos que têm `\"` (divergência de segurança, a mesma
+da XI22). O diferencial (`documentos-regras.test.ts`) compara byte a byte os
+arquivos sem `\"` e lê todos os do app com um leitor RFC 4180.
