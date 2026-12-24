@@ -3976,3 +3976,117 @@ repositório.
 2. **Medições** das telas (listas de 200, painel e mapa com muitos dados) e
    o roteiro dos testadores da parte (b): etapa Integrar.
 3. **PDM120** é do PHP (tema do portal); o app não depende dele.
+
+### 18.15 Estado na implantação (etapa deploy, 7b)
+
+Preparado em `deploy/vps/` **sem ligar nada na produção**: o executor das
+rotinas continua `php` (`cron.executor`) e os timers só entram com
+`TAREFAS_NODE=1`, como na parte (a). O roteiro de operação está no
+`deploy/vps/README.md` (seção "Manutenção (partes a e b)", a tabela das
+tarefas, "A rotina da Manutenção" e o Diagnóstico).
+
+**Achado: o Nginx cortava em 1 MB os envios da parte (b).** O bloco da
+Manutenção no `nginx/unificar-app.conf` (parte a) deixava 6 MB só para
+`POST /os` e `PUT /os/:id`; o certificado de calibração (`POST /calibracoes`,
+`POST /calibracoes/:id`), a execução de limpeza com foto e assinatura
+(`POST /limpeza/execucoes`) e a inspeção com fotos (`POST /inspecoes`) caíam
+no 1 MB do resto da API: um PDF de 2 MB voltava 413 em HTML do Nginx, sem
+chegar ao Node (o teto da API é 6 MB, `LIMITES_MANUTENCAO.pedidoChamadoBytesMax`,
+e o `conferirTamanho` responde 413 em JSON). A regex agora cobre as quatro
+rotas. O teste "Nginx × API da Manutenção (partes a e b, carga1-04)" de
+`implantacao.test.ts` enumera, da própria API, as rotas com `conferirTamanho`
+no `onRequest` e exige que sejam exatamente as que o Nginx deixa passar com
+6 MB (falha no arquivo antigo: 3 rotas contra 7). O `smoke-test.sh --app`
+confere os 413 em JSON acima de 6 MB nas quatro, os 2 MB chegando ao Node e
+os 2 MB recusados no resto da API da parte (b).
+
+**Raiz privada (DM4, DM105).** Os certificados e as fotos de limpeza e de
+inspeção novos vão para `<STORAGE_DIR>/uploads/manutencao/{calibrations,
+cleaning,inspections}`, ao lado de `os_photos` (parte a):
+
+- `webapp.env.modelo` ganhou `STORAGE_DIR` (o provisionar preenche com
+  `<raiz>/storage`, e o `webapp_conferir_env` lembra quando o webapp.env
+  aponta para outro lugar). Vazio, o Node não grava o arquivo (o registro é
+  gravado sem ele, como o `uploadFile` do PHP que falha) e a unit sai sem a
+  linha de escrita;
+- a unit do Node ganhou `ReadWritePaths=-<STORAGE_DIR>/uploads/manutencao`
+  (só essa pasta de `storage/`; o "-" deixa a unit subir antes de a pasta
+  existir), renderizada por `webapp_manutencao_escrita` (`lib/webapp.sh`),
+  que recusa caminho relativo, `/`, `..` ou com espaço;
+- o `permissoes.sh`, com o app novo ligado (`WEBAPP_PUBLICAR=1` e o usuário
+  do Node criado), deixa `storage/` e `storage/uploads/` do site com o grupo
+  do Node e 0710 (o Node só atravessa: não lista nem entra em `logs/`,
+  `cache/`, `backups/` nem nas privadas do RH, que seguem 0770 do site), e a
+  raiz privada e as quatro subpastas do Node, 0750/0640, sem grupo dividido
+  com o PHP (plano da migração, §4.5). A troca passa por 0700 antes de o
+  grupo mudar; o `arvore` do site não toca nessas duas pastas nem desce na
+  raiz privada; o temporário `.envio-*.part` em andamento fica com o modo
+  dele, e o esquecido há mais de 2 h é apagado. Desligado, tudo volta ao site
+  (0770/0660). Dois testes em `implantacao.test.ts` rodam o bloco de verdade
+  numa pasta temporária ("raiz privada da Manutenção no unificar-permissoes"),
+  e cada um destes quatro mutantes os faz falhar: sem a poda da raiz privada,
+  sem as pastas fixas, o grupo trocado antes do 0700, o `chmod` no `.part`;
+- o `smoke-test.sh --app --raiz` confere `storage` e `storage/uploads`
+  (`unificar-webapp 710`), a raiz privada (`unificar-webapp 750`), nada de
+  dono estranho nem aberto a outros, o Node gravando em cada subpasta, o Node
+  sem listar `storage/` e o `www-data` sem alcançar a raiz privada.
+
+**Banco.** Os privilégios por coluna da parte (b) já estavam em
+`mariadb/webapp-privilegios.txt` desde a etapa API (§18.8, §18.13): conferidos
+contra o schema Drizzle e o que as rotas e a rotina leem e gravam, sem
+mudança. O `usuario-do-banco.test.ts` roda a parte (b) inteira e a rotina com
+o usuário restrito (e as recusas: `DELETE` em `man_cleaning_executions`,
+`UPDATE` de `hospital_id` em planos, `SELECT` de `executed_by`), e o
+`privilegios-webapp` confere o arquivo.
+
+**Rotina `manutencao-rotina`.** A unit modelo (`unificar-tarefa@.service`) e o
+timer de hora em hora (`:05`) da parte (a) servem como estão; a rotina não
+grava arquivo (sem `ReadWritePaths`) e não fala com nada fora da máquina (o
+e-mail vai para a `mail_queue`). Medida no contêiner com o pior caso de
+recuperação de atraso (5 000 planos vencidos, 2 000 calibrações na janela,
+1 000 peças no mínimo, 20 000 lidas antigas, 6 gestores com e-mail): 1 320 s
+e 139 MB na primeira rodada (5 000 OS, 77 502 avisos, 77 502 e-mails), 318 s e
+138 MB na seguinte, sem nada novo. `TimeoutStartSec=55min`, `TimeoutStopSec=4min`
+e `MemoryMax=512M` ficam (DM113). O custo vem da conferência de repetição dos
+avisos, que lê todas as notificações do gestor (o índice de `notifications`
+é `user_id, read_at`, como no PHP): 17,8 ms por conferência com 12 917
+notificações por gestor, 0,2 ms com um índice `(user_id, module, type,
+created_at)` medido na mesma base — por migração no dia D, lista da etapa 11.
+
+**Decisões (padrão a confirmar pelo dono):**
+
+| #     | Decisão (padrão adotado)                                                                                                                                                                                                                                            | Alternativas                                                                                           | Onde trocar                                                        |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| DM112 | **Raiz privada só do Node, com travessia**: `storage/` e `storage/uploads/` continuam do site, com o grupo do Node e 0710; a raiz da Manutenção e as subpastas, do Node (0750/0640). Até a virada o PHP grava as fotos antigas na pasta pública e não lê a privada. | grupo dividido com o PHP (como `uploads/documentos`); `STORAGE_DIR` fora da raiz do portal, só do Node | `permissoes.sh` (bloco de `storage/`), `webapp_manutencao_escrita` |
+| DM113 | **Tetos da rotina como estão** (55 min, 4 min para parar, 512 MB): a medida do pior caso cabe; um atraso maior termina nas rodadas seguintes (cada plano reivindicado com a OS na mesma transação).                                                                 | prazo maior; um teto de planos por rodada no código                                                    | `systemd/unificar-tarefa@.service`                                 |
+
+**Para a etapa 11 (virada), além de §18.12:**
+
+1. Nginx do modo "sem PHP": negar `/uploads/manutencao/os_photos/`,
+   `/calibrations/`, `/cleaning/` e `/inspections/` (os arquivos antigos
+   continuam no disco e o Node os lê pela pasta pública até o D, DM4/DM105);
+   hoje o Nginx ainda os serve, como o PHP.
+2. `permissoes.sh` no modo "sem PHP" (plano §8.3): `storage/uploads` inteira
+   do Node, e a travessia de DM112 deixa de ser preciso.
+3. O índice `(user_id, module, type, created_at)` em `notifications`, por
+   migração (acima).
+4. O item 3 de §18.12: a negação no Nginx continua para a etapa 11; a
+   criação das subpastas na raiz privada está feita (acima).
+
+**Ensaio local** (`deploy/vps/ensaio/ensaio-local.sh`, pelo roteiro da
+etapa): o passo `tarefas` ganhou o 4c, a rotina inteira pela unit com o
+executor `node` (um plano vencido, uma calibração vencida e uma peça sem
+saldo de um gestor fictício: 1 OS, 4 avisos e 4 e-mails na fila, a lida
+antiga apagada, `cron_run` na auditoria, nada de nome ou e-mail no journal
+nem no registro, a segunda rodada sem dobrar, duas ao mesmo tempo com uma OS
+só), e o passo 6 confere que, com o executor `php`, a unit não roda (nenhuma
+OS, aviso ou e-mail novo, o registro igual). Resultado no ensaio da etapa
+(`subir --recriar-banco`, `validar`, `webapp`, o `smoke-test.sh --app --raiz`,
+o e2e da Manutenção contra o Nginx do ensaio, `tarefas`, `parar`, `limpar`):
+`nginx -t` e `systemd-analyze verify` sem erro; o smoke com 262 conferências
+certas (as da parte b e da raiz privada inclusive); 23 casos do e2e
+(`manutencao-paineis`, `-preventivas`, `-estoque`, `-limpeza` e `-os`, menos o
+MAN-07, que confere a foto na pasta local do e2e) passando, com os arquivos
+gravados pelo Node do ensaio na raiz privada (`unificar-webapp`, 0750/0640, nas
+quatro subpastas); o 4c e o passo 6 certos, e o `smoke-test.sh --tarefas` com
+89 conferências certas.
