@@ -61,12 +61,17 @@ test('admin global: Visão geral com a atividade recente; log com filtro, "Mais 
   await expect(page).toHaveURL(/\/app\/admin$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Administração da plataforma' })).toBeVisible();
   // Atividade recente (NC37): as 12 últimas, a mais nova primeiro, com o login
-  // que acabou de acontecer entre elas. A faixa da Manutenção do e2e
-  // (playwright.config.ts, com --workers=2) pode auditar no mesmo instante, por
-  // isso o login é procurado nas linhas e a ordem é conferida pelo "Quando".
+  // que acabou de acontecer entre elas. O outro worker do e2e (a faixa da
+  // Manutenção do playwright.config.ts, com --workers=2; conferência final da
+  // etapa 5, porte-enfermagem.md §19.2) pode auditar no mesmo instante, por
+  // isso o login do Administrador é procurado nas linhas e a ordem é
+  // conferida pelo "Quando".
   const recentes = page.locator('[data-teste="atividade-recente"] tbody tr');
   await expect(recentes).toHaveCount(12);
-  expect(await recentes.locator('td[data-rotulo="Ação"]').allInnerTexts()).toContain('login');
+  const login = recentes
+    .filter({ has: page.locator('td[data-rotulo="Ação"]', { hasText: /^login$/ }) })
+    .filter({ has: page.locator('td[data-rotulo="Usuário"]', { hasText: /^Administrador$/ }) });
+  await expect(login.first()).toBeVisible();
   const quando = (await recentes.locator('td[data-rotulo="Quando"]').allInnerTexts()).map((t) => t.trim());
   for (const q of quando) expect(q).toMatch(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
   // dd/mm hh:mm → mm/dd hh:mm, que ordena como texto (as linhas são de agora).

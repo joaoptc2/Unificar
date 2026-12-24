@@ -15,3 +15,5 @@ export * as Planejamento from './planejamento';
 export * as Aparencia from './aparencia';
 // Conta e Administração (etapa 3) como namespace.
 export * as Administracao from './administracao';
+// Enfermagem (Busca Fonada da CCIH) como namespace: vários nomes coincidem com os de outros módulos.
+export * as Enfermagem from './enfermagem';

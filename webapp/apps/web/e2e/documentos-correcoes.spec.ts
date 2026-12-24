@@ -17,10 +17,10 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { abrirBanco } from './apoio/banco';
+import { abrirBanco, comTrava } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { EXTERNO } from './apoio/externo';
-import { hojeSP, idDoSetor, pdfDeTeste, somarDias } from './apoio/documentos';
+import { hojeSP, idDoSetor, pdfDeTeste, somarDias, TRAVA_SETOR_ENFERMAGEM } from './apoio/documentos';
 import { entrar, unico, vigiar } from './apoio/telas';
 import { aviso, criarDocumento, filtrar, focarSetor, titulosDaLista } from './apoio/telasDocumentos';
 import { UPLOADS_E2E } from './apoio/uploads';
@@ -343,42 +343,45 @@ test('web-04: usuários do setor — caixas marcadas e filtro sobrevivem à rede
   page,
   context,
 }) => {
-  await entrar(page, 'docQualidade');
-  const enfermagem = await (async () => {
-    const banco = abrirBanco();
-    try {
-      return await idDoSetor(banco.pool, 'Enfermagem');
-    } finally {
-      await banco.encerrar();
-    }
-  })();
-  await page.goto(`/app/admin/documentos/setores/${enfermagem}/usuarios`);
-  const contador = page.locator('[data-teste="contador-usuarios"]');
-  await expect(contador).toHaveText('2');
-  const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
-  await rita.check();
-  await expect(contador).toHaveText('3');
-  await page.getByLabel('Filtrar usuários').fill('Rita');
-  const pedidos: string[] = [];
-  page.on('request', (r) => {
-    if (r.url().includes(`/setores/${enfermagem}/usuarios`) && r.method() === 'GET') pedidos.push(r.url());
-  });
-  await context.setOffline(true);
-  await page.waitForTimeout(500);
-  await context.setOffline(false);
-  await page.waitForTimeout(1_500);
-  expect(pedidos, 'a volta da rede não busca a lista de novo').toEqual([]);
-  await expect(rita).toBeChecked();
-  await expect(contador).toHaveText('3');
-  await expect(page.getByLabel('Filtrar usuários')).toHaveValue('Rita');
-  // Nada foi salvo: o vínculo continua como estava.
-  const vinculos = await consultar(
-    `SELECT 1 FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id
+  test.setTimeout(120_000);
+  await comTrava(TRAVA_SETOR_ENFERMAGEM, async () => {
+    await entrar(page, 'docQualidade');
+    const enfermagem = await (async () => {
+      const banco = abrirBanco();
+      try {
+        return await idDoSetor(banco.pool, 'Enfermagem');
+      } finally {
+        await banco.encerrar();
+      }
+    })();
+    await page.goto(`/app/admin/documentos/setores/${enfermagem}/usuarios`);
+    const contador = page.locator('[data-teste="contador-usuarios"]');
+    await expect(contador).toHaveText('2');
+    const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
+    await rita.check();
+    await expect(contador).toHaveText('3');
+    await page.getByLabel('Filtrar usuários').fill('Rita');
+    const pedidos: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes(`/setores/${enfermagem}/usuarios`) && r.method() === 'GET') pedidos.push(r.url());
+    });
+    await context.setOffline(true);
+    await page.waitForTimeout(500);
+    await context.setOffline(false);
+    await page.waitForTimeout(1_500);
+    expect(pedidos, 'a volta da rede não busca a lista de novo').toEqual([]);
+    await expect(rita).toBeChecked();
+    await expect(contador).toHaveText('3');
+    await expect(page.getByLabel('Filtrar usuários')).toHaveValue('Rita');
+    // Nada foi salvo: o vínculo continua como estava.
+    const vinculos = await consultar(
+      `SELECT 1 FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id
       WHERE u.username = ? AND dus.sector_id = ?`,
-    [CONTAS.docRh.usuario, enfermagem],
-  );
-  expect(vinculos).toEqual([]);
-  await rita.uncheck();
+      [CONTAS.docRh.usuario, enfermagem],
+    );
+    expect(vinculos).toEqual([]);
+    await rita.uncheck();
+  });
 });
 
 test.describe('web-05 (sem service worker, para atrasar a resposta da lista)', () => {

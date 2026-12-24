@@ -13,8 +13,9 @@ const HARNESS = resolve(aqui, '../diferencial/php/harness.php');
 
 export type ConsultaPhp = { tipo: string } & Record<string, unknown>;
 
-export function consultarPhp<T = unknown>(consultas: ConsultaPhp[]): T[] {
-  const saida = execFileSync(process.env.PHP_BIN ?? 'php', [HARNESS], {
+/** `script`: outro harness (o de um módulo, como php/enfermagem.php); sem ele, o harness.php. */
+export function consultarPhp<T = unknown>(consultas: ConsultaPhp[], script: string = HARNESS): T[] {
+  const saida = execFileSync(process.env.PHP_BIN ?? 'php', [script], {
     input: JSON.stringify({ consultas }),
     encoding: 'utf8',
     env: {

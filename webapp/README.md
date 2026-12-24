@@ -133,7 +133,9 @@ respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nes
 do ambiente de testes — Qualidade, Enfermagem, RH, funcionário, primeiro
 acesso, operador e só `sectors.view` —, os do núcleo — a leitora que recebe
 as notificações, o gestor que entra na Administração sem ser admin global e
-uma conta sem notificação — e sem acesso), com a senha
+uma conta sem notificação —, os da Busca Fonada da CCIH — os presets CCIH,
+operador e visualizador e as contas de uma chave só (`ccih.view`,
+`ccih.import`, `ccih.config`, `ccih.export`) — e sem acesso), com a senha
 do admin do banco local, e apaga o que uma execução anterior deixou (títulos
 "E2E ..."). Para Documentos, o `e2e/apoio/documentos.ts` recria os setores
 (Qualidade, Enfermagem, Manutenção, CCIH e o Geral da instalação), quem
@@ -207,7 +209,15 @@ unidade padrão) leva a tag `EXCLUSIVO_TAG` (`e2e/apoio/exclusivo.ts`) e roda
 no projeto `exclusivos-marcados`, também um de cada vez, depois das faixas e
 antes do `exclusivos`. Mudou o CSS de propósito? Confira as imagens e grave as novas referências com
 `pnpm --filter @unificar/web exec playwright test aparencia-visual --update-snapshots`.
-As imagens dos layouts vão para uma pasta temporária
+Os `enfermagem-*.spec.ts` cobrem a Busca Fonada da CCIH (`docs/porte-enfermagem.md`,
+§7.4 e §14): o `e2e/apoio/enfermagem.ts` recria cirurgias fictícias (prefixo
+"ENF5E2E ", celulares com DDD 00) com datas relativas a hoje, uma por
+situação do painel, as de cada fluxo que grava, uma por caso do roteiro
+que grava e um lote para a paginação; cada teste leva no nome o código
+ENF-xx do roteiro dos testadores (`enfermagem-fluxos`, `-roteiro` e
+`-permissoes`) ou o achado da revisão que ele prova (`-revisao1`,
+`-revisao2`); o `-fechamento` abre no navegador cada endereço antigo do
+módulo, pelo sino. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -246,6 +256,13 @@ Documentos foi levantada e conferida (`docs/porte-documentos.md`, §16.1):
 E2E_API_DB_USER=unificar_webapp_e2e E2E_API_DB_PASSWORD=... pnpm e2e
 ```
 
+**Testes que desligam um módulo no banco.** O teste que desliga um módulo
+inteiro (`modules.active = 0`) derruba, enquanto roda, qualquer teste do mesmo
+módulo no outro worker. Ele leva a marca `@modulo-desligado` no título e roda
+no projeto `modulo-desligado` do `playwright.config.ts`, que só começa depois
+de todos os outros (se algum outro falhar, ele fica sem rodar). Quando der,
+prefira simular o módulo desligado só na aba, como o ENF-31 da Enfermagem.
+
 ### Medição do PDF do servidor
 
 Com a API de pé (de preferência o build de produção), o script cria
@@ -271,6 +288,42 @@ pnpm --filter @unificar/api build
 cd apps/api && MEDIR_NUCLEO=1 MEDIR_NUCLEO_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
   npx vitest run test/integracao/nucleo-medicoes.test.ts
 ```
+
+### Medição da Enfermagem
+
+Painel, lista (padrão, todas as datas, com filtro calculado, busca), ficha,
+relatório, 10 painéis e 10 relatórios ao mesmo tempo (sem as vagas de XE20,
+com 4 e com 2) e a importação de 10 000 linhas, com 25 000 cirurgias e
+100 000 tentativas fictícias, contra o PHP vivo com os limites da produção
+(resultados em `docs/porte-enfermagem.md`, §15.6). Tudo numa cópia do banco
+de testes, apagada no fim; fica pulado no `pnpm test`.
+`MEDIR_ENF_CIRURGIAS` e `MEDIR_ENF_TENTATIVAS` mudam o volume (com 30 000 a
+lista do PHP estoura o `memory_limit`, PDE15):
+
+```bash
+cd apps/api && MEDIR_ENFERMAGEM=1 MEDIR_ENFERMAGEM_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> [ENF_PHP_PORTA=<porta>] \
+  npx vitest run test/integracao/enfermagem-medicoes.test.ts
+```
+
+### Roteiro dos testadores contra o ambiente de testes
+
+Os casos de `docs/roteiro-enfermagem.md` (ENF-01 a ENF-32, reescritos para o
+app) rodam no navegador contra um app já no ar com o banco semeado pelo
+`scripts/ambiente-testes.php`, só por HTTP, com as contas de teste do
+ambiente (`docs/porte-enfermagem.md`, §15.3). Semeie o banco no mesmo dia da
+execução (as datas dos pacientes fictícios são relativas a hoje):
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>, na porta que quiser
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts
+```
+
+`AMBIENTE_SENHA` troca a senha das contas de teste, se a do ambiente não for a
+do guia. Os casos gravam no banco (tentativas, questionários, uma importação):
+semeie de novo antes de repetir.
 
 ### Medição de Documentos
 
@@ -558,8 +611,9 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   tarefas, arquivos e o tradutor de endereços antigos; o comando das tarefas
   em `src/tarefas.ts` — `docs/porte-nucleo.md`); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Manutenção parte
-  (a) — `docs/porte-manutencao.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` —, a Manutenção parte
+  (a) — `docs/porte-manutencao.md` — e a Busca Fonada da CCIH da Enfermagem
+  — `docs/porte-enfermagem.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -594,7 +648,12 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   entrada centralizada ou lado a lado e o Início nos três formatos; a tela
   de Administração › Aparência com a pré-visualização ao vivo, temas salvos,
   identidade por unidade, exportar e importar, a galeria de superfícies e as
-  amostras (`src/paginas/admin/aparencia`). As fontes da marca vêm dos
+  amostras (`src/paginas/admin/aparencia`); e as da Busca Fonada da CCIH
+  (`src/paginas/enfermagem`, num pedaço próprio do JavaScript: painel, lista
+  de pacientes com a busca fora da URL, ficha com tentativas, questionário,
+  retornos de 60/90, avaliação da CCIH e exclusão com segunda confirmação,
+  cadastro e edição, relatório com folha de impressão, roteiro, importação
+  por CSV e listas; `docs/porte-enfermagem.md`, §14). As fontes da marca vêm dos
   pacotes `@fontsource/*`, copiadas para `{BASE}/fontes/` no build (nada do
   Google Fonts) e fora do pré-cache do service worker. O topo, o
   menu e o Início mostram só os

@@ -47,6 +47,8 @@ export function confirmarSaida(): void {
 }
 
 export const AVISO_ALTERACOES = 'Há alterações não salvas no documento. Sair mesmo assim?';
+/** A mesma pergunta para as telas que não são de documento (formulários, fichas). */
+export const AVISO_ALTERACOES_DA_TELA = 'Há alterações não salvas nesta tela. Sair mesmo assim?';
 
 /**
  * Destino de volta aceito: um caminho DO APP (relativo ao /app), que começa

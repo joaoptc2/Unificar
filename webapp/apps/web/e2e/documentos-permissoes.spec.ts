@@ -6,9 +6,9 @@
  * outro setor pelo endereço, o módulo sem acesso ou desativado e o celular.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { abrirBanco } from './apoio/banco';
+import { abrirBanco, comTrava } from './apoio/banco';
 import { CONTAS, SENHA, type NomeConta } from './apoio/contas';
-import { SEMEADOS, idDoDocumento } from './apoio/documentos';
+import { SEMEADOS, TRAVA_SETOR_ENFERMAGEM, idDoDocumento } from './apoio/documentos';
 import { chamarApi, entrar, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
 import { aviso, criarDocumento, titulosDaLista } from './apoio/telasDocumentos';
 
@@ -135,40 +135,43 @@ test('DOC-35: sem a permissão, editar e criar dão "Acesso negado" e a API recu
 test('DOC-36: documento de outro setor pelo endereço — "Documento não encontrado." e 404 na API (X2)', async ({
   page,
 }) => {
-  const vigia = vigiar(page);
-  vigia.permitir(/status of 404/);
-  const pop = await idDe(SEMEADOS.pop);
-  await entrar(page, 'docRh');
-  await page.goto(`/app/documentos/${pop}`);
-  await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
-  await expect(aviso(page, 'Documento não encontrado.')).toBeVisible();
-  // A lista do RH não traz nenhum controlado de exemplo; nos não controlados, o comunicado do Geral.
-  await page.goto('/app/documentos/controlados?busca=exemplo');
-  await expect(page.getByText('Nenhum documento controlado encontrado.')).toBeVisible();
-  await page.goto('/app/documentos/nao-controlados?busca=exemplo');
-  expect(await titulosDaLista(page)).toEqual([SEMEADOS.comunicado]);
-  // O papel e o download também não abrem; remover (o RH tem documents.delete) responde 404.
-  await page.goto(`/app/documentos/${pop}/papel`);
-  await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
-  await expect(aviso(page, 'Documento não encontrado.')).toBeVisible();
-  const download = await page.request.get(`/app/api/documentos/documentos/${pop}/arquivo`, {
-    maxRedirects: 0,
+  test.setTimeout(120_000);
+  await comTrava(TRAVA_SETOR_ENFERMAGEM, async () => {
+    const vigia = vigiar(page);
+    vigia.permitir(/status of 404/);
+    const pop = await idDe(SEMEADOS.pop);
+    await entrar(page, 'docRh');
+    await page.goto(`/app/documentos/${pop}`);
+    await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
+    await expect(aviso(page, 'Documento não encontrado.')).toBeVisible();
+    // A lista do RH não traz nenhum controlado de exemplo; nos não controlados, o comunicado do Geral.
+    await page.goto('/app/documentos/controlados?busca=exemplo');
+    await expect(page.getByText('Nenhum documento controlado encontrado.')).toBeVisible();
+    await page.goto('/app/documentos/nao-controlados?busca=exemplo');
+    expect(await titulosDaLista(page)).toEqual([SEMEADOS.comunicado]);
+    // O papel e o download também não abrem; remover (o RH tem documents.delete) responde 404.
+    await page.goto(`/app/documentos/${pop}/papel`);
+    await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
+    await expect(aviso(page, 'Documento não encontrado.')).toBeVisible();
+    const download = await page.request.get(`/app/api/documentos/documentos/${pop}/arquivo`, {
+      maxRedirects: 0,
+    });
+    expect(download.status()).toBe(303);
+    expect(download.headers()['location']).toMatch(
+      /\/app\/documentos\/controlados\?aviso=arquivo-nao-encontrado$/,
+    );
+    expect((await chamarApi(page, 'DELETE', `/documentos/documentos/${pop}`)).status).toBe(404);
+    expect((await chamarApi(page, 'POST', `/documentos/documentos/${pop}/ciencia`)).status).toBe(404);
+    expect((await chamarApi(page, 'GET', `/documentos/documentos/${pop}`)).status).toBe(404);
+    // O endereço do 303 mostra o aviso do mapa fixo (nunca texto vindo da URL).
+    await page.goto('/app/documentos/controlados?aviso=documento-nao-encontrado');
+    await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
+    await expect(aviso(page, 'Documento não encontrado.')).toBeVisible();
+    await page.goto('/app/documentos/controlados?aviso=%3Cb%3Einventado%3C%2Fb%3E');
+    await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
+    await expect(page.locator('.portal-avisos')).toHaveCount(0);
+    vigia.conferir();
   });
-  expect(download.status()).toBe(303);
-  expect(download.headers()['location']).toMatch(
-    /\/app\/documentos\/controlados\?aviso=arquivo-nao-encontrado$/,
-  );
-  expect((await chamarApi(page, 'DELETE', `/documentos/documentos/${pop}`)).status).toBe(404);
-  expect((await chamarApi(page, 'POST', `/documentos/documentos/${pop}/ciencia`)).status).toBe(404);
-  expect((await chamarApi(page, 'GET', `/documentos/documentos/${pop}`)).status).toBe(404);
-  // O endereço do 303 mostra o aviso do mapa fixo (nunca texto vindo da URL).
-  await page.goto('/app/documentos/controlados?aviso=documento-nao-encontrado');
-  await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
-  await expect(aviso(page, 'Documento não encontrado.')).toBeVisible();
-  await page.goto('/app/documentos/controlados?aviso=%3Cb%3Einventado%3C%2Fb%3E');
-  await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
-  await expect(page.locator('.portal-avisos')).toHaveCount(0);
-  vigia.conferir();
 });
 
 test('DOC-37: sem acesso ao módulo — "Acesso negado" no módulo e na configuração; API 403', async ({

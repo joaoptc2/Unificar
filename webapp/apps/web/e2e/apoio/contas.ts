@@ -363,6 +363,54 @@ export const CONTAS = {
     email: 'gil.grupo@example.com',
     concessoes: { intranet: ['documents.view'] },
   },
+  /**
+   * Busca Fonada da CCIH (docs/porte-enfermagem.md §7.4): os presets do
+   * modules/enfermagem/module.php (o "ccih.*" em chaves explícitas) e os
+   * casos de uma chave só. Dado de saúde: nenhuma chave é de todos.
+   */
+  enfCcih: {
+    usuario: 'e2e_enf_ccih',
+    nome: 'Cida CCIH (e2e)',
+    concessoes: {
+      enfermagem: ['ccih.view', 'ccih.manage', 'ccih.classify', 'ccih.import', 'ccih.export', 'ccih.config'],
+    },
+  },
+  /** Preset "operador": liga e registra, não classifica, não importa nem mexe nas listas. */
+  enfOperador: {
+    usuario: 'e2e_enf_operador',
+    nome: 'Olga Operadora (e2e)',
+    concessoes: { enfermagem: ['ccih.view', 'ccih.manage', 'ccih.export'] },
+  },
+  /** Preset "visualizador": vê e imprime o relatório, sem mexer nos dados. */
+  enfVisualizador: {
+    usuario: 'e2e_enf_visualizador',
+    nome: 'Vitor Visualizador (e2e)',
+    concessoes: { enfermagem: ['ccih.view', 'ccih.export'] },
+  },
+  /** Só ccih.view: o relatório sem o botão "Imprimir". */
+  enfSoVer: {
+    usuario: 'e2e_enf_so_ver',
+    nome: 'Vânia Só Vê (e2e)',
+    concessoes: { enfermagem: ['ccih.view'] },
+  },
+  /** Só ccih.import: o menu com "Importar" e nada mais. */
+  enfImportador: {
+    usuario: 'e2e_enf_importador',
+    nome: 'Iago Importador (e2e)',
+    concessoes: { enfermagem: ['ccih.import'] },
+  },
+  /** Só ccih.config: as Listas. */
+  enfListas: {
+    usuario: 'e2e_enf_listas',
+    nome: 'Lis Listas (e2e)',
+    concessoes: { enfermagem: ['ccih.config'] },
+  },
+  /** Só ccih.export: a seção do menu sem itens (EF3) e nenhuma tela. */
+  enfSoExport: {
+    usuario: 'e2e_enf_so_export',
+    nome: 'Ênio Só Exporta (e2e)',
+    concessoes: { enfermagem: ['ccih.export'] },
+  },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {
     usuario: 'e2e_sem_acesso',

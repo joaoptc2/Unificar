@@ -87,7 +87,7 @@ webapp/
 │   │   ├── migracoes.ts          atualizações de banco pela conta de DDL (dist/migracoes.js)
 │   │   ├── contas.ts             contas de administrador, só no servidor (dist/contas.js)
 │   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
-│   │                             documentos, manutencao, planejamento)
+│   │                             documentos, manutencao, planejamento, enfermagem)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
@@ -792,6 +792,24 @@ banco chega embrulhado pelo Drizzle (`DrizzleQueryError`, com o do mysql2 em
 `cause`): quem decide pela resposta lê o código no `cause`, como
 `nucleo/errosBanco.ts` e o `erroDoBanco` de `diagramas.ts`.
 
+**Enfermagem/CCIH — porte concluído (etapa 5, 22 e 23/12/2026).** As 21
+rotas de `docs/porte-enfermagem.md` §3.1 estão em
+`apps/api/src/modulos/enfermagem/`: regras puras (`regras.ts`, conferidas com
+os goldens `enf_alerta` e `enfermagem`), consultas só com as colunas de cada
+tela (`consultas.ts`, o relatório em lotes por id em `relatorio.ts`),
+importação de CSV tudo ou nada numa transação com `GET_LOCK`
+(`importacao.ts`), auditoria só com ids (`auditoria.ts`) e os endereços
+antigos no tradutor (`enderecosAntigos.ts`). É o primeiro módulo com dado de
+saúde: nada de nome, celular, procedimento ou dado clínico em URL, log,
+auditoria ou mensagem de erro; `Cache-Control: no-store` em toda resposta;
+a busca por nome vai no corpo de um POST. Sem tarefas, notificações, e-mails
+nem arquivos. Os cálculos da vigilância (painel, lista com filtro calculado,
+relatório) passam por vagas (`vagas.ts`, XE20) e a importação lê o CSV em
+tempo linear, cedendo a vez ao laço. As telas estão em
+`apps/web/src/paginas/enfermagem/`. Estado de cada requisito em §13 a §18
+daquele documento; a conferência final, em §19, e a velocidade do porte, em
+§20.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -1135,6 +1153,18 @@ burndown, Painel — lido do HTML dela). `PREFIXO_REDIS_TESTE` troca o prefixo
 das chaves do Redis nos testes (padrão `teste-webapp`), para frentes que
 rodam lado a lado na mesma máquina.
 
+A Enfermagem/CCIH segue o mesmo desenho: `enfermagem-golden.test.ts` (os
+goldens da caracterização com `excecoes.json` e as divergências só do app,
+em `diferencial/enfermagem-divergencias.ts`), `enfermagem-fluxos.test.ts`
+(o mesmo gesto no PHP vivo e no app sobre cirurgias gêmeas, com o harness
+`diferencial/php/enfermagem.php`; a porta do PHP pode ser fixada em
+`ENF_PHP_PORTA`), `integracao/enfermagem-rotas.test.ts` (matriz de
+permissões, tetos, auditoria e log sem dado de paciente, tradutor),
+`integracao/enfermagem-carga.test.ts` (o laço do Node e a memória sob
+importações e aberturas simultâneas), `unidade/enfermagem-leitura.test.ts`
+(a leitura do CSV) e `integracao/enfermagem-medicoes.test.ts` (as medições,
+só com `MEDIR_ENFERMAGEM=1`).
+
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
 congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
 código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
@@ -1215,7 +1245,13 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   > 2 000 planos sorteados no 8.3 e no 8.4; P2 é a XPL8 de
   > [`porte-planejamento.md`](porte-planejamento.md#6-divergências-deliberadas).
   > O avaliador de fórmulas segue para os Indicadores (Documentos, parte 2).
-- Enfermagem/CCIH, manutenção e as datas do RH, quando migrarem: portar as
+- Enfermagem/CCIH: regras portadas em 22/12/2026 e módulo fechado em
+  23/12/2026 (etapa 5, `docs/porte-enfermagem.md` §13 e §19), conferidas com
+  os goldens; as 17 divergências só do app ficam em
+  `diferencial/enfermagem-divergencias.ts` (levá-las ao `excecoes.json`, fora
+  de `webapp/`, fica para o orquestrador).
+- Manutenção e as datas do RH, quando migrarem (a Enfermagem já seguiu
+  esta regra): portar as
   regras **já corrigidas** no PHP (C1, C4, C6–C13; D1, D9, D10 e D11 —
   `docs/correcoes-enfermagem-producao.md` e
   `docs/correcoes-datas-producao.md`) e conferir com os goldens

@@ -27,6 +27,7 @@ import { ErroDaTela } from './componentes/ErroDaTela';
 import { Shell } from './componentes/Shell';
 import { limparAvisosDeCanto } from './componentes/Sino';
 import { recomecarNovidades } from './notificacoes';
+import { esquecerFiltrosDeTexto } from './paginas/enfermagem/filtros';
 import { Entrar } from './paginas/Entrar';
 import { Inicio } from './paginas/Inicio';
 import { Modulo } from './paginas/Modulo';
@@ -110,6 +111,7 @@ import { VersoesDiagrama } from './paginas/planejamento/VersoesDiagrama';
 import { ImprimirDiagrama } from './paginas/planejamento/ImprimirDiagrama';
 import { ListaModelos } from './paginas/planejamento/ListaModelos';
 import { FormularioModelo } from './paginas/planejamento/FormularioModelo';
+import { AreaDaEnfermagem } from './paginas/enfermagem/Area';
 
 // O editor (com o Quill) só carrega quando alguém abre um documento para editar.
 const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
@@ -140,6 +142,33 @@ function ComChave({ children }: { children: (chave: string) => ReactNode }) {
 const FormularioDocumento = lazy(() =>
   import('./paginas/documentos/Formulario').then((m) => ({ default: m.Formulario })),
 );
+
+// Busca Fonada da CCIH (docs/porte-enfermagem.md §3.2): as telas num pedaço
+// próprio, carregado quando alguém abre o módulo (o Suspense está na
+// AreaDaEnfermagem). Falha ao baixar o pedaço cai no ErroDaTela (web-20).
+const carregarEnfermagem = () => import('./paginas/enfermagem');
+const EnfPainel = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Painel })));
+const EnfPacientes = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Pacientes })));
+const EnfFicha = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Ficha })));
+const EnfFormulario = lazy(() => carregarEnfermagem().then((m) => ({ default: m.FormularioCirurgia })));
+const EnfRelatorio = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Relatorio })));
+const EnfRoteiro = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Roteiro })));
+const EnfImportar = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Importar })));
+const EnfListas = lazy(() => carregarEnfermagem().then((m) => ({ default: m.Listas })));
+const EnfDesconhecida = lazy(() =>
+  carregarEnfermagem().then((m) => ({ default: m.PaginaDesconhecidaDaEnfermagem })),
+);
+
+function FormularioDaCirurgiaComChave() {
+  // Outra cirurgia (ou o cadastro) = outro formulário, do zero.
+  const { id } = useParams();
+  return <EnfFormulario key={id ?? 'nova'} />;
+}
+
+function FichaComChave() {
+  const { id } = useParams();
+  return <EnfFicha key={id} />;
+}
 
 function FormularioComChave() {
   // Outro documento ou outro tipo (controlado/não controlado) = outro formulário.
@@ -374,6 +403,23 @@ const roteador = createBrowserRouter(
                     { path: '*', element: <AbaDesconhecidaManutencao /> },
                   ],
                 },
+                {
+                  // Busca Fonada da CCIH (docs/porte-enfermagem.md §3.2).
+                  path: 'enfermagem',
+                  element: <AreaDaEnfermagem />,
+                  children: [
+                    { index: true, element: <EnfPainel /> },
+                    { path: 'pacientes', element: <EnfPacientes /> },
+                    { path: 'cirurgias/nova', element: <FormularioDaCirurgiaComChave /> },
+                    { path: 'cirurgias/:id', element: <FichaComChave /> },
+                    { path: 'cirurgias/:id/editar', element: <FormularioDaCirurgiaComChave /> },
+                    { path: 'relatorio', element: <EnfRelatorio /> },
+                    { path: 'roteiro', element: <EnfRoteiro /> },
+                    { path: 'importar', element: <EnfImportar /> },
+                    { path: 'listas', element: <EnfListas /> },
+                    { path: '*', element: <EnfDesconhecida /> },
+                  ],
+                },
                 { path: 'admin/layouts', element: <ListaLayouts /> },
                 { path: 'admin/layouts/novo', element: <FormularioLayout /> },
                 { path: 'admin/layouts/:id', element: <FormularioLayout /> },
@@ -408,9 +454,12 @@ definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
 // decide (com algo por salvar, a faixa; sem nada, a tela troca de pessoa).
 definirAoOutraPessoa(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
 // Trocou de pessoa sem nada por salvar: as outras consultas eram da anterior.
+// A busca da lista de Pacientes (só na memória, PE4) também era: esquecida
+// ANTES de as consultas serem refeitas (web2-02 da Enfermagem).
 definirAoTrocarDePessoa(() => {
   limparAvisosDeCanto();
   recomecarNovidades();
+  esquecerFiltrosDeTexto();
   void cliente.resetQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
 });
 

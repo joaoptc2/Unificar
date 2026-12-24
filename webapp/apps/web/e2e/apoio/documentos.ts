@@ -23,6 +23,15 @@ export const SETORES_DOC = [
   ['CCIH', 'CCI'],
 ] as const;
 
+/**
+ * Trava (apoio/banco.ts, `comTrava`) dos testes que mudam quem está no setor
+ * Enfermagem do Documentos ou dependem disso — o contador "2 usuário(s)", a
+ * Rita (RH) fora dele: com `--workers=2`, o web-09 gravava a Rita no setor
+ * enquanto o web-04, no outro worker, esperava o contador em 2 (rodada limpa
+ * da conferência final da etapa 5, docs/porte-enfermagem.md §19.2).
+ */
+export const TRAVA_SETOR_ENFERMAGEM = 'vinculos-do-setor-enfermagem';
+
 /** Os títulos dos documentos de exemplo (os do roteiro). */
 export const SEMEADOS = {
   pop: 'POP — Higienização das mãos (exemplo)',

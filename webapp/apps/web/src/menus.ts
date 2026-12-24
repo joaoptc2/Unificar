@@ -135,6 +135,16 @@ export function chaveAtiva(caminho: string): string | null {
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo
   // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.
+  // Busca Fonada da CCIH (o 'active' de cada página do PHP): a ficha e o
+  // cadastro marcam "Pacientes"; o Painel só na própria rota (senão o link
+  // /enfermagem ficaria ativo em todas as telas do módulo).
+  if (/^\/enfermagem\/?$/.test(caminho)) return 'painel';
+  if (/^\/enfermagem\/(pacientes|cirurgias)(\/|$)/.test(caminho)) return 'pacientes';
+  if (/^\/enfermagem\/relatorio\/?$/.test(caminho)) return 'relatorio';
+  if (/^\/enfermagem\/roteiro\/?$/.test(caminho)) return 'roteiro';
+  if (/^\/enfermagem\/importar\/?$/.test(caminho)) return 'importar';
+  if (/^\/enfermagem\/listas\/?$/.test(caminho)) return 'config';
+  if (/^\/enfermagem\//.test(caminho)) return '';
   if (/^\/documentos\/nao-controlados\/?$/.test(caminho)) return 'documents-uncontrolled';
   // Planejamento (o 'active' de cada página do PHP: dashboard, plans, boards, diagrams, templates).
   if (/^\/planejamento\/?$/.test(caminho)) return 'dashboard';
