@@ -174,7 +174,13 @@ export interface OpcoesProcessamento {
    * pega mensagem nova; as que sobraram ficam para a próxima rodada.
    */
   tetoMs?: number;
-  /** Teto de bytes de corpo da rodada (padrão FILA_EMAIL.bytesPorRodada; os testes passam menos). */
+  /**
+   * Teto de bytes de corpo da rodada: o "Processar agora" passa
+   * FILA_EMAIL.bytesPorRodada (XA32); sem ele, nenhum teto — a tarefa
+   * fila-email manda o lote inteiro numa execução (rev3-03 da junção da
+   * etapa 3; o corpo é lido uma linha por vez, então a memória não cresce
+   * com o lote).
+   */
   tetoBytes?: number;
 }
 
@@ -317,10 +323,11 @@ export async function processarFila(
          WHERE reserved_by = ${bilhete} AND status = 'pending'`),
     );
 
-  // XA20 e carga1-01/02 da etapa 3: o teto de tempo (o "Processar agora") e o de bytes da rodada.
-  // Passado um deles, o resto do lote é solto pelo soltarORestoDoLote (docs/porte-nucleo.md §21.5).
+  // XA20 e carga1-01/02 da etapa 3: o teto de tempo e o de bytes do "Processar agora" (a tarefa não
+  // passa nenhum dos dois). Passado um deles, o resto do lote é solto pelo soltarORestoDoLote
+  // (docs/porte-nucleo.md §21.5).
   const fimDoTeto = opcoes.tetoMs !== undefined ? performance.now() + opcoes.tetoMs : Infinity;
-  const tetoBytes = opcoes.tetoBytes ?? F.bytesPorRodada;
+  const tetoBytes = opcoes.tetoBytes ?? Infinity;
   let bytesDaRodada = 0;
 
   for (const linha of linhas) {

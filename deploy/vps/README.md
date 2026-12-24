@@ -1422,7 +1422,9 @@ chaves pela visão de configurações (como a do PHP): quem tivesse o SQL do
 Node chega ao mesmo que o administrador na tela — encurtar o prazo até o
 piso (90 dias na auditoria, 7 na fila, 365 no histórico dos Documentos) e
 ligar a limpeza do histórico —, nunca abaixo do piso, que é a garantia que
-fica (resíduo registrado em `webapp/docs/porte-administracao.md`, XA37).
+fica (registrado em `webapp/docs/porte-administracao.md`, XA37, e pendente
+de decisão do dono, DA7: restringir na visão os prazos que o Node grava ou
+manter como está).
 O INSERT em `mail_queue` também ficou sem `id` e sem `created_at` (achado
 seg2-02): a pendente antiga levada a `failed` e apagada pela visão volta, no
 máximo, como mensagem nova, com outro id e a hora de agora.

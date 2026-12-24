@@ -1269,6 +1269,47 @@ label.btn:has(input:focus-visible) {
     var(--portal-camada-texto, var(--portal-text))
   );
 }
+/* Junção da etapa 3 (revisão rev3-09): as telas da Conta e da Administração
+   trouxeram links comuns dentro de cartões, alertas e na tela de entrada, e
+   textos com a classe de ênfase do Bootstrap. No tema escuro a cor de link
+   da paleta ficava em 4,24:1 sobre o cartão ("criar grupo", "Esqueci minha
+   senha"), o link dentro do alerta em 3,97:1 e o .text-warning-emphasis (o
+   marrom fixo do Bootstrap: o app não usa data-bs-theme) em 1,7:1.
+   - o link comum do conteúdo segue a camada, como o link-botão (web2-03);
+   - o link dentro de um alerta é o texto do alerta, sublinhado e em negrito
+     (o .alert-link do Bootstrap);
+   - o texto de ênfase fora de um selo claro puxa a cor de estado para o
+     texto do fundo, como os botões contornados;
+   - na tela de entrada (sem .portal-body), o link do cartão parte das cores
+     de superfície da folha da marca. */
+.portal-main a:not(.btn, .nav-link, .dropdown-item, .list-group-item, .page-link, .badge) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+.portal-main a:not(.btn, .nav-link, .dropdown-item, .list-group-item, .page-link, .badge):hover {
+  color: color-mix(in srgb, var(--bs-link-hover-color) 70%, var(--portal-camada-texto, var(--portal-text)));
+}
+.portal-main .alert a:not(.btn) {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.portal-body .text-warning-emphasis:not([class*='bg-']) {
+  color: color-mix(in srgb, var(--portal-warning) 45%, var(--portal-camada-texto)) !important;
+}
+.portal-body .text-secondary-emphasis:not([class*='bg-']) {
+  color: color-mix(in srgb, var(--portal-muted) 60%, var(--portal-camada-texto)) !important;
+}
+body.portal-bare .portal-bare-card a:not(.btn) {
+  color: color-mix(
+    in srgb,
+    var(--portal-link-superficie, var(--bs-link-color)) 70%,
+    var(--portal-texto-superficie, var(--portal-text))
+  );
+}
 @supports (color: oklch(from red l c h)) {
   /* O botão de entrar (a tela de entrada não tem .portal-body), o botão
      contornado marcado (btn-check) ou sob o mouse, e os selos claros. */

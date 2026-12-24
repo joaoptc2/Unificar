@@ -23,7 +23,7 @@ import { Administracao } from '@unificar/shared';
 import { conferirSenha } from '../../src/nucleo/senhas';
 import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
-import { conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { BANCO_TESTE, definirSettings, normalizarMensagemSmtp } from '../apoio/nucleo';
 import { CONFIG_PHP, ClientePhp, ServidorPhp } from '../apoio/servidorPhp';
@@ -379,6 +379,57 @@ describe('grupos (AD44–AD47)', () => {
     const dn = await inj('POST', '/admin/grupos', { nome: `${P}grp_php` });
     expect(dp.avisos.map((a) => a.texto)).toContain(dn.json().mensagem);
     expect(dn.json().mensagem).toBe(M.grupoDuplicado);
+  });
+
+  it('XA36 (decisão do dono de 23/12/2026): membro inativo — o PHP o esconde e regrava o grupo sem ele; o app o mostra marcado, "(inativo)", e o mantém', async () => {
+    const ativo = await criarUsuario(db(), { username: `${P}gin_ativo`, nome: 'Conta Ativa Ficticia' });
+    const inativo = await criarUsuario(db(), {
+      username: `${P}gin_inativo`,
+      nome: 'Conta Desligada Ficticia',
+      ativo: false,
+    });
+    const [gp, gt] = [await criarGrupo(db(), `${P}gin_php`), await criarGrupo(db(), `${P}gin_ts`)];
+    for (const g of [gp, gt]) {
+      await adicionarAoGrupo(db(), g, ativo);
+      await adicionarAoGrupo(db(), g, inativo);
+    }
+    const membros = async (g: number) =>
+      linhas<{ user_id: number }>(
+        await db().execute(
+          sql`SELECT user_id FROM user_group_members WHERE group_id = ${g} ORDER BY user_id`,
+        ),
+      ).map((l) => Number(l.user_id));
+
+    // O formulário do PHP lista só as contas ativas (C/admin.php:956): o inativo não aparece.
+    const fp = await cli.get(`index.php?m=admin&a=group_form&id=${gp}`);
+    expect(fp.status).toBe(200);
+    expect(fp.corpo).toContain(`name="members[]" value="${ativo}"`);
+    expect(fp.corpo).not.toContain(`name="members[]" value="${inativo}"`);
+    // O formulário do app traz o membro atual inativo, marcado e identificado.
+    const fa = (await inj('GET', `/admin/grupos/${gt}`)).json<{
+      membros: { id: number; marcado: boolean; inativo?: true }[];
+    }>();
+    expect(fa.membros.find((x) => x.id === inativo)).toMatchObject({ marcado: true, inativo: true });
+    expect(fa.membros.find((x) => x.id === ativo)).toMatchObject({ marcado: true });
+
+    // Gravar o que cada tela mostra, sem desmarcar ninguém.
+    await cli.postar('index.php?m=admin&a=group_save', {
+      id: String(gp),
+      name: `${P}gin_php`,
+      description: '',
+      members: [String(ativo)],
+    });
+    const mostrados = fa.membros.filter((x) => x.marcado).map((x) => x.id);
+    const rt = await inj('PUT', `/admin/grupos/${gt}`, {
+      nome: `${P}gin_ts`,
+      descricao: '',
+      membros: mostrados,
+      membrosMostrados: mostrados,
+    });
+    expect(rt.statusCode).toBe(200);
+    // A única diferença (XA36): o PHP tirou o inativo do grupo; o app o manteve.
+    expect(await membros(gp)).toEqual([ativo]);
+    expect(await membros(gt)).toEqual([ativo, inativo].sort((a, b) => a - b));
   });
 });
 

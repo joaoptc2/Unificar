@@ -669,8 +669,12 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 > (QR do local, consulta anônima, rastreamento), a tarefa
 > `manutencao-rotina` e o mapa dos endereços antigos. O catálogo de
 > permissões e presets passa a ter fonte em TypeScript
-> (`packages/shared/src/manutencao/catalogo.ts`): o `gerar:permkeys` lê o
-> TS (`FONTE_TS`) e recusa gerar se divergir do export do module.php. Três
+> (`packages/shared/src/manutencao/catalogo.ts`); desde o fechamento da
+> etapa 3 (AD119) o catálogo geral também é escrito à mão
+> (`permissoes/catalogo.ts`, conferido pelo `pnpm conferir:catalogo`), e o
+> `packages/shared/test/manutencao.test.ts` falha se o catálogo da
+> Manutenção, o bloco `manutencao` do `catalogo.ts` e o module.php
+> divergirem (o que o antigo `gerar:permkeys` conferia com o `FONTE_TS`). Três
 > acréscimos ao núcleo, usáveis por qualquer módulo: `config.perm` aceita
 > `{ todas: [...] }` (todas as chaves, além da lista "basta uma");
 > `config.auditarRecusaDeCsrf` audita `csrf_rejected` na recusa do CSRF

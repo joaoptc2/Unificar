@@ -68,6 +68,7 @@ import {
   users,
 } from '@unificar/db';
 import { Administracao, Documentos, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
+import { TABELAS_FORA_DO_NODE, tabelasEsperadas } from '../../src/admin/checkup';
 import { MODULOS } from '../../src/modulos';
 import { enfileirar } from '../../src/nucleo/email/fila';
 import { provisionarDoMoodle } from '../../src/nucleo/moodle';
@@ -176,6 +177,15 @@ describe('a lista de privilégios do Node', () => {
       .sort();
     expect(daLista).toEqual(tabelasDrizzle);
     expect(new Set(lista.map((l) => l.tabela)).size).toBe(lista.length);
+  });
+
+  it('o checkup não procura as tabelas do schema que a lista deixa sem acesso ("-") (rev3-02)', () => {
+    const semAcesso = lista
+      .filter((l) => l.origem === 'drizzle' && l.privilegios === '-')
+      .map((l) => l.tabela)
+      .sort();
+    expect([...TABELAS_FORA_DO_NODE].sort()).toEqual(semAcesso);
+    expect(tabelasEsperadas()).toEqual(tabelasDrizzle.filter((t) => !semAcesso.includes(t)));
   });
 
   it('toda visão da lista é criada por webapp-visoes.sql, e vice-versa', () => {

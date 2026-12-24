@@ -153,10 +153,14 @@ export const FILA_EMAIL = {
   erroInterrompido:
     'A tarefa da fila parou no meio do envio desta mensagem três vezes (falta de memória, prazo ou parada); a mensagem não foi aceita pelo servidor.',
   /**
-   * Teto de bytes de corpo por rodada (carga1-01/02 da revisão da etapa 3):
-   * o corpo é lido uma linha por vez, na hora do envio; passado o teto, a
-   * rodada não pega mensagem nova e solta a reserva das que sobraram (a
-   * primeira mensagem da rodada sai sempre, mesmo maior que o teto).
+   * Teto de bytes de corpo por rodada do "Processar agora" (carga1-01/02 da
+   * revisão da etapa 3; XA32): o corpo é lido uma linha por vez, na hora do
+   * envio; passado o teto, a rodada do botão não pega mensagem nova e solta
+   * a reserva das que sobraram (a primeira mensagem sai sempre, mesmo maior
+   * que o teto). A tarefa fila-email não tem este teto: o lote inteiro
+   * (limiteDaRotina) sai numa execução, como no núcleo (carga1-01: 300
+   * corpos de ~1 MB cabem no heap de 256 MB da unit, porque cada corpo é
+   * lido só na hora do envio) — junção da etapa 3, rev3-03.
    */
   bytesPorRodada: 48 * 1024 * 1024,
 } as const;

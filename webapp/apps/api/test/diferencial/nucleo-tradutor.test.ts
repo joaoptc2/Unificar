@@ -110,7 +110,7 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=admin&a=mail&tab=toString', '/app/admin/email', false],
     ['m=admin&a=mail&tab=hasOwnProperty', '/app/admin/email', false],
     ['m=admin&a=mailqueue', '/app/admin/email/fila', true],
-    // ações só de POST, Aparência e Assistente: sem destino (etapas 4 e 8)
+    // ações só de POST e o Assistente (etapa 8): sem destino
     ['m=admin&a=user_save', null],
     ['m=admin&a=user_delete', null],
     ['m=admin&a=group_save', null],
@@ -119,10 +119,11 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=admin&a=mailqueue_process', null],
     ['m=admin&a=mail_save', null],
     ['m=admin&a=backup_create', null],
-    ['m=admin&a=appearance', null],
     ['m=admin&a=theme_save', null],
-    ['m=admin&a=surfaces', null],
     ['m=admin&a=assistente', null],
+    // Aparência (etapa 4, docs/porte-aparencia.md §3.9): a tela e a galeria
+    ['m=admin&a=appearance', '/app/admin/aparencia', true],
+    ['m=admin&a=surfaces', '/app/admin/aparencia/galeria', true],
     // Documentos (parte 1)
     ['m=documentos&url=documents', '/app/documentos/controlados', true],
     [
@@ -491,7 +492,9 @@ describe('a tela que o PHP abre para cada endereço do núcleo é a do destino (
       ['m=auth&a=portal', 'Início', '/app/', true],
       ['a=notifications', 'Notificações', '/app/notificacoes', true],
       ['m=auth&a=notifications', 'Notificações', '/app/notificacoes', true],
-      ['a=profile', 'Meu perfil', null],
+      // Conta (etapa 3, AD120): o perfil e a tela de senha e 2FA
+      ['a=profile', 'Meu perfil', '/app/perfil', true],
+      ['a=security', 'Senha e 2FA', '/app/perfil/seguranca', true],
       ['a=acao-inexistente', null, null],
       ['m=admin', 'Administração', '/app/admin', true],
       ['m=admin&a=index', 'Administração', '/app/admin', true],

@@ -114,8 +114,13 @@ export function Entrar() {
         </div>
       )}
 
+      {/* As chaves "senha" e "2fa" fazem o React montar um formulário novo na
+          troca de etapa: sem elas, o <input> da senha era reaproveitado como o
+          do código (mesma posição na árvore), com a senha digitada dentro, à
+          mostra (o campo do código não é type="password") e enviada no lugar
+          do código (revisão da junção da etapa 3, rev3-05). */}
       {etapa === 'senha' ? (
-        <form onSubmit={(e) => void enviarSenha(e)} noValidate>
+        <form key="senha" onSubmit={(e) => void enviarSenha(e)} noValidate>
           <div className="mb-3">
             <label className="form-label" htmlFor="login">
               CPF, e-mail ou usuário
@@ -167,7 +172,7 @@ export function Entrar() {
           <div className="text-center mt-3 small text-muted">{AJUDA_LOGIN}</div>
         </form>
       ) : (
-        <form onSubmit={(e) => void enviarCodigo(e)} noValidate>
+        <form key="2fa" onSubmit={(e) => void enviarCodigo(e)} noValidate>
           <p className="text-muted small">Digite o código de 6 dígitos do seu aplicativo autenticador.</p>
           <div className="mb-3">
             <label className="visually-hidden" htmlFor="codigo">

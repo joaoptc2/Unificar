@@ -30,7 +30,8 @@ import { chamarApi, entrar, semRolagemHorizontal, vigiar } from './apoio/telas';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 const banco = abrirBanco();
-const PORTA_IMAP = Number(process.env.E2E_PORT ?? 3100) + 21;
+// A porta do IMAP de teste é escolhida pelo sistema ao subir (rev3-11).
+let PORTA_IMAP = 0;
 let smtp: SmtpFalso;
 let imap: ChildProcess | null = null;
 
@@ -39,7 +40,9 @@ test.skip(EXTERNO, 'o SMTP e o IMAP de teste ficam em 127.0.0.1, ao lado da API 
 
 test.beforeAll(async () => {
   smtp = await SmtpFalso.iniciar();
-  imap = await subirImapFalso(PORTA_IMAP);
+  const caixa = await subirImapFalso();
+  imap = caixa.processo;
+  PORTA_IMAP = caixa.porta;
 });
 
 test.afterAll(async () => {

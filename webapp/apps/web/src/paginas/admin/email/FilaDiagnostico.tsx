@@ -2,11 +2,13 @@
  * Abas "Fila" e "Diagnóstico" do e-mail (docs/porte-administracao.md
  * AD75–AD83, AD112; C/admin_mail.php:467-625).
  *
- * - Fila: os quatro números, o alerta das retidas, "Processar agora" (a
- *   mesma trava da rotina e teto de 60 s, XA20: o 409 vira o aviso) e
- *   "Reenfileirar falhas", e as 60 últimas mensagens. Com mensagens
- *   canceladas por uma restauração, o aviso de que reenfileirar as
- *   devolveria (AD112).
+ * - Fila: os números (com as que esperam a próxima tentativa, XN31), o
+ *   alerta das retidas, o aviso da espera com a hora da próxima tentativa,
+ *   "Processar agora" (a mesma trava da rotina e teto de 60 s, XA20: o 409
+ *   vira o aviso; respeita a espera entre as tentativas — porte-nucleo.md
+ *   §21.5) e "Reenfileirar falhas", e as 60 últimas mensagens. Com
+ *   mensagens canceladas por uma restauração, o aviso de que reenfileirar
+ *   as devolveria (AD112).
  * - Diagnóstico: "Este servidor" e "Fila e rotina automática" (itens do
  *   Node, XA21), as verificações que saem para a rede (DNS e portas, só sob
  *   clique; o resultado fica na tela até sair dela) e o que fica fora do
@@ -24,9 +26,17 @@ import { LimitesDoTeste } from './Testes';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 const CHAVE_FILA = [...CHAVES_ADMIN.email, 'fila'] as const;
+/** XN31: a espera efetiva entre as tentativas (nunca menos que a reserva), a mesma da API. */
+const ESPERA_MIN = Math.max(Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos, Nucleo.FILA_EMAIL.reservaMinutos);
 
 const NUMEROS_FILA = [
   { chave: 'pendentes', rotulo: 'Pendentes', icone: 'bi-hourglass-split', classe: 'text-bg-warning' },
+  {
+    chave: 'esperando',
+    rotulo: 'Esperando a próxima tentativa',
+    icone: 'bi-clock-history',
+    classe: 'text-bg-info',
+  },
   {
     chave: 'retidos',
     rotulo: 'Retidas por configuração',
@@ -74,7 +84,13 @@ export function AbaFila() {
   const processar = () =>
     void executar(async () => {
       const r = await api.post('/admin/email/fila/processar', Nucleo.ResultadoProcessamento);
-      return M.processado(r.enviados, r.falhas, r.reagendados);
+      const feito = M.processado(r.enviados, r.falhas, r.reagendados);
+      // XN31 (porte-nucleo.md §21.5, item 4): o botão respeita a espera; os zeros têm explicação.
+      const depois = await api.get('/admin/email/fila', Administracao.TelaFila);
+      const e = depois.estatistica;
+      return e.esperando > 0
+        ? `${feito} ${M.filaEsperando(e.esperando, ESPERA_MIN, e.proximaTentativa)}`
+        : feito;
     }, 'Não foi possível processar a fila.');
   const reenfileirar = () =>
     void executar(async () => {
@@ -89,7 +105,7 @@ export function AbaFila() {
     <>
       <div className="row g-3 mb-3" data-teste="numeros-fila">
         {NUMEROS_FILA.map((n) => (
-          <div className="col-6 col-lg-3" key={n.chave}>
+          <div className="col-6 col-lg" key={n.chave} data-teste={`fila-${n.chave}`}>
             <div className="card h-100">
               <div className="card-body d-flex align-items-center gap-3">
                 <span className={`badge ${n.classe} fs-6`}>
@@ -109,6 +125,11 @@ export function AbaFila() {
           <strong>Mensagens retidas.</strong> Elas falharam por um motivo que vale para todas (envio
           desligado, servidor não informado, autenticação recusada) e por isso <em>não</em> gastaram
           tentativas: assim que a configuração for corrigida, a próxima execução da rotina as envia.
+        </div>
+      )}
+      {estatistica.esperando > 0 && (
+        <div className="alert alert-info" data-teste="aviso-espera">
+          {M.filaEsperando(estatistica.esperando, ESPERA_MIN, estatistica.proximaTentativa)}
         </div>
       )}
       {canceladasPelaRestauracao > 0 && (

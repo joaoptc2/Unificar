@@ -65,6 +65,23 @@ export function tabelasDoSchema(): string[] {
   return [...nomes].sort();
 }
 
+/**
+ * Tabelas do schema Drizzle que o usuário do banco do Node ainda não enxerga
+ * em produção: as linhas com "-" de deploy/vps/mariadb/webapp-privilegios.txt
+ * (o teste usuario-do-banco.test.ts confere que esta lista é igual à de lá).
+ * O information_schema só mostra a esse usuário as tabelas com algum
+ * privilégio, então o checkup não as procura — senão acusaria "Faltam ...
+ * tabela(s)" e mandaria aplicar migrações que não faltam (revisão da junção
+ * da etapa 3, rev3-02). brand_themes: os privilégios entram com a Aparência do
+ * app na etapa 11 (porte-aparencia.md §3.8).
+ */
+export const TABELAS_FORA_DO_NODE: readonly string[] = ['brand_themes'];
+
+/** As tabelas que o checkup procura: as do schema, menos as que o Node não enxerga. */
+export function tabelasEsperadas(): string[] {
+  return tabelasDoSchema().filter((t) => !TABELAS_FORA_DO_NODE.includes(t));
+}
+
 /** O intervalo de uma agenda OnCalendar das tarefas, em horas (para a idade "2× a agenda"). */
 export function horasDaAgenda(agenda: string): number {
   const m = /^\*:0\/(\d+)$/.exec(agenda);
@@ -111,7 +128,7 @@ async function banco(d: DependenciasCheckup): Promise<Item[]> {
   );
   itens.push(
     ...(await verificar('Tabelas esperadas', async () => {
-      const esperadas = tabelasDoSchema();
+      const esperadas = tabelasEsperadas();
       const existentes = new Set(
         linhas<{ n: string }>(
           await db.execute(

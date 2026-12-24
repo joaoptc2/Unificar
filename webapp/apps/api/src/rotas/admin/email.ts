@@ -173,6 +173,9 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
           log: req.log,
           conferirDestino: conferidorDeDestino(config),
           tetoMs: A.PROCESSAR_AGORA_TETO_S * 1000,
+          // XA32: o teto de bytes da rodada é só do botão (a tarefa manda o lote inteiro, rev3-03).
+          tetoBytes: Nucleo.FILA_EMAIL.bytesPorRodada,
+          // XN31: sem ignorarEspera — o botão respeita a espera entre as tentativas (porte-nucleo.md §21.5).
           ...(ca ? { ca } : {}),
         });
       } finally {

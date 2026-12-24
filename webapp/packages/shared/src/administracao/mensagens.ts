@@ -149,6 +149,16 @@ export const MENSAGENS_ADMINISTRACAO = {
   filaVazia: 'A fila está vazia.',
   processado: (enviados: number, falhas: number, reagendados: number) =>
     `Processado: ${enviados} enviado(s), ${falhas} falha(s), ${reagendados} reagendado(s).`,
+  /**
+   * XN31 (porte-nucleo.md §21.5, item 4): as pendentes que esperam a próxima
+   * tentativa — nem a rotina nem o "Processar agora" as pegam antes da
+   * espera. `quando` é o `proximaTentativa` da estatística (relógio do banco).
+   */
+  filaEsperando: (n: number, esperaMin: number, quando: string | null) =>
+    `${n} mensagem(ns) esperando a próxima tentativa: depois de uma falha, a fila espera ${esperaMin} min antes de tentar de novo, e o "Processar agora" também espera.` +
+    (quando
+      ? ` A primeira volta à fila em ${quando.replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*$/, '$3/$2/$1 $4')} (horário do banco).`
+      : ''),
   reenfileirados: (n: number) => `${n} e-mail(s) reenfileirado(s).`,
   caixaSalva: 'Configuração de recebimento salva.',
   senhaDaCaixaRemovida: 'Senha da caixa removida.',

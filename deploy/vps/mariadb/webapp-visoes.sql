@@ -123,6 +123,9 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
 --  PHP): quem tivesse o SQL do Node alarga a própria visão só até onde o
 --  administrador alarga pela tela — o prazo cai no máximo até o PISO, que
 --  fica aqui e não numa chave (XA37 de webapp/docs/porte-administracao.md).
+--  Isso desfaz em parte a garantia do vc-seg-03 (o Node não gravava essas
+--  chaves) e está pendente de decisão do dono (DA7, §12 do mesmo arquivo):
+--  restringir aqui os valores que o Node pode gravar ou manter como está.
 --  Sem INSERT nem UPDATE nas tabelas vencidas por estas visões (só SELECT e
 --  DELETE, webapp-privilegios.txt).
 -- ============================================================================

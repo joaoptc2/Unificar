@@ -11,6 +11,8 @@
  *    mostradas contam);
  *  - trocar a senha de alguém derruba as sessões dessa pessoa; desativar
  *    pede confirmação e também derruba; a própria conta não tem "Desativar";
+ *  - XA36: o membro inativo do grupo aparece marcado, "(inativo)", e gravar
+ *    sem desmarcar o mantém;
  *  - celular (390 px), teclado, console e CSP limpos.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -279,6 +281,72 @@ test('trocar a senha de alguém derruba as sessões dela; desativar pede confirm
   vigia.conferir();
   await restaurarConta(banco.pool, ALVO.usuario);
   expect(SENHA).toBeTruthy();
+});
+
+test('XA36: grupo com membro inativo — o formulário o mostra marcado, "(inativo)"; gravar sem desmarcar o mantém; desmarcar o tira', async ({
+  page,
+}) => {
+  const vigia = vigiar(page);
+  const s = sufixo();
+  const conta = async (nome: string, usuario: string, ativa: boolean) => {
+    const [r] = (await banco.pool.query(
+      'INSERT INTO users (name, username, email, active) VALUES (?, ?, ?, ?)',
+      [nome, usuario, `${usuario}@example.com`, ativa ? 1 : 0],
+    )) as unknown as [{ insertId: number }];
+    return r.insertId;
+  };
+  const ativo = await conta(`Conta Ativa ${s}`, `${PREFIXO_CONTA_TELA}xa36a_${s}`, true);
+  const inativo = await conta(`Conta Desligada ${s}`, `${PREFIXO_CONTA_TELA}xa36i_${s}`, false);
+  const [g] = (await banco.pool.query("INSERT INTO user_groups (name, description) VALUES (?, '')", [
+    `E2E XA36 ${s}`,
+  ])) as unknown as [{ insertId: number }];
+  const grupo = g.insertId;
+  await banco.pool.query('INSERT INTO user_group_members (group_id, user_id) VALUES (?, ?), (?, ?)', [
+    grupo,
+    ativo,
+    grupo,
+    inativo,
+  ]);
+  const membrosGravados = async () => {
+    const [l] = (await banco.pool.query(
+      'SELECT user_id FROM user_group_members WHERE group_id = ? ORDER BY user_id',
+      [grupo],
+    )) as unknown as [{ user_id: number }[]];
+    return l.map((x) => Number(x.user_id));
+  };
+  try {
+    await entrar(page, 'admin');
+    await page.goto(`/app/admin/grupos/${grupo}`);
+    const membros = page.locator('[data-teste="membros-do-grupo"]');
+    await expect(membros).toBeVisible();
+    const doInativo = membros.getByRole('checkbox', { name: `Conta Desligada ${s} (inativo)` });
+    await expect(doInativo).toBeChecked();
+    await expect(membros.getByRole('checkbox', { name: `Conta Ativa ${s}` })).toBeChecked();
+    await expect(membros.getByText(`Conta Ativa ${s} (inativo)`)).toHaveCount(0);
+
+    // Gravar sem desmarcar: o vínculo do inativo fica (o PHP o tirava).
+    await page.getByRole('button', { name: 'Salvar grupo' }).click();
+    await expect(page.getByText(M.grupoSalvo)).toBeVisible();
+    expect(await membrosGravados()).toEqual([ativo, inativo].sort((a, b) => a - b));
+    await page.reload();
+    await expect(doInativo).toBeChecked();
+
+    // Desmarcar o tira; depois disso ele nem aparece (não é membro e está inativo).
+    await doInativo.uncheck();
+    await page.getByRole('button', { name: 'Salvar grupo' }).click();
+    await expect(page.getByText(M.grupoSalvo)).toBeVisible();
+    expect(await membrosGravados()).toEqual([ativo]);
+    await page.reload();
+    await expect(membros.getByRole('checkbox', { name: `Conta Ativa ${s}` })).toBeChecked();
+    await expect(membros.getByText(`Conta Desligada ${s}`)).toHaveCount(0);
+    vigia.conferir();
+  } finally {
+    await banco.pool.query("DELETE FROM permission_grants WHERE subject_type = 'group' AND subject_id = ?", [
+      grupo,
+    ]);
+    await banco.pool.query('DELETE FROM user_groups WHERE id = ?', [grupo]);
+    await banco.pool.query('DELETE FROM users WHERE id IN (?, ?)', [ativo, inativo]);
+  }
 });
 
 test('celular e teclado: lista, formulário e ficha sem rolagem de lado; a ficha chega ao "Salvar" pelo Tab', async ({

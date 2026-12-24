@@ -6,7 +6,8 @@
  * de 4,5:1 (3:1 no texto grande), inclusive a página pública do QR, o Gantt, o
  * quadro scrum com o burndown aberto e o editor de diagramas com alterações por
  * salvar. E o burndown desenha com as cores do tema (coresDoTema, AP23), não
- * com as fixas do PHP, e as relê quando a pessoa troca o tema.
+ * com as fixas do PHP, e as relê quando a pessoa troca o tema. Na junção da
+ * etapa 3, as telas da Conta e da Administração passam pela mesma medida.
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -242,6 +243,88 @@ for (const { modo, aparelho, esquema } of MODOS) {
     expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
     vigia.conferir();
     await contexto.close();
+  });
+}
+
+/**
+ * Conta e Administração (junção da etapa 3, revisão rev3-09): as telas novas
+ * da etapa 3 — perfil, senha e 2FA, recuperação de senha, usuários, ficha de
+ * permissões, grupos, módulos, configurações, atualizações, checkup, backup e
+ * as sete abas do E-mail (com a fila mostrando pendente esperando a próxima
+ * tentativa, falha e enviada) — nos três modos do tema, sem texto abaixo de
+ * 4,5:1 (3:1 no grande).
+ */
+const FILA_J3 = 'juncao3.e2e@example.com';
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`Conta e Administração no tema ${modo} (aparelho ${aparelho}): nenhum texto abaixo de 4,5:1, inclusive as sete abas do E-mail e a recuperação de senha`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await banco.pool.query('DELETE FROM mail_queue WHERE to_email = ?', [FILA_J3]);
+    await banco.pool.query(
+      `INSERT INTO mail_queue (to_email, subject, body_html, status, attempts, reserved_at, last_error, error_code)
+       VALUES (?, 'Aviso que espera (e2e)', '<p>x</p>', 'pending', 1, NOW() - INTERVAL 5 MINUTE, 'falha temporária (e2e)', NULL),
+              (?, 'Aviso que falhou (e2e)', '<p>x</p>', 'failed', 3, NULL, 'recusado (e2e)', 'SMTP'),
+              (?, 'Aviso enviado (e2e)', '<p>x</p>', 'sent', 1, NULL, NULL, NULL)`,
+      [FILA_J3, FILA_J3, FILA_J3],
+    );
+    const [admins] = (await banco.pool.query("SELECT id FROM users WHERE username = 'admin'")) as unknown as [
+      { id: number }[],
+    ];
+    const idAdmin = admins[0]!.id;
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'admin');
+    const falhas: string[] = [];
+    try {
+      for (const caminho of [
+        '/app/perfil',
+        '/app/perfil/seguranca',
+        '/app/admin',
+        '/app/admin/usuarios',
+        '/app/admin/usuarios/novo',
+        `/app/admin/usuarios/${idAdmin}`,
+        `/app/admin/usuarios/${idAdmin}/permissoes`,
+        '/app/admin/grupos',
+        '/app/admin/grupos/novo',
+        '/app/admin/modulos',
+        '/app/admin/configuracoes',
+        '/app/admin/atualizacoes',
+        '/app/admin/checkup',
+        '/app/admin/backup',
+        '/app/admin/email',
+        '/app/admin/email/layout',
+        '/app/admin/email/teste',
+        '/app/admin/email/recebimento',
+        '/app/admin/email/fila',
+        '/app/admin/email/diagnostico',
+        '/app/admin/email/historico',
+      ]) {
+        falhas.push(...(await medirTela(page, caminho, 'main')));
+        expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+        if (caminho === '/app/admin/email/fila') {
+          await expect(page.locator('[data-teste="aviso-espera"]')).toBeVisible();
+          await expect(page.locator('[data-teste="linhas-fila"]')).toContainText('falhou');
+        }
+      }
+      // A recuperação de senha (sem sessão).
+      const publico = await browser.newContext({
+        viewport: TELA,
+        colorScheme: aparelho,
+        deviceScaleFactor: 1,
+      });
+      const anonima = await publico.newPage();
+      falhas.push(
+        ...(await medirTela(anonima, '/app/entrar', 'body')),
+        ...(await medirTela(anonima, '/app/esqueci-senha', 'body')),
+        ...(await medirTela(anonima, '/app/redefinir-senha', 'body')),
+      );
+      await publico.close();
+      expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+      vigia.conferir();
+    } finally {
+      await banco.pool.query('DELETE FROM mail_queue WHERE to_email = ?', [FILA_J3]);
+      await contexto.close();
+    }
   });
 }
 

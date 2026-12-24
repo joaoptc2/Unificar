@@ -2167,11 +2167,17 @@ o lote padrão de 300 corpos de 1 MB sai com `--max-old-space-size=256`
 (`integracao/nucleo-fila-memoria.test.ts`; eram 200 até a correção das
 correções, que não pegavam a volta do defeito — vc-carga-01, §18). A etapa 3 (Conta e
 Administração) chegou à mesma correção por conta própria (carga1-02 da
-revisão dela) e acrescentou o teto de bytes da rodada,
-`FILA_EMAIL.bytesPorRodada` (48 MiB): passado o teto, a rodada solta a
-reserva do resto (`soltarORestoDoLote`, como na parada e no teto de tempo) e
-o pico fica no código mais UMA mensagem (`docs/porte-administracao.md`,
-XA32; `integracao/fila-envio-por-linha.test.ts`).
+revisão dela) e acrescentou um teto de bytes por rodada,
+`FILA_EMAIL.bytesPorRodada` (48 MiB), que vale **só para o "Processar
+agora"** da tela (que roda dentro do processo da API): passado o teto, a
+rodada do botão solta a reserva do resto (`soltarORestoDoLote`, como na
+parada e no teto de tempo) (`docs/porte-administracao.md`, XA32;
+`integracao/fila-envio-por-linha.test.ts`). A tarefa `fila-email` não tem
+esse teto e continua mandando o lote inteiro numa execução — o lote de 300
+corpos de 1 MB acima. Na junção da etapa 3 o teto chegou a valer também
+para a tarefa, o que cortava esse lote em ~47 mensagens por execução (umas 7
+rodadas do timer para um comunicado com imagem para 300 pessoas); a revisão
+da junção (rev3-03) o deixou só no botão, para não mudar o ritmo da fila.
 
 **Limpeza — tabelas grandes** (600 000 linhas de auditoria, 550 000
 vencidas; 300 000 tentativas de login vencidas; 200 000 notificações
@@ -3329,7 +3335,8 @@ tentativas em um minuto — o problema que a decisão resolve. No merge do
 branch `migracao/etapa3-conta-admin`:
 
 1. Em `apps/api/src/nucleo/email/fila.ts`, juntar as opções dos dois lados
-   (`conferirDestino` e `tetoMs` da etapa 3; `ignorarEspera` daqui), a
+   (`conferirDestino`, `tetoMs` e `tetoBytes` da etapa 3 — os dois tetos só
+   o botão passa; a tarefa não tem nenhum —; `ignorarEspera` daqui), a
    `condicaoDoLote` no `UPDATE` do lote e a marca na falha. **A soltura do
    lote quando o teto da rodada passa chama o `soltarORestoDoLote()` daqui**,
    no lugar do `UPDATE ... SET reserved_by = NULL, reserved_at = NULL` da

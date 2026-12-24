@@ -16,7 +16,7 @@
  *    caixa inexistente, tempo esgotado e a resposta sem De/Assunto (XA22).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer, type Server } from 'node:net';
+import { createServer, type AddressInfo, type Server } from 'node:net';
 import { resolve } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,6 +28,7 @@ import { APP_KEY_TESTE, apagarSettings } from '../apoio/nucleo';
 import { RAIZ } from '../apoio/servidorPhp';
 import { SmtpFalso } from '../apoio/smtpFalso';
 import { pegarTrava, soltarTrava } from '../../src/nucleo/tarefas/executor';
+import { processarFila } from '../../src/nucleo/email/fila';
 import { conferidorDeDestino, ipPermitido } from '../../src/nucleo/email/redeSegura';
 import { listaDeIpsIsentos } from '../../src/nucleo/ipsIsentos';
 import { configDeTeste } from '../apoio/ambiente';
@@ -36,8 +37,10 @@ const A = Administracao;
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 const P = 'adm3mail_';
 const SENHA = 'Senha@Ficticia1';
-const PORTA_IMAP = 3511;
-const PORTA_MUDA = 3512;
+// Portas escolhidas pelo sistema ao subir (porta 0): uma porta fixa colidia
+// com a de outra frente rodando ao mesmo tempo na máquina (rev3-11).
+let PORTA_IMAP = 0;
+let PORTA_MUDA = 0;
 let amb: AmbienteTeste;
 let admin: Sessao;
 let smtp: SmtpFalso;
@@ -72,19 +75,24 @@ beforeAll(async () => {
       'import importlib.util,sys\n' +
         's=importlib.util.spec_from_file_location("f", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)\n' +
         'm.USUARIO="caixa@example.com"; m.SENHA="senha-de-teste"\n' +
-        'srv=m.Servidor(("127.0.0.1", int(sys.argv[2])), m.Sessao); print("pronto", flush=True); srv.serve_forever()',
+        'srv=m.Servidor(("127.0.0.1", 0), m.Sessao); print("pronto", srv.server_address[1], flush=True); srv.serve_forever()',
       resolve(RAIZ, 'scripts/imap_falso.py'),
-      String(PORTA_IMAP),
     ],
     { stdio: ['ignore', 'pipe', 'pipe'] },
   );
-  await new Promise<void>((ok, falha) => {
-    imap.stdout!.on('data', (d: Buffer) => d.toString().includes('pronto') && ok());
+  PORTA_IMAP = await new Promise<number>((ok, falha) => {
+    let saida = '';
+    imap.stdout!.on('data', (d: Buffer) => {
+      saida += d.toString();
+      const m = /pronto (\d+)/.exec(saida);
+      if (m) ok(Number(m[1]));
+    });
     imap.once('exit', (c) => falha(new Error(`imap_falso saiu com ${c}`)));
   });
   // Porta que aceita e cala (tempo esgotado).
   mudo = createServer(() => undefined);
-  await new Promise<void>((ok) => mudo.listen(PORTA_MUDA, '127.0.0.1', ok));
+  await new Promise<void>((ok) => mudo.listen(0, '127.0.0.1', ok));
+  PORTA_MUDA = (mudo.address() as AddressInfo).port;
 });
 
 afterAll(async () => {
@@ -351,6 +359,80 @@ describe('fila (AD75–AD77, AD112; XA20)', () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.json().enviados).toBeGreaterThanOrEqual(1);
   });
+
+  it('XN31 (rev3-06): o "Processar agora" respeita a espera entre as tentativas; a tela e o diagnóstico mostram as que esperam', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM mail_queue WHERE status = 'pending'`);
+    // Uma falha há 5 minutos: a marca da tentativa (reserved_at) com reserved_by nulo.
+    await db.execute(sql`INSERT INTO mail_queue (to_email, subject, body_html, status, attempts, reserved_at, last_error)
+      VALUES (${`${P}espera@example.com`}, 'Aviso que espera', '<p>x</p>', 'pending', 1, NOW() - INTERVAL 5 MINUTE, 'falha temporária')`);
+    const estado = async () =>
+      linhas<{ status: string; attempts: number }>(
+        await db.execute(
+          sql`SELECT status, attempts FROM mail_queue WHERE to_email = ${`${P}espera@example.com`}`,
+        ),
+      )[0];
+
+    const tela = (await get('/admin/email/fila')).json<Administracao.TelaFila>();
+    expect(tela.estatistica.esperando).toBe(1);
+    expect(tela.estatistica.proximaTentativa).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    const diag = (await get('/admin/email/diagnostico')).json<{
+      fila: { titulo: string; detalhe: string }[];
+    }>();
+    expect(diag.fila.find((i) => i.titulo === 'Fila')?.detalhe).toContain('1 esperando a próxima tentativa');
+
+    // Antes da espera: o botão não a tenta (nem gasta tentativa).
+    smtp.limpar();
+    const antes = await post('/admin/email/fila/processar');
+    expect(antes.statusCode).toBe(200);
+    expect(antes.json()).toMatchObject({ enviados: 0, falhas: 0 });
+    expect(await estado()).toEqual({ status: 'pending', attempts: 1 });
+    expect(smtp.mensagens.some((m) => m.para.includes(`${P}espera@`))).toBe(false);
+
+    // Passada a espera (60 min): o botão a envia.
+    await db.execute(
+      sql`UPDATE mail_queue SET reserved_at = NOW() - INTERVAL 61 MINUTE WHERE to_email = ${`${P}espera@example.com`}`,
+    );
+    const depois = await post('/admin/email/fila/processar');
+    expect(depois.json()).toMatchObject({ enviados: 1 });
+    expect(await estado()).toMatchObject({ status: 'sent' });
+    expect((await get('/admin/email/fila')).json<Administracao.TelaFila>().estatistica.esperando).toBe(0);
+  });
+
+  it('XA32 (rev3-03): o teto de bytes vale só para o "Processar agora"; a rodada sem ele (a da tarefa) manda o resto', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM mail_queue WHERE status = 'pending'`);
+    // 52 corpos de ~1 MB (passam do teto de 48 MiB do botão), gerados no próprio banco.
+    await db.execute(sql`
+      INSERT INTO mail_queue (to_email, subject, body_html, module, ref_type)
+      SELECT CONCAT(${P}, 'grande', seq, '@example.com'), 'Comunicado ficticio',
+             CONCAT('<p>Comunicado ficticio com foto</p><img src="data:image/jpeg;base64,', REPEAT('/9j/', 262144), '">'),
+             'rh', 'announcement'
+        FROM seq_1_to_52`);
+    const pendentes = async () =>
+      Number(
+        linhas<{ n: number }>(
+          await db.execute(
+            sql`SELECT COUNT(*) AS n FROM mail_queue WHERE status = 'pending' AND to_email LIKE ${`${P}grande%`}`,
+          ),
+        )[0]!.n,
+      );
+    const botao = (await post('/admin/email/fila/processar')).json<{ enviados: number }>();
+    expect(botao.enviados).toBeGreaterThan(0);
+    expect(botao.enviados).toBeLessThan(52);
+    expect(await pendentes()).toBe(52 - botao.enviados);
+    const [{ n: reservadas } = { n: -1 }] = linhas<{ n: number }>(
+      await db.execute(
+        sql`SELECT COUNT(*) AS n FROM mail_queue WHERE reserved_by IS NOT NULL AND status = 'pending'`,
+      ),
+    );
+    expect(Number(reservadas)).toBe(0);
+    // A rodada da tarefa (sem tetoBytes) manda todo o resto de uma vez.
+    const tarefa = await processarFila(db, configDeTeste({ APP_KEY: APP_KEY_TESTE }), 300);
+    expect(tarefa.enviados).toBe(52 - botao.enviados);
+    expect(await pendentes()).toBe(0);
+    await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}grande%`}`);
+  }, 180_000);
 
   it('reenfileirar e as canceladas pela restauração', async () => {
     const { db } = amb.deps.banco;

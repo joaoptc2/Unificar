@@ -318,7 +318,10 @@ describe('auditoria', () => {
 
 describe('e-mail', () => {
   it('códigos do Mailer e os que retêm sem gastar tentativa', () => {
-    expect(Nucleo.CODIGOS_ERRO_EMAIL).toHaveLength(18);
+    // 17 do Mailer, INTERROMPIDO (carga2-01 do núcleo) e REDEFINICAO_VENCIDA
+    // (seg1-02 da etapa 3): cada ramo tinha 18; juntos, 19.
+    expect(Nucleo.CODIGOS_ERRO_EMAIL).toHaveLength(19);
+    expect(Nucleo.CODIGOS_ERRO_EMAIL).toContain('INTERROMPIDO');
     for (const c of Nucleo.CODIGOS_RETIDA) expect(Nucleo.CODIGOS_ERRO_EMAIL).toContain(c);
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('DESTINATARIO_RECUSADO');
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('TEMPO_ESGOTADO');

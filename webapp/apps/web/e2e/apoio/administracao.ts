@@ -57,8 +57,12 @@ export async function esperarPasso(passo: number): Promise<void> {
 
 export const CAIXA_IMAP = { usuario: 'caixa@example.com', senha: 'senha-de-teste' } as const;
 
-/** Sobe o imap_falso.py em 127.0.0.1:<porta> com as credenciais fictícias. */
-export async function subirImapFalso(porta: number): Promise<ChildProcess> {
+/**
+ * Sobe o imap_falso.py em 127.0.0.1 com as credenciais fictícias, numa porta
+ * livre escolhida pelo sistema (porta 0; rev3-11: uma porta fixa colidia com
+ * a de outra frente rodando ao mesmo tempo). Devolve o processo e a porta.
+ */
+export async function subirImapFalso(): Promise<{ processo: ChildProcess; porta: number }> {
   const imap = spawn(
     process.env.PYTHON_BIN ?? 'python3',
     [
@@ -68,19 +72,21 @@ export async function subirImapFalso(porta: number): Promise<ChildProcess> {
       'import importlib.util,sys\n' +
         's=importlib.util.spec_from_file_location("f", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)\n' +
         `m.USUARIO=${JSON.stringify(CAIXA_IMAP.usuario)}; m.SENHA=${JSON.stringify(CAIXA_IMAP.senha)}\n` +
-        'srv=m.Servidor(("127.0.0.1", int(sys.argv[2])), m.Sessao); print("pronto", flush=True); srv.serve_forever()',
+        'srv=m.Servidor(("127.0.0.1", 0), m.Sessao); print("pronto", srv.server_address[1], flush=True); srv.serve_forever()',
       resolve(RAIZ_PHP, 'scripts/imap_falso.py'),
-      String(porta),
     ],
     { stdio: ['ignore', 'pipe', 'pipe'] },
   );
-  await new Promise<void>((ok, falha) => {
+  const porta = await new Promise<number>((ok, falha) => {
+    let saida = '';
     imap.stdout.on('data', (d: Buffer) => {
-      if (d.toString().includes('pronto')) ok();
+      saida += d.toString();
+      const m = /pronto (\d+)/.exec(saida);
+      if (m) ok(Number(m[1]));
     });
     imap.once('exit', (c) => falha(new Error(`imap_falso saiu com ${c}`)));
   });
-  return imap;
+  return { processo: imap, porta };
 }
 
 /** Grava (ou apaga, com null) o estado.json do backup que a tela lê. */

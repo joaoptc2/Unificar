@@ -1,6 +1,12 @@
 // Catálogo de permissões: a FONTE é este arquivo, escrito à mão (AD119).
 // Enquanto o PHP existir, o mesmo catálogo vive em modules/*/module.php: quem
 // muda um muda o outro, e `pnpm conferir:catalogo` falha se divergirem.
+// Exceção: as permissões e os presets da Manutenção têm fonte em
+// packages/shared/src/manutencao/catalogo.ts (PERMISSOES_MANUTENCAO,
+// PRESETS_MANUTENCAO); o bloco `manutencao` abaixo é a cópia deles, e
+// packages/shared/test/manutencao.test.ts falha se a cópia, o catálogo da
+// Manutenção e o module.php divergirem (a conferência que o gerar-permkeys
+// fazia com o FONTE_TS).
 
 export const CATALOGO = {
   chat: {

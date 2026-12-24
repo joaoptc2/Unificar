@@ -123,15 +123,20 @@ test('esqueci minha senha: mesma resposta para quem existe e quem não existe, l
     await expect(page.getByText(M.recuperarTexto)).toBeVisible();
 
     // E-mail que não existe: a mesma resposta, de volta ao login.
-    await page.getByLabel('E-mail').pressSequentially('ninguem.e2e@example.com');
+    await page.getByLabel('E-mail', { exact: true }).pressSequentially('ninguem.e2e@example.com');
     await page.getByRole('button', { name: M.enviarLink }).click();
     await expect(page).toHaveURL(/\/app\/entrar$/);
     await expect(page.getByText(M.recuperacaoEnviada)).toBeVisible();
 
     // O e-mail da conta, digitado com espaços em volta (como quem cola do e-mail).
+    // Espera a tela de recuperação e usa o rótulo exato: "E-mail" também casa
+    // com "CPF, e-mail ou usuário" da tela de entrada, e o preenchimento caía
+    // nela quando a troca de tela ainda não tinha terminado (revisão da
+    // junção, rev3-05: falha intermitente).
     await page.getByRole('link', { name: M.esqueciMinhaSenha }).click();
-    await page.getByLabel('E-mail').fill(`  ${CONTA.email} `);
-    await page.getByLabel('E-mail').press('Enter');
+    await expect(page).toHaveURL(/\/app\/esqueci-senha$/);
+    await page.getByLabel('E-mail', { exact: true }).fill(`  ${CONTA.email} `);
+    await page.getByLabel('E-mail', { exact: true }).press('Enter');
     await expect(page).toHaveURL(/\/app\/entrar$/);
     await expect(page.getByText(M.recuperacaoEnviada)).toBeVisible();
 
@@ -304,6 +309,9 @@ test('senha e 2FA: troca da senha; 2FA com QR local, login pedindo o código e d
   await page.getByRole('button', { name: 'Sair' }).click();
   await entrarCom(page, CONTA.usuario, SENHA);
   await expect(page.getByText('Digite o código de 6 dígitos do seu aplicativo autenticador.')).toBeVisible();
+  // rev3-05: o campo do código nasce vazio (antes, o <input> da senha era
+  // reaproveitado e a senha aparecia nele, à mostra, e ia no lugar do código).
+  await expect(page.getByLabel('Código')).toHaveValue('');
   await page.getByLabel('Código').pressSequentially(codigoTotp(chave, passo + 1));
   await page.getByRole('button', { name: 'Verificar' }).click();
   await expect(page).toHaveURL(/\/app\/?$/);

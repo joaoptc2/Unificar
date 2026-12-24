@@ -140,7 +140,9 @@ export async function itensDaFila(db: Db, agora = new Date()): Promise<Item[]> {
     item(
       e.pendentes > 0 ? 'aviso' : 'ok',
       'Fila',
-      `${e.pendentes} pendente(s), ${e.retidos} retida(s) por configuração, ${e.falhas} falha(s), ${e.enviados} enviada(s).`,
+      `${e.pendentes} pendente(s), ${e.retidos} retida(s) por configuração, ${e.falhas} falha(s), ${e.enviados} enviada(s).` +
+        // XN31 (porte-nucleo.md §21.5, item 4): as que esperam a próxima tentativa.
+        (e.esperando > 0 ? ` ${e.esperando} esperando a próxima tentativa.` : ''),
     ),
   ];
   const bruto = await lerConfiguracao(db, Nucleo.chaveExecucao('fila-email'));
