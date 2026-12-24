@@ -7,7 +7,9 @@
  * ao fechar o painel e a edição (web2-07), o contraste fora da barra lateral
  * (web2-08) e o Tab atrás da gaveta no celular (web2-09). Mais um da rodada
  * final: a lista de menções que o fechar de uma saída anterior da caixa
- * levava (o web1-03 falhava de vez em quando por isso).
+ * levava (o web1-03 falhava de vez em quando por isso). E o da correção das
+ * correções: os textos secundários seguem os tokens do portal num tema
+ * escuro (vc-web-01).
  *
  * Canais "e2e-" e mensagens das contas do chat saem no fim (apoio/chat.ts).
  * Roda no projeto "estado-global" (playwright.config.ts): o web2-06 dá por um
@@ -18,6 +20,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
 import { abrirComo, compositor, criarCanal, enviar, idDe, limparChat, mensagem, sufixo } from './apoio/chat';
 import { CONTAS, SENHA } from './apoio/contas';
+import { contraste, coresDe } from './apoio/contraste';
 import { chamarApi } from './apoio/telas';
 
 const banco = abrirBanco();
@@ -339,39 +342,6 @@ test('web2-07: o foco volta a quem abriu o painel e ao "Editar" depois de salvar
   await contexto.close();
 });
 
-/** Razão de contraste do WCAG entre duas cores rgb()/rgba() opacas. */
-function contraste(a: string, b: string): number {
-  const lum = (c: string) => {
-    const [r, g, bl] = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
-      const s = Number(v) / 255;
-      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
-  };
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x! + 0.05) / (y! + 0.05);
-}
-
-/** A cor do texto e o fundo opaco atrás dele (as camadas semitransparentes compostas). */
-async function coresDe(page: Page, seletor: string): Promise<{ cor: string; fundo: string }> {
-  return page
-    .locator(seletor)
-    .first()
-    .evaluate((el) => {
-      const camadas: number[][] = [];
-      for (let n: Element | null = el; n; n = n.parentElement) {
-        const v = (getComputedStyle(n).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
-        const alfa = v.length > 3 ? v[3]! : 1;
-        if (alfa > 0) camadas.push([v[0]!, v[1]!, v[2]!, alfa]);
-        if (alfa >= 1) break;
-      }
-      let base = [255, 255, 255];
-      for (const [r, g, b, a] of camadas.reverse())
-        base = [r!, g!, b!].map((c, i) => c * a! + base[i]! * (1 - a!));
-      return { cor: getComputedStyle(el).color, fundo: `rgb(${base.map((c) => Math.round(c)).join(', ')})` };
-    });
-}
-
 test('web2-08: hora da fixada, cartão das fixadas, Busca, "Voltar ao chat" e Explorar com 4,5:1', async ({
   browser,
 }) => {
@@ -410,6 +380,106 @@ test('web2-08: hora da fixada, cartão das fixadas, Busca, "Voltar ao chat" e Ex
     '"Voltar ao chat" do Explorar',
     '.chat-mod a.btn-outline-secondary, .chat-mod button.btn-outline-secondary',
   );
+  await contexto.close();
+});
+
+/**
+ * vc-web-01: os tokens que o tema escuro da etapa 4 troca (tema.ts e
+ * aparencia/tokens.ts de lá, com o fundo escuro padrão #0f172a), postos no
+ * <html> como a marca os põe. O tema escuro ainda não existe neste ramo;
+ * na integração com a etapa 4, o mesmo teste roda com o tema de verdade.
+ */
+const TEMA_ESCURO: Readonly<Record<string, string>> = {
+  '--portal-body-bg': '#0f172a',
+  '--portal-surface': '#272e3f',
+  '--portal-surface-2': '#3a4050',
+  '--portal-text': '#e5e7eb',
+  '--portal-muted': '#9aa4b2',
+  '--portal-border': 'rgba(255, 255, 255, 0.14)',
+  '--portal-warning-soft': 'rgba(255, 193, 7, 0.18)',
+  '--bs-body-bg': '#0f172a',
+  '--bs-body-color': '#e5e7eb',
+  '--bs-secondary-color': 'rgba(229, 231, 235, 0.75)',
+  '--bs-tertiary-bg': '#272e3f',
+};
+
+test('vc-web-01: num tema escuro, os textos secundários do chat seguem os tokens do portal (4,5:1)', async ({
+  browser,
+}) => {
+  const { page, contexto } = await abrirComo(browser, 'chatAna');
+  // As variáveis da marca entram no <html> por CSSOM depois do /me (marca.ts),
+  // como as do tema: o observador repõe as do tema escuro a cada troca. O
+  // script roda antes de o <html> existir; espera por ele.
+  await page.addInitScript((tokens) => {
+    const ligar = (raiz: HTMLElement) => {
+      const aplicar = () => {
+        for (const [nome, valor] of Object.entries(tokens)) {
+          if (raiz.style.getPropertyValue(nome).trim() !== valor) raiz.style.setProperty(nome, valor);
+        }
+      };
+      aplicar();
+      new MutationObserver(aplicar).observe(raiz, { attributes: true, attributeFilter: ['style'] });
+    };
+    if (document.documentElement) ligar(document.documentElement);
+    else
+      new MutationObserver((_, observador) => {
+        if (!document.documentElement) return;
+        observador.disconnect();
+        ligar(document.documentElement);
+      }).observe(document, { childList: true });
+  }, TEMA_ESCURO);
+  const anaId = await idDe(banco.pool, 'chatAna');
+  const id = await criarCanal(page, `e2e-escuro-${sufixo()}`);
+  const [r] = (await banco.pool.query(
+    "INSERT INTO chat_messages (channel_id, user_id, content, is_pinned, pinned_by, pinned_at) VALUES (?, ?, 'fixada no escuro', 1, ?, NOW())",
+    [id, anaId, anaId],
+  )) as unknown as [{ insertId: number }];
+  const medidas: string[] = [];
+  const medir = async (nome: string, seletor: string) => {
+    const { cor, fundo } = await coresDe(page, seletor);
+    const razao = contraste(cor, fundo);
+    medidas.push(`${nome}: ${cor} em ${fundo} = ${razao.toFixed(2)}`);
+    expect(razao, `${nome}: ${cor} em ${fundo}`).toBeGreaterThanOrEqual(4.5);
+  };
+  await page.goto(`/app/chat/canal/${id}`);
+  await page.mouse.move(0, 0);
+  // O tema chegou: o fundo da página é o escuro.
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+    .toBe('rgb(15, 23, 42)');
+  await expect(page.locator(`#msg-${r.insertId}.message-pinned`)).toBeVisible();
+  await medir('título da seção da barra', '#chatSidebar .section-title');
+  await medir('hora da fixada', `#msg-${r.insertId} .message-time`);
+  const filtro = page.locator('#chatSidebar').getByRole('textbox', { name: 'Filtrar conversas' });
+  const [corDoPlaceholder, fundoDoCampo] = await filtro.evaluate((e) => [
+    getComputedStyle(e, '::placeholder').color,
+    getComputedStyle(e).backgroundColor,
+  ]);
+  expect(
+    contraste(corDoPlaceholder, fundoDoCampo),
+    `placeholder: ${corDoPlaceholder} em ${fundoDoCampo}`,
+  ).toBeGreaterThanOrEqual(4.5);
+  await page.getByRole('button', { name: /^Mensagens fixadas/ }).click();
+  await expect(page.locator('#chatPanel .pinned-message-card')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await medir('hora no cartão das fixadas', '#chatPanel .pinned-message-card .text-muted');
+
+  await page.goto('/app/chat/busca');
+  await expect(page.locator('#busca-ajuda')).toBeVisible();
+  await medir('ajuda da Busca', '#busca-ajuda');
+  await medir(
+    '"Voltar ao chat" da Busca',
+    '.chat-mod a.btn-outline-secondary, .chat-mod button.btn-outline-secondary',
+  );
+
+  await page.goto('/app/chat/canais');
+  await expect(page.locator('.chat-mod p.text-muted').first()).toBeVisible();
+  await medir('texto do Explorar', '.chat-mod p.text-muted');
+  await medir(
+    '"Voltar ao chat" do Explorar',
+    '.chat-mod a.btn-outline-secondary, .chat-mod button.btn-outline-secondary',
+  );
+  test.info().annotations.push({ type: 'contraste', description: medidas.join(' | ') });
   await contexto.close();
 });
 

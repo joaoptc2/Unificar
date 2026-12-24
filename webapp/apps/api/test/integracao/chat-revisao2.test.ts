@@ -7,6 +7,12 @@
  * (fid2-01), a conversa direta arquivada (fid2-02), o polling de uma conversa
  * parada (carga2-01), os tetos da busca (carga2-02), os avisos sem varrer a
  * tabela (carga2-03) e a abertura do canal sem a lista de membros (carga2-04).
+ *
+ * E os da correção das correções (§18): a corrida da edição com a exclusão
+ * reproduzida sempre, com a exclusão segurando a linha (seg2-04); os avisos
+ * com trecho amarrados à mensagem, sem levar o de outra que continua no canal
+ * (vc-seg-01); e o polling de quem volta atrasado a um canal movimentado
+ * (vc-carga-01).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -246,6 +252,120 @@ describe('seg2-01 / fid2-03: o trecho que o PHP gravou nos avisos sai com a mens
   });
 });
 
+describe('vc-seg-01: a exclusão não leva o aviso de outra mensagem que continua no canal', () => {
+  const VC = 'VCZ-ficticia';
+  const horaDe = (id: number) => sql`(SELECT created_at FROM chat_messages WHERE id = ${id})`;
+  const comMarca = async (usuario: number) =>
+    (await avisosDe(usuario)).filter((a) => (a.message ?? '').includes(VC)).map((a) => a.id);
+  const direta = async () =>
+    (await pedir('ana', 'POST', '/diretas', { usuarioId: ids.criadora })).json<{ canalId: number }>().canalId;
+  const excluir = async (id: number) => {
+    const d = await pedir('ana', 'DELETE', `/mensagens/${id}`);
+    expect(d.statusCode, d.body).toBe(200);
+  };
+
+  it('duas mensagens diretas iguais com 1 s de diferença: a primeira sai sem o aviso da segunda; depois, a segunda leva o dela', async () => {
+    const canal = await direta();
+    const m1 = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: `${VC} ok`, idadeSegundos: 31 });
+    const m2 = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: `${VC} ok`, idadeSegundos: 30 });
+    await avisoDoPhp(ids.criadora, 'dm', `${VC} ok`, base(canal), horaDe(m1));
+    const a2 = await avisoDoPhp(ids.criadora, 'dm', `${VC} ok`, base(canal), horaDe(m2));
+    await excluir(m1);
+    expect(await comMarca(ids.criadora)).toEqual([a2]);
+    await excluir(m2);
+    expect(await comMarca(ids.criadora)).toEqual([]);
+  });
+
+  it('duas iguais no mesmo segundo: nada sai enquanto uma delas vive (o texto existe); excluída a outra, saem os dois', async () => {
+    const canal = await direta();
+    const m1 = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: `${VC} sim`, idadeSegundos: 25 });
+    const m2 = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: `${VC} sim`, idadeSegundos: 25 });
+    const a1 = await avisoDoPhp(ids.criadora, 'dm', `${VC} sim`, base(canal), horaDe(m1));
+    const a2 = await avisoDoPhp(ids.criadora, 'dm', `${VC} sim`, base(canal), horaDe(m1));
+    await excluir(m1);
+    expect(await comMarca(ids.criadora)).toEqual([a1, a2]);
+    await excluir(m2);
+    expect(await comMarca(ids.criadora)).toEqual([]);
+  });
+
+  it('a editada seguida de outra mensagem: sai o aviso do texto antigo, fica o da outra', async () => {
+    const canal = await direta();
+    const editada = await criarMensagem(db(), {
+      canal,
+      autor: ids.ana,
+      conteudo: `${VC} EDT texto novo`,
+      idadeSegundos: 20,
+    });
+    await db().execute(sql`UPDATE chat_messages SET is_edited = 1, edited_at = NOW() WHERE id = ${editada}`);
+    await avisoDoPhp(ids.criadora, 'dm', `${VC} EDT texto antigo`, base(canal), horaDe(editada));
+    const outra = await criarMensagem(db(), {
+      canal,
+      autor: ids.ana,
+      conteudo: `${VC} OUTRA mensagem viva`,
+      idadeSegundos: 19,
+    });
+    const daOutra = await avisoDoPhp(
+      ids.criadora,
+      'dm',
+      `${VC} OUTRA mensagem viva`,
+      base(canal),
+      horaDe(outra),
+    );
+    await excluir(editada);
+    expect(await comMarca(ids.criadora)).toEqual([daOutra]);
+    await excluir(outra);
+    expect(await comMarca(ids.criadora)).toEqual([]);
+  });
+
+  it('thread: a resposta excluída não leva o aviso de outra thread do mesmo canal com o mesmo texto', async () => {
+    const canal = await criarCanal(db(), {
+      nome: `${P}duasThreads`,
+      membros: [
+        [ids.ana, 'member'],
+        [ids.bia, 'member'],
+      ],
+    });
+    const raiz1 = await criarMensagem(db(), {
+      canal,
+      autor: ids.bia,
+      conteudo: 'raiz um',
+      idadeSegundos: 60,
+    });
+    const raiz2 = await criarMensagem(db(), {
+      canal,
+      autor: ids.bia,
+      conteudo: 'raiz dois',
+      idadeSegundos: 60,
+    });
+    const r1 = await criarMensagem(db(), {
+      canal,
+      autor: ids.ana,
+      conteudo: `${VC} de acordo`,
+      pai: raiz1,
+      idadeSegundos: 15,
+    });
+    const r2 = await criarMensagem(db(), {
+      canal,
+      autor: ids.ana,
+      conteudo: `${VC} de acordo`,
+      pai: raiz2,
+      idadeSegundos: 14,
+    });
+    await avisoDoPhp(ids.bia, 'thread', `${VC} de acordo`, `${base(canal)}#msg-${raiz1}`, horaDe(r1));
+    const daOutra = await avisoDoPhp(
+      ids.bia,
+      'thread',
+      `${VC} de acordo`,
+      `${base(canal)}#msg-${raiz2}`,
+      horaDe(r2),
+    );
+    await excluir(r1);
+    expect(await comMarca(ids.bia)).toEqual([daOutra]);
+    await excluir(r2);
+    expect(await comMarca(ids.bia)).toEqual([]);
+  });
+});
+
 describe('seg2-03: exclusão em corrida e reply_count desviado', () => {
   it('com o reply_count já em 0 (desvio do PHP), a última resposta ainda é excluída', async () => {
     const canal = await criarCanal(db(), {
@@ -293,8 +413,71 @@ describe('seg2-03: exclusão em corrida e reply_count desviado', () => {
   });
 });
 
+/**
+ * Espera a edição chegar ao UPDATE e parar na trava da linha (a exclusão,
+ * noutra conexão, ainda sem COMMIT): a leitura da edição já viu a mensagem viva, e a
+ * exclusão vai ser confirmada entre a leitura e o UPDATE — sempre, não por
+ * sorte do agendador. Enquanto a trava é nossa, o UPDATE que aparece na
+ * lista de processos só pode estar esperando por ela.
+ */
+async function esperarEdicaoNaTrava(id: number): Promise<void> {
+  const limite = Date.now() + 10_000;
+  while (Date.now() < limite) {
+    const [l] = await uma<{ n: number }>(
+      sql`SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST
+           WHERE DB = DATABASE() AND COMMAND = 'Query'
+             AND INFO LIKE 'UPDATE chat_messages SET content%' AND INFO REGEXP ${`WHERE id = ${id}([^0-9]|$)`}`,
+    );
+    if (Number(l!.n) > 0) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('a edição não chegou à trava da linha em 10 s');
+}
+
 describe('seg2-04: edição em corrida com a exclusão', () => {
-  it('trinta pares de exclusão e edição ao mesmo tempo: nenhuma excluída fica com texto', async () => {
+  it('a exclusão confirmada entre a leitura da edição e o UPDATE: 404 e nenhum texto gravado', async () => {
+    const canal = await criarCanal(db(), {
+      nome: `${P}corridaEdicaoTrava`,
+      membros: [[ids.ana, 'member']],
+    });
+    const banco = umaConexao();
+    try {
+      for (let rodada = 0; rodada < 3; rodada++) {
+        const id = await enviar('ana', canal, `para editar na trava ${rodada}`);
+        let travou!: () => void;
+        const travada = new Promise<void>((r) => (travou = r));
+        let soltar!: () => void;
+        const pode = new Promise<void>((r) => (soltar = r));
+        // A exclusão, como excluirMensagem a grava, numa transação ainda não
+        // confirmada: a leitura da edição vê a mensagem viva, e o UPDATE dela
+        // espera a trava da linha até o COMMIT.
+        const exclusao = banco.db.transaction(async (tx) => {
+          await tx.execute(
+            sql`UPDATE chat_messages SET deleted_at = NOW(), is_pinned = 0, content = '' WHERE id = ${id} AND deleted_at IS NULL`,
+          );
+          travou();
+          await pode;
+        });
+        await travada;
+        const edicao = pedir('ana', 'PUT', `/mensagens/${id}`, { conteudo: `editada na trava ${rodada}` });
+        await esperarEdicaoNaTrava(id);
+        soltar();
+        await exclusao;
+        const r = await edicao;
+        expect(r.statusCode, r.body).toBe(404);
+        expect(r.json<{ mensagem: string }>().mensagem).toBe(Chat.MENSAGENS_CHAT.mensagemNaoEncontrada);
+        expect(
+          await uma<{ content: string; is_edited: number }>(
+            sql`SELECT content, is_edited FROM chat_messages WHERE id = ${id}`,
+          ),
+        ).toEqual([{ content: '', is_edited: 0 }]);
+      }
+    } finally {
+      await banco.encerrar();
+    }
+  });
+
+  it('trinta pares de exclusão e edição com a edição de 0 a 3 ms depois: nenhuma excluída fica com texto', async () => {
     const canal = await criarCanal(db(), {
       nome: `${P}corridaEdicao`,
       membros: [[ids.ana, 'member']],
@@ -304,7 +487,9 @@ describe('seg2-04: edição em corrida com a exclusão', () => {
       const id = await enviar('ana', canal, `para editar ${i}`);
       const [, e] = await Promise.all([
         pedir('ana', 'DELETE', `/mensagens/${id}`),
-        pedir('ana', 'PUT', `/mensagens/${id}`, { conteudo: `editada ${i}` }),
+        new Promise((r) => setTimeout(r, i % 4)).then(() =>
+          pedir('ana', 'PUT', `/mensagens/${id}`, { conteudo: `editada ${i}` }),
+        ),
       ]);
       resultados.push(e.statusCode);
     }
@@ -315,11 +500,13 @@ describe('seg2-04: edição em corrida com a exclusão', () => {
     expect(resultados.every((st) => [200, 403, 404].includes(st))).toBe(true);
   });
 
-  it('editar a mensagem já excluída responde sem gravar', async () => {
+  it('editar a mensagem já excluída: 403 pela leitura, como o PHP, sem gravar', async () => {
     const canal = await criarCanal(db(), { nome: `${P}editarExcluida`, membros: [[ids.ana, 'member']] });
     const id = await enviar('ana', canal, 'vai sair');
     expect((await pedir('ana', 'DELETE', `/mensagens/${id}`)).statusCode).toBe(200);
-    expect((await pedir('ana', 'PUT', `/mensagens/${id}`, { conteudo: 'tarde' })).statusCode).not.toBe(200);
+    const r = await pedir('ana', 'PUT', `/mensagens/${id}`, { conteudo: 'tarde' });
+    expect(r.statusCode).toBe(403);
+    expect(r.json<{ mensagem: string }>().mensagem).toBe(Chat.MENSAGENS_CHAT.semPermissaoEditar);
     expect(await uma<{ content: string }>(sql`SELECT content FROM chat_messages WHERE id = ${id}`)).toEqual([
       { content: '' },
     ]);
@@ -490,6 +677,43 @@ describe('carga2-01: o polling de uma conversa parada não lê o tráfego dos ou
     } finally {
       await banco.encerrar();
       await db().execute(sql`DELETE FROM chat_messages WHERE channel_id IN (${parada}, ${movimentado})`);
+    }
+  });
+
+  it('vc-carga-01: fila atrasada num canal movimentado (50 000 depois do cursor) — poucas linhas, as 200 primeiras em ordem', async () => {
+    const canal = await criarCanal(db(), { nome: `${P}filaAtrasada` });
+    const cursor = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: 'onde a aba parou' });
+    await db().execute(sql`INSERT INTO chat_messages (channel_id, user_id, content, type)
+      SELECT ${canal}, ${ids.ana}, 'fila', 'text' FROM seq_1_to_50000`);
+    // Algumas fixadas no começo da fila: o braço de is_pinned = 1 entra na ordem.
+    const primeiras = (
+      await uma<{ id: number }>(
+        sql`SELECT id FROM chat_messages WHERE channel_id = ${canal} AND id > ${cursor} ORDER BY id LIMIT 200`,
+      )
+    ).map((l) => Number(l.id));
+    await db().execute(sql`UPDATE chat_messages SET is_pinned = 1
+      WHERE id IN (${primeiras[5]!}, ${primeiras[50]!}, ${primeiras[150]!})`);
+    await db().execute(sql`ANALYZE TABLE chat_messages`);
+    const banco = umaConexao();
+    try {
+      const presenca = new PresencaChat(amb.deps.redis, banco.db);
+      let novas: { id: number; fixada: boolean }[] = [];
+      const n = await lidas(banco, async () => {
+        novas = await mensagensNovas(banco.db, presenca, canal, cursor);
+      });
+      const esperadas = (
+        await uma<{ id: number }>(sql`SELECT id FROM chat_messages
+          WHERE channel_id = ${canal} AND id > ${cursor} AND deleted_at IS NULL AND parent_id IS NULL
+          ORDER BY id LIMIT 200`)
+      ).map((l) => Number(l.id));
+      expect(novas.map((x) => x.id)).toEqual(esperadas);
+      expect(novas.filter((x) => x.fixada)).toHaveLength(3);
+      // Dois braços de até 200 (medido: ~400). Com `is_pinned IN (0, 1)` numa
+      // consulta só: ~50 000 linhas e filesort a cada polling.
+      expect(n).toBeLessThan(1000);
+    } finally {
+      await banco.encerrar();
+      await db().execute(sql`DELETE FROM chat_messages WHERE channel_id = ${canal}`);
     }
   });
 });

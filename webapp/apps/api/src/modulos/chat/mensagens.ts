@@ -406,6 +406,133 @@ const lista = (ids: readonly (number | string)[]) =>
   );
 
 /**
+ * vc-seg-01: quanto o aviso com trecho que o PHP grava pode vir depois da
+ * mensagem que o gerou. É o mesmo pedido do envio (a mensagem, o anexo, as
+ * menções e o aviso, em sequência): segundos, no pior caso.
+ */
+export const ATRASO_MAX_DO_AVISO_S = 60;
+
+/**
+ * vc-seg-01: mensagem editada — o trecho do aviso é o texto de antes da
+ * edição, que não se sabe mais. Vale só a hora: até 2 s depois dela, e um
+ * aviso por destinatário (o primeiro).
+ */
+export const JANELA_DA_EDITADA_S = 2;
+
+/** O trecho que o PHP grava no aviso (sendMessage): 100 caracteres; no `dm`, o arquivo sem texto. */
+function trechoDoPhp(conteudo: string, tipo: 'dm' | 'thread'): string {
+  return mbSubstr(conteudo !== '' ? conteudo : tipo === 'dm' ? M.avisoDmArquivo : '', 100);
+}
+
+/**
+ * Os avisos com trecho que o PHP gravou para a mensagem `m` sem apontar para
+ * ela (seg2-01) — e que não podem ser de outra mensagem viva (vc-seg-01).
+ * O aviso não guarda o id da mensagem; ele é reconhecido:
+ *
+ *  - pela conversa: o `dm` vai aos outros membros da direta, com o link do
+ *    canal; o `thread` vai ao autor da mensagem respondida (a raiz ou uma
+ *    resposta da mesma thread), com o link dela (`#msg-<respondida>`) — o
+ *    par destinatário e link é conferido, não só o prefixo do canal;
+ *  - pelo texto e pela hora: o trecho igual aos 100 primeiros caracteres e
+ *    criado até ATRASO_MAX_DO_AVISO_S depois da mensagem; na editada (o
+ *    trecho é o texto antigo), só a hora, até JANELA_DA_EDITADA_S, e um por
+ *    destinatário;
+ *  - e por não poder ser de outra mensagem viva da mesma conversa: fica o
+ *    aviso que uma mensagem não excluída poderia ter gerado — criada até
+ *    ATRASO_MAX_DO_AVISO_S antes dele, com o mesmo trecho ou editada (o
+ *    trecho dela é desconhecido).
+ *
+ * Duas mensagens iguais em menos de um minuto, ou uma editada seguida de
+ * outra, não levam o aviso da que continua no canal: o que fica traz o
+ * texto de uma mensagem que existe. Quando a outra também é excluída, a
+ * exclusão dela apaga os dois.
+ */
+async function avisosComTrechoDa(
+  db: Db | Pick<Db, 'execute'>,
+  m: MensagemDosAvisos,
+): Promise<{ id: number }[]> {
+  let tipo: 'dm' | 'thread';
+  let destinatarios: number[];
+  let links: SQL;
+  let daConversa: SQL;
+  let doPar: (a: { user_id: number; link: string }) => boolean = () => true;
+  if (m.direta) {
+    tipo = 'dm';
+    destinatarios = (
+      await linhas<{ user_id: number }>(
+        db,
+        sql`SELECT user_id FROM chat_channel_members WHERE channel_id = ${m.canalId}`,
+      )
+    )
+      .map((l) => Number(l.user_id))
+      .filter((u) => u !== m.autorId);
+    links = sql`n.link = ${linkDoCanal(m.canalId)}`;
+    daConversa = sql`v.channel_id = ${m.canalId}`;
+  } else if (m.paiId !== null) {
+    tipo = 'thread';
+    // A respondida é a raiz ou uma resposta dela (as duas telas respondem na
+    // raiz; um pedido forjado pode apontar uma resposta, e o PHP grava a
+    // resposta na raiz e o aviso no link da respondida).
+    const daThread = await linhas<{ id: number; user_id: number | null }>(
+      db,
+      sql`SELECT id, user_id FROM chat_messages WHERE id = ${m.paiId}
+          UNION ALL SELECT id, user_id FROM chat_messages WHERE parent_id = ${m.paiId}`,
+    );
+    const autorDe = new Map<number, number>();
+    for (const l of daThread) if (l.user_id !== null) autorDe.set(Number(l.id), Number(l.user_id));
+    destinatarios = [...new Set(autorDe.values())].filter((u) => u !== m.autorId);
+    const prefixo = `${linkDoCanal(m.canalId)}#msg-`;
+    links = sql`n.link LIKE ${`${escaparLike(prefixo)}%`}`;
+    doPar = (a) => {
+      const resto = a.link.slice(prefixo.length);
+      return /^\d+$/.test(resto) && autorDe.get(Number(resto)) === Number(a.user_id);
+    };
+    daConversa = sql`v.channel_id = ${m.canalId} AND v.parent_id = ${m.paiId}`;
+  } else {
+    return [];
+  }
+  if (destinatarios.length === 0) return [];
+  const trechoDaViva =
+    tipo === 'dm'
+      ? sql`LEFT(IF(v.content = '', ${M.avisoDmArquivo}, v.content), 100)`
+      : sql`LEFT(v.content, 100)`;
+  const atraso = sql.raw(String(ATRASO_MAX_DO_AVISO_S));
+  const janela = m.editada
+    ? sql`n.created_at <= ${m.criadaEm} + INTERVAL ${sql.raw(String(JANELA_DA_EDITADA_S))} SECOND`
+    : sql`n.message = ${trechoDoPhp(m.conteudo, tipo)} AND n.created_at <= ${m.criadaEm} + INTERVAL ${atraso} SECOND`;
+  let achados: { id: number; user_id: number; link: string }[] = [];
+  for (let i = 0; i < destinatarios.length; i += IDS_POR_CONSULTA) {
+    achados.push(
+      ...(await linhas<{ id: number; user_id: number; link: string }>(
+        db,
+        sql`SELECT n.id, n.user_id, n.link FROM notifications n
+             WHERE n.user_id IN (${lista(destinatarios.slice(i, i + IDS_POR_CONSULTA))})
+               AND n.module = 'chat' AND n.type = ${tipo} AND ${links}
+               AND n.message IS NOT NULL AND n.created_at >= ${m.criadaEm} AND ${janela}
+               AND NOT EXISTS (
+                 SELECT 1 FROM chat_messages v
+                  WHERE ${daConversa} AND v.deleted_at IS NULL AND v.id <> ${m.id}
+                    AND v.created_at <= n.created_at
+                    AND v.created_at >= n.created_at - INTERVAL ${atraso} SECOND
+                    AND (v.is_edited = 1 OR ${trechoDaViva} = n.message))
+             ORDER BY n.created_at, n.id`,
+      )),
+    );
+  }
+  achados = achados.filter(doPar);
+  if (m.editada) {
+    const vistos = new Set<number>();
+    achados = achados.filter((a) => {
+      const u = Number(a.user_id);
+      if (vistos.has(u)) return false;
+      vistos.add(u);
+      return true;
+    });
+  }
+  return achados.map((a) => ({ id: Number(a.id) }));
+}
+
+/**
  * Exclusão (seg1-01, seg2-01, D4): os avisos do chat que apontam para a
  * mensagem ou carregam o trecho dela saem junto — a mensagem não existe
  * mais. São três:
@@ -417,11 +544,9 @@ const lista = (ids: readonly (number | string)[]) =>
  *  - o `thread` que o autor da mensagem respondida recebeu (link
  *    `...#msg-<respondida>`), idem.
  *
- * Os dois últimos não apontam para a mensagem: são achados pelo
- * destinatário (o outro lado da conversa direta; os autores da thread), pelo
- * tipo, pelo link, pelo trecho (o texto de antes da exclusão) e pela hora
- * (gravados no mesmo pedido do envio, até 60 s depois). Mensagem editada: o
- * trecho gravado é o do texto antigo, então vale só a hora (até 10 s).
+ * Os dois últimos não apontam para a mensagem: são achados como diz
+ * `avisosComTrechoDa` (vc-seg-01), sem levar o aviso de uma mensagem que
+ * continua no canal.
  *
  * carga2-03: notifications só tem índice em (user_id, read_at); toda busca
  * vai com `user_id IN (...)` — os mencionados, o autor, o outro lado, os
@@ -479,55 +604,7 @@ export async function apagarAvisosDasMensagens(
   }
 
   // 2 e 3. Os que carregam o trecho: o `dm` da conversa direta e o `thread` da resposta.
-  for (const m of mensagens) {
-    let destinatarios: number[];
-    let tipo: 'dm' | 'thread';
-    let links: SQL;
-    if (m.direta) {
-      tipo = 'dm';
-      destinatarios = (
-        await linhas<{ user_id: number }>(
-          db,
-          sql`SELECT user_id FROM chat_channel_members WHERE channel_id = ${m.canalId}`,
-        )
-      )
-        .map((l) => Number(l.user_id))
-        .filter((u) => u !== m.autorId);
-      links = sql`link = ${linkDoCanal(m.canalId)}`;
-    } else if (m.paiId !== null) {
-      tipo = 'thread';
-      // A respondida é a raiz ou outra resposta da mesma thread (as duas telas
-      // respondem na raiz; um pedido forjado pode apontar uma resposta).
-      destinatarios = (
-        await linhas<{ user_id: number }>(
-          db,
-          sql`SELECT user_id FROM chat_messages WHERE id = ${m.paiId} AND user_id IS NOT NULL
-              UNION SELECT user_id FROM chat_messages WHERE parent_id = ${m.paiId} AND user_id IS NOT NULL`,
-        )
-      )
-        .map((l) => Number(l.user_id))
-        .filter((u) => u !== m.autorId);
-      links = sql`link LIKE ${`${escaparLike(linkDoCanal(m.canalId))}#msg-%`}`;
-    } else {
-      continue;
-    }
-    if (destinatarios.length === 0) continue;
-    const texto = m.conteudo !== '' ? m.conteudo : tipo === 'dm' ? M.avisoDmArquivo : '';
-    const trecho = m.editada
-      ? sql`created_at <= ${m.criadaEm} + INTERVAL 10 SECOND`
-      : sql`message = ${mbSubstr(texto, 100)} AND created_at <= ${m.criadaEm} + INTERVAL 60 SECOND`;
-    for (let i = 0; i < destinatarios.length; i += IDS_POR_CONSULTA) {
-      juntar(
-        await linhas<{ id: number }>(
-          db,
-          sql`SELECT id FROM notifications
-               WHERE user_id IN (${lista(destinatarios.slice(i, i + IDS_POR_CONSULTA))})
-                 AND module = 'chat' AND type = ${tipo} AND ${links}
-                 AND message IS NOT NULL AND created_at >= ${m.criadaEm} AND ${trecho}`,
-        ),
-      );
-    }
-  }
+  for (const m of mensagens) juntar(await avisosComTrechoDa(db, m));
 
   const todos = [...aApagar];
   for (let i = 0; i < todos.length; i += IDS_POR_CONSULTA) {

@@ -704,11 +704,21 @@ Divergências da revisão, rodada 1 (§16):
   trecho que o PHP gravou sem apontar para a mensagem: o `dm` da conversa
   direta (link do canal, sem fragmento) e o `thread` da resposta (link da
   raiz), reconhecidos pelo destinatário, pelo link e pela hora da mensagem.
+  Desde a correção das correções (vc-seg-01, §18), o reconhecimento é
+  amarrado à mensagem: o `thread` só no link da mensagem respondida e para
+  o autor dela; nunca o aviso que outra mensagem viva da mesma conversa
+  poderia ter gerado (mesmo trecho, ou editada, até 60 s antes dele); e a
+  editada só pela hora, até 2 s, um aviso por destinatário. O que sobra
+  (§18.2): o aviso de texto igual ao de uma mensagem viva fica enquanto ela
+  existir, e o trecho de um pedido do PHP mais lento que 60 s (2 s na
+  editada) não é reconhecido.
   A conversa direta não tem retenção (paridade; §17.5). O privilégio do banco em `notifications` não
   tem UPDATE de `message`, por isso o caminho é apagar, não limpar.
 - **XC40 — Contraste da barra lateral (PDC24).** O cinza do PHP (#6c757d)
   dá 4,3:1 no fundo da barra lateral; os títulos das seções, o "nada aqui" e
-  o placeholder do filtro usam #5c636a (5,6:1).
+  o placeholder do filtro usam um tom mais forte, tirado dos tokens do
+  portal (metade do texto, metade do secundário: #474d53 no tema claro,
+  7,9:1; vc-web-01, §18).
 - **XC41 — Conversa direta por endereço de fora pede confirmação
   (seg1-05).** `/chat/direta/:id` só faz o POST sozinho vindo de um link do
   app (busca, nova conversa, membros: o estado da navegação, que outra
@@ -723,9 +733,12 @@ Divergências da revisão, rodada 2 (§17):
   `reply_count` da raiz a cada pedido: duas exclusões simultâneas da mesma
   resposta descontam duas vezes, e com o contador em 0 o `reply_count - 1`
   da coluna sem sinal dá erro 1690 (500, com a mensagem já marcada). O app
-  marca e desconta só a mensagem ainda não excluída (a segunda exclusão e a
-  edição de uma excluída respondem 404 "Mensagem não encontrada."), e o
-  desconto não falha com o contador em 0 (seg2-03, seg2-04).
+  marca e desconta só a mensagem ainda não excluída (a segunda exclusão
+  responde 404 "Mensagem não encontrada."), e o desconto não falha com o
+  contador em 0 (seg2-03). A edição de uma mensagem já excluída responde 403
+  "Sem permissão para editar." pela leitura, como o PHP; o 404 da edição é
+  só da corrida, quando a exclusão é confirmada entre a leitura e a
+  gravação — aí nada é gravado (seg2-04; corrigido na §18).
 - **XC43 — Criação de canal com teto (seg2-02).** O PHP aceita na criação
   tantos membros quanto o `max_input_vars` (5 000) e não limita quantos
   canais uma pessoa cria. O app aceita até 500 membros iniciais
@@ -754,7 +767,8 @@ Divergências da revisão, rodada 2 (§17):
   texto; e usa #6c757d em textos secundários sobre fundos claros (4,33 a
   4,48:1). O app encosta a lista embaixo com `margin-top: auto` (rola),
   esconde as ações com `opacity` (o Tab as alcança, e aparecem com o foco) e
-  usa #5c636a nesses textos (web2-01, web2-04, web2-08).
+  usa nesses textos um tom tirado dos tokens do portal, que acompanha o tema
+  (web2-01, web2-04, web2-08; vc-web-01, §18).
 
 ## 6. Defeitos do PHP achados
 
@@ -902,7 +916,10 @@ justify-content: flex-end; min-height: 0 }` dentro do contêiner que rola):
   1 000 mensagens com 50 000 raízes mais novas noutro canal lê 50 000
   linhas a cada polling. No PHP cada pedido ocupa um processo do FPM; no
   app, o pool de um processo só — corrigido no app (§17, carga2-01), sem
-  divergência de resultado.
+  divergência de resultado. A dica de índice sozinha lia a fila inteira de
+  quem volta atrasado a um canal movimentado; desde a §18 (vc-carga-01), o
+  polling são dois braços (`is_pinned = 0` e `= 1`) de até 200 em ordem de
+  id, unidos.
 
 Mantidos como no PHP por serem regra de negócio (para o dono, se quiser
 mudar): qualquer membro pode usar `@todos` num canal de qualquer tamanho; a
@@ -2015,11 +2032,11 @@ telas, em `apps/web/e2e/chat-revisao2.spec.ts`.
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | seg2-01 / fid2-03 | A exclusão (`excluirMensagem`) e a varredura das excluídas (`limparExcluidas`, D4) apagam, além do link exato `#msg-<id>`, os avisos com trecho que o PHP grava noutro link: o `dm` da conversa direta (link do canal, sem fragmento, aos outros membros) e o `thread` da resposta (link `#msg-<raiz>`, aos autores da raiz e das respostas). Só os com `message` não nulo e criados na janela da mensagem: até 60 s depois e com o trecho igual aos 100 primeiros caracteres; na editada, até 10 s, pela hora (`mensagensDosAvisos`, `apagarAvisosDasMensagens`). Comentário de `TRECHO_NAS_NOTIFICACOES`, D1, D4, XC39, PDC22 e §16.5 corrigidos. | "seg2-01 / fid2-03": excluir no app apaga o `dm`, o `thread` e a menção gravados como o PHP grava, e eles somem do sino; os do canal vizinho e da outra direta ficam; mensagem editada; varredura das que o PHP excluiu |
 | seg2-03           | A exclusão só vale para a mensagem ainda não excluída (`AND deleted_at IS NULL`; senão 404 dentro da transação, sem desconto, anexo ou aviso); o desconto da raiz com `GREATEST(CAST(reply_count AS SIGNED) - 1, 0)`, como a retenção, para que um `reply_count` em 0 vindo do PHP não derrube a exclusão. XC42, PDC25.                                                                                                                                                                                                                                                                                                                             | "seg2-03": `reply_count` já em 0 → a última resposta sai; 10 rodadas de duas exclusões simultâneas → `[200, 404]` e o contador desconta uma vez                                                                         |
-| seg2-04           | A edição grava só se a mensagem não foi excluída (`AND deleted_at IS NULL`; senão 404 "Mensagem não encontrada."). XC42.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | "seg2-04": 30 pares de exclusão e edição simultâneas, nenhuma excluída com texto; editar a excluída → 404                                                                                                               |
+| seg2-04           | A edição grava só se a mensagem não foi excluída (`AND deleted_at IS NULL`; senão 404 "Mensagem não encontrada."). XC42. Na §18: editar a já excluída responde 403 pela leitura (como o PHP), e o teste da corrida passou a reproduzi-la sempre.                                                                                                                                                                                                                                                                                                                                                                                                    | "seg2-04": 30 pares de exclusão e edição simultâneas, nenhuma excluída com texto; editar a excluída → 403 (corrigido na §18)                                                                                            |
 | seg2-02           | Até 500 membros iniciais na criação de canal (`Chat.MEMBROS_INICIAIS_MAX`, 422 com o texto); os membros entram numa instrução só (`INSERT IGNORE … SELECT … FROM users WHERE active = 1 AND id IN (…)`); até 20 criações por minuto por pessoa (`Chat.CANAIS_POR_MINUTO`, janela deslizante no processo, `JanelaDeFrequencia` em `comum.ts`; 429 com Retry-After 60). O contrato continua aceitando até 5 000 ids (a barreira de abuso), e a recusa com texto é do serviço. XC43.                                                                                                                                                                   | "seg2-02": 501 ids → 422 sem canal; 500 ids → menos de 30 consultas na criação e os 500 membros; a 21ª criação no minuto → 429                                                                                          |
 | fid2-01           | `processarMencoes`: o id escolhido no autocompletar vence primeiro (exatamente um candidato do token entre os ids mandados); depois o login exato; depois o nome de um membro só. XC1 (a precedência no texto), PDC26.                                                                                                                                                                                                                                                                                                                                                                                                                              | "fid2-01": o nome de B igual ao login de A, e homônimos com logins x e x2 — o aviso vai a quem foi escolhido; sem id, o login continua vencendo                                                                         |
 | fid2-02           | `acharDireta` e `SQL_ACHAR_DIRETA` só acham a direta não arquivada: com uma arquivada pelo PHP (PDC2), abrir a conversa cria outra (o slug cai no sufixo de tempo, como já acontecia com o slug ocupado). XC3.                                                                                                                                                                                                                                                                                                                                                                                                                                      | "fid2-02": as duas pessoas conversam na direta nova                                                                                                                                                                     |
-| carga2-01         | `mensagensNovas` (o polling) com `FORCE INDEX (idx_chat_msg_pinned)` e `m.is_pinned IN (0, 1)`, o artifício de `contarNaoLidas`: lê só a faixa do canal a partir do cursor, com os mesmos ids. PDC30. Medição D2 refeita (§17.4).                                                                                                                                                                                                                                                                                                                                                                                                                   | "carga2-01": 1 000 mensagens antigas e 50 000 raízes mais novas noutro canal, `ANALYZE TABLE` — menos de 100 leituras de índice por polling                                                                             |
+| carga2-01         | `mensagensNovas` (o polling) com `FORCE INDEX (idx_chat_msg_pinned)` e `m.is_pinned IN (0, 1)`, o artifício de `contarNaoLidas`: lê só a faixa do canal a partir do cursor, com os mesmos ids. PDC30. Medição D2 refeita (§17.4). Trocado na §18 (vc-carga-01) por dois braços unidos.                                                                                                                                                                                                                                                                                                                                                              | "carga2-01": 1 000 mensagens antigas e 50 000 raízes mais novas noutro canal, `ANALYZE TABLE` — menos de 100 leituras de índice por polling                                                                             |
 | carga2-02         | Busca com tetos: uma por pessoa de cada vez e duas por processo (`CHAT_BUSCAS_POR_PESSOA`, `CHAT_BUSCAS_SIMULTANEAS`; 429 com Retry-After 2) e tempo máximo de 8 s, cortado pelo MariaDB (`SET STATEMENT max_statement_time = … FOR SELECT`, `CHAT_BUSCA_TEMPO_MAX_MS`; 422 "Use um termo mais específico."). As vagas voltam no `finally`. XC44.                                                                                                                                                                                                                                                                                                   | "carga2-02": a segunda busca da mesma pessoa → 429 com Retry-After 2; processo cheio → `[200, 200, 429]`; com tempo máximo de 1 ms e 60 000 mensagens → 422, e a busca seguinte não recebe 429                          |
 | carga2-03         | A exclusão procura os avisos pelo destinatário (`user_id IN (…)`: autor, mencionados, membros da direta, autores da thread — o índice `idx_notif_user`; só a menção coletiva ainda lê sem esse filtro); a retenção lê os avisos do chat uma vez por rodada (por id, lotes de 2 000, o canal tirado do link), não uma vez por canal com prazo. Os mencionados vêm de `chat_mentions`: o usuário do banco do Node ganhou `SELECT(message_id, user_id)` nela (`deploy/vps/mariadb/webapp-privilegios.txt`; o tipo continua sem leitura e nada é reescrito nem apagado).                                                                                | "carga2-03": com 20 000 avisos de outro módulo, a exclusão lê menos de 2 000 linhas; a retenção com 6 canais com prazo lê menos de 40 000 a mais e apaga o aviso vencido                                                |
 | carga2-04         | `GET /canais/:id` devolve `quantosMembros` (COUNT dos ativos) em vez da lista; a lista fica com `/canais/:id/membros`, que o painel já pedia (`AbrirCanalResposta`, `estado.ts`). XC45.                                                                                                                                                                                                                                                                                                                                                                                                                                                             | "carga2-04"; `chat-rotas.test.ts` (abrir canal)                                                                                                                                                                         |
@@ -2030,23 +2047,23 @@ telas, em `apps/web/e2e/chat-revisao2.spec.ts`.
 | web2-05           | O `recarregar` do polling abre o canal de novo sem passar pela carga (`recargaSilenciosa`): o compositor não é desmontado e o foco não muda.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | "web2-05": polling com o `desde` velho → `recarregar: true`, o canal é reaberto e o rascunho fica                                                                                                                       |
 | web2-06           | O reenvio leva as menções escolhidas (`reenvio.mencoes`, `estado.ts`); quando o envio com anexo falha e o texto volta à caixa, as escolhas voltam com ele (`Compositor.tsx`). XC1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | "web2-06": homônimos, o primeiro envio responde 503; o corpo do reenvio é igual ao do primeiro e a menção fica gravada para quem foi escolhido                                                                          |
 | web2-07           | Ao fechar o painel (botão ou Esc), o foco volta a quem o abriu (o botão do cabeçalho ou a ação da mensagem; se ele saiu da tela, a conversa); ao salvar ou cancelar a edição, ao "Editar" da mensagem.                                                                                                                                                                                                                                                                                                                                                                                                                                              | "web2-07": Fixadas pelo teclado, fechar pelo botão e com Esc; editar e cancelar com Esc, editar e salvar com Enter                                                                                                      |
-| web2-08           | `--chat-text-muted-forte` (#5c636a) nos textos secundários do chat: `.text-muted` e `.form-text` dentro de `.chat-mod`, a hora da fixada e do cartão das fixadas e o `btn-outline-secondary` ("Voltar ao chat"). XC46, PDC29.                                                                                                                                                                                                                                                                                                                                                                                                                       | "web2-08": razão ≥ 4,5:1 calculada das cores da tela — hora da fixada, hora no cartão das fixadas, ajuda da Busca, "Voltar ao chat" da Busca e do Explorar, texto do Explorar                                           |
+| web2-08           | `--chat-text-muted-forte` (#5c636a; tirado dos tokens desde a §18, vc-web-01) nos textos secundários do chat: `.text-muted` e `.form-text` dentro de `.chat-mod`, a hora da fixada e do cartão das fixadas e o `btn-outline-secondary` ("Voltar ao chat"). XC46, PDC29.                                                                                                                                                                                                                                                                                                                                                                             | "web2-08": razão ≥ 4,5:1 calculada das cores da tela — hora da fixada, hora no cartão das fixadas, ajuda da Busca, "Voltar ao chat" da Busca e do Explorar, texto do Explorar                                           |
 | web2-09           | Com a gaveta aberta, na largura em que ela cobre a conversa, `#chatMain` fica `inert` e o Tab dá a volta dentro da gaveta (`ListaDeCanais.tsx`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | "web2-09": 390 px, 25 Tabs sem foco atrás da gaveta; fechada, a conversa volta à ordem do Tab                                                                                                                           |
 
 ### 17.2 Estado final dos requisitos afetados
 
-| Requisito                    | Estado depois da rodada                                                                                                           |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| CH7 (criar canal)            | feito; até 500 membros iniciais numa instrução só, até 20 criações por minuto por pessoa (XC43)                                   |
-| CH11 / CH12 (abrir o canal)  | feito; a abertura traz `quantosMembros`, e a lista vem de `/membros` (XC45)                                                       |
-| CH14 (conversa direta)       | feito; uma direta arquivada pelo PHP não prende o par (XC3)                                                                       |
-| CH18 (polling)               | feito; a conversa parada lê só a faixa dela (carga2-01; medição na §17.4); o `recarregar` não apaga o rascunho (web2-05)          |
-| CH19 (anteriores)            | feito, agora com e2e: a lista rola e o botão é alcançável (web2-01, XC46) — antes nunca funcionou na tela, nem no PHP (PDC27)     |
-| CH20, CH21 (editar, excluir) | feito; edição e exclusão de excluída → 404, desconto da thread uma vez e sem erro com o contador em 0 (XC42)                      |
-| CH25, CH26 (menções, avisos) | feito; o id escolhido vence (XC1, também no reenvio); os avisos com trecho do PHP saem com a mensagem e com a varredura (XC39)    |
-| CH35 (busca)                 | feito; uma por pessoa, duas por processo, 8 s no máximo (XC44)                                                                    |
-| CH41, CH43 (retenção)        | feito; avisos do chat numa passada só por rodada; a conversa direta continua sem prazo (paridade, §17.5)                          |
-| Tela (acessibilidade, §13)   | feito; região viva confiável, troca de pessoa, ações pelo teclado, foco devolvido, contraste fora da barra lateral, gaveta inerte |
+| Requisito                    | Estado depois da rodada                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| CH7 (criar canal)            | feito; até 500 membros iniciais numa instrução só, até 20 criações por minuto por pessoa (XC43)                                     |
+| CH11 / CH12 (abrir o canal)  | feito; a abertura traz `quantosMembros`, e a lista vem de `/membros` (XC45)                                                         |
+| CH14 (conversa direta)       | feito; uma direta arquivada pelo PHP não prende o par (XC3)                                                                         |
+| CH18 (polling)               | feito; a conversa parada lê só a faixa dela (carga2-01; medição na §17.4); o `recarregar` não apaga o rascunho (web2-05)            |
+| CH19 (anteriores)            | feito, agora com e2e: a lista rola e o botão é alcançável (web2-01, XC46) — antes nunca funcionou na tela, nem no PHP (PDC27)       |
+| CH20, CH21 (editar, excluir) | feito; exclusão de excluída → 404, edição de excluída → 403 (§18), desconto da thread uma vez e sem erro com o contador em 0 (XC42) |
+| CH25, CH26 (menções, avisos) | feito; o id escolhido vence (XC1, também no reenvio); os avisos com trecho do PHP saem com a mensagem e com a varredura (XC39)      |
+| CH35 (busca)                 | feito; uma por pessoa, duas por processo, 8 s no máximo (XC44)                                                                      |
+| CH41, CH43 (retenção)        | feito; avisos do chat numa passada só por rodada; a conversa direta continua sem prazo (paridade, §17.5)                            |
+| Tela (acessibilidade, §13)   | feito; região viva confiável, troca de pessoa, ações pelo teclado, foco devolvido, contraste fora da barra lateral, gaveta inerte   |
 
 Os demais requisitos ficam como na §16.2 e na §15.11.
 
@@ -2059,7 +2076,9 @@ achado:
 
 - seg2-01/fid2-03 (sem os avisos `dm`/`thread` na exclusão e sem a chamada
   na varredura): 3 testes falham; seg2-03 (UPDATE sem `deleted_at IS NULL`,
-  sem o 404 e com o `GREATEST(reply_count - 1, 0)` de antes): 2; seg2-04: 1.
+  sem o 404 e com o `GREATEST(reply_count - 1, 0)` de antes): 2; seg2-04: 1
+  (numa rodada; o teste dependia da ordem dos pedidos e não pegava o defeito
+  sempre — refeito na §18).
 - seg2-02: sem o teto de 500 → 1 falha; com o laço de antes (uma consulta
   por id) → 1; sem o teto de frequência → 1.
 - fid2-01 (a ordem de antes: login, nome, id) → 1; fid2-02 (sem
@@ -2234,3 +2253,134 @@ dividida com outras frentes (os comandos pesados na fila de duas vagas):
 | `php tests/caracterizacao/verificar.php --banco=…_carac`        | 7 alvos idênticos ao golden (346 divergências aprovadas em `excecoes.json`)                     |
 | `bash -n` e `shellcheck -x` nos 12 scripts de `deploy/vps/`     | sem aviso                                                                                       |
 | Ensaio local do `deploy/vps/` (subir, validar, webapp, tarefas) | todos com código 0, depois parar e limpar; feito com a lista de privilégios desta rodada        |
+
+## 18. Revisão: correção das correções
+
+A verificação das correções da rodada 2 confirmou quatro problemas nelas:
+o teste do seg2-04 não pegava o defeito de volta (e o relatório dizia 404
+onde o app responde 403), a exclusão apagava avisos de mensagens vivas
+(vc-seg-01), o polling de quem volta atrasado a um canal movimentado lia a
+fila inteira (vc-carga-01) e o tom forte dos textos secundários era uma cor
+fixa que não acompanha o tema (vc-web-01). Os quatro foram corrigidos, cada
+um com um teste que falha com o defeito de volta (§18.3). Nada mudou no
+`deploy/vps/`, nos contratos, na configuração nem no PHP.
+
+### 18.1 O que mudou, por achado
+
+Testes do servidor em `apps/api/test/integracao/chat-revisao2.test.ts`; das
+telas, em `apps/web/e2e/chat-revisao2.spec.ts`.
+
+| Id          | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Teste                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| seg2-04     | O código não muda: `editarMensagem` já grava com `AND deleted_at IS NULL` (404 se a exclusão chegou antes). O teste é que não pegava o defeito de volta: nos 30 pares simultâneos, a ordem entre o DELETE e o PUT dependia do tempo, e quase sempre a edição lia a mensagem já excluída (403) ou gravava antes da exclusão (200, e a exclusão limpava o texto). Correção do relatório: editar a mensagem já excluída responde 403 "Sem permissão para editar." pela leitura, como o `editMessage` do PHP; o 404 é só da corrida. XC42, §17.1 e §17.2 corrigidos.                                                                                                                                                                                     | "seg2-04": a exclusão gravada como o `excluirMensagem` grava, numa transação ainda não confirmada; a edição lê a mensagem viva e o UPDATE dela espera a trava da linha (o teste espera vê-lo em `information_schema.PROCESSLIST`); confirmada a exclusão, a edição responde 404 e a linha fica com `content = ''` e `is_edited = 0` — três rodadas. Os 30 pares agora com a edição de 0 a 3 ms depois; a já excluída → 403          |
+| vc-seg-01   | `avisosComTrechoDa` (`mensagens.ts`) acha os avisos com trecho que o PHP gravou para a mensagem, usado pela exclusão e pela varredura das excluídas (`apagarAvisosDasMensagens`): no `thread`, só o link da mensagem respondida (a raiz ou uma resposta da mesma thread) e para o autor dela, não qualquer `canal#msg-`; fora da editada, o trecho igual e até 60 s depois da mensagem (`ATRASO_MAX_DO_AVISO_S`); na editada, só a hora, até 2 s (`JANELA_DA_EDITADA_S`; na rodada 2, 10 s), e só o primeiro aviso de cada destinatário; e nunca o aviso que outra mensagem viva da mesma conversa (a direta; a mesma thread) poderia ter gerado — criada até 60 s antes dele, com o mesmo trecho ou editada (o trecho dela não se sabe mais). XC39. | "vc-seg-01" (4 testes, avisos gravados como o PHP grava, com a hora de cada mensagem): duas diretas iguais com 1 s de diferença (a primeira sai sem o aviso da segunda; depois a segunda leva o dela); duas iguais no mesmo segundo (nada sai enquanto uma vive; excluída a outra, saem os dois); a editada seguida de outra mensagem (sai o aviso do texto antigo, fica o da outra); duas threads do mesmo canal com o mesmo texto |
+| vc-carga-01 | `mensagensNovas` (`consultas.ts`): dois braços, `is_pinned = 0` e `is_pinned = 1`, cada um pelo `idx_chat_msg_pinned` (canal, fixada, id) com `ORDER BY id LIMIT 200`, unidos por `UNION ALL` e com `ORDER BY id LIMIT 200` por fora (`NOVAS_POR_POLLING`). A dica de índice com `is_pinned IN (0, 1)` da rodada 2 lia todas as mensagens do canal depois do cursor e ordenava em arquivo. PDC30.                                                                                                                                                                                                                                                                                                                                                    | "vc-carga-01": 50 000 mensagens depois do cursor no mesmo canal, três fixadas entre as 200 primeiras — o polling devolve as 200 primeiras em ordem, com as três fixadas, e lê menos de 1 000 entradas de índice (medido: 407; antes, 50 001). O "carga2-01" (conversa parada) continua com 1 leitura                                                                                                                                |
+| vc-web-01   | `--chat-text-muted-forte` (`chat.css`) sai dos tokens do portal: `color-mix(in srgb, var(--portal-text) 50%, var(--portal-muted))`, com os valores do Bootstrap de reserva. No tema claro dá #474d53 (8,6:1 no branco; 7,9:1 no #f4f6f9 e no amarelo da fixada). O `!important` ficou só no `.chat-mod .text-muted` (a regra do portal, `.portal-body .text-muted`, também usa; o valor agora vem dos tokens); o `.chat-mod .form-text` ficou sem. XC40, XC46.                                                                                                                                                                                                                                                                                       | "vc-web-01": os tokens que o tema escuro da etapa 4 troca (`--portal-body-bg` #0f172a, `--portal-surface` #272e3f, `--portal-surface-2` #3a4050, `--portal-text` #e5e7eb, `--portal-muted` #9aa4b2, `--portal-warning-soft`, `--bs-body-bg` e afins) postos no `<html>` como a marca os põe; confere que a página ficou escura e mede sete textos e o placeholder do filtro, todos com 4,5:1 ou mais                                |
+
+### 18.2 O que sobra do vc-seg-01 (XC39)
+
+O aviso não guarda o id da mensagem; o app só pode reconhecê-lo pela
+conversa, pelo texto e pela hora. As regras acima preferem deixar um trecho
+a apagar o aviso de uma mensagem que continua no canal (o defeito). Ficam:
+
+- **Mesmo texto, mensagem viva.** Duas mensagens iguais na mesma conversa a
+  menos de 60 s: excluir uma não leva o aviso que a outra poderia ter
+  gerado, enquanto ela existir — o texto do aviso está no canal. Excluída a
+  outra, a exclusão dela leva os avisos que restaram.
+- **Editada.** O trecho é o texto de antes da edição. Vale só a hora: o
+  aviso criado mais de 2 s depois da mensagem (um pedido do PHP lento entre
+  gravar a mensagem e o aviso) não é reconhecido, e o trecho antigo fica;
+  também fica quando outra mensagem viva da conversa, editada ou de mesmo
+  texto, foi criada até 60 s antes do aviso.
+- **Pedido lento.** Fora da editada, o aviso criado mais de 60 s depois da
+  mensagem não é reconhecido.
+
+Os dois números são constantes do código (`ATRASO_MAX_DO_AVISO_S`,
+`JANELA_DA_EDITADA_S`; padrão a confirmar pelo dono, §18.5). O app não grava
+trecho (`TRECHO_NAS_NOTIFICACOES = false`): o que sobra vem só de avisos
+gravados pelo PHP, até a virada.
+
+### 18.3 Prova dos testes (o defeito de volta faz o teste falhar)
+
+Cada defeito foi reposto sozinho no código desta etapa, o teste do achado
+rodado e a reposição desfeita (os roteiros ficaram fora do repositório).
+Servidor, `chat-revisao2.test.ts` com `-t` do achado:
+
+- seg2-04 (o UPDATE da edição sem `AND deleted_at IS NULL`): o teste da
+  trava falha na primeira rodada — a edição responde 200 e grava o texto na
+  mensagem excluída (`expected 200 to be 404`) —, e os 30 pares com a
+  edição de 0 a 3 ms depois acham 10 excluídas com texto. Com o código, as
+  três rodadas dão 404 e nenhum par deixa texto (o arquivo passou três
+  vezes seguidas).
+- vc-seg-01 (a busca dos avisos da rodada 2): os 4 testes falham — por
+  exemplo, excluir a primeira de duas diretas iguais leva o aviso da
+  segunda (`[]` em vez do aviso dela).
+- vc-carga-01 (a consulta da rodada 2): 50 001 leituras (o teto é 1 000).
+
+Telas, `chat-revisao2.spec.ts` com `-g` do achado, a web reconstruída com o
+`chat.css` da rodada 2 (o #5c636a fixo): o vc-web-01 falha na primeira
+medida, o título da seção da barra em `rgb(92, 99, 106)` sobre
+`rgb(58, 64, 80)`, 1,70:1. Com o `chat.css` novo, no tema escuro simulado:
+
+| Texto                                                                      | Fundo                                                | Antes (#5c636a) | Depois |
+| -------------------------------------------------------------------------- | ---------------------------------------------------- | --------------: | -----: |
+| título da seção da barra; hora no cartão das fixadas                       | #3a4050                                              |            1,70 |   5,99 |
+| hora da fixada                                                             | amarelo da fixada sobre o escuro (`rgb(78, 72, 53)`) |            1,50 |   5,28 |
+| ajuda da Busca, "Voltar ao chat" da Busca e do Explorar, texto do Explorar | #0f172a                                              |            2,93 |  10,33 |
+
+(o "antes" fora do título foi calculado das mesmas cores; o teste para na
+primeira falha). No tema claro, o `web1-07` e o `web2-08` continuam
+passando com o tom novo.
+
+Os auxiliares de contraste dos e2e do chat passaram para
+`e2e/apoio/contraste.ts`: o navegador devolve a cor do `color-mix` como
+`color(srgb r g b)` (canais de 0 a 1), que os auxiliares de antes, só de
+`rgb()`, liam errado.
+
+### 18.4 Estado final dos requisitos afetados
+
+| Requisito                 | Estado depois da correção                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| CH18 (polling)            | feito; dois braços de até 200 — a conversa parada lê 1 entrada, a fila atrasada de um canal movimentado ~400 (vc-carga-01) |
+| CH20 (editar)             | feito; a já excluída → 403 pela leitura, como o PHP; na corrida com a exclusão, 404 e nada gravado (seg2-04)               |
+| CH21, CH25, CH26 (avisos) | feito; os avisos com trecho do PHP saem com a mensagem sem levar o de outra que continua no canal (vc-seg-01, XC39)        |
+| Tela (contraste, §13)     | feito; o tom forte vem dos tokens do portal — tema claro e escuro simulado com 4,5:1 ou mais (vc-web-01)                   |
+
+Os demais requisitos ficam como na §17.2.
+
+### 18.5 Decisões do dono e pendências (padrão a confirmar pelo dono)
+
+- **Janelas do reconhecimento dos avisos com trecho:** 60 s depois da
+  mensagem e 2 s na editada (constantes do código). Uma janela maior
+  reconhece pedidos do PHP mais lentos e cruza com mais mensagens vivas (que
+  então seguram o aviso); menor, o contrário.
+- **Pendência da integração com a etapa 4:** o tema escuro ainda não existe
+  neste ramo; o vc-web-01 injeta os tokens dele. Na integração, rodar o
+  mesmo teste com o tema escuro de verdade (escolhido como a pessoa escolhe)
+  e conferir no escuro as demais telas do chat.
+- D1 a D3 sem mudança (§17.5).
+
+### 18.6 Defeitos do PHP achados
+
+Nenhum novo. O trecho que sobrevive nos avisos é o PDC22.
+
+### 18.7 O que mudou fora do módulo
+
+- **Auxiliar dos e2e** (`apps/web/e2e/apoio/contraste.ts`, novo): razão de
+  contraste do WCAG, leitura de `rgb()`, `rgba()` e `color(srgb …)`, e o
+  fundo composto dos ancestrais; usado pelo `chat-revisao1.spec.ts` e pelo
+  `chat-revisao2.spec.ts`.
+
+### 18.8 Rodada final
+
+Com o código e os testes desta correção, na máquina de desenvolvimento
+dividida com outras frentes (os comandos pesados na fila de duas vagas). O
+`deploy/vps/` não mudou; o ensaio não foi refeito.
+
+| Comando                                                       | Resultado                                                                                       |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`, `pnpm lint`                                 | sem erro                                                                                        |
+| `pnpm test` (banco `unificar_chat10_fix3_test`)               | **tudo verde**: shared 75, db 114, documentos 82 e api 1 302 passaram (10 pulados: as medições) |
+| `pnpm e2e --workers=2` (`E2E_PORT=4131`, `E2E_PHP_PORT=9131`) | **181 passaram**, sem repetição, inclusive os 11 do `chat-revisao2.spec.ts`                     |
+| `pnpm verificar:permkeys`                                     | catálogo em dia (8 módulos, 248 permissões)                                                     |
+| `php tests/caracterizacao/verificar.php --banco=…_carac`      | 7 alvos idênticos ao golden (346 divergências aprovadas em `excecoes.json`)                     |

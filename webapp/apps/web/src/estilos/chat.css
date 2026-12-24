@@ -19,8 +19,13 @@
   --chat-text-muted: var(--portal-muted, #6c757d);
   /* web1-07: o cinza do PHP (#6c757d) dá 4,3:1 no fundo da barra lateral
      (#f4f6f9), abaixo dos 4,5:1 do WCAG AA; os títulos das seções, o "nada
-     aqui" e o placeholder do filtro usam um cinza mais escuro (XC40, PDC24). */
-  --chat-text-muted-forte: #5c636a;
+     aqui", o placeholder do filtro e os textos secundários (web2-08) usam um
+     tom mais forte (XC40, XC46, PDC24, PDC29). vc-web-01: o tom sai dos
+     tokens do portal — metade do texto, metade do secundário —, não de uma
+     cor fixa: no tema claro dá #474d53 (8,6:1 no branco); um tema escuro, que
+     troca --portal-text e --portal-muted, clareia o tom junto (o #5c636a
+     fixo dava de 1,5 a 2,9:1 nos fundos escuros). */
+  --chat-text-muted-forte: color-mix(in srgb, var(--portal-text, #212529) 50%, var(--portal-muted, #6c757d));
   --chat-hover: rgba(var(--portal-primary-rgb, 13, 92, 143), 0.08);
   --chat-success: var(--portal-success, #198754);
   --chat-warning: var(--portal-warning, #f59e0b);
@@ -1220,11 +1225,15 @@ body.chat-app .portal-avisos > .alert {
 
 /* web2-08: textos secundários do chat (hora da fixada, hora do cartão das
    fixadas, ajudas dos formulários, "Voltar ao chat" e textos do Explorar e da
-   Busca) com 4,5:1 sobre os fundos claros do chat (o cinza do Bootstrap dava
-   4,33 a 4,48). */
-.chat-mod .text-muted,
-.chat-mod .form-text {
+   Busca) com 4,5:1 sobre os fundos do chat (o cinza do Bootstrap dava 4,33 a
+   4,48 nos claros). O !important só no .text-muted: a regra do portal
+   (`.portal-body .text-muted`) também usa; o valor vem dos tokens, e o tema
+   o troca por eles (vc-web-01). */
+.chat-mod .text-muted {
   color: var(--chat-text-muted-forte) !important;
+}
+.chat-mod .form-text {
+  color: var(--chat-text-muted-forte);
 }
 .chat-mod .message-pinned .message-time,
 .chat-mod .pinned-message-card .message-time {

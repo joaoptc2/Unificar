@@ -406,6 +406,9 @@ export async function mensagensDoCanal(
   return hidratar(db, presenca, brutas.reverse());
 }
 
+/** Raízes novas devolvidas por polling (Message::newMessages: LIMIT 200). */
+export const NOVAS_POR_POLLING = 200;
+
 /** Message::newMessages: raízes novas depois de `depois` (até 200, por id). */
 export async function mensagensNovas(
   db: Db,
@@ -414,20 +417,30 @@ export async function mensagensNovas(
   depois: number,
 ): Promise<Chat.MensagemChat[]> {
   // carga2-01: a faixa de id do canal pelo índice (channel_id, is_pinned) —
-  // que guarda o id junto —, como em contarNaoLidas. Sem a dica, numa
-  // conversa com histórico e parada (a última mensagem dela mais antiga que o
-  // tráfego do resto do sistema), o MariaDB escolhia idx_chat_msg_parent ou a
-  // chave primária e percorria TODAS as raízes do sistema gravadas depois de
-  // `depois`, a cada polling de 2 s (8 s em segundo plano) de quem a olha.
+  // que guarda o id junto. Sem a dica, numa conversa com histórico e parada
+  // (a última mensagem dela mais antiga que o tráfego do resto do sistema), o
+  // MariaDB escolhia idx_chat_msg_parent ou a chave primária e percorria
+  // TODAS as raízes do sistema gravadas depois de `depois`, a cada polling de
+  // 2 s (8 s em segundo plano) de quem a olha.
+  //
+  // vc-carga-01: um braço por valor de is_pinned. Com `is_pinned IN (0, 1)`
+  // numa consulta só, são dois intervalos do índice, e o ORDER BY id deixa de
+  // sair dele: o MariaDB lia TODAS as mensagens do canal depois do cursor e
+  // ordenava (filesort) antes do LIMIT — quem volta atrasado a um canal
+  // movimentado relia a fila inteira a cada polling, e cada polling avança só
+  // 200. Cada braço anda pela chave (channel_id, is_pinned, id) já em ordem e
+  // para no LIMIT: no máximo 2 × 200 linhas, em dia ou atrasado.
+  const braco = (fixada: 0 | 1) =>
+    sql`(SELECT ${COLUNAS_MENSAGEM}
+           FROM chat_messages m FORCE INDEX (idx_chat_msg_pinned)
+           LEFT JOIN users u ON u.id = m.user_id
+          WHERE m.channel_id = ${canal} AND m.is_pinned = ${fixada}
+            AND m.deleted_at IS NULL AND m.parent_id IS NULL AND m.id > ${depois}
+          ORDER BY m.id ASC
+          LIMIT ${NOVAS_POR_POLLING})`;
   const brutas = await linhas<MensagemBruta>(
     db,
-    sql`SELECT ${COLUNAS_MENSAGEM}
-          FROM chat_messages m FORCE INDEX (idx_chat_msg_pinned)
-          LEFT JOIN users u ON u.id = m.user_id
-         WHERE m.channel_id = ${canal} AND m.is_pinned IN (0, 1)
-           AND m.deleted_at IS NULL AND m.parent_id IS NULL AND m.id > ${depois}
-         ORDER BY m.id ASC
-         LIMIT 200`,
+    sql`${braco(0)} UNION ALL ${braco(1)} ORDER BY id ASC LIMIT ${NOVAS_POR_POLLING}`,
   );
   return hidratar(db, presenca, brutas);
 }

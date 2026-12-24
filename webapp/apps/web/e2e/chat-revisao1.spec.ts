@@ -15,6 +15,7 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { Chat } from '@unificar/shared';
 import { abrirBanco } from './apoio/banco';
 import { abrirComo, compositor, criarCanal, enviar, idDe, limparChat, mensagem, sufixo } from './apoio/chat';
+import { contraste } from './apoio/contraste';
 import { chamarApi, vigiar } from './apoio/telas';
 
 const banco = abrirBanco();
@@ -197,19 +198,6 @@ test('web1-05 e web1-06: a gaveta devolve o foco a quem abriu; o compositor é u
   await expect(abrir).toBeFocused();
   await contexto.close();
 });
-
-/** Razão de contraste do WCAG entre duas cores rgb()/rgba() do getComputedStyle. */
-function contraste(a: string, b: string): number {
-  const lum = (c: string) => {
-    const [r, g, bl] = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
-      const s = Number(v) / 255;
-      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
-  };
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x! + 0.05) / (y! + 0.05);
-}
 
 test('web1-07: títulos das seções, "nada aqui" e o placeholder do filtro com contraste de 4,5:1', async ({
   browser,
