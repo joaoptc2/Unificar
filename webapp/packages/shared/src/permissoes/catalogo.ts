@@ -1,6 +1,6 @@
-// ARQUIVO GERADO por webapp/scripts/gerar-permkeys.mjs a partir de modules/*/module.php.
-// NÃO EDITE À MÃO: altere o manifesto PHP e rode `pnpm gerar:permkeys`.
-// O teste `verificar:permkeys` falha quando este arquivo fica para trás.
+// Catálogo de permissões: a FONTE é este arquivo, escrito à mão (AD119).
+// Enquanto o PHP existir, o mesmo catálogo vive em modules/*/module.php: quem
+// muda um muda o outro, e `pnpm conferir:catalogo` falha se divergirem.
 
 export const CATALOGO = {
   chat: {

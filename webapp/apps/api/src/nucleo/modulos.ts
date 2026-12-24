@@ -3,9 +3,10 @@
  *
  * defineModule() junta duas metades:
  *  - o que é DADO (nome, ícone, descrição, catálogo de permissões, presets,
- *    'todos') vem do catálogo GERADO a partir do próprio module.php
- *    (@unificar/shared, scripts/gerar-permkeys.mjs). Enquanto o PHP estiver
- *    no ar, o module.php continua sendo a fonte; aqui não se repete nada.
+ *    'todos') vem do catálogo do @unificar/shared (permissoes/catalogo.ts),
+ *    escrito à mão desde o fechamento da etapa 3 (AD119); enquanto o PHP
+ *    existir, `pnpm conferir:catalogo` confere que é igual ao module.php.
+ *    Aqui não se repete nada.
  *  - o que é CÓDIGO (menu, rotas autenticadas, rotas públicas, rotas sem
  *    rastro, jobs) é escrito em TypeScript, com as chaves de permissão
  *    tipadas: um menu que consulte uma chave inexistente não compila.

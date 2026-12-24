@@ -2,10 +2,11 @@
 /**
  * Harness dos diferenciais da ADMINISTRAÇÃO (docs/porte-administracao.md
  * §7.1): executa o código PHP de verdade (core/src: Migrations, Totp,
- * Tokens, BackupRestore; os module.php) e devolve o resultado em JSON, para
- * o Vitest comparar com o porte. Só a consulta higieneRestauracao grava — e
- * os testes a rodam numa CÓPIA do banco (UNIFICAR_DB_NAME), feita do mesmo
- * estado da cópia do outro lado; os gestos que gravam pelas telas vão pelo
+ * Tokens, BackupRestore, Access; os module.php) e devolve o resultado em
+ * JSON, para o Vitest comparar com o porte. Só as consultas
+ * higieneRestauracao e acessosPadraoMoodle gravam — e os testes as rodam
+ * numa CÓPIA do banco (UNIFICAR_DB_NAME), feita do mesmo estado da cópia do
+ * outro lado; os gestos que gravam pelas telas vão pelo
  * php -S (test/apoio/servidorPhp.ts).
  *
  * Entrada (stdin): {"consultas": [{"tipo": "...", ...}, ...]}
@@ -20,6 +21,7 @@ $raiz = dirname(__DIR__, 6);
 require $raiz . '/scripts/_cli.php';
 require $raiz . '/core/bootstrap.php';
 
+use Core\Access;
 use Core\BackupRestore;
 use Core\DB;
 use Core\Migrations;
@@ -101,6 +103,24 @@ foreach ($entrada['consultas'] as $c) {
             $args = [DB::pdo(), (string) $c['pacote'], (string) $c['modo'], &$avisos];
             $quando = date('d/m/Y H:i');
             $saida[] = ['resultado' => $m->invokeArgs(null, $args), 'quando' => $quando];
+            break;
+
+        case 'acessosPadraoMoodle':
+            // O laço do Auth (N/Auth.php:285-287) na criação da conta pelo
+            // Moodle: Access::set(id, módulo, nível, null) para cada entrada
+            // de moodle.default_access. Grava — os testes rodam numa CÓPIA. No
+            // Auth a exceção não é tratada (o login responde 500); aqui ela
+            // volta como o código do MariaDB, para o teste conferir.
+            try {
+                foreach ((array) $c['contas'] as $conta) {
+                    foreach ((array) $conta['mapa'] as $modulo => $nivel) {
+                        Access::set((int) $conta['id'], (string) $modulo, (string) $nivel, null);
+                    }
+                }
+                $saida[] = ['ok' => true];
+            } catch (PDOException $e) {
+                $saida[] = ['ok' => false, 'erro' => (int) ($e->errorInfo[1] ?? 0)];
+            }
             break;
 
         default:

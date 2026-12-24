@@ -1,14 +1,35 @@
 /**
  * Catálogo de micropermissões — a parte de Core\Perms que não depende do
- * banco (catalog, allKeys, expand). A resolução do conjunto efetivo de um
+ * banco (catalog, allKeys, expand). O catálogo em si (recursos, ações,
+ * rótulos, presets, 'todos') mora em ./catalogo.ts, escrito à mão (AD119). A resolução do conjunto efetivo de um
  * usuário (grupos, concessões, negações, admin global) mora na API, em
  * apps/api/src/nucleo/permissoes.ts.
  */
-import { CATALOGO, SLUGS, type PermKey } from './catalogo.gerado';
+import { CATALOGO, SLUGS, type PermKey } from './catalogo';
 
-export { CATALOGO, SLUGS, PERM_KEYS, type PermKey } from './catalogo.gerado';
+export { CATALOGO, SLUGS, PERM_KEYS, type PermKey } from './catalogo';
 
 export type Slug = (typeof SLUGS)[number];
+
+type Catalogo = typeof CATALOGO;
+/** As chaves que o CATALOGO declara, derivadas do próprio tipo (sem lista à mão). */
+type ChavesDoCatalogo = {
+  [S in keyof Catalogo]: {
+    [R in keyof Catalogo[S]['permissoes']]: Catalogo[S]['permissoes'][R] extends { acoes: infer A }
+      ? `${S & string}:${R & string}.${keyof A & string}`
+      : never;
+  }[keyof Catalogo[S]['permissoes']];
+}[keyof Catalogo];
+type Igual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Afirmar<T extends true> = T;
+/**
+ * Conferência de tipos do catálogo escrito à mão (AD119): a união PermKey do
+ * catalogo.ts é exatamente o que o CATALOGO declara. Quem acrescenta uma ação
+ * ao CATALOGO e esquece a união (ou o contrário) quebra o typecheck aqui; a
+ * lista PERM_KEYS é conferida em tempo de execução pelo teste do pacote e
+ * pelo `pnpm conferir:catalogo`.
+ */
+export type PermKeyConfereComOCatalogo = Afirmar<Igual<PermKey, ChavesDoCatalogo>>;
 
 /** Chaves "<recurso>.<ação>" de um módulo, derivadas de PermKey. */
 export type ChavesDe<S extends Slug> = PermKey extends infer K

@@ -30,11 +30,11 @@ webapp/
 ├── eslint.config.js        typescript-eslint com tipos; no-floating-promises obrigatório
 ├── .env.example            todas as variáveis, sem segredos
 ├── scripts/
-│   ├── exportar-manifestos.php   lê modules/*/module.php e imprime JSON
-│   ├── gerar-permkeys.mjs        gera o catálogo/PermKey (e confere com --verificar)
+│   ├── exportar-manifestos.php   lê modules/*/module.php e imprime JSON (lado PHP do conferidor)
+│   ├── conferir-catalogo.mjs     confere o catálogo escrito à mão contra os module.php (AD119)
 │   └── gerar-icones.php          ícones do PWA (GD)
 ├── packages/
-│   ├── shared/             Zod (contratos da API), catálogo de permissões GERADO,
+│   ├── shared/             Zod (contratos da API), catálogo de permissões (escrito à mão),
 │   │                       PermKey, expand() dos presets, normalização de login/CPF,
 │   │                       regras da nova senha
 │   ├── db/                 pool mysql2 + Drizzle; schema das tabelas que tocamos,
@@ -602,14 +602,20 @@ módulo `'todos'`, nos dois lados (PM3, mantido); `usersWith` de um módulo
 só documentado; nenhum chamador consulta o Meu espaço).
 
 **PermKey**: `"<módulo>:<recurso>.<ação>"`, ex. `'intranet:documents.view'`.
-O tipo é uma união literal **gerada** de `modules/*/module.php`:
-`scripts/exportar-manifestos.php` carrega os manifestos (sem núcleo, sem
-banco; os closures não são executados) e imprime JSON;
-`scripts/gerar-permkeys.mjs` escreve
-`packages/shared/src/permissoes/catalogo.gerado.ts` (catálogo, presets,
-`SLUGS`, `PermKey`, `PERM_KEYS`). Os dois são versionados; o teste
-`verificar:permkeys` falha se o arquivo gerado ficar para trás de um
-module.php. Uma rota ou um menu que cite chave inexistente não compila.
+O tipo é uma união literal escrita em
+`packages/shared/src/permissoes/catalogo.ts` (catálogo, presets, `SLUGS`,
+`PermKey`, `PERM_KEYS`). Até a etapa 3 esse arquivo era **gerado** dos
+`modules/*/module.php`; no fechamento da etapa 3 (AD119 de
+[`porte-administracao.md`](porte-administracao.md)) a fonte passou a ser o
+TypeScript, escrito à mão, com as abas dos painéis da Administração em
+`packages/shared/src/administracao/paineis.ts`. Enquanto o PHP existir, quem
+muda uma permissão muda os dois lados, e `pnpm conferir:catalogo`
+(`scripts/conferir-catalogo.mjs`, sobre o JSON de
+`scripts/exportar-manifestos.php`, que carrega os manifestos sem núcleo e sem
+banco) falha mostrando cada diferença; o typecheck confere que a união
+`PermKey` é exatamente o que o `CATALOGO` declara
+(`PermKeyConfereComOCatalogo`). Uma rota ou um menu que cite chave
+inexistente não compila. Na etapa 11 o conferidor vira gabarito congelado.
 
 O `/api/auth/me` devolve as permissões efetivas por módulo **só para esconder
 itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
@@ -621,7 +627,8 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 `defineModule()` (`nucleo/modulos.ts`) é o espelho do `module.php`:
 
 - **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
-  catálogo gerado — o module.php continua sendo a fonte enquanto o PHP existir;
+  catálogo do `@unificar/shared`, escrito à mão desde a etapa 3 (AD119) e
+  conferido contra o module.php enquanto o PHP existir;
 - **código** em TypeScript, com chaves tipadas por módulo:
   `menu(pode)` (mesmo formato de seções/itens do PHP), `rotas` (contexto
   autenticado, sob `/api/<slug>`), `rotasPublicas` (o `is_public`, sob
@@ -938,7 +945,7 @@ tratado como contrato.
 | Unitário (Vitest)                                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Schema                                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Integração (Vitest + `fastify.inject`)                 | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                                                                                                                                                                                                                                                             |
-| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                                                                                                                                  |
+| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo escrito à mão igual ao dos `module.php`; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                                                                                                        |
 | Revisão adversarial                                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6                                                                                                                                                                                                                                      |
 | PDF (Vitest + Chromium + `pdftotext`)                  | `apps/api/test/integracao/intranet-pdf.test.ts`                                                   | PDF válido em todos os tamanhos de página, páginas iguais às da impressão do navegador, capa, cabeçalho e rodapé em toda página; isca HTTP local não acertada, `file://` não lido; tempo, fila (recusa antes de montar o papel) e imagens grandes                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Paridade de impressão (Vitest + Chromium + `pdftoppm`) | `apps/api/test/diferencial/intranet-impressao.test.ts`                                            | o papel do PHP vivo e o do app novo para os mesmos documentos (tabela, listas, imagem, capa, fontes, várias páginas, paisagem, cabeçalho fixo e em fluxo): mesmo HTML, 0 pixel diferente na tela e na impressão, e o PDF do servidor com as mesmas páginas, tamanho e margens do `page.pdf()` da tela de impressão do PHP                                                                                                                                                                                                                                                                                                                                                    |

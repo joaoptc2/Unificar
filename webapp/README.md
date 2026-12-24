@@ -59,8 +59,8 @@ banco (no banco local: `admin` / `Admin@12345`).
 | `pnpm lint`                                    | ESLint (com tipos) + Prettier                                                                                                         |
 | `pnpm typecheck`                               | `tsc` em todos os pacotes                                                                                                             |
 | `pnpm format`                                  | Prettier gravando                                                                                                                     |
-| `pnpm gerar:permkeys`                          | regenera o catálogo de permissões a partir de `modules/*/module.php`                                                                  |
-| `pnpm verificar:permkeys`                      | falha se o catálogo gerado estiver desatualizado                                                                                      |
+| `pnpm conferir:catalogo`                       | confere o catálogo escrito à mão (`catalogo.ts`, `paineis.ts`) contra `modules/*/module.php`; `--mostrar` imprime o esperado          |
+| `pnpm verificar:permkeys`                      | o mesmo que `conferir:catalogo` (nome antigo, mantido para os roteiros existentes)                                                    |
 | `pnpm --filter @unificar/api tarefas --listar` | lista as tarefas agendadas; `... tarefas <nome> [--simular]` roda uma (só com `cron.executor` = `node`; `docs/porte-nucleo.md`, §3.4) |
 
 ### Banco e Redis dos testes

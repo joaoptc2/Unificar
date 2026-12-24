@@ -5,5 +5,5 @@ coverage
 test-results
 playwright-report
 pnpm-lock.yaml
-packages/shared/src/permissoes/catalogo.gerado.ts
+packages/shared/src/permissoes/catalogo.ts
 *.png

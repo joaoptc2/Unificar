@@ -1419,6 +1419,17 @@ documentação.
 > continua só para as imagens dos layouts e a CSP (item 19). Detalhes e
 > decisões em [`porte-nucleo.md`](porte-nucleo.md#13-etapa-0-o-que-sai-do-código), §1.3.
 
+> **Etapa 3 (24/12/2026).** Item 20, em parte: o catálogo de permissões passou
+> a ser escrito à mão em `packages/shared/src/permissoes/catalogo.ts` (um
+> arquivo só, não um em cada `defineModule`: as regras que olham outros
+> módulos leem o catálogo inteiro), e o gerador virou o conferidor
+> `scripts/conferir-catalogo.mjs` (`pnpm conferir:catalogo`; o
+> `pnpm verificar:permkeys` ficou como nome antigo). O
+> `exportar-manifestos.php` fica como lado PHP do conferidor enquanto o PHP
+> existir; sai na etapa 11, com o conferidor. Detalhes em
+> [`porte-administracao.md`](porte-administracao.md#20-fechamento-24122026),
+> §20.2.
+
 ---
 
 ## 7. Testes durante o porte
