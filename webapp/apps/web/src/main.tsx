@@ -95,7 +95,7 @@ import { Calendario } from './paginas/manutencao/Calendario';
 import { Calibracao, ExecutarCalibracao } from './paginas/manutencao/Calibracao';
 import { Estoque } from './paginas/manutencao/Estoque';
 import { ExecutarInspecao, Inspecoes, RotasInspecao } from './paginas/manutencao/Inspecoes';
-import { Indicadores } from './paginas/manutencao/Indicadores';
+import { Indicadores as IndicadoresManutencao } from './paginas/manutencao/Indicadores';
 import { ChecklistsLimpeza, Limpeza, RegistrarLimpeza } from './paginas/manutencao/Limpeza';
 import { MapaDeCalor } from './paginas/manutencao/MapaDeCalor';
 import { Painel } from './paginas/manutencao/Painel';
@@ -446,7 +446,7 @@ const roteador = createBrowserRouter(
                     { path: 'inspecoes', element: <Inspecoes /> },
                     { path: 'inspecoes/rotas', element: <RotasInspecao /> },
                     { path: 'inspecoes/executar', element: <ExecutarInspecao /> },
-                    { path: 'indicadores', element: <Indicadores /> },
+                    { path: 'indicadores', element: <IndicadoresManutencao /> },
                     { path: 'mapa-de-calor', element: <MapaDeCalor /> },
                     { path: 'anvisa', element: <Anvisa /> },
                     { path: '*', element: <PaginaDesconhecidaDaManutencao /> },
