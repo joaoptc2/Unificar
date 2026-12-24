@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { MAN, idDaOs, idDoEquipamento, idDoUsuario } from './apoio/manutencao';
 import { CONTAS } from './apoio/contas';
+import { EXTERNO } from './apoio/externo';
 import { PHP } from './apoio/php';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 import { RAIZ_PUBLICA_E2E, UPLOADS_E2E } from './apoio/uploads';
@@ -104,16 +105,23 @@ test('MAN-07: filtra a lista e abre a Nova OS; o duplo clique em "Criar OS" grav
   await expect(primeira.getByRole('combobox')).toHaveValue('open');
 
   // A foto foi para a raiz PRIVADA (DM4), nunca para o uploads/ público.
-  const gravada = await linha<{ photo_path: string | null }>(
-    'SELECT photo_path FROM man_service_orders WHERE title = ?',
+  const gravada = await linha<{ id: number; photo_path: string | null }>(
+    'SELECT id, photo_path FROM man_service_orders WHERE title = ?',
     [titulo],
   );
   expect(gravada?.photo_path).toMatch(/^os_photos\/.+\.png$/);
-  expect(existsSync(join(RAIZ_PUBLICA_E2E, 'storage', 'uploads', 'manutencao', gravada!.photo_path!))).toBe(
-    true,
-  );
-  const publica = join(UPLOADS_E2E, 'manutencao', 'os_photos');
-  expect(existsSync(publica) ? readdirSync(publica) : []).toEqual([]);
+  // A rota da foto (MA67) a lê da raiz privada; vale também no ensaio do VPS.
+  const foto = await page.request.get(`/app/api/manutencao/os/${gravada!.id}/foto`);
+  expect(foto.status()).toBe(200);
+  expect(foto.headers()['content-type']).toMatch(/^image\/png/);
+  // O disco só se confere aqui: no ensaio (E2E_URL), as raízes são as do VPS.
+  if (!EXTERNO) {
+    expect(existsSync(join(RAIZ_PUBLICA_E2E, 'storage', 'uploads', 'manutencao', gravada!.photo_path!))).toBe(
+      true,
+    );
+    const publica = join(UPLOADS_E2E, 'manutencao', 'os_photos');
+    expect(existsSync(publica) ? readdirSync(publica) : []).toEqual([]);
+  }
   vigia.conferir();
 });
 
