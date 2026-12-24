@@ -365,6 +365,21 @@ describe('preventivas', () => {
     ).toEqual([]);
   });
 
+  it('opções do plano: "código - nome" só quando o equipamento tem código (maintenance.php:304)', async () => {
+    const comCodigo = await criarEquipamento(db(), `${P}opção com código`, { code: `${P}C1` });
+    const semCodigo = await criarEquipamento(db(), `${P}opção sem código`);
+    const r = await chamar('gestor', 'GET', `${MAN}/preventivas/opcoes`);
+    expect(r.statusCode).toBe(200);
+    const rotulos = new Map(
+      (r.json().equipamentos as { id: number; rotulo: string }[]).map((e) => [e.id, e.rotulo]),
+    );
+    expect([rotulos.get(comCodigo), rotulos.get(semCodigo)]).toEqual([
+      `${P}C1 - ${P}opção com código`,
+      `${P}opção sem código`,
+    ]);
+    expect(rotulos.has(outra.equipamento)).toBe(false);
+  });
+
   it('"Gerar OS": a data mostrada vale (XM103); dez cliques ao mesmo tempo criam uma OS só', async () => {
     const eq1 = await criarEquipamento(db(), `${P}corrida`);
     const r0 = await chamar('gestor', 'POST', `${MAN}/preventivas`, {
@@ -718,6 +733,38 @@ describe('inspeções', () => {
     expect(await linhas(sql`SELECT id FROM man_inspection_executions WHERE route_id = ${rota}`)).toEqual([]);
     r = await chamar('gestor', 'DELETE', `${MAN}/inspecoes/rotas/${outra.rota}`, { execucoesConfirmadas: 0 });
     expect(r.statusCode).toBe(404);
+  });
+
+  it('a lista de rotas conta as inspeções de cada rota (a contagem que a tela pergunta ao excluir)', async () => {
+    // Achado pelo e2e da tela: a subconsulta usava a coluna sem qualificar e contava as execuções
+    // cujo route_id era igual ao próprio id — o mesmo número em todas as rotas.
+    const criar = async (titulo: string) => {
+      const r = await chamar('gestor', 'POST', `${MAN}/inspecoes/rotas`, {
+        titulo,
+        descricao: '',
+        locais: 'Ponto',
+      });
+      expect(r.statusCode).toBe(200);
+      return r.json().id as number;
+    };
+    const comTres = await criar(`${P}rota três`);
+    const semNada = await criar(`${P}rota vazia`);
+    for (let i = 0; i < 3; i++) {
+      const r = await chamar('manutencao', 'POST', `${MAN}/inspecoes`, {
+        rotaId: comTres,
+        executor: 'Executor Fictício',
+        pontos: [{ posicao: 0, status: 'pass', observacao: '' }],
+        observacao: '',
+      });
+      expect(r.statusCode).toBe(200);
+    }
+    const r = await chamar('visualizador', 'GET', `${MAN}/inspecoes/rotas`);
+    expect(r.statusCode).toBe(200);
+    const porId = new Map(
+      (r.json().itens as { id: number; execucoes: number }[]).map((x) => [x.id, x.execucoes]),
+    );
+    expect([porId.get(comTres), porId.get(semNada)]).toEqual([3, 0]);
+    expect(porId.has(outra.rota)).toBe(false);
   });
 });
 

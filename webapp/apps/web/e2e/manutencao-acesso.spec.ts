@@ -19,9 +19,9 @@ async function menu(page: Page): Promise<string[]> {
 }
 
 test('o menu do módulo segue as permissões de cada perfil', async ({ browser }) => {
-  // O menu inteiro do PHP (MA6, MA265): os itens da parte (b) já vêm do
-  // servidor, nas posições do module.php; as telas deles chegam com a etapa
-  // das telas da 7b, e a entrada leva ao primeiro item que já tem tela.
+  // O menu inteiro do PHP (MA6, MA265), nas posições do module.php; a
+  // entrada do módulo leva ao primeiro item que a pessoa alcança (o Painel,
+  // para quem tem dashboard.view, como o index.php do módulo).
   const tudoDaGestao = [
     'Dashboard',
     'Equipamentos',
@@ -70,9 +70,11 @@ test('o menu do módulo segue as permissões de cada perfil', async ({ browser }
     const page = await browser.newPage();
     const vigia = vigiar(page);
     await entrar(page, conta);
-    // A entrada do módulo leva ao primeiro item que a pessoa alcança e que já tem tela.
+    // A entrada do módulo leva ao primeiro item que a pessoa alcança.
     await page.goto('/app/manutencao');
-    await expect(page).toHaveURL(/\/app\/manutencao\/(equipamentos|locais-qr|notificacoes)$/);
+    await expect(page).toHaveURL(
+      conta === 'manSoQr' ? /\/app\/manutencao\/locais-qr$/ : /\/app\/manutencao\/painel$/,
+    );
     expect(await menu(page), conta).toEqual(itens);
     vigia.conferir();
     await page.close();

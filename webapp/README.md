@@ -148,7 +148,13 @@ uma notificação (todos fictícios); as contas são os presets do módulo (Gest
 Técnico, Limpeza, Visualizador) e uma só com QR Codes e Notificações, e os
 `manutencao-*.spec.ts` cobrem os casos MAN-04 a MAN-10 e MAN-22 a MAN-27, as
 páginas públicas do QR no celular e as decisões DM3–DM6
-(`docs/porte-manutencao.md`, §7.4 e §15). As fotos das OS vão para a raiz
+(`docs/porte-manutencao.md`, §7.4 e §15). Para a parte (b), o mesmo arquivo
+semeia (`semearParteB`) planos preventivos, calibrações, técnicos, checklists
+de limpeza (um num setor desativado), uma execução no formato do PHP e rotas de
+inspeção, e as specs `manutencao-paineis`, `manutencao-preventivas`,
+`manutencao-estoque` e `manutencao-limpeza` cobrem MA201–MA272 com as mesmas
+contas (`docs/porte-manutencao.md`, §18.14); os certificados e as fotos vão
+para a mesma raiz privada temporária. As fotos das OS vão para a raiz
 privada da API (`STORAGE_DIR`), o `storage/` ao lado do `uploads/` temporário. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
@@ -165,8 +171,9 @@ global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
 a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
 rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
 notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
-sem a opção, tudo vai em fila. Só os da Manutenção (45 casos, com os das
-revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
+sem a opção, tudo vai em fila. Só os da Manutenção (59 casos: os da parte
+(a), os das revisões em `manutencao-revisao2.spec.ts` e
+`manutencao-revisao3.spec.ts` e os 14 da parte b):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
@@ -392,8 +399,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   tarefas, arquivos e o tradutor de endereços antigos; o comando das tarefas
   em `src/tarefas.ts` — `docs/porte-nucleo.md`); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Manutenção parte
-  (a) — `docs/porte-manutencao.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Manutenção, partes
+  (a) e (b) — `docs/porte-manutencao.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -412,7 +419,12 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   `src/paginas/manutencao` (equipamentos com filtros, cadastro, edição,
   desativação, busca por código, histórico e etiquetas; ordens de serviço
   com lista, status, foto, peças, assinatura e link anônimo, CSV e
-  impressão; locais com QR; notificações; busca),
+  impressão; locais com QR; notificações; busca; e, da parte (b) — §18.14 —,
+  o Painel com os gráficos, preventivas com "Gerar OS", calibração com
+  certificado, calendário, estoque e a peça, técnicos, limpeza com
+  checklists, assinatura e foto, inspeções com rotas, indicadores, mapa de
+  calor e relatório ANVISA), o gráfico com o Chart.js empacotado
+  (`src/componentes/Grafico.tsx`),
   `src/paginas/admin/manutencao` (setores e categorias) e as três páginas
   públicas do QR em `src/paginas/publico/Manutencao.tsx`. O topo, o
   menu e o Início mostram só os

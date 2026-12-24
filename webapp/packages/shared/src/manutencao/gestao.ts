@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { trimPhp } from '../login';
 import { LIMITES_GESTAO_MANUTENCAO } from './catalogo';
+import { IdRegistro, MensagemResposta } from './comum';
 
 /** `:id` do equipamento (histórico de calibrações, MA233). */
 export const ParamEquipamento = z.object({ id: z.coerce.number().int().positive() });
@@ -55,3 +56,14 @@ export const TextoDeLinhas = z
   .optional()
   .transform((v) => linhasDoTexto(v ?? ''))
   .refine((l) => l.length <= LIMITES_GESTAO_MANUTENCAO.itensMax, { message: 'Itens demais.' });
+
+/**
+ * Resposta das gravações da parte (b): a mensagem do PHP, o id gravado (quando
+ * há) e, nas execuções de limpeza e de inspeção, os avisos do que não foi
+ * gravado junto (a foto ou a assinatura recusadas, XM119).
+ */
+export const GravacaoGestaoResposta = MensagemResposta.extend({
+  id: IdRegistro.optional(),
+  avisos: z.array(z.string()).default([]),
+});
+export type GravacaoGestaoResposta = z.infer<typeof GravacaoGestaoResposta>;

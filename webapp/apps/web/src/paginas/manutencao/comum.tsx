@@ -1,10 +1,11 @@
 /**
- * Peças comuns das telas do módulo Manutenção, parte (a)
- * (docs/porte-manutencao.md): a porta do módulo, a entrada (MA7), os selos
- * de status, criticidade e prioridade (assets/manutencao/style.css), as
- * datas e os valores no formato do PHP (formatDate, number_format), a
- * paginação (paginationLinks, MA20), o aviso do módulo (MA12) e o aviso do
- * sistema operacional (MA89).
+ * Peças comuns das telas do módulo Manutenção, partes (a) e (b)
+ * (docs/porte-manutencao.md; o que é só da parte b está em gestao.tsx): a
+ * porta do módulo, a entrada (MA7), os selos de status, criticidade e
+ * prioridade (assets/manutencao/style.css), as datas e os valores no
+ * formato do PHP (formatDate, number_format), a paginação
+ * (paginationLinks, MA20), o aviso do módulo (MA12) e o aviso do sistema
+ * operacional (MA89).
  *
  * As classes e os textos são os das páginas do PHP (modules/manutencao/pages).
  */
@@ -161,23 +162,15 @@ export function PaginaDesconhecidaDaManutencao() {
 }
 
 /**
- * As telas que o app já tem (parte a). O menu do servidor já traz os itens da
- * parte (b) nas posições do PHP (MA265), mas as telas deles chegam com a
- * etapa das telas da 7b: até lá a entrada não leva a eles (o caminho de um
- * deles cai aqui, na página desconhecida do módulo, e daqui no primeiro item
- * que tem tela, sem voltar para si mesmo).
- */
-const TEM_TELA = /^\/manutencao\/(equipamentos|os|locais-qr|notificacoes|busca)(\/|$)/;
-
-/**
- * /manutencao (MA7, MA266): o PHP abre o Painel; até a tela dele chegar, o
- * app leva ao primeiro item do menu que a pessoa alcança e que já tem tela (o
- * padrão do X16 de Documentos); sem item, "sem permissão".
+ * /manutencao (MA7, MA266): o Painel para quem tem `dashboard.view` (o
+ * primeiro item do menu do PHP); sem ele, o primeiro item do menu que a
+ * pessoa alcança (o padrão do X16 de Documentos); sem item, "sem permissão".
+ * O PHP manda ao Painel sempre e mostra 403 a quem não tem `dashboard.view`.
  */
 export function EntradaDaManutencao() {
   const { modulo } = useManutencao();
   const navegar = useNavigate();
-  const destino = modulo?.menu.flatMap((s) => s.itens).find((i) => TEM_TELA.test(i.rota))?.rota;
+  const destino = modulo?.menu.flatMap((s) => s.itens).find((i) => i.rota.startsWith('/manutencao/'))?.rota;
   useEffect(() => {
     if (destino) void navegar(destino, { replace: true });
   }, [destino, navegar]);

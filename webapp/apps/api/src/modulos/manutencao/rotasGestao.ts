@@ -788,7 +788,10 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
         .from(manEquipment)
         .where(and(eq(manEquipment.hospitalId, unidadeDa(req)), eq(manEquipment.status, 'active')))
         .orderBy(asc(manEquipment.name), asc(manEquipment.id));
-      return { equipamentos: eqs.map((e) => ({ id: e.id, rotulo: `${e.codigo ?? ''} - ${e.nome}` })) };
+      // "código - nome" só com código (M/pages/maintenance.php:304: `$eq['code'] ? $eq['code'].' - ' : ''`).
+      return {
+        equipamentos: eqs.map((e) => ({ id: e.id, rotulo: e.codigo ? `${e.codigo} - ${e.nome}` : e.nome })),
+      };
     },
   );
 
@@ -2170,8 +2173,10 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
           descricao: ir.description,
           json: ir.locations,
           status: ir.status,
+          // A coluna da rota vai qualificada pelo nome da tabela: num select de uma tabela só o Drizzle
+          // escreve `${ir.id}` sem qualificar (`id`), e dentro da subconsulta isso seria o id da execução.
           execucoes:
-            sql<number>`(SELECT COUNT(*) FROM man_inspection_executions x WHERE x.route_id = ${ir.id})`.mapWith(
+            sql<number>`(SELECT COUNT(*) FROM man_inspection_executions x WHERE x.route_id = man_inspection_routes.id)`.mapWith(
               Number,
             ),
         })

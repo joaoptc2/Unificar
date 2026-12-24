@@ -249,7 +249,9 @@ export const api = {
   post: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>
     pedir('POST', caminho, esquema, corpo ?? {}),
   put: <T>(caminho: string, esquema: z.ZodType<T>, corpo: unknown) => pedir('PUT', caminho, esquema, corpo),
-  excluir: <T>(caminho: string, esquema: z.ZodType<T>) => pedir('DELETE', caminho, esquema),
+  /** DELETE; com `corpo`, o JSON vai junto (a confirmação com a contagem da Manutenção, DM108). */
+  excluir: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>
+    pedir('DELETE', caminho, esquema, corpo),
   /**
    * Formulário multipart (layouts com imagens, documentos com arquivo): POST
    * para criar, PUT para gravar. Com `sinal`, o envio para quando a tela o
