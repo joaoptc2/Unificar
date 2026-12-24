@@ -14,6 +14,7 @@ import { conferirOrigem } from './origem';
 import { ipDoCliente } from '../nucleo/auditoria';
 import { exigirModuloAtivo, type ModuloDefinido } from '../nucleo/modulos';
 import { rotasDeEntrada } from '../rotas/entrada';
+import { rotasDeRecuperacao } from '../rotas/recuperacao';
 import { rotasPublicasDoNucleo } from '../rotas/publicas';
 
 export const contextoPublico: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefinido[] }> = async (
@@ -39,6 +40,8 @@ export const contextoPublico: FastifyPluginAsyncZod<{ modulos: readonly ModuloDe
   app.addHook('onRequest', conferirOrigem);
 
   await app.register(rotasDeEntrada, { prefix: '/auth' });
+  // Recuperação de senha (etapa 3, docs/porte-administracao.md AD3–AD6).
+  await app.register(rotasDeRecuperacao, { prefix: '/auth' });
   await app.register(rotasPublicasDoNucleo);
   for (const m of modulos) {
     if (m.rotasPublicas) {

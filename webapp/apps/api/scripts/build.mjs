@@ -1,8 +1,10 @@
 /**
  * Build de produção da API: dist/index.js (o servidor), dist/tarefas.js (o
- * comando das tarefas agendadas, docs/porte-nucleo.md §3.4) e
+ * comando das tarefas agendadas, docs/porte-nucleo.md §3.4),
  * dist/planejamento-recalcular.js (o recálculo em lote do Planejamento,
- * docs/porte-planejamento.md PL155), ESM para o
+ * docs/porte-planejamento.md PL155) e os comandos da etapa 3
+ * (docs/porte-administracao.md §3.4): dist/migracoes.js (as atualizações de
+ * banco) e dist/contas.js (as contas de administrador), ESM para o
  * Node 22, com os pacotes do workspace (@unificar/shared, @unificar/db)
  * embutidos — eles são TypeScript puro e não têm build próprio. As
  * dependências do npm ficam de fora (são instaladas no servidor com
@@ -19,6 +21,8 @@ for (const [entrada, saida] of [
   ['src/index.ts', 'dist/index.js'],
   ['src/tarefas.ts', 'dist/tarefas.js'],
   ['src/planejamentoRecalcular.ts', 'dist/planejamento-recalcular.js'],
+  ['src/migracoes.ts', 'dist/migracoes.js'],
+  ['src/contas.ts', 'dist/contas.js'],
 ]) {
   await build({
     entryPoints: [entrada],

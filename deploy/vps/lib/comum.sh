@@ -212,3 +212,73 @@ executor_desligar_tarefas_do_node() {
         fi
     done
 }
+
+# escrever_estado_backup ARQUIVO PARTE JSON — o estado.json que a tela de
+# status do backup lê (webapp/docs/porte-administracao.md AD106, decisão
+# DA1): PARTE é "backup", "conferencia" ou "ensaio" e JSON o objeto dela;
+# as outras partes do arquivo ficam como estavam. Só números, datas e o id
+# curto do snapshot — nada de nome de arquivo, caminho ou trecho de log.
+# Grava por troca de nome (a API nunca lê um arquivo pela metade), 0644, na
+# pasta do comprovante (só o root grava; o Node só lê). Nunca derruba quem
+# chamou: o backup já está no repositório; sem o estado, a tela mostra o
+# último que conseguiu registrar (e o checkup acusa a idade).
+escrever_estado_backup() {
+    local arq=$1 parte=$2 json=$3 dir tmp atual='{}'
+    case $parte in
+        backup | conferencia | ensaio) ;;
+        *) aviso "parte desconhecida do estado do backup: $parte"; return 0 ;;
+    esac
+    dir=$(dirname -- "$arq")
+    if [[ ! -d $dir ]] || ! tmp=$(mktemp "$dir/.estado.XXXXXX" 2>/dev/null); then
+        aviso "não consegui gravar em $dir: o estado do backup ($parte) NÃO foi registrado para a tela de status."
+        return 0
+    fi
+    if [[ -s $arq ]] && jq -e 'type == "object"' "$arq" >/dev/null 2>&1; then
+        atual=$(jq -c . "$arq")
+    fi
+    if ! jq -c --argjson v "$json" --arg p "$parte" \
+        '{backup, conferencia, ensaio} + {($p): $v} | with_entries(select(.value != null))' <<<"$atual" >"$tmp" 2>/dev/null; then
+        rm -f -- "$tmp"
+        aviso "estado do backup ($parte) ilegível: NÃO registrado."
+        return 0
+    fi
+    chmod 0644 "$tmp"
+    mv -f -- "$tmp" "$arq"
+}
+
+# comparar_migracoes BANCO PASTA — as migrações aplicadas no BANCO
+# (schema_migrations) × os .sql da PASTA (a sql/migrations da versão
+# publicada, MIGRACOES_DIR do webapp.env). É o Core\BackupRestore::
+# comparaMigracoes do PHP, depois de uma restauração (carga1-03 da revisão da
+# etapa 3): avisa quantas faltam (snapshot anterior a uma migração já
+# publicada: rode o unificar-migrar antes de liberar o uso) e quantas sobram
+# (snapshot de uma versão mais nova). Só avisa — nunca aplica nem bloqueia; a
+# saída leva só contagens. Os nomes que começam com ponto ficam de fora, como
+# no glob('*.sql') do PHP e no unificar-migrar.
+comparar_migracoes() {
+    local banco=$1 pasta=$2 aplicadas arquivos faltam sobram total
+    if [[ -z $pasta || ! -d $pasta ]]; then
+        aviso "a pasta das migrações da versão publicada não foi achada (MIGRACOES_DIR): confira com 'sudo unificar-migrar --status' antes de liberar o uso"
+        return 0
+    fi
+    if ! aplicadas=$(mariadb -N -B "$banco" -e 'SELECT filename FROM schema_migrations' 2>/dev/null); then
+        aviso "o banco restaurado não tem schema_migrations: rode 'sudo unificar-migrar --status' antes de liberar o uso"
+        return 0
+    fi
+    arquivos=$(find "$pasta" -maxdepth 1 -type f -name '*.sql' ! -name '.*' -printf '%f\n' | LC_ALL=C sort)
+    aplicadas=$(LC_ALL=C sort <<<"$aplicadas")
+    total=$(grep -c . <<<"$arquivos" || true)
+    faltam=$(LC_ALL=C comm -23 <(grep . <<<"$arquivos" || true) <(grep . <<<"$aplicadas" || true) | wc -l)
+    sobram=$(LC_ALL=C comm -13 <(grep . <<<"$arquivos" || true) <(grep . <<<"$aplicadas" || true) | wc -l)
+    if [[ $faltam -eq 0 && $sobram -eq 0 ]]; then
+        ok "migrações: o banco restaurado tem as $total da versão publicada"
+        return 0
+    fi
+    if [[ $faltam -gt 0 ]]; then
+        aviso "faltam $faltam migração(ões) da versão publicada neste banco: rode 'sudo unificar-migrar --aplicar' antes de liberar o uso"
+    fi
+    if [[ $sobram -gt 0 ]]; then
+        aviso "o banco restaurado traz $sobram migração(ões) que não existem nesta versão (snapshot de uma versão mais nova?): confira antes de liberar o uso"
+    fi
+    return 0
+}

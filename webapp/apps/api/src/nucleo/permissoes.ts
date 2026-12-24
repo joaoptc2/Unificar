@@ -276,6 +276,130 @@ export class Permissoes {
     return negadas;
   }
 
+  /**
+   * Carrega de uma vez o que efetivas() precisa para VÁRIAS contas: a lista
+   * de usuários da Administração mostra 50 por página com a contagem por
+   * módulo, e conta a conta eram cinco consultas por pessoa (o papel, os
+   * grupos, as concessões dos grupos, as individuais e as negações do módulo
+   * 'todos') — 255 por página, medido (docs/porte-administracao.md §16.5).
+   * Aqui são quatro consultas para a página inteira, e o resultado é o mesmo
+   * de carregarTudo() e de negacoesNoModuloTodos() conta a conta: as mesmas
+   * linhas, a mesma normalização, só as chaves do catálogo e, nas negações do
+   * módulo 'todos', a comparação de module_slug no SQL, com a collation da
+   * tabela (o CASE e o IN comparam como o `module_slug = ?` do PHP). O papel
+   * vem de quem chama (a lista já leu is_admin).
+   */
+  async carregarVarias(contas: readonly { id: number; admin: boolean }[]): Promise<void> {
+    for (const c of contas) this.cacheAdmin.set(c.id, c.admin);
+    const ids = [...new Set(contas.map((c) => c.id))].filter((id) => !this.cacheConcessoes.has(id));
+    if (ids.length === 0) return;
+    const conjunto = (m: Map<string, Set<string>>, slug: string) => {
+      let s = m.get(slug);
+      if (!s) m.set(slug, (s = new Set()));
+      return s;
+    };
+
+    const filiacoes = await this.db
+      .select({ u: userGroupMembers.userId, g: userGroupMembers.groupId })
+      .from(userGroupMembers)
+      .where(inArray(userGroupMembers.userId, ids));
+    const gruposPorConta = new Map<number, number[]>(ids.map((id) => [id, []]));
+    for (const f of filiacoes) gruposPorConta.get(Number(f.u))?.push(Number(f.g));
+    for (const [id, grupos] of gruposPorConta) {
+      if (!this.cacheGrupos.has(id)) this.cacheGrupos.set(id, grupos);
+    }
+
+    const todosOsGrupos = [...new Set(filiacoes.map((f) => Number(f.g)))];
+    const doGrupo = new Map<number, { m: string; k: string }[]>();
+    if (todosOsGrupos.length > 0) {
+      const linhas = await this.db
+        .select({
+          g: permissionGrants.subjectId,
+          m: permissionGrants.moduleSlug,
+          k: permissionGrants.permKey,
+        })
+        .from(permissionGrants)
+        .where(
+          and(
+            eq(permissionGrants.subjectType, 'group'),
+            inArray(permissionGrants.subjectId, todosOsGrupos),
+            eq(permissionGrants.allowed, true),
+          ),
+        );
+      for (const l of linhas) {
+        const g = Number(l.g);
+        const lista = doGrupo.get(g) ?? [];
+        lista.push({ m: l.m, k: l.k });
+        doGrupo.set(g, lista);
+      }
+    }
+
+    const individuais = await this.db
+      .select({
+        u: permissionGrants.subjectId,
+        m: permissionGrants.moduleSlug,
+        k: permissionGrants.permKey,
+        a: permissionGrants.allowed,
+      })
+      .from(permissionGrants)
+      .where(and(eq(permissionGrants.subjectType, 'user'), inArray(permissionGrants.subjectId, ids)));
+    const daConta = new Map<number, { m: string; k: string; a: boolean }[]>();
+    for (const l of individuais) {
+      const u = Number(l.u);
+      const lista = daConta.get(u) ?? [];
+      lista.push({ m: l.m, k: l.k, a: Boolean(l.a) });
+      daConta.set(u, lista);
+    }
+
+    for (const id of ids) {
+      const concedidas = new Map<string, Set<string>>();
+      for (const g of gruposPorConta.get(id) ?? []) {
+        for (const l of doGrupo.get(g) ?? []) {
+          const m = norm(l.m);
+          const k = norm(l.k);
+          if (catalogoDe(m).has(k)) conjunto(concedidas, m).add(k);
+        }
+      }
+      for (const l of daConta.get(id) ?? []) {
+        const m = norm(l.m);
+        const k = norm(l.k);
+        if (l.a) {
+          if (catalogoDe(m).has(k)) conjunto(concedidas, m).add(k);
+        } else {
+          concedidas.get(m)?.delete(k);
+        }
+      }
+      this.cacheConcessoes.set(id, concedidas);
+    }
+
+    const todos = Object.keys(CATALOGO).filter(moduloTodos);
+    if (todos.length === 0) return;
+    for (const id of ids) {
+      for (const m of todos) {
+        if (!this.cacheNegacoesTodos.has(`${id}:${m}`)) this.cacheNegacoesTodos.set(`${id}:${m}`, new Set());
+      }
+    }
+    const negacoes = await this.db.execute(sql`
+      SELECT subject_id AS u, perm_key, CASE ${sql.join(
+        todos.map((m) => sql`WHEN module_slug = ${m} THEN ${m}`),
+        sql` `,
+      )} END AS modulo
+        FROM permission_grants
+       WHERE subject_type = 'user' AND allowed = 0
+         AND subject_id IN (${sql.join(
+           ids.map((i) => sql`${i}`),
+           sql`, `,
+         )})
+         AND module_slug IN (${sql.join(
+           todos.map((m) => sql`${m}`),
+           sql`, `,
+         )})`);
+    for (const l of linhasDe<{ u: number; perm_key: string; modulo: string | null }>(negacoes)) {
+      if (l.modulo === null) continue;
+      this.cacheNegacoesTodos.get(`${Number(l.u)}:${l.modulo}`)?.add(norm(l.perm_key));
+    }
+  }
+
   /** Perms::effective — conjunto efetivo do usuário no módulo. */
   async efetivas(userId: number, modulo: string): Promise<Set<string>> {
     if (await this.ehAdminGlobal(userId)) {

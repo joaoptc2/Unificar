@@ -30,6 +30,7 @@ import { settings, users, type Db } from '@unificar/db';
 import { normalizarLogin } from '@unificar/shared';
 import { registrarAuditoria } from './auditoria';
 import { adminForaDoAlcance } from './contas';
+import type { AcessoPadrao } from './acessosPadrao';
 import { chaveDoTexto, TETO_PRIMEIRO_ACESSO, type LimiteLogin } from './limiteLogin';
 import {
   autenticarNoMoodle,
@@ -69,6 +70,8 @@ export interface DependenciasLogin {
   log: FastifyBaseLogger;
   /** Onde gravar o rehash e o vínculo pelo Moodle: users ou a visão de produção (pdf2-04). */
   tabelaContas?: string;
+  /** Acessos padrão das contas criadas pelo Moodle (MOODLE_DEFAULT_ACCESS; DA3). */
+  acessosPadrao?: readonly AcessoPadrao[];
 }
 
 function recusa(motivo: Exclude<ResultadoLogin, { ok: true }>['motivo']): ResultadoLogin {
@@ -203,7 +206,13 @@ export async function tentarLogin(
   if (deps.moodle && loginMoodle !== null) {
     const m = await autenticarNoMoodle(deps.moodle, loginMoodle, senha);
     if (m) {
-      const r = await provisionarDoMoodle(deps.db, m, existenteMoodle ?? null, deps.tabelaContas ?? 'users');
+      const r = await provisionarDoMoodle(
+        deps.db,
+        m,
+        existenteMoodle ?? null,
+        deps.tabelaContas ?? 'users',
+        deps.acessosPadrao ?? [],
+      );
       if (!r.ok) {
         // Sem senha, token ou e-mail no registro: só os números e o motivo.
         await registrarAuditoria(

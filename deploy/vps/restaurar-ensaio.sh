@@ -22,6 +22,9 @@
 #
 #  Backup que nunca foi restaurado é esperança, não backup: rode uma vez por
 #  mês (README, "Restauração") e anote o tempo que levou — é o seu RTO real.
+#  O resultado (término, conferido ou não, duração) vai para o estado.json da
+#  tela de status do backup (BACKUP_ESTADO, ao lado do comprovante; decisão
+#  DA1 de webapp/docs/porte-administracao.md, AD106): só datas e números.
 #
 #  LGPD: o ensaio é uma CÓPIA COMPLETA dos dados de saúde e de RH. Por isso
 #  tudo é apagado no fim (banco e pasta), a menos que --manter seja pedido; e
@@ -62,6 +65,8 @@ BASE=${BASE:-/srv/unificar}
 RAIZ=${RAIZ:-$BASE/portal}
 CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
 PHP_BIN=${PHP_BIN:-/usr/bin/php}
+COMPROVANTE=${BACKUP_COMPROVANTE:-/var/lib/unificar/backup-comprovante/ultimo.json}
+ESTADO=${BACKUP_ESTADO:-$(dirname -- "$COMPROVANTE")/estado.json}
 
 # A trava contra o pior engano possível: restaurar POR CIMA da produção.
 [[ $BANCO =~ ^[A-Za-z0-9_]{1,64}$ ]] || erro "nome de banco inválido: $BANCO"
@@ -74,10 +79,20 @@ esac
 
 inicio=$(date +%s)
 FALHAS=0
+ENSAIOU=0
 falha() { FALHAS=$((FALHAS + 1)); printf '    \033[31mFALHA\033[0m %s\n' "$*"; }
 
 # shellcheck disable=SC2317  # chamada pelo trap
 limpar() {
+    local cod=$?
+    # Um ensaio que chegou ao snapshot fica registrado para a tela de status,
+    # conferido ou não (um erro no meio também é resultado).
+    if [[ $ENSAIOU -eq 1 ]]; then
+        local ok_json=false
+        [[ $cod -eq 0 && $FALHAS -eq 0 ]] && ok_json=true
+        escrever_estado_backup "$ESTADO" ensaio "$(printf '{"fim":"%s","ok":%s,"segundos":%d}' \
+            "$(TZ=America/Sao_Paulo date '+%F %T')" "$ok_json" "$(( $(date +%s) - inicio ))")"
+    fi
     if [[ $MANTER -eq 1 ]]; then
         aviso "ensaio MANTIDO: banco $BANCO e pasta $PASTA têm dados reais. Apague assim que terminar:"
         aviso "  mariadb -e 'DROP DATABASE \`$BANCO\`'; rm -rf '$PASTA'"
@@ -95,6 +110,7 @@ id=$(jq -r '.[-1].short_id // empty' <<<"$info")
 quando=$(jq -r '.[-1].time // empty' <<<"$info")
 [[ -n $id ]] || erro "nenhum snapshot encontrado para host=$HOST_RESTIC tag=unificar"
 ok "snapshot $id de $quando"
+ENSAIOU=1
 
 # ---- 2. arquivos ------------------------------------------------------------------
 rm -rf -- "${PASTA:?}"

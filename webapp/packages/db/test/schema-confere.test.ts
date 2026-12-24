@@ -54,6 +54,7 @@ import {
   planPlans,
   planTemplates,
   schema,
+  schemaMigrations,
 } from '../src';
 
 const banco = criarBanco({
@@ -86,7 +87,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo, da Manutenção (parte a), do Planejamento e da Aparência', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência e da Administração', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -133,6 +134,7 @@ describe('schema Drizzle × information_schema', () => {
       'plan_plan_items',
       'plan_plans',
       'plan_templates',
+      'schema_migrations',
       'settings',
       'user_group_members',
       'user_groups',
@@ -265,6 +267,9 @@ describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Plan
     // chave estrangeira fk_brand_theme_user só existe nos bancos migrados
     // (014), não no banco recém-criado: aqui ela não aparece dos dois lados.
     brandThemes,
+    // Conta e Administração (etapa 3): o padrão de applied_at é o que marca
+    // a hora quando o comando de migrações insere só o nome e a nota.
+    schemaMigrations,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

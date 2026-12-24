@@ -319,7 +319,24 @@ test('teclado: o sino abre com Enter, as setas andam pelas notificações, Esc f
   const vigia = vigiar(page);
   const pop = await idDoPop(banco.pool);
   await notificarPeloNucleo(banco, 'nucleoLeitora', { modulo: 'documentos', titulo: 'Primeira' });
+  // A resposta do feed pedida ao abrir o sino chega depois das setas (aqui,
+  // atrasada de propósito; sob carga, sozinha): ela não pode levar o foco de
+  // volta ao primeiro item do menu (núcleo: a marca do "abrir pela seta" ficava
+  // ligada com o sino já aberto).
+  let pedidosDoFeed = 0;
+  let respostasDoFeed = 0;
+  const FEED = '**/app/api/notificacoes/feed**';
+  await page.route(FEED, async (rota) => {
+    pedidosDoFeed += 1;
+    if (pedidosDoFeed > 1) await new Promise((r) => setTimeout(r, 1_500));
+    await rota.continue();
+  });
+  page.on('requestfinished', (r) => {
+    if (r.url().includes('/app/api/notificacoes/feed')) respostasDoFeed += 1;
+  });
   await entrar(page, 'nucleoLeitora');
+  await expect(listaDoSino(page)).toContainText(`Primeira ${MARCA}`);
+  const respostasAntes = respostasDoFeed;
   await sino(page).focus();
   await page.keyboard.press('Enter');
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
@@ -328,6 +345,11 @@ test('teclado: o sino abre com Enter, as setas andam pelas notificações, Esc f
   await expect(listaDoSino(page)).toContainText(`Primeira ${MARCA}`);
   await page.keyboard.press('ArrowDown');
   await expect(listaDoSino(page).locator('.dropdown-item').first()).toBeFocused();
+  await expect.poll(() => respostasDoFeed).toBeGreaterThan(respostasAntes);
+  // A resposta chegou inteira; o tempo de a tela renderizar com ela.
+  await page.waitForTimeout(300);
+  await expect(listaDoSino(page).locator('.dropdown-item').first()).toBeFocused();
+  await page.unroute(FEED);
   await page.keyboard.press('Escape');
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(sino(page)).toBeFocused();

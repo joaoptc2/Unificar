@@ -65,6 +65,10 @@ body.portal-body.sem-topo {
   .table-responsive:has(> .tabela-empilhada) {
     overflow-x: visible;
   }
+  /* Célula sem conteúdo (a conta sem grupo): nem o rótulo aparece. */
+  .tabela-empilhada td.vazia-no-celular {
+    display: none;
+  }
 }
 
 /* ---------- Cadastro de layouts ---------- */
@@ -802,4 +806,88 @@ body.man-publico .man-cartao-manutencao {
 /* O quadro de cada cor na galeria (surfaces.php:63). */
 .portal-amostra-cor {
   padding: 0.75rem;
+}
+
+/* ── Conta e Administração (docs/porte-administracao.md) ─────────────────
+   Os style="" das telas do PHP viram classes: a CSP do app não aceita estilo
+   embutido. */
+.campo-codigo-2fa {
+  max-width: 140px;
+}
+.campo-busca {
+  max-width: 420px;
+}
+.lista-membros {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.filtro-membros {
+  max-width: 220px;
+}
+.tabela-modulos .col-nome {
+  width: 200px;
+}
+.tabela-modulos .col-icone {
+  width: 140px;
+}
+.tabela-modulos .col-ordem {
+  width: 90px;
+}
+.tabela-modulos .col-caixa {
+  width: 90px;
+}
+.selo-verificacao {
+  min-width: 82px;
+}
+.etapa-nome {
+  min-width: 120px;
+}
+.etapa-barra {
+  height: 14px;
+}
+.etapa-ms {
+  min-width: 70px;
+}
+.transcricao {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.transcricao-caixa {
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.coluna-erro {
+  max-width: 340px;
+}
+.quadro-previa-email {
+  display: block;
+  width: 100%;
+  height: 72vh;
+  min-height: 460px;
+  border: 0;
+  background: #fff;
+}
+@media (min-width: 1200px) {
+  .previa-email {
+    position: sticky;
+    top: 1rem;
+  }
+}
+@media (max-width: 575.98px) {
+  .tabela-modulos .col-nome,
+  .tabela-modulos .col-icone,
+  .tabela-modulos .col-ordem,
+  .tabela-modulos .col-caixa {
+    width: auto;
+  }
+  .abas-email {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .abas-email .nav-link {
+    white-space: nowrap;
+  }
 }

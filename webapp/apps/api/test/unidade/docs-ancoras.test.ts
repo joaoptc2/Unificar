@@ -130,6 +130,40 @@ describe('links e âncoras de todos os documentos', () => {
   );
 });
 
+/**
+ * Caminhos de teste citados entre crases ("`integracao/x.test.ts`",
+ * "`e2e/y.spec.ts`"): o arquivo tem de existir (fid2-05 da revisão da etapa
+ * 3: a coluna "Teste que prova" do porte-administracao.md citava 17 arquivos
+ * que nunca existiram, e os links não pegavam). unidade/, integracao/ e
+ * diferencial/ ficam em webapp/apps/api/test/; e2e/, em webapp/apps/web/.
+ */
+const CAMINHO_DE_TESTE = /(?<![\w./-])(unidade|integracao|diferencial|e2e)\/[a-z0-9-]+\.(?:test|spec)\.ts/g;
+
+function testesQueFaltam(texto: string): string[] {
+  const r = new Set<string>();
+  for (const trecho of texto.matchAll(/`([^`\n]*)`/g)) {
+    for (const m of trecho[1]!.matchAll(CAMINHO_DE_TESTE)) {
+      const base = m[1] === 'e2e' ? 'webapp/apps/web' : 'webapp/apps/api/test';
+      if (!existsSync(join(RAIZ, base, m[0]))) r.add(m[0]);
+    }
+  }
+  return [...r];
+}
+
+describe('caminhos de teste citados nos documentos', () => {
+  it('o conferidor acha um teste que não existe (e aceita os que existem)', () => {
+    expect(
+      testesQueFaltam(
+        '`integracao/nao-existe.test.ts`; `diferencial/admin-gestos.test.ts`; `e2e/administracao-conta.spec.ts`; `e2e/nada.spec.ts`',
+      ),
+    ).toEqual(['integracao/nao-existe.test.ts', 'e2e/nada.spec.ts']);
+  });
+
+  it.each(documentos)('%s: cada teste citado entre crases existe', (doc) => {
+    expect(testesQueFaltam(readFileSync(join(RAIZ, doc), 'utf8'))).toEqual([]);
+  });
+});
+
 describe('decisões registradas em docs/correcoes-legado.md', () => {
   const legado = readFileSync(join(DOCS, 'correcoes-legado.md'), 'utf8');
 
@@ -142,5 +176,89 @@ describe('decisões registradas em docs/correcoes-legado.md', () => {
     expect(lista).toContain('V7');
     expect(lista).not.toContain('L10');
     expect(legado).toMatch(/L10, decidido pelo dono \(09\/12\/2026\)/);
+  });
+});
+
+/**
+ * O estado dos requisitos no porte-administracao.md não pode se contradizer
+ * entre as seções (fid1-04 e fid3-01 da correção das correções da etapa 3):
+ * o §14.2 (a web) dizia só "feito" para AD65–AD92 enquanto o §16.7 (estado
+ * final) dizia "feito, sem diferencial", e o §17.1 afirmava ter mudado os
+ * dois; e o §14.2 ainda descrevia o "Aplicar agora" que a web2-02 tirou da
+ * tela (XA24).
+ */
+const ADMINISTRACAO = 'webapp/docs/porte-administracao.md';
+
+/** O texto de uma seção: do título "## 14." ou "### 14.2" até o próximo título do mesmo nível ou acima. */
+function secao(texto: string, numero: string): string {
+  const linhas = texto.split('\n');
+  const nivel = numero.includes('.') ? 3 : 2;
+  const titulo = new RegExp(
+    `^${'#'.repeat(nivel)} ${numero.replace('.', '\\.')}${nivel === 2 ? '\\.' : ''}\\s`,
+  );
+  const inicio = linhas.findIndex((l) => titulo.test(l));
+  if (inicio < 0) return '';
+  const fim = linhas.findIndex((l, i) => i > inicio && new RegExp(`^#{1,${nivel}} `).test(l));
+  return linhas.slice(inicio, fim < 0 ? undefined : fim).join('\n');
+}
+
+/** As linhas de uma tabela de requisitos ("| AD65–AD68 | …", "| AD1, AD2 | …", "| AD7 | …"): a faixa e a linha inteira. */
+function linhasDeRequisitos(trecho: string): { de: number; ate: number; linha: string }[] {
+  const r: { de: number; ate: number; linha: string }[] = [];
+  for (const linha of trecho.split('\n')) {
+    const m = /^\|\s*AD(\d+)(?:\s*(?:–|-|,)\s*AD(\d+))?\s*\|/.exec(linha);
+    if (m) r.push({ de: Number(m[1]), ate: Number(m[2] ?? m[1]), linha });
+  }
+  return r;
+}
+
+/**
+ * Os requisitos que o estado final (§16.7) dá como "sem diferencial" e que a
+ * descrição da web (§14.2) dá como feitos sem dizer nada do diferencial.
+ */
+function estadosQueSeContradizem(texto: string): string[] {
+  const final = linhasDeRequisitos(secao(texto, '16.7')).filter((l) =>
+    /sem diferencial/.test(l.linha.split('|')[2] ?? ''),
+  );
+  const r: string[] = [];
+  for (const w of linhasDeRequisitos(secao(texto, '14.2'))) {
+    const coberto = final.some((f) => f.de <= w.de && w.ate <= f.ate);
+    if (coberto && !/diferencial/.test(w.linha)) r.push(w.linha.split('|')[1]!.trim());
+  }
+  return r;
+}
+
+describe('estado dos requisitos no porte-administracao.md', () => {
+  const texto = readFileSync(join(RAIZ, ADMINISTRACAO), 'utf8');
+
+  it('o conferidor acha a linha do §14.2 que não diz o que o §16.7 diz', () => {
+    const exemplo = [
+      '### 14.2 Requisitos',
+      '| Requisito | Na web | Observação |',
+      '| AD1, AD2 | feito | link |',
+      '| AD65–AD68 | feito | e-mail |',
+      '| AD69–AD74 | feito, sem diferencial (pendente: §17.4) | teste |',
+      '### 14.3 Outra',
+      '### 16.7 Estado final dos requisitos',
+      '| AD1–AD7 | feito | recuperação |',
+      '| AD65–AD92 | feito, sem diferencial (pendente: §17.4) | e-mail |',
+      '### 16.8 Outra',
+    ].join('\n');
+    expect(estadosQueSeContradizem(exemplo)).toEqual(['AD65–AD68']);
+  });
+
+  it('as seções existem e têm as tabelas de requisitos', () => {
+    expect(linhasDeRequisitos(secao(texto, '14.2')).length).toBeGreaterThan(20);
+    expect(linhasDeRequisitos(secao(texto, '16.7')).length).toBeGreaterThan(15);
+  });
+
+  it('o §14.2 (a web) não dá como só "feito" o que o §16.7 dá como "sem diferencial" (fid1-04)', () => {
+    expect(estadosQueSeContradizem(texto)).toEqual([]);
+  });
+
+  it('o §14 (a web) não descreve o "Aplicar agora", que a tela do app não tem (fid3-01, web2-02, XA24)', () => {
+    const web = secao(texto, '14');
+    expect(web).toContain('### 14.2 Requisitos');
+    expect(web).not.toContain('Aplicar agora');
   });
 });

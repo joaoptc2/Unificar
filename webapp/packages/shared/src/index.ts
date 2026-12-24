@@ -13,3 +13,5 @@ export * as Manutencao from './manutencao';
 export * as Planejamento from './planejamento';
 // Aparência, marca e portal inicial (etapa 4) como namespace.
 export * as Aparencia from './aparencia';
+// Conta e Administração (etapa 3) como namespace.
+export * as Administracao from './administracao';

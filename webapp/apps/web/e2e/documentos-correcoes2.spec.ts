@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { CONTAS } from './apoio/contas';
 import { EXTERNO } from './apoio/externo';
 import { hojeSP, idDoSetor, pdfDeTeste, somarDias } from './apoio/documentos';
@@ -112,39 +113,44 @@ test('fid-07: trocar o setor em foco com o formulário novo aberto leva o campo 
 // fid-08
 // ---------------------------------------------------------------------------
 
-test('fid-08: editar documento do editor sem layout ativo — "Envie o arquivo do documento.", como o PHP, e nada gravado', async ({
-  page,
-}) => {
-  test.skip(EXTERNO, 'desliga os layouts do banco do e2e');
-  const vigia = vigiar(page);
-  vigia.permitir(/status of 422/);
-  await entrar(page, 'docQualidade');
-  const titulo = unico('Editor sem layout');
-  const id = await criarDocumento(page, { titulo, validade: VALIDADE, setorId: '' });
-  const ativos = await consultar<{ id: number }>('SELECT id FROM intra_layouts WHERE active = 1');
-  try {
-    await consultar('UPDATE intra_layouts SET active = 0');
-    await page.goto(`/app/documentos/${id}/editar`);
-    await expect(page.locator('#doc-origem-editor')).toBeDisabled();
-    const envio = page.waitForRequest(
-      (r) => r.url().endsWith(`/documentos/documentos/${id}`) && r.method() === 'PUT',
+// Exclusivo: desliga todos os layouts, e o "Escrever no sistema" de quem
+// estiver no formulário ao lado fica desabilitado (operador de
+// documentos-permissoes).
+test(
+  'fid-08: editar documento do editor sem layout ativo — "Envie o arquivo do documento.", como o PHP, e nada gravado',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    test.skip(EXTERNO, 'desliga os layouts do banco do e2e');
+    const vigia = vigiar(page);
+    vigia.permitir(/status of 422/);
+    await entrar(page, 'docQualidade');
+    const titulo = unico('Editor sem layout');
+    const id = await criarDocumento(page, { titulo, validade: VALIDADE, setorId: '' });
+    const ativos = await consultar<{ id: number }>('SELECT id FROM intra_layouts WHERE active = 1');
+    try {
+      await consultar('UPDATE intra_layouts SET active = 0');
+      await page.goto(`/app/documentos/${id}/editar`);
+      await expect(page.locator('#doc-origem-editor')).toBeDisabled();
+      const envio = page.waitForRequest(
+        (r) => r.url().endsWith(`/documentos/documentos/${id}`) && r.method() === 'PUT',
+      );
+      await page.getByRole('button', { name: 'Atualizar' }).click();
+      const corpo = (await envio).postDataBuffer()?.toString('latin1') ?? '';
+      // O rádio desabilitado não vai no envio (o navegador não manda campo desabilitado).
+      expect(corpo).not.toContain('name="origem"');
+      await expect(aviso(page, 'Envie o arquivo do documento.')).toBeVisible();
+    } finally {
+      if (ativos.length)
+        await consultar('UPDATE intra_layouts SET active = 1 WHERE id IN (?)', [ativos.map((a) => a.id)]);
+    }
+    const [d] = await consultar<{ v: number; s: string }>(
+      'SELECT current_version AS v, source AS s FROM doc_documents WHERE id = ?',
+      [id],
     );
-    await page.getByRole('button', { name: 'Atualizar' }).click();
-    const corpo = (await envio).postDataBuffer()?.toString('latin1') ?? '';
-    // O rádio desabilitado não vai no envio (o navegador não manda campo desabilitado).
-    expect(corpo).not.toContain('name="origem"');
-    await expect(aviso(page, 'Envie o arquivo do documento.')).toBeVisible();
-  } finally {
-    if (ativos.length)
-      await consultar('UPDATE intra_layouts SET active = 1 WHERE id IN (?)', [ativos.map((a) => a.id)]);
-  }
-  const [d] = await consultar<{ v: number; s: string }>(
-    'SELECT current_version AS v, source AS s FROM doc_documents WHERE id = ?',
-    [id],
-  );
-  expect(d).toEqual({ v: 1, s: 'editor' });
-  vigia.conferir();
-});
+    expect(d).toEqual({ v: 1, s: 'editor' });
+    vigia.conferir();
+  },
+);
 
 // ---------------------------------------------------------------------------
 // fid-09 e carga2-01
@@ -183,38 +189,40 @@ test.describe('sessão: outra pessoa entra no mesmo navegador (web-07, web-08)',
   test.skip(EXTERNO, 'muda contas e sessões do banco do e2e');
 
   for (const aba of ['setores', 'categorias'] as const) {
-    test(`web-07 (${aba}): a janela mexida não passa para a outra pessoa — nada gravado nem auditado em nome dela`, async ({
-      page,
-    }) => {
-      const vigia = vigiar(page.context());
-      vigia.permitir(/status of 401|status of 403/);
-      await entrar(page, 'docQualidade');
-      await page.goto(`/app/admin/documentos/${aba}`);
-      const nome = unico(aba === 'setores' ? 'Setor digitado' : 'Categoria digitada');
-      await page.getByRole('button', { name: aba === 'setores' ? 'Novo setor' : 'Nova categoria' }).click();
-      await page.locator(aba === 'setores' ? '#sec-nome' : '#cat-nome').fill(nome);
-      if (aba === 'setores') await page.locator('#sec-sigla').fill('SDG');
-      const marco = await ultimaAuditoria();
-      const outra = await outraPessoaEntra(page);
-      const janela = page.getByRole('dialog');
-      await janela.getByRole('button', { name: 'Salvar' }).click();
-      await expect(page.locator('[data-teste="outra-pessoa"]')).toBeVisible();
-      await expect(page.locator('[data-teste="outra-pessoa"]')).toContainText(CONTAS.admin.nome);
-      // A janela continua com o que foi digitado; o segundo Salvar também não grava.
-      await expect(janela.locator(aba === 'setores' ? '#sec-nome' : '#cat-nome')).toHaveValue(nome);
-      await janela.getByRole('button', { name: 'Salvar' }).click();
-      await page.waitForTimeout(500);
-      const tabela = aba === 'setores' ? 'doc_sectors' : 'doc_document_categories';
-      expect(await consultar(`SELECT id FROM ${tabela} WHERE name = ?`, [nome])).toEqual([]);
-      expect(
-        await consultar(
-          "SELECT id FROM audit_log WHERE id > ? AND action IN ('sector_created', 'category_created')",
-          [marco],
-        ),
-      ).toEqual([]);
-      await outra.close();
-      vigia.conferir();
-    });
+    test(
+      `web-07 (${aba}): a janela mexida não passa para a outra pessoa — nada gravado nem auditado em nome dela`,
+      { tag: EXCLUSIVO_TAG },
+      async ({ page }) => {
+        const vigia = vigiar(page.context());
+        vigia.permitir(/status of 401|status of 403/);
+        await entrar(page, 'docQualidade');
+        await page.goto(`/app/admin/documentos/${aba}`);
+        const nome = unico(aba === 'setores' ? 'Setor digitado' : 'Categoria digitada');
+        await page.getByRole('button', { name: aba === 'setores' ? 'Novo setor' : 'Nova categoria' }).click();
+        await page.locator(aba === 'setores' ? '#sec-nome' : '#cat-nome').fill(nome);
+        if (aba === 'setores') await page.locator('#sec-sigla').fill('SDG');
+        const marco = await ultimaAuditoria();
+        const outra = await outraPessoaEntra(page);
+        const janela = page.getByRole('dialog');
+        await janela.getByRole('button', { name: 'Salvar' }).click();
+        await expect(page.locator('[data-teste="outra-pessoa"]')).toBeVisible();
+        await expect(page.locator('[data-teste="outra-pessoa"]')).toContainText(CONTAS.admin.nome);
+        // A janela continua com o que foi digitado; o segundo Salvar também não grava.
+        await expect(janela.locator(aba === 'setores' ? '#sec-nome' : '#cat-nome')).toHaveValue(nome);
+        await janela.getByRole('button', { name: 'Salvar' }).click();
+        await page.waitForTimeout(500);
+        const tabela = aba === 'setores' ? 'doc_sectors' : 'doc_document_categories';
+        expect(await consultar(`SELECT id FROM ${tabela} WHERE name = ?`, [nome])).toEqual([]);
+        expect(
+          await consultar(
+            "SELECT id FROM audit_log WHERE id > ? AND action IN ('sector_created', 'category_created')",
+            [marco],
+          ),
+        ).toEqual([]);
+        await outra.close();
+        vigia.conferir();
+      },
+    );
   }
 
   test('web-08: só a capa editada também segura a tela para quem a abriu (faixa "Outra pessoa entrou"), e a capa fica', async ({
@@ -262,52 +270,56 @@ test.describe('sessão: outra pessoa entra no mesmo navegador (web-07, web-08)',
 // web-09
 // ---------------------------------------------------------------------------
 
-test('web-09: Salvar os usuários do setor sem sessão — as caixas ficam; entrar de novo, Continuar e o Salvar grava', async ({
-  page,
-}) => {
-  test.skip(EXTERNO, 'muda sessões e vínculos do banco do e2e');
-  const vigia = vigiar(page.context());
-  vigia.permitir(/status of 401|status of 403/);
-  await entrar(page, 'docQualidade');
-  const enfermagem = await setor('Enfermagem');
-  const vinculoDaRita = () =>
-    consultar(
-      `SELECT 1 FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id
+// Exclusivo: grava a Rita nos usuários da Enfermagem (e tira no fim), o que
+// muda o contador que o web-04 (documentos-correcoes) e o DOC-28 leem.
+test(
+  'web-09: Salvar os usuários do setor sem sessão — as caixas ficam; entrar de novo, Continuar e o Salvar grava',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    test.skip(EXTERNO, 'muda sessões e vínculos do banco do e2e');
+    const vigia = vigiar(page.context());
+    vigia.permitir(/status of 401|status of 403/);
+    await entrar(page, 'docQualidade');
+    const enfermagem = await setor('Enfermagem');
+    const vinculoDaRita = () =>
+      consultar(
+        `SELECT 1 FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id
         WHERE u.username = ? AND dus.sector_id = ?`,
-      [CONTAS.docRh.usuario, enfermagem],
-    );
-  try {
-    await page.goto(`/app/admin/documentos/setores/${enfermagem}/usuarios`);
-    const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
-    await rita.check();
-    await page.getByLabel('Filtrar usuários').fill('Rita');
-    // A sessão acaba em outra aba.
-    const outra = await page.context().newPage();
-    await outra.goto('/app/');
-    expect((await chamarApi(outra, 'POST', '/auth/logout')).status).toBe(200);
-    await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
-    await expect(page.locator('[data-teste="sessao-encerrada"]')).toBeVisible();
-    // As caixas, o filtro e o contador ficam (antes, a lista virava "Sessão encerrada").
-    await expect(rita).toBeChecked();
-    await expect(page.getByLabel('Filtrar usuários')).toHaveValue('Rita');
-    expect(await vinculoDaRita()).toEqual([]);
-    // A própria pessoa entra de novo e continua daqui.
-    await entrar(outra, 'docQualidade');
-    await page.getByRole('button', { name: 'Continuar' }).click();
-    await expect(page.locator('[data-teste="sessao-encerrada"]')).toHaveCount(0);
-    await expect(rita).toBeChecked();
-    await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
-    await expect(aviso(page, /Usuários do setor atualizados \(1 incluído/)).toBeVisible();
-    expect(await vinculoDaRita()).toHaveLength(1);
-    await outra.close();
-  } finally {
-    await consultar(
-      'DELETE dus FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id WHERE u.username = ? AND dus.sector_id = ?',
-      [CONTAS.docRh.usuario, enfermagem],
-    );
-  }
-  vigia.conferir();
-});
+        [CONTAS.docRh.usuario, enfermagem],
+      );
+    try {
+      await page.goto(`/app/admin/documentos/setores/${enfermagem}/usuarios`);
+      const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
+      await rita.check();
+      await page.getByLabel('Filtrar usuários').fill('Rita');
+      // A sessão acaba em outra aba.
+      const outra = await page.context().newPage();
+      await outra.goto('/app/');
+      expect((await chamarApi(outra, 'POST', '/auth/logout')).status).toBe(200);
+      await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
+      await expect(page.locator('[data-teste="sessao-encerrada"]')).toBeVisible();
+      // As caixas, o filtro e o contador ficam (antes, a lista virava "Sessão encerrada").
+      await expect(rita).toBeChecked();
+      await expect(page.getByLabel('Filtrar usuários')).toHaveValue('Rita');
+      expect(await vinculoDaRita()).toEqual([]);
+      // A própria pessoa entra de novo e continua daqui.
+      await entrar(outra, 'docQualidade');
+      await page.getByRole('button', { name: 'Continuar' }).click();
+      await expect(page.locator('[data-teste="sessao-encerrada"]')).toHaveCount(0);
+      await expect(rita).toBeChecked();
+      await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
+      await expect(aviso(page, /Usuários do setor atualizados \(1 incluído/)).toBeVisible();
+      expect(await vinculoDaRita()).toHaveLength(1);
+      await outra.close();
+    } finally {
+      await consultar(
+        'DELETE dus FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id WHERE u.username = ? AND dus.sector_id = ?',
+        [CONTAS.docRh.usuario, enfermagem],
+      );
+    }
+    vigia.conferir();
+  },
+);
 
 // ---------------------------------------------------------------------------
 // web-10
@@ -410,6 +422,59 @@ test('web-12: envio do arquivo com progresso anunciado (role=status) e o foco no
   expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
     'progresso-do-envio',
   );
+  await expect(page).toHaveURL(/\/app\/documentos\/\d+$/, { timeout: 30_000 });
+  await expect(aviso(page, 'Documento cadastrado com sucesso!')).toBeVisible();
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+  });
+  vigia.conferir();
+});
+
+test('web-12: o foco vai ao estado do envio mesmo quando o quadro do navegador chega antes de o React desenhar', async ({
+  page,
+}) => {
+  // Com a máquina carregada, o requestAnimationFrame que pedia o foco às vezes
+  // rodava antes de o React pôr o estado do envio na tela (o arquivo é lido
+  // antes, fora do evento do envio): o foco ficava no <body> e o web-12 caía.
+  // Aqui o próximo quadro roda na hora, de propósito.
+  const vigia = vigiar(page);
+  await entrar(page, 'docQualidade');
+  await page.goto('/app/documentos/novo?tipo=nao-controlado');
+  await page.getByLabel('Título').fill(unico('Envio com foco'));
+  await page.locator('#doc-categoria').selectOption({ index: 1 });
+  const grande = pdfDeTeste('foco');
+  await page.getByLabel('Arquivo', { exact: true }).setInputFiles({
+    ...grande,
+    buffer: Buffer.concat([grande.buffer, Buffer.alloc(500 * 1024, 0x20)]),
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: 100 * 1024,
+  });
+  await page.evaluate(() => {
+    const original = window.requestAnimationFrame.bind(window);
+    let armado = true;
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      if (!armado) return original(cb);
+      armado = false;
+      cb(performance.now());
+      return 0;
+    };
+  });
+  await page.getByRole('button', { name: 'Cadastrar' }).click();
+  await expect(page.locator('[data-testid="progresso-do-envio"]')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), {
+      timeout: 3_000,
+    })
+    .toBe('progresso-do-envio');
   await expect(page).toHaveURL(/\/app\/documentos\/\d+$/, { timeout: 30_000 });
   await expect(aviso(page, 'Documento cadastrado com sucesso!')).toBeVisible();
   await cdp.send('Network.emulateNetworkConditions', {

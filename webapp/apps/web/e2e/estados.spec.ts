@@ -5,6 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { entrar, vigiar } from './apoio/telas';
 
 test.use({ serviceWorkers: 'block' });
@@ -60,31 +61,37 @@ test('sem rede: a tela diz o que houve, em vez de ficar em branco', async ({ pag
   vigia.conferir();
 });
 
-test('nenhum layout de página ativo: aviso, select vazio e salvar desligado (R20)', async ({ page }) => {
-  const vigia = vigiar(page);
-  await entrar(page, 'admin');
-  const banco = abrirBanco();
-  const [ativos] = (await banco.pool.query('SELECT id FROM intra_layouts WHERE active = 1')) as unknown as [
-    { id: number }[],
-  ];
-  try {
-    await banco.pool.query('UPDATE intra_layouts SET active = 0');
-    await page.goto('/app/intranet/editor');
-    await expect(page.getByText('Nenhum layout de página ativo. Cadastre um em')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Administração › Layouts de documentos' })).toHaveAttribute(
-      'href',
-      '/app/admin/layouts',
-    );
-    await expect(page.getByLabel('Layout de página (papel timbrado)').locator('option')).toHaveText([
-      '(nenhum layout cadastrado)',
-    ]);
-    await expect(page.getByRole('button', { name: 'Salvar documento' })).toBeDisabled();
-  } finally {
-    if (ativos.length)
-      await banco.pool.query('UPDATE intra_layouts SET active = 1 WHERE id IN (?)', [
-        ativos.map((a) => a.id),
+// Exclusivo: desliga todos os layouts, e o "Escrever no sistema" de quem
+// estiver no formulário de Documentos ao lado fica desabilitado.
+test(
+  'nenhum layout de página ativo: aviso, select vazio e salvar desligado (R20)',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'admin');
+    const banco = abrirBanco();
+    const [ativos] = (await banco.pool.query('SELECT id FROM intra_layouts WHERE active = 1')) as unknown as [
+      { id: number }[],
+    ];
+    try {
+      await banco.pool.query('UPDATE intra_layouts SET active = 0');
+      await page.goto('/app/intranet/editor');
+      await expect(page.getByText('Nenhum layout de página ativo. Cadastre um em')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Administração › Layouts de documentos' })).toHaveAttribute(
+        'href',
+        '/app/admin/layouts',
+      );
+      await expect(page.getByLabel('Layout de página (papel timbrado)').locator('option')).toHaveText([
+        '(nenhum layout cadastrado)',
       ]);
-    await banco.encerrar();
-  }
-  vigia.conferir();
-});
+      await expect(page.getByRole('button', { name: 'Salvar documento' })).toBeDisabled();
+    } finally {
+      if (ativos.length)
+        await banco.pool.query('UPDATE intra_layouts SET active = 1 WHERE id IN (?)', [
+          ativos.map((a) => a.id),
+        ]);
+      await banco.encerrar();
+    }
+    vigia.conferir();
+  },
+);

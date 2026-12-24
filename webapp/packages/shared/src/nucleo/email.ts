@@ -32,6 +32,9 @@ export const CODIGOS_ERRO_EMAIL = [
    * na 3ª queda a linha vira failed com este código, e a fila anda.
    */
   'INTERROMPIDO',
+  // A mensagem de redefinição de senha cujo pedido venceu, foi usado ou cujo
+  // token não abre com a APP_KEY: não sai (seg1-02 da revisão da etapa 3).
+  'REDEFINICAO_VENCIDA',
 ] as const;
 export const CodigoErroEmail = z.enum(CODIGOS_ERRO_EMAIL);
 export type CodigoErroEmail = z.infer<typeof CodigoErroEmail>;
@@ -149,6 +152,13 @@ export const FILA_EMAIL = {
   /** novo (carga2-01): o last_error da linha que derrubou a tarefa três vezes. */
   erroInterrompido:
     'A tarefa da fila parou no meio do envio desta mensagem três vezes (falta de memória, prazo ou parada); a mensagem não foi aceita pelo servidor.',
+  /**
+   * Teto de bytes de corpo por rodada (carga1-01/02 da revisão da etapa 3):
+   * o corpo é lido uma linha por vez, na hora do envio; passado o teto, a
+   * rodada não pega mensagem nova e solta a reserva das que sobraram (a
+   * primeira mensagem da rodada sai sempre, mesmo maior que o teto).
+   */
+  bytesPorRodada: 48 * 1024 * 1024,
 } as const;
 
 /** MailQueue::stats(): contagem por status e as retidas (NC32, PDN4); e a espera (XN31). */

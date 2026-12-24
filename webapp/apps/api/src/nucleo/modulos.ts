@@ -3,12 +3,13 @@
  *
  * defineModule() junta duas metades:
  *  - o que é DADO (nome, ícone, descrição, catálogo de permissões, presets,
- *    'todos') vem do catálogo GERADO a partir do próprio module.php
- *    (@unificar/shared, scripts/gerar-permkeys.mjs). Enquanto o PHP estiver
- *    no ar, o module.php continua sendo a fonte — menos as permissões e os
- *    presets da Manutenção, cuja fonte já é o TS
- *    (packages/shared/src/manutencao/catalogo.ts, conferido contra o
- *    module.php); aqui não se repete nada.
+ *    'todos') vem do catálogo do @unificar/shared (permissoes/catalogo.ts),
+ *    escrito à mão desde o fechamento da etapa 3 (AD119); enquanto o PHP
+ *    existir, `pnpm conferir:catalogo` confere que é igual ao module.php. As
+ *    permissões e os presets da Manutenção também vivem em
+ *    packages/shared/src/manutencao/catalogo.ts, conferido contra o
+ *    module.php e contra o catálogo (packages/shared/test/manutencao.test.ts).
+ *    Aqui não se repete nada.
  *  - o que é CÓDIGO (menu, rotas autenticadas, rotas públicas, rotas sem
  *    rastro, jobs) é escrito em TypeScript, com as chaves de permissão
  *    tipadas: um menu que consulte uma chave inexistente não compila.
@@ -149,6 +150,69 @@ export interface ContextoMenu {
   definidos: readonly ModuloDefinido[];
 }
 
+/** Um módulo do catálogo como Modules::all() o enxerga (manifesto + tabela modules). */
+export interface MetadadosModulo {
+  slug: Slug;
+  /** O rótulo do hospital (modules.label), senão o nome do catálogo. */
+  nome: string;
+  rotuloProprio: boolean;
+  /** O ícone do hospital (modules.custom_icon), senão o do catálogo. */
+  icone: string;
+  descricao: string;
+  ordem: number;
+  ativo: boolean;
+  noTopo: boolean;
+  /** O módulo ainda não tem linha em modules (vale ativo, no topo, ordem 999). */
+  semLinha: boolean;
+  /** modules.label e modules.custom_icon crus (Administração > Módulos). */
+  label: string | null;
+  customIcon: string | null;
+}
+
+/**
+ * Modules::all() (N/Modules.php): os módulos do catálogo com a ordem, a
+ * ativação, o rótulo e o ícone da tabela modules, com os mesmos padrões
+ * (ordem 999, ativo, no topo) e a mesma ordenação estável por sort_order.
+ */
+export async function metadadosDosModulos(db: Db): Promise<MetadadosModulo[]> {
+  let metas: MetaModulo[] = [];
+  try {
+    metas = await db
+      .select({
+        slug: tabelaModulos.slug,
+        label: tabelaModulos.label,
+        customIcon: tabelaModulos.customIcon,
+        sortOrder: tabelaModulos.sortOrder,
+        active: tabelaModulos.active,
+        showInTopbar: tabelaModulos.showInTopbar,
+      })
+      .from(tabelaModulos);
+  } catch {
+    // tabela ausente: segue com os padrões, como o PHP
+  }
+  const porSlug = new Map(metas.map((m) => [m.slug, m]));
+  const todos = SLUGS.map((slug): MetadadosModulo => {
+    const c = CATALOGO[slug];
+    const meta = porSlug.get(slug);
+    return {
+      slug,
+      nome: meta?.label ? meta.label : c.nome,
+      rotuloProprio: Boolean(meta?.label),
+      icone: meta?.customIcon ? meta.customIcon : c.icone,
+      descricao: c.descricao,
+      ordem: meta ? Number(meta.sortOrder) : 999,
+      ativo: meta ? Boolean(meta.active) : true,
+      noTopo: meta ? Boolean(meta.showInTopbar) : true,
+      semLinha: !meta,
+      label: meta?.label ?? null,
+      customIcon: meta?.customIcon ?? null,
+    };
+  });
+  // Array.prototype.sort é estável, como o uasort do PHP 8.
+  todos.sort((a, b) => a.ordem - b.ordem);
+  return todos;
+}
+
 /**
  * Modules::all() + Modules::forUser() + o menu de cada módulo do app.
  *
@@ -164,40 +228,8 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
   permissoes: Record<string, string[]>;
   desativados: string[];
 }> {
-  let metas: MetaModulo[] = [];
-  try {
-    metas = await ctx.db
-      .select({
-        slug: tabelaModulos.slug,
-        label: tabelaModulos.label,
-        customIcon: tabelaModulos.customIcon,
-        sortOrder: tabelaModulos.sortOrder,
-        active: tabelaModulos.active,
-        showInTopbar: tabelaModulos.showInTopbar,
-      })
-      .from(tabelaModulos);
-  } catch {
-    // tabela ausente: segue com os padrões, como o PHP
-  }
-  const porSlug = new Map(metas.map((m) => [m.slug, m]));
+  const todos = await metadadosDosModulos(ctx.db);
   const definidos = new Map(ctx.definidos.map((m) => [m.slug as string, m]));
-
-  const todos = SLUGS.map((slug) => {
-    const c = CATALOGO[slug];
-    const meta = porSlug.get(slug);
-    return {
-      slug,
-      nome: meta?.label ? meta.label : c.nome,
-      rotuloProprio: Boolean(meta?.label),
-      icone: meta?.customIcon ? meta.customIcon : c.icone,
-      descricao: c.descricao,
-      ordem: meta ? Number(meta.sortOrder) : 999,
-      ativo: meta ? Boolean(meta.active) : true,
-      noTopo: meta ? Boolean(meta.showInTopbar) : true,
-    };
-  });
-  // Array.prototype.sort é estável, como o uasort do PHP 8.
-  todos.sort((a, b) => a.ordem - b.ordem);
 
   const modulos: ModuloNoMenu[] = [];
   const permissoes: Record<string, string[]> = {};

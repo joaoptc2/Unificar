@@ -67,8 +67,8 @@ banco (no banco local: `admin` / `Admin@12345`).
 | `pnpm lint`                                    | ESLint (com tipos) + Prettier                                                                                                         |
 | `pnpm typecheck`                               | `tsc` em todos os pacotes                                                                                                             |
 | `pnpm format`                                  | Prettier gravando                                                                                                                     |
-| `pnpm gerar:permkeys`                          | regenera o catálogo de permissões a partir de `modules/*/module.php`                                                                  |
-| `pnpm verificar:permkeys`                      | falha se o catálogo gerado estiver desatualizado                                                                                      |
+| `pnpm conferir:catalogo`                       | confere o catálogo escrito à mão (`catalogo.ts`, `paineis.ts`) contra `modules/*/module.php`; `--mostrar` imprime o esperado          |
+| `pnpm verificar:permkeys`                      | o mesmo que `conferir:catalogo` (nome antigo, mantido para os roteiros existentes)                                                    |
 | `pnpm --filter @unificar/api tarefas --listar` | lista as tarefas agendadas; `... tarefas <nome> [--simular]` roda uma (só com `cron.executor` = `node`; `docs/porte-nucleo.md`, §3.4) |
 
 ### Banco e Redis dos testes
@@ -164,7 +164,19 @@ salvar, versões, exportar, imprimir), modelos, permissões e celular; os
 `planejamento-revisao1.spec.ts` a `planejamento-revisao3.spec.ts` e o
 `planejamento-fechamento.spec.ts` guardam as regressões das revisões e as
 lacunas da conferência final (§17 a §20 do mesmo documento); o `e2e/apoio/planejamento.ts` apaga os planos, quadros, diagramas e
-modelos "E2E ..." de uma execução anterior. O `aparencia.spec.ts`
+modelos "E2E ..." de uma execução anterior. Os
+`administracao-*.spec.ts` cobrem a Conta e a Administração
+(`docs/porte-administracao.md`, §14): recuperação de senha com o link lido da
+fila, perfil, 2FA com o código calculado no teste, usuários, ficha, grupos,
+módulos, configurações, atualizações, checkup, backup e as abas do E-mail,
+contra o SMTP falso dos testes (`apps/api/test/apoio/smtpFalso.ts`) e o
+`scripts/imap_falso.py` em 127.0.0.1 (porta `E2E_PORT + 21`). Para eles a API
+do e2e recebe `MIGRACOES_DIR` (as migrações do repositório) e `BACKUP_ESTADO`
+(um `estado.json` na pasta temporária do e2e), e o prefixo do Redis da API
+fica em `E2E_REDIS_PREFIX` (definido pelo `playwright.config.ts` quando
+vazio), para o teste do aviso de migrações apagar só a chave de cache dessa
+API; as contas e os grupos criados pela tela (`e2e_tela_*`, "E2E ...") e as
+configurações de e-mail são apagados pelo `e2e/apoio/administracao.ts`. O `aparencia.spec.ts`
 cobre a Aparência, a marca e o portal inicial (`docs/porte-aparencia.md`,
 §7.4 e §14): cores digitadas mudando a amostra, salvar mudando o topo sem
 recarregar, tema escuro (sempre, seguindo o aparelho, alternador), menu
@@ -188,7 +200,12 @@ ação mais recente da auditoria) rodam no fim, um de cada vez, também com
 depois também do projeto `modulo-desligado`);
 para rodar outro spec sem eles no fim, use `--no-deps`. Spec novo que muda
 algo de todos ou conta o que é de todos entra na lista `EXCLUSIVOS` do
-`playwright.config.ts`. Mudou o CSS de propósito? Confira as imagens e grave as novas referências com
+`playwright.config.ts`. Dentro de um spec que não está na lista, um teste
+só que muda o que os outros veem (o cron do PHP que notifica todos os
+gestores, a migração pendente que põe o aviso em toda tela do admin, a
+unidade padrão) leva a tag `EXCLUSIVO_TAG` (`e2e/apoio/exclusivo.ts`) e roda
+no projeto `exclusivos-marcados`, também um de cada vez, depois das faixas e
+antes do `exclusivos`. Mudou o CSS de propósito? Confira as imagens e grave as novas referências com
 `pnpm --filter @unificar/web exec playwright test aparencia-visual --update-snapshots`.
 As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
@@ -451,6 +468,45 @@ os arquivos enviados saem do mesmo domínio (`/uploads`, pelo Nginx); numa
 rodada local em que um `php -S` serve `uploads/` em outra porta, diga qual é
 com `AMBIENTE_UPLOADS_URL=<LEGACY_URL>`.
 
+### Medição da Administração
+
+A lista de usuários, a ficha de permissões, os grupos, as configurações, a
+fila de e-mail, as atualizações e o checkup com 5 000 contas fictícias, 60
+grupos, 100 000 linhas de auditoria e 20 000 e-mails na fila, no app novo e
+no PHP vivo (resultados em `docs/porte-administracao.md`, §16.5). Numa cópia
+do banco de testes, que apaga no fim; fica pulado no `pnpm test`:
+
+```bash
+cd apps/api && MEDIR_ADMINISTRACAO=1 MEDIR_ADMINISTRACAO_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> [ADM_PHP_PORTA=<porta>] \
+  npx vitest run test/integracao/administracao-medicoes.test.ts
+```
+
+### Roteiro de Conta e Administração contra o ambiente de testes
+
+Os casos de `docs/roteiro-administracao.md` (ACESSO e ADM com os códigos do
+roteiro do portal) rodam no navegador contra um app já no ar com o banco
+semeado pelo `scripts/ambiente-testes.php`, só por HTTP, com as contas de
+teste do ambiente (`docs/porte-administracao.md`, §16.3). Os casos trocam
+senhas, criam uma conta e travam outras: semeie de novo antes de repetir.
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+mysql <banco> < ../deploy/vps/mariadb/webapp-visoes.sql   # como na produção
+# suba a API (build de produção) com DB_NAME=<banco>, DB_CONTAS_PELA_VISAO=1
+# e DB_CONFIGURACOES_PELA_VISAO=1
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  AMBIENTE_COMANDO_CONTAS="sudo unificar-contas" \
+  npx playwright test -c playwright.ambiente.config.ts administracao
+```
+
+O ADM-12 usa o comando das contas de administrador (`AMBIENTE_COMANDO_CONTAS`;
+numa rodada local, `node apps/api/dist/contas.js` com `DB_NAME`,
+`CONTAS_DB_USER` e o `REDIS_PREFIX` da API no ambiente); sem ele, o caso
+confere só a tela. ACESSO-29 a 31 pedem o Moodle de testes ligado no app
+(`AMBIENTE_MOODLE=1`, guia do ambiente §6) e o ACESSO-28, desligado: são duas
+rodadas. As esperas de 15 minutos das travas não são feitas.
+
 ### E2E contra um servidor já no ar (ensaio do VPS)
 
 O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente
@@ -517,7 +573,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`), as da
+  atividade recente e o log de auditoria (`src/paginas/admin`), as telas da
+  Conta e da Administração (`docs/porte-administracao.md`, §14):
+  "Esqueci minha senha" e a redefinição, "Meu perfil", "Senha e 2FA" com o QR
+  desenhado no navegador (`src/paginas/conta`), usuários com a ficha de
+  permissões, grupos, módulos, configurações e limpeza, atualizações de
+  banco com o aviso do topo, checkup, status do backup e as sete abas do
+  E-mail (`src/paginas/admin`, `src/paginas/admin/email`), as da
   Manutenção parte (a) (`docs/porte-manutencao.md`, §15):
   `src/paginas/manutencao` (equipamentos com filtros, cadastro, edição,
   desativação, busca por código, histórico e etiquetas; ordens de serviço

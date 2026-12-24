@@ -19,12 +19,15 @@
  *   Planejamento deixou (prefixo "E2E ") e garante o módulo ativo
  *   (apoio/planejamento.ts);
  * - devolve a marca que um e2e da Aparência cortado no meio deixou mudada
- *   (apoio/aparencia.ts).
+ *   (apoio/aparencia.ts);
+ * - apaga as contas, os grupos e as configurações de e-mail que os e2e da
+ *   Administração deixaram (apoio/administracao.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
  */
 import { devolverAparencia } from './apoio/aparencia';
+import { limparAdministracao } from './apoio/administracao';
 import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
@@ -89,6 +92,9 @@ export default async function preparar(): Promise<void> {
       }
     }
 
+    // Restos dos e2e da Administração (apoio/administracao.ts): as contas e os
+    // grupos criados pela tela ("e2e_tela_*", "E2E ..."), com as concessões.
+    await limparAdministracao(pool);
     // Restos de execuções anteriores (as versões vão junto, ON DELETE CASCADE).
     await pool.query("DELETE FROM intra_documents WHERE title LIKE 'E2E %'");
     await pool.query("DELETE FROM intra_layouts WHERE name LIKE 'E2E %'");

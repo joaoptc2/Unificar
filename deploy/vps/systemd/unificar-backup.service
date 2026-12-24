@@ -25,7 +25,8 @@ UMask=0077
 
 # O dump do banco passa por @@BACKUP_TRABALHO@@ (0700, apagado ao fim), o
 # cache do restic fica em @@RESTIC_CACHE@@ e o comprovante do backup do dia
-# (lido pela limpeza do app novo) em @@BACKUP_COMPROVANTE_DIR@@; o resto
+# (lido pela limpeza do app novo) e o estado.json da tela de status do
+# backup em @@BACKUP_COMPROVANTE_DIR@@; o resto
 # da máquina é só leitura. O "-": sem a pasta do comprovante, o backup roda
 # do mesmo jeito (e avisa que a limpeza do dia será recusada).
 ProtectSystem=strict

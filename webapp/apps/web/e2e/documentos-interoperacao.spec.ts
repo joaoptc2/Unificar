@@ -23,6 +23,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { abrirBanco, comTrava } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import {
   dataBr,
   hojeSP,
@@ -585,25 +586,31 @@ test('ciência: dada no PHP aparece no app, dada no app aparece no PHP; a versã
   vigia.conferir();
 });
 
-test('notificações do cron do PHP: lidas, marcadas e removidas dos dois lados', async () => {
-  test.skip(EXTERNO, 'o cron roda na máquina do teste, com o banco local');
-  test.setTimeout(300_000);
-  // As notificações que o cron grava (para todos os gestores) são contadas
-  // pelos testes de notificações de documentos-listas, em outro worker: a
-  // mesma trava, e as do cron saem no fim deste teste, ainda com ela.
-  await comTrava('notificacoes-documentos', async () => {
-    const [m] = (await banco.pool.query(
-      'SELECT COALESCE(MAX(id), 0) AS id FROM notifications',
-    )) as unknown as [{ id: number }[]];
-    try {
-      await notificacoesDoCron();
-    } finally {
-      await banco.pool.query("DELETE FROM notifications WHERE id > ? AND module = 'documentos'", [
-        Number(m[0]!.id),
-      ]);
-    }
-  });
-});
+// Exclusivo (apoio/exclusivo.ts): o cron notifica todos os gestores de Documentos, e as contagens
+// de não lidas dos outros arquivos do e2e mudariam no meio deles.
+test(
+  'notificações do cron do PHP: lidas, marcadas e removidas dos dois lados',
+  { tag: EXCLUSIVO_TAG },
+  async () => {
+    test.skip(EXTERNO, 'o cron roda na máquina do teste, com o banco local');
+    test.setTimeout(300_000);
+    // As notificações que o cron grava (para todos os gestores) são contadas
+    // pelos testes de notificações de documentos-listas, em outro worker: a
+    // mesma trava, e as do cron saem no fim deste teste, ainda com ela.
+    await comTrava('notificacoes-documentos', async () => {
+      const [m] = (await banco.pool.query(
+        'SELECT COALESCE(MAX(id), 0) AS id FROM notifications',
+      )) as unknown as [{ id: number }[]];
+      try {
+        await notificacoesDoCron();
+      } finally {
+        await banco.pool.query("DELETE FROM notifications WHERE id > ? AND module = 'documentos'", [
+          Number(m[0]!.id),
+        ]);
+      }
+    });
+  },
+);
 
 async function notificacoesDoCron(): Promise<void> {
   // Um controlado aprovado que vence em 10 dias, cadastrado no app novo.

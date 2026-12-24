@@ -32,11 +32,23 @@
  *    (nucleo/errosBanco.ts).
  * O e2e no ensaio local (deploy/vps/ensaio/ensaio-local.sh webapp-testar)
  * roda o fluxo inteiro da Intranet com esse usuário.
+ *
+ * Conta e Administração (etapa 3, porte-administracao.md §3.7 e "Estado na
+ * publicação"): as colunas novas da lista foram levantadas pelo próprio
+ * MariaDB (o SQL do e2e repetido por um usuário-sonda); aqui, com esses
+ * GRANT, a criação e a edição de conta comum, a ficha de permissões, os
+ * grupos, os módulos, as configurações, o layout e a caixa do e-mail, a
+ * recuperação de senha, o perfil, o 2FA, as atualizações de banco, o checkup
+ * e o status do backup funcionam — e o que fica de fora (criar ou alterar
+ * administrador pelo Node, gravar o SMTP com a trava MAIL_LOCK, apagar
+ * chave de settings fora da visão, reescrever um pedido de senha) é
+ * recusado.
  */
-import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
 import { getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import mysql from 'mysql2/promise';
@@ -55,16 +67,17 @@ import {
   schema,
   users,
 } from '@unificar/db';
-import { Documentos, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
+import { Administracao, Documentos, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import { enfileirar } from '../../src/nucleo/email/fila';
 import { provisionarDoMoodle } from '../../src/nucleo/moodle';
 import { notificar } from '../../src/nucleo/notificacoes';
-import { gerarHashSenha } from '../../src/nucleo/senhas';
+import { conferirSenha, gerarHashSenha } from '../../src/nucleo/senhas';
+import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { executarTarefa } from '../../src/nucleo/tarefas/executor';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
-import { criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
 import { PNG_1PX, limparManutencao, pastasDeTeste } from '../apoio/manutencao';
@@ -73,6 +86,7 @@ import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
 const VISOES = new URL('../../../../../deploy/vps/mariadb/webapp-visoes.sql', import.meta.url);
+const MIGRACOES = new URL('../../../../../sql/migrations/', import.meta.url);
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 const P = 'tusrdb_';
 
@@ -82,11 +96,16 @@ interface Linha {
   origem: 'drizzle' | 'sql-opcional' | 'visao';
 }
 
-/** Os CREATE VIEW de webapp-visoes.sql, sem os comentários, um por item (como o provisionar.sh os aplica). */
-function sqlDasVisoes(): string[] {
+/**
+ * Os CREATE VIEW de webapp-visoes.sql, sem os comentários, um por item (como
+ * o provisionar.sh os aplica). Com a trava MAIL_LOCK (o padrão do VPS), sem a
+ * linha das chaves do SMTP — o mesmo que webapp_visoes_sql do lib/webapp.sh.
+ */
+function sqlDasVisoes(trava = true): string[] {
   return readFileSync(VISOES, 'utf8')
     .split('\n')
     .filter((l) => !l.trim().startsWith('--'))
+    .filter((l) => !trava || !l.includes('-- só com MAIL_LOCK=0'))
     .join('\n')
     .split(/;\s*(?:\n|$)/)
     .map((c) => c.trim())
@@ -168,6 +187,7 @@ describe('a lista de privilégios do Node', () => {
     ).toEqual([...VISOES_CRIADAS].sort());
     expect(VISOES_CRIADAS).toEqual([
       'unificar_webapp_contas',
+      'unificar_webapp_redefinicoes',
       'unificar_webapp_configuracoes',
       'unificar_webapp_auditoria_vencida',
       'unificar_webapp_fila_vencida',
@@ -179,8 +199,10 @@ describe('a lista de privilégios do Node', () => {
     const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
     expect(daLista.get('settings')).toEqual({ SELECT: 'tabela' });
     expect(daLista.get('unificar_webapp_configuracoes')).toEqual({
+      SELECT: ['setting_key'],
       INSERT: ['setting_key', 'setting_value'],
       UPDATE: ['setting_key', 'setting_value'],
+      DELETE: 'tabela',
     });
     const auditoria = daLista.get('audit_log')!;
     expect(auditoria.SELECT).not.toContain('details');
@@ -204,10 +226,41 @@ describe('a lista de privilégios do Node', () => {
     // a limpeza apaga a auditoria e a fila só pelas visões com o piso do alvo
     for (const v of ['unificar_webapp_auditoria_vencida', 'unificar_webapp_fila_vencida', 'unificar_webapp_historico_doc_vencido'])
       expect(daLista.get(v), v).toEqual({ SELECT: 'tabela', DELETE: 'tabela' }); // prettier-ignore
-    for (const t of ['mail_tests', 'password_resets'])
-      expect(daLista.get(t), t).toEqual({ SELECT: ['created_at'], DELETE: 'tabela' });
     // fid2-02: o histórico de documentos também só sai pela visão (piso de 365 dias)
     expect(daLista.get('doc_document_history')!.DELETE).toBeUndefined();
+  });
+
+  it('Conta e Administração: o Node não cria nem promove administrador, e o resto é por coluna', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const users = daLista.get('users')!;
+    for (const c of ['is_admin', 'two_factor_secret', 'two_factor_enabled', 'id'])
+      expect(users.INSERT, `users INSERT(${c})`).not.toContain(c);
+    expect(users.UPDATE).toEqual(['last_login_at']);
+    expect(users.DELETE).toBeUndefined();
+    const contas = daLista.get('unificar_webapp_contas')!;
+    expect(contas.UPDATE).not.toContain('is_admin');
+    expect(contas.DELETE).toBeUndefined();
+    expect(contas.INSERT).toBeUndefined();
+    // o pedido de senha: lê, só marca como usado e apaga na tabela; grava o
+    // resumo só pela visão, que não aceita administrador (carga_deploy2-02)
+    expect(daLista.get('password_resets')).toEqual({
+      SELECT: ['id', 'user_id', 'token_hash', 'expires_at', 'used_at', 'created_at'],
+      UPDATE: ['used_at'],
+      DELETE: 'tabela',
+    });
+    expect(daLista.get('unificar_webapp_redefinicoes')).toEqual({
+      INSERT: ['user_id', 'token_hash', 'expires_at'],
+    });
+    expect(daLista.get('mail_tests')!.SELECT).not.toContain('user_id');
+    expect(daLista.get('schema_migrations')).toEqual({ SELECT: ['filename', 'applied_at', 'notes'] });
+    for (const t of ['user_group_members', 'permission_grants'])
+      expect(daLista.get(t)!.UPDATE, `${t} sem UPDATE`).toBeUndefined();
+    // a visão de configurações com a trava não tem as chaves do SMTP; sem ela, tem
+    const comTrava = sqlDasVisoes(true).join('\n');
+    const semTrava = sqlDasVisoes(false).join('\n');
+    expect(comTrava).not.toContain("'mail.host'");
+    expect(semTrava).toContain("'mail.host'");
+    for (const proibida of ['security.', 'cron.executor', 'brand.']) expect(semTrava).not.toContain(proibida);
   });
 
   it('só concede SELECT, INSERT, UPDATE e DELETE (nada de DDL, GRANT ou FILE)', () => {
@@ -291,14 +344,14 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   let pastasMan: ReturnType<typeof pastasDeTeste>;
 
   /** Os GRANT da lista, como o provisionar.sh monta (opcional ausente = pulado). */
-  async function aplicarLista(sem: string[] = []): Promise<void> {
+  async function aplicarLista(sem: string[] = [], trava = true): Promise<void> {
     const db = raiz.deps.banco.db;
     const [existentes] = (await db.execute(
       sql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ${BANCO}`,
     )) as unknown as [{ t: string }[]];
     const nomes = new Set(existentes.map((e) => e.t));
     // as visões antes dos GRANT, como o webapp_sql_privilegios (pdf2-04)
-    for (const comando of sqlDasVisoes()) await db.execute(sql.raw(comando));
+    for (const comando of sqlDasVisoes(trava)) await db.execute(sql.raw(comando));
     for (const v of VISOES_CRIADAS) nomes.add(v);
     await db.execute(sql.raw(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${usuarioBanco}'@'localhost'`));
     for (const l of lerLista()) {
@@ -330,6 +383,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         LIMPEZA_EXIGE_BACKUP: '0',
         UPLOADS_DIR: pastas.uploads,
         STORAGE_DIR: pastasMan.storage,
+        MIGRACOES_DIR: fileURLToPath(MIGRACOES),
+        BACKUP_ESTADO: join(pastas.uploads, '..', 'estado-backup.json'),
       },
     });
     conexao = await mysql.createConnection({
@@ -451,8 +506,14 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       ["UPDATE mail_queue SET to_email = 'x@example.com' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
       ["UPDATE mail_queue SET body_html = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
       ['SELECT to_name FROM mail_queue LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
-      ['SELECT transcript FROM mail_tests LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
-      ['SELECT token_hash FROM password_resets LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['SELECT user_id FROM mail_tests LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ["UPDATE mail_tests SET to_email = 'x@example.com' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ["UPDATE password_resets SET token_hash = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['UPDATE password_resets SET expires_at = NOW() WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ["DELETE FROM settings WHERE setting_key = 'security.session_epoch'", 'ER_TABLEACCESS_DENIED_ERROR'],
+      ["INSERT INTO schema_migrations (filename) VALUES ('999_x.sql')", 'ER_TABLEACCESS_DENIED_ERROR'],
+      ['UPDATE user_group_members SET group_id = 0 WHERE user_id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+      ['UPDATE permission_grants SET allowed = 1 WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
       ['DELETE FROM doc_document_history WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
     ] as const) {
       await expect(conexao.query(comando), comando).rejects.toMatchObject({ code: codigo });
@@ -858,6 +919,12 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     });
     expect(ta.statusCode).toBe(403);
     expect(ta.json()).toEqual({ erro: 'administrador', mensagem: MENSAGENS_SENHA.administrador });
+    // web2-01: o "Meu perfil" sabe antes do envio que a conta é só do comando
+    // (gravacaoBloqueada, como a "Senha e 2FA"); a conta comum, não.
+    const pa = await restrito.app.inject({ method: 'GET', url: `${API}/conta/perfil`, ...comSessao(sa) });
+    expect(pa.json()).toMatchObject({ gravacaoBloqueada: true });
+    const sga = await restrito.app.inject({ method: 'GET', url: `${API}/conta/seguranca`, ...comSessao(sa) });
+    expect(sga.json()).toMatchObject({ gravacaoBloqueada: true });
     await limparTentativas(raiz.deps);
     const sc = (await entrar(restrito.app, `${P}comum_alvo`, 'Senha@Forte1')).sessao!;
     const tc = await restrito.app.inject({
@@ -871,6 +938,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       }),
     });
     expect(tc.statusCode).toBe(200);
+    const pc = await restrito.app.inject({ method: 'GET', url: `${API}/conta/perfil`, ...comSessao(sc) });
+    expect(pc.json()).toMatchObject({ gravacaoBloqueada: false });
     const [comum] = await db.select().from(users).where(eq(users.id, idComum));
     expect(comum!.passwordHash).not.toBe(hashAdmin);
 
@@ -1636,5 +1705,297 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await db.execute(sql`DELETE FROM audit_log WHERE user_id = ${admId}`);
       if (estavaAtivo === false) await definirModuloAtivo(db, 'planejamento', false);
     }
+  });
+
+  it('Conta e Administração (etapa 3) com esse usuário: contas comuns, ficha, grupos, módulos, configurações, e-mail, conta, sistema', async () => {
+    const db = raiz.deps.banco.db;
+    const A = Administracao;
+    const M = A.MENSAGENS_ADMINISTRACAO;
+    const settingsAntes = (await db.execute(
+      sql`SELECT setting_key AS k, setting_value AS v FROM settings
+           WHERE setting_key IN ('org_name','default_hospital_id','notifications.poll_active','notifications.poll_idle')
+              OR setting_key LIKE 'mail.layout.%' OR setting_key LIKE 'mail.inbox.%'`,
+    )) as unknown as [{ k: string; v: string | null }[]];
+    const [modAntes] = (await db.execute(
+      sql`SELECT label, custom_icon, sort_order, active, show_in_topbar FROM modules WHERE slug = 'intranet'`,
+    )) as unknown as [Record<string, unknown>[]];
+    const hash = await gerarHashSenha('Senha@Forte1');
+    await criarUsuario(db, {
+      username: `${P}etapa3adm`,
+      hash,
+      admin: true,
+      email: `${P}etapa3adm@example.com`,
+    });
+    await limparTentativas(raiz.deps);
+    const sessao = (await entrar(restrito.app, `${P}etapa3adm`, 'Senha@Forte1')).sessao as Sessao;
+    const pedir = async (
+      method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+      url: string,
+      payload?: unknown,
+      esperado = 200,
+    ) => {
+      const r = await restrito.app.inject({
+        method,
+        url: `${API}${url}`,
+        ...comSessao(sessao, payload === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+      });
+      expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(esperado);
+      return r;
+    };
+    try {
+      // contas comuns: cria (troca obrigatória e data da senha no INSERT), edita, desativa
+      const criada = await pedir('POST', '/admin/usuarios', {
+        nome: 'Pessoa Ficticia Etapa3',
+        usuario: `${P}etapa3comum`,
+        email: `${P}etapa3comum@example.com`,
+        senha: 'SenhaInicial9',
+        ativo: true,
+      });
+      const idComum = criada.json<{ id: number }>().id;
+      const grupo = await criarGrupo(db, `${P}grupoEtapa3`);
+      await pedir('PUT', `/admin/usuarios/${idComum}`, {
+        nome: 'Outra Pessoa Ficticia',
+        usuario: `${P}etapa3comum`,
+        email: `${P}etapa3comum@example.com`,
+        senha: 'SenhaNova12345',
+        ativo: true,
+        grupos: [grupo],
+      });
+      const ficha = (await pedir('GET', `/admin/usuarios/${idComum}/permissoes`)).json<{
+        modulos: { slug: string; marcadas: string[] }[];
+      }>();
+      const intra = ficha.modulos.find((m) => m.slug === 'intranet')!;
+      await pedir('PUT', `/admin/usuarios/${idComum}/permissoes`, {
+        marcadas: { intranet: ['documents.view'] },
+        mostradas: { intranet: intra.marcadas },
+      });
+      // grupos: cria com membro e permissão, edita, apaga
+      const g = (
+        await pedir('POST', '/admin/grupos', {
+          nome: `${P}GrupoNovoEtapa3`,
+          descricao: 'fictício',
+          membros: [idComum],
+          marcadas: { intranet: ['documents.view'] },
+        })
+      ).json<{ id: number }>().id;
+      await pedir('PUT', `/admin/grupos/${g}`, {
+        nome: `${P}GrupoNovoEtapa3b`,
+        membros: [],
+        membrosMostrados: [idComum],
+        marcadas: { intranet: [] },
+        mostradas: { intranet: ['documents.view'] },
+      });
+      await pedir('DELETE', `/admin/grupos/${g}`);
+      await pedir('POST', `/admin/usuarios/${idComum}/desativar`);
+      const [u] = (await db.execute(
+        sql`SELECT is_admin, active, force_password_change, password_changed_at, password_hash FROM users WHERE id = ${idComum}`,
+      )) as unknown as [
+        { is_admin: number; active: number; password_changed_at: string | null; password_hash: string }[],
+      ];
+      expect(u[0]).toMatchObject({ is_admin: 0, active: 0 });
+      expect(u[0]!.password_changed_at).not.toBeNull();
+      expect(await conferirSenha('SenhaNova12345', u[0]!.password_hash)).toBe(true);
+
+      // módulos, configurações, e-mail (layout e caixa: as chaves apagadas pela visão)
+      await pedir('PUT', '/admin/modulos', {
+        modulos: [
+          { slug: 'intranet', rotulo: 'Intranet Fictícia', icone: '', ordem: 3, ativo: true, noTopo: false },
+        ],
+      });
+      await pedir('PUT', '/admin/configuracoes/geral', {
+        nomeOrganizacao: 'Hospital Ficticio',
+        unidadePadrao: '0',
+        sinoAtivo: '15',
+        sinoOculto: '60',
+      });
+      await pedir('PUT', '/admin/email/layout', { valores: { header_bg: '#114477' } });
+      expect((await pedir('POST', '/admin/email/layout/restaurar')).statusCode).toBe(200);
+      const [layout] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM settings WHERE setting_key LIKE 'mail.layout.%'`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(layout[0]!.n)).toBe(0);
+      await definirSettings(db, { 'mail.inbox.password': 'segredo-ficticio' });
+      await pedir('POST', '/admin/email/recebimento/esquecer-senha');
+      const [caixa] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM settings WHERE setting_key = 'mail.inbox.password'`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(caixa[0]!.n)).toBe(0);
+      // "Devolver ao arquivo" com a trava: as chaves do SMTP não estão na visão — nada é apagado, nada quebra
+      await definirSettings(db, { 'mail.host': 'smtp.example.com' });
+      await pedir('POST', '/admin/email/configuracao/devolver-ao-arquivo');
+      const [smtp] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM settings WHERE setting_key = 'mail.host'`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(smtp[0]!.n)).toBe(1);
+      await definirSettings(db, { 'mail.host': null });
+
+      // sistema: atualizações de banco, checkup e status do backup (só leitura)
+      const mig = (await pedir('GET', '/admin/migracoes')).json<{ pendentes: number }>();
+      expect(mig.pendentes).toBe(0);
+      const checkup = (await pedir('GET', '/admin/checkup')).body;
+      expect(checkup).toContain('Tabelas esperadas');
+      expect(checkup).not.toMatch(/Faltam \d+ tabela/);
+      writeFileSync(
+        join(pastas.uploads, '..', 'estado-backup.json'),
+        JSON.stringify({
+          backup: {
+            fim: '2026-12-22 02:58:00',
+            snapshot: 'a1b2c3d4',
+            bytesBanco: 10,
+            arquivos: 2,
+            bytesAdicionados: 1,
+          },
+        }),
+      );
+      expect((await pedir('GET', '/admin/backup')).json()).toMatchObject({ registrado: true });
+
+      // conta: perfil (telefone pela visão), 2FA de uma conta comum, recuperação de senha
+      const idDois = await criarUsuario(db, {
+        username: `${P}etapa3dois`,
+        hash,
+        email: `${P}etapa3dois@example.com`,
+      });
+      await limparTentativas(raiz.deps);
+      const s2 = (await entrar(restrito.app, `${P}etapa3dois`, 'Senha@Forte1')).sessao as Sessao;
+      const comoDois = (method: 'POST' | 'PUT', url: string, payload?: unknown) =>
+        restrito.app.inject({
+          method,
+          url: `${API}${url}`,
+          ...comSessao(s2, payload === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+        });
+      expect(
+        (
+          await comoDois('PUT', '/conta/perfil', { nome: 'Nome Ficticio', telefone: '(00) 0000-0000' })
+        ).json(),
+      ).toEqual({
+        ok: true,
+        mensagem: M.perfilAtualizado,
+      });
+      const cfg = (await comoDois('POST', '/conta/2fa/configurar')).json<{ chave: string }>();
+      expect(
+        (
+          await comoDois('POST', '/conta/2fa/ativar', {
+            codigo: codigoTotp(cfg.chave, passoAtual(Date.now())),
+          })
+        ).json(),
+      ).toEqual({
+        ok: true,
+        mensagem: M.doisFatoresAtivado,
+      });
+      const [dois] = (await db.execute(
+        sql`SELECT phone, two_factor_enabled FROM users WHERE id = ${idDois}`,
+      )) as unknown as [{ phone: string; two_factor_enabled: number }[]];
+      expect(dois[0]).toEqual({ phone: '(00) 0000-0000', two_factor_enabled: 1 });
+      const pedido = await restrito.app.inject({
+        method: 'POST',
+        url: `${API}/auth/recuperar-senha`,
+        payload: { email: `${P}etapa3dois@example.com` },
+      });
+      expect(pedido.statusCode).toBe(200);
+      // o pedido é gravado depois da resposta, pela visão de redefinições
+      // (carga_deploy2-02): com o INSERT direto recusado, nenhuma linha
+      let gravados = 0;
+      for (let i = 0; i < 50 && gravados === 0; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const [c] = (await db.execute(
+          sql`SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ${idDois}`,
+        )) as unknown as [{ n: number }[]];
+        gravados = Number(c[0]!.n);
+      }
+      expect(gravados).toBe(1);
+      const token = 'd'.repeat(64);
+      await db.execute(sql`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES
+        (${idDois}, ${createHash('sha256').update(token).digest('hex')}, DATE_ADD(NOW(), INTERVAL 30 MINUTE))`);
+      const red = await restrito.app.inject({
+        method: 'POST',
+        url: `${API}/auth/redefinir-senha`,
+        payload: { token, nova: 'Nova@Senha12', confirmacao: 'Nova@Senha12' },
+      });
+      expect(red.json()).toEqual({ ok: true });
+
+      // e o que o Node não faz: criar administrador, promover pelo banco, mexer num administrador
+      await expect(
+        conexao.query(
+          "INSERT INTO users (name, username, email, is_admin) VALUES ('x', ?, 'x@example.com', 1)",
+          [`${P}sonda3`],
+        ),
+      ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+      const [idAdm] = (await db.execute(
+        sql`SELECT id FROM users WHERE username = ${`${P}etapa3adm`}`,
+      )) as unknown as [{ id: number }[]];
+      const [ra] = (await conexao.query(
+        "UPDATE unificar_webapp_contas SET phone = 'x', active = 0 WHERE id = ?",
+        [idAdm[0]!.id],
+      )) as unknown as [{ affectedRows: number }];
+      expect(ra.affectedRows).toBe(0);
+      // carga_deploy2-02: nenhum pedido de redefinição para o administrador
+      // (que o PHP de retorno aceitaria e trocaria a senha dele), nem pedido
+      // com validade além dos 30 minutos do PHP, nem INSERT direto na tabela
+      const resumo = createHash('sha256').update('e'.repeat(64)).digest('hex');
+      await expect(
+        conexao.query('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)', [
+          idAdm[0]!.id,
+          resumo,
+          '2099-12-31 00:00:00',
+        ]),
+      ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+      await expect(
+        conexao.query(
+          'INSERT INTO unificar_webapp_redefinicoes (user_id, token_hash, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 30 MINUTE))',
+          [idAdm[0]!.id, resumo],
+        ),
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+      await expect(
+        conexao.query(
+          'INSERT INTO unificar_webapp_redefinicoes (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+          [idDois, resumo, '2099-12-31 00:00:00'],
+        ),
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+      const [pa2] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM password_resets WHERE token_hash = ${resumo}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(pa2[0]!.n)).toBe(0);
+    } finally {
+      await db.execute(
+        sql`DELETE FROM settings WHERE setting_key IN ('org_name','default_hospital_id','notifications.poll_active','notifications.poll_idle')
+             OR setting_key LIKE 'mail.layout.%' OR setting_key LIKE 'mail.inbox.%'`,
+      );
+      for (const { k, v } of settingsAntes[0])
+        await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
+      if (modAntes[0])
+        await db.execute(sql`UPDATE modules SET label = ${modAntes[0].label as string | null}, custom_icon = ${modAntes[0].custom_icon as string | null},
+          sort_order = ${Number(modAntes[0].sort_order)}, active = ${Number(modAntes[0].active)}, show_in_topbar = ${Number(modAntes[0].show_in_topbar)}
+          WHERE slug = 'intranet'`);
+      await db.execute(sql`DELETE FROM user_groups WHERE name LIKE ${`${P}%`}`);
+      await db.execute(
+        sql`DELETE FROM password_resets WHERE user_id IN (SELECT id FROM users WHERE username LIKE ${`${P}etapa3%`})`,
+      );
+      await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+    }
+  });
+
+  it('sem a trava MAIL_LOCK, a visão aceita as chaves do SMTP (e só elas além das de sempre)', async () => {
+    await aplicarLista([], false);
+    try {
+      await conexao.query(
+        "INSERT INTO unificar_webapp_configuracoes (setting_key, setting_value) VALUES ('mail.host', 'smtp.example.com')",
+      );
+      await expect(
+        conexao.query(
+          "INSERT INTO unificar_webapp_configuracoes (setting_key, setting_value) VALUES ('security.force_https', '0')",
+        ),
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+      await conexao.query("DELETE FROM unificar_webapp_configuracoes WHERE setting_key = 'mail.host'");
+    } finally {
+      await raiz.deps.banco.db.execute(sql`DELETE FROM settings WHERE setting_key = 'mail.host'`);
+      await aplicarLista();
+    }
+    await expect(
+      conexao.query(
+        "INSERT INTO unificar_webapp_configuracoes (setting_key, setting_value) VALUES ('mail.host', 'x')",
+      ),
+    ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
   });
 });

@@ -37,7 +37,10 @@ import { exigirModuloAtivo } from '../nucleo/modulos';
 import { Permissoes } from '../nucleo/permissoes';
 import { opcoesCookie } from '../rotas/cookies';
 import { rotasDaAparencia } from '../rotas/aparencia';
-import { rotasDaConta } from '../rotas/conta';
+import { rotasDaConta, rotasDoPerfil } from '../rotas/conta';
+import { rotasDeContasAdmin } from '../rotas/admin/contas';
+import { rotasDeEmailAdmin } from '../rotas/admin/email';
+import { rotasDoSistemaAdmin } from '../rotas/admin/sistema';
 import { rotasDeAuditoria } from '../rotas/auditoria';
 import { rotasDeLayouts } from '../rotas/layouts';
 import { rotasDeNotificacoes } from '../rotas/notificacoes';
@@ -313,6 +316,8 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   app.addHook('onRequest', conferirPermissao);
 
   await app.register(rotasDaConta, { prefix: '/auth', modulos });
+  // Perfil, "Meus acessos", segurança e 2FA (etapa 3, porte-administracao.md AD8–AD20).
+  await app.register(rotasDoPerfil, { prefix: '/conta' });
   // Cadastro de layouts de documentos: do núcleo, fora do prefixo de módulo.
   await app.register(rotasDeLayouts, { prefix: '/layouts' });
   // Serviços do núcleo (docs/porte-nucleo.md §3.1): o sino e a tela geral de
@@ -321,6 +326,10 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   await app.register(rotasDeAuditoria, { prefix: '/admin/auditoria' });
   // Administração › Aparência (docs/porte-aparencia.md §3.1): só o admin global.
   await app.register(rotasDaAparencia, { prefix: '/aparencia' });
+  // Administração do núcleo (etapa 3, docs/porte-administracao.md §3.1).
+  await app.register(rotasDeContasAdmin, { prefix: '/admin' });
+  await app.register(rotasDoSistemaAdmin, { prefix: '/admin', modulos });
+  await app.register(rotasDeEmailAdmin, { prefix: '/admin/email' });
   for (const m of modulos) {
     if (m.rotas) await app.register(rotasDoModulo(m), { prefix: `/${m.slug}` });
   }

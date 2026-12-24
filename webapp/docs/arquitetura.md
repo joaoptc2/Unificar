@@ -45,11 +45,11 @@ webapp/
 ├── eslint.config.js        typescript-eslint com tipos; no-floating-promises obrigatório
 ├── .env.example            todas as variáveis, sem segredos
 ├── scripts/
-│   ├── exportar-manifestos.php   lê modules/*/module.php e imprime JSON
-│   ├── gerar-permkeys.mjs        gera o catálogo/PermKey (e confere com --verificar)
+│   ├── exportar-manifestos.php   lê modules/*/module.php e imprime JSON (lado PHP do conferidor)
+│   ├── conferir-catalogo.mjs     confere o catálogo escrito à mão contra os module.php (AD119)
 │   └── gerar-icones.php          ícones do PWA (GD)
 ├── packages/
-│   ├── shared/             Zod (contratos da API), catálogo de permissões GERADO,
+│   ├── shared/             Zod (contratos da API), catálogo de permissões (escrito à mão),
 │   │                       PermKey, expand() dos presets, normalização de login/CPF,
 │   │                       regras da nova senha
 │   ├── db/                 pool mysql2 + Drizzle; schema das tabelas que tocamos,
@@ -68,14 +68,24 @@ webapp/
 │   │   │                         login, TOTP, Moodle, Perms, Branding, módulos, auditoria;
 │   │   │                         documentos/ (layouts no banco, imagens, página do papel, PDF);
 │   │   │                         serviços da etapa 1: notificações, tradutor de endereços
-│   │   │                         antigos, email/ (SMTP, casca, cifra, fila), arquivos/
-│   │   │                         (envio, tokens, download), limpeza, tarefas/ (executor)
-│   │   ├── rotas/                conta (/me, /logout, /senha), entrada (/login, /2fa),
-│   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo),
-│   │   │                         notificações (sino) e auditoria (administrador global)
+│   │   │                         antigos, email/ (SMTP, casca, cifra, fila, rede segura),
+│   │   │                         arquivos/ (envio, tokens, download), limpeza, tarefas/
+│   │   │                         (executor); da etapa 3: recuperação de senha, 2FA da
+│   │   │                         conta, gravador de contas, acessos padrão do Moodle
+│   │   ├── admin/                regras da Administração (etapa 3): usuários, ficha de
+│   │   │                         permissões, grupos, módulos, painéis, configurações,
+│   │   │                         migrações, checkup, backup e email/ (configuração,
+│   │   │                         teste, fila, diagnóstico, caixa, layout)
+│   │   ├── rotas/                conta (/me, /logout, /senha e /conta/*: perfil, 2FA),
+│   │   │                         recuperação (/auth/recuperar-senha, /redefinir-senha),
+│   │   │                         entrada (/login, /2fa), públicas (/healthz, /marca),
+│   │   │                         layouts (cadastro do núcleo), notificações (sino),
+│   │   │                         auditoria e admin/ (/admin/*, administrador global)
 │   │   ├── tarefas.ts            o comando das tarefas agendadas (dist/tarefas.js)
 │   │   ├── planejamentoRecalcular.ts  recálculo em lote do Planejamento
 │   │   │                         (dist/planejamento-recalcular.js; scripts/planejamento-recalcular.mjs)
+│   │   ├── migracoes.ts          atualizações de banco pela conta de DDL (dist/migracoes.js)
+│   │   ├── contas.ts             contas de administrador, só no servidor (dist/contas.js)
 │   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
 │   │                             documentos, manutencao, planejamento)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
@@ -110,11 +120,29 @@ o primeiro job real (os `cron` de documentos, RH e manutenção).
 > [`porte-nucleo.md`](porte-nucleo.md#34-comandos-das-tarefas), §3.4, §3.5
 > e §12.
 
+> **Etapa 3, servidor (22/12/2026).** Conta e Administração no Node
+> ([`porte-administracao.md`](porte-administracao.md), §3 e §13): a
+> recuperação de senha (resposta igual e imediata; o trabalho depois da
+> resposta, com o e-mail pela fila), o perfil e o 2FA da conta (segredo em
+> configuração no Redis, preso à sessão), toda a Administração sob
+> `/admin` (só o administrador global, `config.perm: ADMIN_GLOBAL`), o
+> e-mail do admin com a trava de rede (`nucleo/email/redeSegura.ts`: em
+> produção, SMTP e IMAP nunca em endereço interno ou reservado, conectando
+> no IP conferido) e dois comandos novos do build: `dist/migracoes.js`
+> (`--status | --aplicar | --marcar-todas`, com a conta de DDL de
+> `/etc/unificar/migracoes.env` e `GET_LOCK('unificar:migracoes', 0)`) e
+> `dist/contas.js` (as contas de administrador, que a visão de contas do
+> Node não alcança: decisão DA2). Toda gravação em `users` passa pelo
+> `GravadorDeContas` (`nucleo/contas.ts`): pela visão em produção, direto
+> nos testes, privilegiado só no comando. A higiene da restauração é um SQL
+> versionado (`deploy/vps/restaurar-higiene.sql`).
+
 Os pacotes do workspace são TypeScript puro, sem build próprio: quem os
 consome é um empacotador ou carregador (esbuild no build da API, Vite no web,
 Vitest nos testes, tsx no dev). O build de produção da API
-(`apps/api/scripts/build.mjs`) gera o `dist/index.js` (o servidor) e o
-`dist/tarefas.js` (o comando das tarefas), com os pacotes do workspace
+(`apps/api/scripts/build.mjs`) gera o `dist/index.js` (o servidor), o
+`dist/tarefas.js` (o comando das tarefas), o `dist/migracoes.js` e o
+`dist/contas.js` (etapa 3), com os pacotes do workspace
 embutidos e as dependências do npm de fora.
 
 > **Etapa 9, servidor (22/12/2026).** O build ganhou a terceira entrada,
@@ -612,14 +640,20 @@ módulo `'todos'`, nos dois lados (PM3, mantido); `usersWith` de um módulo
 só documentado; nenhum chamador consulta o Meu espaço).
 
 **PermKey**: `"<módulo>:<recurso>.<ação>"`, ex. `'intranet:documents.view'`.
-O tipo é uma união literal **gerada** de `modules/*/module.php`:
-`scripts/exportar-manifestos.php` carrega os manifestos (sem núcleo, sem
-banco; os closures não são executados) e imprime JSON;
-`scripts/gerar-permkeys.mjs` escreve
-`packages/shared/src/permissoes/catalogo.gerado.ts` (catálogo, presets,
-`SLUGS`, `PermKey`, `PERM_KEYS`). Os dois são versionados; o teste
-`verificar:permkeys` falha se o arquivo gerado ficar para trás de um
-module.php. Uma rota ou um menu que cite chave inexistente não compila.
+O tipo é uma união literal escrita em
+`packages/shared/src/permissoes/catalogo.ts` (catálogo, presets, `SLUGS`,
+`PermKey`, `PERM_KEYS`). Até a etapa 3 esse arquivo era **gerado** dos
+`modules/*/module.php`; no fechamento da etapa 3 (AD119 de
+[`porte-administracao.md`](porte-administracao.md)) a fonte passou a ser o
+TypeScript, escrito à mão, com as abas dos painéis da Administração em
+`packages/shared/src/administracao/paineis.ts`. Enquanto o PHP existir, quem
+muda uma permissão muda os dois lados, e `pnpm conferir:catalogo`
+(`scripts/conferir-catalogo.mjs`, sobre o JSON de
+`scripts/exportar-manifestos.php`, que carrega os manifestos sem núcleo e sem
+banco) falha mostrando cada diferença; o typecheck confere que a união
+`PermKey` é exatamente o que o `CATALOGO` declara
+(`PermKeyConfereComOCatalogo`). Uma rota ou um menu que cite chave
+inexistente não compila. Na etapa 11 o conferidor vira gabarito congelado.
 
 O `/api/auth/me` devolve as permissões efetivas por módulo **só para esconder
 itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
@@ -645,7 +679,8 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 > lida antes da pública, que guarda as fotos antigas).
 
 - **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
-  catálogo gerado — o module.php continua sendo a fonte enquanto o PHP existir;
+  catálogo do `@unificar/shared`, escrito à mão desde a etapa 3 (AD119) e
+  conferido contra o module.php enquanto o PHP existir;
 - **código** em TypeScript, com chaves tipadas por módulo:
   `menu(pode)` (mesmo formato de seções/itens do PHP), `rotas` (contexto
   autenticado, sob `/api/<slug>`), `rotasPublicas` (o `is_public`, sob
@@ -1051,7 +1086,7 @@ tratado como contrato.
 | Unitário (Vitest)                                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Schema                                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Integração (Vitest + `fastify.inject`)                 | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                                                                                                                                                                                                                                                             |
-| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca e o módulo único dos Tokens (`Branding`, `Tokens`, `Themes`; a gravação da Aparência pelo mesmo gesto, em cópias do banco), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                             |
+| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca e o módulo único dos Tokens (`Branding`, `Tokens`, `Themes`; a gravação da Aparência pelo mesmo gesto, em cópias do banco), catálogo escrito à mão igual ao dos `module.php`; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                   |
 | Revisão adversarial                                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6                                                                                                                                                                                                                                      |
 | PDF (Vitest + Chromium + `pdftotext`)                  | `apps/api/test/integracao/intranet-pdf.test.ts`                                                   | PDF válido em todos os tamanhos de página, páginas iguais às da impressão do navegador, capa, cabeçalho e rodapé em toda página; isca HTTP local não acertada, `file://` não lido; tempo, fila (recusa antes de montar o papel) e imagens grandes                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Paridade de impressão (Vitest + Chromium + `pdftoppm`) | `apps/api/test/diferencial/intranet-impressao.test.ts`                                            | o papel do PHP vivo e o do app novo para os mesmos documentos (tabela, listas, imagem, capa, fontes, várias páginas, paisagem, cabeçalho fixo e em fluxo): mesmo HTML, 0 pixel diferente na tela e na impressão, e o PDF do servidor com as mesmas páginas, tamanho e margens do `page.pdf()` da tela de impressão do PHP                                                                                                                                                                                                                                                                                                                                                    |
@@ -1132,21 +1167,28 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - ~~Ponte de sessão com o PHP (§8)~~ — não será feita: migração total
   (12/12/2026), [`migracao-total.md`](migracao-total.md), §6.
 - Cifra do segredo TOTP (`docs/adr/0002`; no dia da virada ou logo depois,
-  desde 23/12/2026) e telas de ativar/desativar 2FA.
+  desde 23/12/2026, só no Node; até lá o segredo fica como o PHP lê, decisão
+  DA6 da etapa 3). ~~Telas de ativar/desativar 2FA~~ — feitas na etapa 3
+  (`/conta/2fa/*`, `src/paginas/conta`).
 - ~~`apps/worker` com BullMQ, quando o primeiro `cron` migrar~~ — substituído
   pelo comando `dist/tarefas.js` (etapa 1, 12/12/2026; §1). A unit modelo e
   um timer por tarefa já estão no `deploy/vps`, instalados desligados até a
   virada (`porte-nucleo.md` §14); falta o modo instalado sem publicar
   (etapa 11).
-- Acessos padrão de usuários vindos do Moodle no modelo de micropermissões.
-- Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
+- ~~Acessos padrão de usuários vindos do Moodle no modelo de micropermissões~~ —
+  feito na etapa 3 (`MOODLE_DEFAULT_ACCESS`, decisão DA3).
+- ~~Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`)~~ —
+  feita na etapa 3 (`/admin/usuarios/:id/permissoes`, `/admin/grupos` e as
+  telas da ficha e dos grupos).
 - Tema escuro, CSS livre do administrador, logo e fundo do login no shell
   (hoje: nome, cores do tema claro e o ícone padrão).
 - ~~Sino de notificações no topo~~ — feito na etapa Web da etapa 1
   (12/12/2026; [`porte-nucleo.md`](porte-nucleo.md#13-estado-na-web-etapa-web), §13).
-  Falta a tela de Configurações com os intervalos (etapa 3).
-- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`): a fila de
-  e-mail já existe no Node (etapa 1); a tela é da etapa 3.
+  Falta a tela de Configurações com os intervalos (etapa 3; o servidor,
+  `/admin/configuracoes/geral`, está feito).
+- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`): servidor feito
+  na etapa 3 (`/auth/recuperar-senha`, `/auth/redefinir-senha`, e-mail pela
+  fila); falta a tela.
 - Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP
   (`Vaccine::evaluate`/`computeDates`; V1, V2, V7–V10, V13, V14, D2 e D6,
   corrigidos em 07/12/2026 — `docs/correcoes-vacinacao-producao.md`) e

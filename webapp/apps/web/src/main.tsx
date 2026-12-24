@@ -34,6 +34,17 @@ import { NaoEncontrada } from './paginas/NaoEncontrada';
 import { Notificacoes as NotificacoesGerais } from './paginas/Notificacoes';
 import { PreviaLayout } from './paginas/PreviaLayout';
 import { TrocarSenha } from './paginas/TrocarSenha';
+import { Perfil } from './paginas/conta/Perfil';
+import { EsqueciSenha, RedefinirSenha } from './paginas/conta/Recuperacao';
+import { Seguranca } from './paginas/conta/Seguranca';
+import { AreaDoAdmin } from './paginas/admin/comum';
+import { Configuracoes } from './paginas/admin/Configuracoes';
+import { FichaPermissoes } from './paginas/admin/FichaPermissoes';
+import { FormularioGrupo, ListaGrupos } from './paginas/admin/Grupos';
+import { Modulos } from './paginas/admin/Modulos';
+import { Atualizacoes, Backup, Checkup } from './paginas/admin/Sistema';
+import { FormularioUsuario, ListaUsuarios } from './paginas/admin/Usuarios';
+import { rotasDoEmail } from './paginas/admin/email/rotas';
 import { Auditoria } from './paginas/admin/Auditoria';
 import { AmostraDaAparencia, AmostraDeTema } from './paginas/admin/aparencia/Amostra';
 import { TelaDeAparencia } from './paginas/admin/aparencia/Aparencia';
@@ -173,6 +184,9 @@ const roteador = createBrowserRouter(
       children: [
         { path: '/entrar', element: <Entrar /> },
         { path: '/trocar-senha', element: <TrocarSenha /> },
+        // Recuperação de senha, fora do shell (docs/porte-administracao.md AD1–AD7).
+        { path: '/esqueci-senha', element: <EsqueciSenha /> },
+        { path: '/redefinir-senha', element: <RedefinirSenha /> },
         // Sem sessão e sem shell.
         { path: '/publico/intranet/documento', element: <CopiaPublica /> },
         // Páginas públicas da Manutenção (docs/porte-manutencao.md MA78–MA84): sem sessão.
@@ -205,10 +219,33 @@ const roteador = createBrowserRouter(
                 // notificações, a Visão geral da Administração e a auditoria.
                 { path: 'notificacoes', element: <NotificacoesGerais /> },
                 { path: 'admin', element: <VisaoGeral /> },
-                { path: 'admin/auditoria', element: <Auditoria /> },
                 // Administração › Aparência e a galeria de superfícies (docs/porte-aparencia.md §3.2).
                 { path: 'admin/aparencia', element: <TelaDeAparencia /> },
                 { path: 'admin/aparencia/galeria', element: <Galeria /> },
+                // Conta (docs/porte-administracao.md AD8–AD20).
+                { path: 'perfil', element: <Perfil /> },
+                { path: 'perfil/seguranca', element: <Seguranca /> },
+                // Administração do núcleo, só do admin global (AD26–AD112).
+                {
+                  path: 'admin',
+                  element: <AreaDoAdmin />,
+                  children: [
+                    { path: 'auditoria', element: <Auditoria /> },
+                    { path: 'usuarios', element: <ListaUsuarios /> },
+                    { path: 'usuarios/novo', element: <FormularioUsuario key="novo" /> },
+                    { path: 'usuarios/:id', element: <FormularioUsuario /> },
+                    { path: 'usuarios/:id/permissoes', element: <FichaPermissoes /> },
+                    { path: 'grupos', element: <ListaGrupos /> },
+                    { path: 'grupos/novo', element: <FormularioGrupo key="novo" /> },
+                    { path: 'grupos/:id', element: <FormularioGrupo /> },
+                    { path: 'modulos', element: <Modulos /> },
+                    { path: 'configuracoes', element: <Configuracoes /> },
+                    { path: 'atualizacoes', element: <Atualizacoes /> },
+                    { path: 'checkup', element: <Checkup /> },
+                    { path: 'backup', element: <Backup /> },
+                    rotasDoEmail,
+                  ],
+                },
                 {
                   path: 'intranet',
                   element: <AreaDaIntranet />,

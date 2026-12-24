@@ -32,10 +32,20 @@
  * servidor já no ar — o ensaio local do VPS, com o Nginx na frente do Node e
  * do PHP-FPM. Nada é subido; o banco (DB_NAME) continua sendo preparado
  * direto, pelo preparar.ts.
+ *
+ * Testes exclusivos (tag @exclusivo, apoio/exclusivo.ts): os que mudam o que
+ * os outros veem (desativar um módulo, o cron que notifica todos os gestores,
+ * a migração pendente que põe o aviso em toda tela do admin, a unidade padrão)
+ * e os que contam o que é de todos (as não lidas de uma conta, os arquivos da
+ * pasta de uploads). Com --workers=2 eles rodariam ao lado de outro arquivo e
+ * um derrubaria o outro conforme a ordem; por isso ficam num projeto à parte,
+ * que só começa depois de todos os outros e roda um de cada vez.
  */
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { BACKUP_ESTADO_E2E, MIGRACOES_E2E } from './e2e/apoio/administracao';
+import { EXCLUSIVO } from './e2e/apoio/exclusivo';
 import { ARGS_NAVEGADOR, EXTERNO, INSEGURO, ORIGEM_EXTERNA } from './e2e/apoio/externo';
 import { PHP, PHP_PORTA, RAIZ_PHP } from './e2e/apoio/php';
 import { ambienteDoPhp, montarRaizPublica, RAIZ_PUBLICA_E2E, UPLOADS_E2E } from './e2e/apoio/uploads';
@@ -46,7 +56,10 @@ if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 // O prefixo do Redis da API: E2E_REDIS_PREFIX fixa um (para apagar as chaves
-// da execução no fim); sem ele, um sorteado por execução.
+// da execução no fim); sem ele, um sorteado por execução. É o mesmo nos
+// processos dos testes (eles herdam o ambiente do processo principal): o e2e
+// do aviso de migrações pendentes apaga a chave de cache da API, e só a dela
+// (apoio/administracao.ts).
 // PREFIXO_REDIS_TESTE: o começo do prefixo numa máquina compartilhada (como nos testes da API).
 process.env.E2E_REDIS_PREFIX ??= `${process.env.PREFIXO_REDIS_TESTE ?? 'e2e-webapp'}:${randomBytes(4).toString('hex')}:`;
 
@@ -63,7 +76,9 @@ process.env.E2E_REDIS_PREFIX ??= `${process.env.PREFIXO_REDIS_TESTE ?? 'e2e-weba
  *   Qualidade e os arquivos da pasta da unidade, que os outros specs de
  *   Documentos também gravam), o documentos-listas (as não lidas da Qualidade
  *   no sino) e o nucleo-auditoria (a ação mais recente da auditoria de todos).
- * Spec novo que muda algo de todos ou conta o que é de todos entra aqui.
+ * Spec novo que muda algo de todos ou conta o que é de todos entra aqui. Um
+ * TESTE só (num spec que fora dele convive com os outros) é marcado com
+ * EXCLUSIVO_TAG (apoio/exclusivo.ts) e roda no projeto "exclusivos-marcados".
  */
 const EXCLUSIVOS = new RegExp(
   '(?:^|/)(?:' +
@@ -104,13 +119,16 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  // Quatro faixas, cada uma com um worker. As specs de antes da Manutenção
+  // Cinco faixas, cada uma com um worker. As specs de antes da Manutenção
   // dividem contas e estado global (nenhum layout ativo, a contagem do sino e
   // a auditoria de quem acabou de agir) e foram escritas para rodar uma de
   // cada vez: continuam assim na faixa "chromium". As da Manutenção (contas,
   // dados e notificações só do módulo) andam ao lado, na faixa "manutencao".
   // As que desligam um módulo inteiro (MODULO_DESLIGADO) só começam quando as
-  // duas acabam. Os specs que mudam o estado de todo o portal ou contam o que
+  // duas acabam; depois delas, um de cada vez, os testes marcados com
+  // EXCLUSIVO_TAG (etapa 3: o cron que notifica todos os gestores, a migração
+  // pendente que põe o aviso em toda tela do admin, a unidade padrão) que
+  // ficam em specs de fora de EXCLUSIVOS. Os specs que mudam o estado de todo o portal ou contam o que
   // é de todos (EXCLUSIVOS) rodam por último, um de cada vez, como "teardown"
   // de um projeto vazio do qual os outros dependem (o teardown roda mesmo
   // depois de uma falha). Com `--workers=2` as duas primeiras correm juntas;
@@ -122,7 +140,7 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       testIgnore: [/manutencao-[^/]*\.spec\.ts$/, EXCLUSIVOS],
-      grepInvert: MODULO_DESLIGADO,
+      grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
       dependencies: ['base'],
       workers: 1,
     },
@@ -130,7 +148,7 @@ export default defineConfig({
       name: 'manutencao',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /manutencao-[^/]*\.spec\.ts$/,
-      grepInvert: MODULO_DESLIGADO,
+      grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
       dependencies: ['base'],
       workers: 1,
     },
@@ -138,9 +156,21 @@ export default defineConfig({
       name: 'modulo-desligado',
       use: { ...devices['Desktop Chrome'] },
       grep: MODULO_DESLIGADO,
+      grepInvert: EXCLUSIVO,
       // Os specs EXCLUSIVOS que desligam módulo já rodam sozinhos, no fim.
       testIgnore: EXCLUSIVOS,
       dependencies: ['base', 'chromium', 'manutencao'],
+      workers: 1,
+    },
+    {
+      // Os testes marcados com EXCLUSIVO_TAG fora dos specs EXCLUSIVOS (os de
+      // dentro já rodam no projeto "exclusivos"), um de cada vez, depois de
+      // todas as faixas.
+      name: 'exclusivos-marcados',
+      use: { ...devices['Desktop Chrome'] },
+      grep: EXCLUSIVO,
+      testIgnore: EXCLUSIVOS,
+      dependencies: ['base', 'chromium', 'manutencao', 'modulo-desligado'],
       workers: 1,
     },
     {
@@ -188,6 +218,11 @@ export default defineConfig({
             // A raiz PRIVADA (fotos das OS da Manutenção, DM4): ao lado do
             // uploads/ temporário, nunca no storage/ do repositório.
             STORAGE_DIR: join(RAIZ_PUBLICA_E2E, 'storage'),
+            // Atualizações de banco e checkup (porte-administracao.md AD99-AD105):
+            // as migrações do repositório; o status do backup lê um estado.json
+            // que o e2e grava e apaga (apoio/administracao.ts).
+            MIGRACOES_DIR: MIGRACOES_E2E,
+            BACKUP_ESTADO: BACKUP_ESTADO_E2E,
             PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),
             // Os tetos por IP do contexto público (login, cópia pública) contam a
             // execução inteira do e2e, toda vinda de 127.0.0.1.

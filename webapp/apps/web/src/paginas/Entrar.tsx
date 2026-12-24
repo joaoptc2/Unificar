@@ -9,10 +9,11 @@
  * fundo enviado; o fundo e as cores vêm de {BASE}/marca.css.
  */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { DoisFatoresResposta, LoginResposta, type Aparencia } from '@unificar/shared';
+import { Administracao, DoisFatoresResposta, LoginResposta, type Aparencia } from '@unificar/shared';
 import { api, definirCsrf, ErroDaApi } from '../api';
+import { Avisos } from '../avisos';
 import { esquecerPessoaDaTela, useMarcaPublica } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
 import { textoDoCampo, voltaValida } from '../sessao';
@@ -104,6 +105,9 @@ export function Entrar() {
 
   const formularios = (
     <>
+      {/* Os avisos de uma tela para a outra: "Se o e-mail existir…" e
+          "Senha redefinida. Faça login." (docs/porte-administracao.md AD3, AD6). */}
+      <Avisos />
       {erro && (
         <div className="alert alert-danger py-2" role="alert">
           {erro}
@@ -145,8 +149,14 @@ export function Entrar() {
           <button className="btn btn-primary w-100" disabled={enviando}>
             <i className="bi bi-box-arrow-in-right me-1" aria-hidden="true" /> Entrar
           </button>
+          {/* AD1 (C/auth.php:434-436): abaixo do botão, antes do aviso do Moodle. */}
+          <div className="text-center mt-3">
+            <Link className="small text-decoration-none" to="/esqueci-senha">
+              {Administracao.MENSAGENS_ADMINISTRACAO.esqueciMinhaSenha}
+            </Link>
+          </div>
           {publica?.moodle && (
-            <div className="text-center mt-3 small text-muted">
+            <div className="text-center mt-2 small text-muted">
               <i className="bi bi-mortarboard me-1" aria-hidden="true" />
               Você pode entrar com suas credenciais do Moodle.
             </div>

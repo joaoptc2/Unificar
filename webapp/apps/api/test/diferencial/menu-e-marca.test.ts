@@ -3,8 +3,19 @@
  * contra o closure 'menu' de modules/intranet/module.php, e a paleta de
  * cores da marca contra Core\Branding::palette — os dois executados no PHP.
  */
-import { execFileSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CATALOGO, SLUGS, chavesDoModulo, expandir, presetsDoModulo } from '@unificar/shared';
@@ -91,11 +102,56 @@ describe('paleta da marca × Core\\Branding::palette (tema claro)', () => {
   });
 });
 
-describe('catálogo gerado', () => {
-  it('está em dia com modules/*/module.php', () => {
-    const script = resolve(aqui, '../../../../scripts/gerar-permkeys.mjs');
-    const saida = execFileSync(process.execPath, [script, '--verificar'], { encoding: 'utf8' });
-    expect(saida).toContain('em dia');
+describe('catálogo escrito à mão (AD119)', () => {
+  const conferidor = resolve(aqui, '../../../../scripts/conferir-catalogo.mjs');
+
+  it('o catalogo.ts e o paineis.ts dizem o mesmo que modules/*/module.php (pnpm conferir:catalogo)', () => {
+    const saida = execFileSync(process.execPath, [conferidor], { encoding: 'utf8' });
+    expect(saida).toContain('catálogo do TypeScript igual ao dos module.php');
+  });
+
+  it('o conferidor falha, apontando a diferença, quando um module.php diverge (recurso novo, aba escondida)', () => {
+    const raizModulos = resolve(aqui, '../../../../../modules');
+    const pasta = mkdtempSync(join(tmpdir(), 'conferir-catalogo-'));
+    try {
+      for (const slug of readdirSync(raizModulos)) {
+        const origem = join(raizModulos, slug, 'module.php');
+        if (!existsSync(origem)) continue;
+        mkdirSync(join(pasta, slug));
+        copyFileSync(origem, join(pasta, slug, 'module.php'));
+      }
+      const rodar = () =>
+        spawnSync(process.execPath, [conferidor], {
+          encoding: 'utf8',
+          env: { ...process.env, MODULOS_PHP: pasta },
+        });
+      // Sem mudança, a cópia confere (o teste mede o que quer medir).
+      expect(rodar().status).toBe(0);
+
+      const intranet = join(pasta, 'intranet', 'module.php');
+      const original = readFileSync(intranet, 'utf8');
+      writeFileSync(
+        intranet,
+        original.replace(
+          "'history' =>",
+          "'historico_novo' => ['label' => 'X', 'actions' => ['view' => 'Ver']],\n        'history' =>",
+        ),
+      );
+      const r1 = rodar();
+      expect(r1.status).toBe(1);
+      expect(r1.stderr).toContain('CATALOGO.intranet.permissoes.historico_novo: falta no TypeScript');
+      writeFileSync(intranet, original);
+
+      const docs = join(pasta, 'documentos', 'module.php');
+      const docsOriginal = readFileSync(docs, 'utf8');
+      expect(docsOriginal).toContain("'hidden' => true");
+      writeFileSync(docs, docsOriginal.replace("'hidden' => true", "'hidden' => false"));
+      const r2 = rodar();
+      expect(r2.status).toBe(1);
+      expect(r2.stderr).toContain('PAINEIS_DOS_MODULOS.documentos.abas');
+    } finally {
+      rmSync(pasta, { recursive: true, force: true });
+    }
   });
 
   it("todo 'display_name' do PHP tem equivalente em NOME_POR_PESSOA", () => {

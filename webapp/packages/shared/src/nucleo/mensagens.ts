@@ -104,6 +104,8 @@ export const MENSAGENS_NUCLEO = {
   /** novo (carga2-05): SIGTERM do systemd (parada, prazo da unit) */
   tarefaInterrompida: (nome: string) =>
     `${nome}: SIGTERM recebido; termina o que está em voo, não começa mais nada e sai`,
+  redefinicaoVencida:
+    'O link de redefinição venceu, já foi usado ou não pôde ser montado: a mensagem não foi enviada (a pessoa pode pedir outro).',
   /** novo (XN12) */
   limpezaSemBackup: 'limpeza recusada: sem o comprovante do backup do dia; só a simulação foi feita',
   limpezaDesativada: '[core] limpeza: desativada nas configurações',

@@ -23,6 +23,7 @@
     "@unificar/shared": "workspace:*",
     "bootstrap": "5.3.9",
     "bootstrap-icons": "1.13.2",
+    "qrcode-generator": "1.4.4",
     "quill": "2.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",

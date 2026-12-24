@@ -226,9 +226,10 @@ export const mailQueue = mysqlTable(
 );
 
 /**
- * Histórico dos testes de envio da tela de e-mail (etapa 3). Nesta etapa só
- * a limpeza mexe nela (NC39). Sem chave estrangeira em user_id: o histórico
- * fica mesmo depois que o usuário sai.
+ * Histórico dos testes de envio da tela de e-mail. Na etapa 1 só a limpeza
+ * mexia nela (NC39); a etapa 3 lê e grava (teste de entrega e histórico,
+ * porte-administracao.md AD69–AD74). Sem chave estrangeira em user_id: o
+ * histórico fica mesmo depois que o usuário sai.
  */
 export const mailTests = mysqlTable(
   'mail_tests',
@@ -253,8 +254,9 @@ export const mailTests = mysqlTable(
 );
 
 /**
- * Pedidos de redefinição de senha (a recuperação é da etapa 3). Nesta etapa
- * só a limpeza mexe nela (NC39). Guarda o sha256 do token, nunca o token.
+ * Pedidos de redefinição de senha. Na etapa 1 só a limpeza mexia nela
+ * (NC39); a recuperação da etapa 3 grava e lê (porte-administracao.md
+ * AD3–AD6). Guarda o sha256 do token, nunca o token.
  */
 export const passwordResets = mysqlTable(
   'password_resets',
@@ -270,3 +272,16 @@ export const passwordResets = mysqlTable(
   },
   (t) => [index('idx_pr_token').on(t.tokenHash), index('fk_pr_user').on(t.userId)],
 );
+
+/**
+ * Migrações aplicadas (N/Migrations.php:56-65): o nome do arquivo de
+ * sql/migrations, quando foi aplicado e a nota ("N statements; N pulados" ou
+ * "instalação"). A tela de Atualizações de banco lê (etapa 3,
+ * porte-administracao.md AD93–AD101); só o comando de migrações, com a conta
+ * de DDL, grava.
+ */
+export const schemaMigrations = mysqlTable('schema_migrations', {
+  filename: varchar('filename', { length: 150 }).primaryKey(),
+  appliedAt: datetime('applied_at', { mode: 'string' }).notNull().default(agora),
+  notes: text('notes'),
+});

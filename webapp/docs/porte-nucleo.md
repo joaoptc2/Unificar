@@ -377,7 +377,10 @@ diferenciais e os testes de interoperação existentes (itens 10, 21 e 22).
   `AUTENTICACAO_NAO_SUPORTADA`, `REMETENTE_RECUSADO`,
   `DESTINATARIO_RECUSADO`, `MENSAGEM_RECUSADA`, `FUNCAO_MAIL`; e
   `RESTAURACAO`, que só a restauração grava na fila
-  (`N/BackupRestore.php:1291-1294`).
+  (`N/BackupRestore.php:1291-1294`). O app novo acrescenta
+  `REDEFINICAO_VENCIDA`, que só a rodada da fila grava, quando o link de
+  redefinição de senha venceu ou foi usado antes do envio (revisão 1 da
+  Administração, seg1-02; ver `porte-administracao.md`, XA30).
 - **NC22** Conversa SMTP (`N/Mailer.php:152-399`), na ordem:
   1. nome do servidor resolvido antes de conectar (pulado para IP) → `DNS`
      "Não foi possível resolver o endereço do servidor (<host>).";
@@ -2162,7 +2165,13 @@ mesmas linhas derrubavam a tarefa de novo a cada expiração da reserva.
 Desde a revisão (§16), cada corpo é lido só quando a linha é reivindicada, e
 o lote padrão de 300 corpos de 1 MB sai com `--max-old-space-size=256`
 (`integracao/nucleo-fila-memoria.test.ts`; eram 200 até a correção das
-correções, que não pegavam a volta do defeito — vc-carga-01, §18).
+correções, que não pegavam a volta do defeito — vc-carga-01, §18). A etapa 3 (Conta e
+Administração) chegou à mesma correção por conta própria (carga1-02 da
+revisão dela) e acrescentou o teto de bytes da rodada,
+`FILA_EMAIL.bytesPorRodada` (48 MiB): passado o teto, a rodada solta a
+reserva do resto (`soltarORestoDoLote`, como na parada e no teto de tempo) e
+o pico fica no código mais UMA mensagem (`docs/porte-administracao.md`,
+XA32; `integracao/fila-envio-por-linha.test.ts`).
 
 **Limpeza — tabelas grandes** (600 000 linhas de auditoria, 550 000
 vencidas; 300 000 tentativas de login vencidas; 200 000 notificações

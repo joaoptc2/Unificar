@@ -42,6 +42,13 @@
 #  "snapshot":"<hex>"}. A limpeza diária do app novo só apaga diante do
 #  comprovante do dia (webapp/docs/porte-nucleo.md §4.2): é a ordem "backup
 #  antes da limpeza" que o cron.php garantia por rodar tudo num processo só.
+#  Estado para a tela de status (decisão DA1, webapp/docs/porte-administracao.md
+#  AD106): ao lado do comprovante, BACKUP_ESTADO (padrão estado.json na mesma
+#  pasta, 0644) com o último backup (término, id curto do snapshot, tamanho
+#  do dump, arquivos no snapshot, bytes acrescentados ao repositório) e a
+#  última conferência (--conferir: término e resultado); o restaurar-ensaio.sh
+#  acrescenta o último ensaio. Só números, datas e o id curto. O app novo só
+#  LÊ esse arquivo; nem ele nem o PHP têm escrita nesta pasta.
 #  Monitoramento: se MONITOR_URL estiver no .env, chama a URL ao terminar bem
 #  e URL/fail quando falha (convenção do healthchecks). Só o resultado vai —
 #  nenhum dado, nenhum trecho de log.
@@ -71,6 +78,7 @@ RAIZ=${RAIZ:-$BASE/portal}
 CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
 TRABALHO=${BACKUP_TRABALHO:-/var/lib/unificar/backup-trabalho}
 COMPROVANTE=${BACKUP_COMPROVANTE:-/var/lib/unificar/backup-comprovante/ultimo.json}
+ESTADO=${BACKUP_ESTADO:-$(dirname -- "$COMPROVANTE")/estado.json}
 export RESTIC_CACHE_DIR=${RESTIC_CACHE_DIR:-/var/cache/unificar-restic}
 : "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY vazio no $ENV_ARQ}"
 : "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE vazio no $ENV_ARQ}"
@@ -104,9 +112,15 @@ avisar() {
 # Na saída, com sucesso ou não: apaga o dump local (tem o banco inteiro) e,
 # se algo falhou — inclusive por erro(), que sai sem passar por ERR —, avisa
 # o monitoramento.
+CONFERINDO=0
 final() {
     local cod=$?
-    [[ -n ${TRABALHO:-} ]] && rm -rf -- "${TRABALHO:?}/banco" "${TRABALHO:?}/restic-saida.txt"
+    [[ -n ${TRABALHO:-} ]] && rm -rf -- "${TRABALHO:?}/banco" "${TRABALHO:?}/restic-saida.json"
+    # A conferência que chegou a rodar e falhou fica registrada para a tela.
+    if [[ $CONFERINDO -eq 1 && $cod -ne 0 ]]; then
+        escrever_estado_backup "$ESTADO" conferencia \
+            "{\"fim\":\"$(TZ=America/Sao_Paulo date '+%F %T')\",\"ok\":false}"
+    fi
     if [[ $cod -ne 0 ]]; then
         avisar /fail
         printf '\033[1;31mERRO:\033[0m o %s terminou com código %s\n' "$MODO" "$cod" >&2
@@ -123,8 +137,11 @@ if [[ $MODO == conferir ]]; then
     # Estrutura do repositório inteira + LEITURA de uma fatia sorteada dos
     # dados. Toda semana uma fatia diferente: em poucos meses tudo foi lido.
     msg "restic check (estrutura + 8% dos dados, sorteados)"
+    CONFERINDO=1
     restic check --read-data-subset=8%
+    CONFERINDO=0
     ok "repositório íntegro"
+    escrever_estado_backup "$ESTADO" conferencia "{\"fim\":\"$(TZ=America/Sao_Paulo date '+%F %T')\",\"ok\":true}"
     avisar ""
     exit 0
 fi
@@ -184,12 +201,22 @@ for p in "$RAIZ/uploads" "$RAIZ/storage" "$CONFIG_DIR"; do
 done
 
 msg "Enviando para o restic ($RESTIC_REPOSITORY)"
-restic backup --host "$HOST_RESTIC" --tag unificar \
+# --json --quiet: só o resumo final, numa linha JSON (o id do snapshot, os
+# arquivos e os bytes acrescentados), lido pelo comprovante e pelo estado.
+restic backup --json --quiet --host "$HOST_RESTIC" --tag unificar \
     --exclude "$RAIZ/storage/cache" \
     --exclude "$RAIZ/storage/backups" \
     --exclude "$RAIZ/storage/cron*.lock" \
     --exclude "$RAIZ/storage/logs/*.tmp" \
-    "${caminhos[@]}" | tee "$TRABALHO/restic-saida.txt"
+    "${caminhos[@]}" >"$TRABALHO/restic-saida.json"
+resumo=$(jq -c 'select(.message_type == "summary")' "$TRABALHO/restic-saida.json" | tail -1)
+[[ -n $resumo ]] || erro "o restic não devolveu o resumo do backup"
+snapshot=$(jq -r '.snapshot_id // empty' <<<"$resumo" | cut -c1-8)
+arquivos=$(jq -r '.total_files_processed // 0' <<<"$resumo")
+adicionados=$(jq -r '.data_added // 0' <<<"$resumo")
+printf '    snapshot %s saved\n' "$snapshot"
+printf '    Added to the repository: %s bytes (%s arquivos novos, %s alterados, %s sem mudança)\n' "$adicionados" \
+    "$(jq -r '.files_new // 0' <<<"$resumo")" "$(jq -r '.files_changed // 0' <<<"$resumo")" "$(jq -r '.files_unmodified // 0' <<<"$resumo")"
 
 # escrever_comprovante SNAPSHOT — o comprovante do backup do dia, por troca
 # de nome (a limpeza nunca lê um arquivo pela metade). Um comprovante que
@@ -211,7 +238,14 @@ escrever_comprovante() {
     mv -f -- "$tmp" "$COMPROVANTE"
     ok "comprovante do backup do dia: $COMPROVANTE (snapshot $snap)"
 }
-escrever_comprovante "$(sed -n 's/^snapshot \([0-9a-f]\{8,64\}\) saved$/\1/p' "$TRABALHO/restic-saida.txt" | tail -1)"
+escrever_comprovante "$snapshot"
+
+# O estado da tela de status (AD106): o mesmo snapshot, o tamanho do dump,
+# os arquivos do snapshot e os bytes que subiram desta vez.
+if [[ $snapshot =~ ^[0-9a-f]{8,64}$ && $arquivos =~ ^[0-9]+$ && $adicionados =~ ^[0-9]+$ ]]; then
+    escrever_estado_backup "$ESTADO" backup "$(printf '{"fim":"%s","snapshot":"%s","bytesBanco":%s,"arquivos":%s,"bytesAdicionados":%s}' \
+        "$(TZ=America/Sao_Paulo date '+%F %T')" "$snapshot" "$(stat -c %s "$TRABALHO/banco/$DB_NOME.sql")" "$arquivos" "$adicionados")"
+fi
 
 msg "Retenção: 7 diários, 4 semanais, 12 mensais"
 restic forget --host "$HOST_RESTIC" --tag unificar --group-by host,tags \

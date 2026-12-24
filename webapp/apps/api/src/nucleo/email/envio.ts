@@ -21,6 +21,7 @@ import type { Config } from '../../config';
 import { aplicarCasca, contextoDaCasca, type ContextoDaCasca, type OpcoesCasca } from './casca';
 import { configDoEmail, configDoEnvio, ehloDoEmail, tempoLimiteDoEmail, type ConfigEmail } from './config';
 import { ehEmail, ocultarSegredos } from './enderecos';
+import type { ConferirDestino } from './redeSegura';
 import { conversarSmtp, ErroSmtp } from './smtp';
 
 const M = Nucleo.MENSAGENS_NUCLEO;
@@ -45,6 +46,8 @@ export interface OpcoesEnvio {
   efetiva?: ConfigEmail;
   contextoCasca?: ContextoDaCasca;
   log?: LogDoEnvio;
+  /** A trava de rede (XA17): o IP conferido em que conectar. */
+  conferirDestino?: ConferirDestino | null;
 }
 
 /** Envia uma mensagem; nunca lança por falha de envio (o resultado diz o código). */
@@ -109,6 +112,7 @@ export async function enviarEmail(
       segredos,
       ...(opcoes.responderPara !== undefined ? { responderPara: opcoes.responderPara } : {}),
       ...(opcoes.ca ? { ca: opcoes.ca } : {}),
+      ...(opcoes.conferirDestino ? { conferirDestino: opcoes.conferirDestino } : {}),
     });
     r.etapas = conversa.etapas;
     r.transcricao = conversa.transcricao;

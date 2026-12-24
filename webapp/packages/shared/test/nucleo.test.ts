@@ -322,6 +322,10 @@ describe('e-mail', () => {
     for (const c of Nucleo.CODIGOS_RETIDA) expect(Nucleo.CODIGOS_ERRO_EMAIL).toContain(c);
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('DESTINATARIO_RECUSADO');
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('TEMPO_ESGOTADO');
+    // Revisão 1 da Administração (seg1-02): o link de redefinição que venceu ou
+    // foi usado antes do envio falha de vez, sem ficar retido.
+    expect(Nucleo.CODIGOS_ERRO_EMAIL).toContain('REDEFINICAO_VENCIDA');
+    expect(Nucleo.CODIGOS_RETIDA).not.toContain('REDEFINICAO_VENCIDA');
   });
 
   it('padrões de fábrica e da casca', () => {

@@ -10,8 +10,11 @@
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
 #  src/schema), cada uma com as operações que a API faz nela (conferido no
-#  código de webapp/apps/api/src; nos Documentos, conferido pelo próprio
-#  MariaDB coluna a coluna — ver a seção deles). O teste
+#  código de webapp/apps/api/src; nos Documentos e na Conta e Administração,
+#  conferido pelo próprio MariaDB coluna a coluna: o SQL do e2e repetido por
+#  um usuário-sonda que começa com esta lista e ganha só o que o banco
+#  recusa, depois minimizado — porte-administracao.md, "Estado na
+#  publicação"). O teste
 #  webapp/apps/api/test/integracao/usuario-do-banco.test.ts falha se uma
 #  tabela do schema Drizzle não estiver aqui (com privilégios ou com "-"),
 #  se uma coluna citada não existir no schema, e confere com estes GRANT o
@@ -40,14 +43,33 @@
 # Administração do PHP. Fica de fora (pendência, piloto-intranet.md §11):
 # a mesma troca numa conta comum, que daria o acesso dessa pessoa no PHP —
 # fechá-la pede verificar a senha e o 2FA fora do alcance do SQL do Node.
-users                     SELECT,INSERT(name,username,email,password_hash,active,auth_source,moodle_user_id),UPDATE(last_login_at) drizzle
-unificar_webapp_contas    SELECT,UPDATE(password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email) visao
-# Declarada no schema, mas a API não lê: as permissões vêm de
-# user_group_members + permission_grants.
-user_groups               -                              drizzle
-user_group_members        SELECT                         drizzle
-permission_grants         SELECT                         drizzle
-modules                   SELECT                         drizzle
+# Conta e Administração (etapa 3, decisão DA2): a criação de conta comum
+# pela tela grava também a troca obrigatória e a data da senha (nunca
+# is_admin: o Node não cria administrador); a edição de uma conta comum, o
+# perfil (telefone), o 2FA (ligar, desligar, segredo) e a ativação vão pela
+# visão, que continua sem enxergar administradores — a senha, o 2FA, os
+# dados, o papel e a ativação de um administrador são do comando do
+# operador (unificar-contas, conta própria, mariadb/contas-privilegios.txt).
+users                     SELECT,INSERT(name,username,email,password_hash,active,auth_source,moodle_user_id,force_password_change,password_changed_at),UPDATE(last_login_at) drizzle
+unificar_webapp_contas    SELECT,UPDATE(password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email,username,phone,two_factor_secret,two_factor_enabled,active) visao
+# Grupos, filiações e micropermissões (etapa 3): a tela de grupos cria,
+# renomeia e apaga grupos (as filiações e as permissões do grupo vão junto
+# pelo ON DELETE CASCADE, que não pede privilégio nas filhas); a ficha da
+# conta regrava as filiações e as permissões da pessoa; o acesso padrão do
+# Moodle (moodle.default_access, decisão do dono 8) concede as permissões
+# no primeiro login. Nenhum UPDATE em filiação ou permissão: trocar é
+# apagar e inserir, como o PHP.
+user_groups               SELECT(id,name,description),INSERT(name,description),UPDATE(name,description),DELETE drizzle
+user_group_members        SELECT,INSERT(group_id,user_id),DELETE drizzle
+permission_grants         SELECT,INSERT(subject_type,subject_id,module_slug,perm_key,allowed,granted_by),DELETE drizzle
+# Módulos (etapa 3): a tela liga, desliga, reordena e renomeia (label,
+# ícone próprio, topo). O INSERT ... ON DUPLICATE KEY UPDATE que cria a
+# linha de um módulo do registro que ainda não tem pede UPDATE em TODAS as
+# colunas do INSERT (regra do MariaDB, conferida pela sonda: sem
+# UPDATE(name), "command denied ... for column 'name'"), por isso slug,
+# name e icon também estão no UPDATE — o código só grava label, custom_icon,
+# sort_order, active e show_in_topbar numa linha que já existe.
+modules                   SELECT,INSERT(slug,name,icon,label,custom_icon,sort_order,active,show_in_topbar),UPDATE(slug,name,icon,label,custom_icon,sort_order,active,show_in_topbar) drizzle
 # Marca, segurança, paleta, e-mail, prazos da limpeza e o executor das
 # tarefas (cron.executor): a API e as tarefas só LEEM settings direto. O que
 # o Node grava (o registro de execução das tarefas e as marcas da limpeza)
@@ -55,9 +77,13 @@ modules                   SELECT                         drizzle
 # (webapp-visoes.sql; DB_CONFIGURACOES_PELA_VISAO=1 no webapp.env). O
 # INSERT ... ON DUPLICATE KEY UPDATE pede UPDATE em todas as colunas do
 # INSERT (regra do MariaDB); o CHECK OPTION da visão recusa trocar a chave
-# por outra fora dela.
+# por outra fora dela. Etapa 3: as telas de configurações, de e-mail
+# (layout, caixa de recebimento e, só com MAIL_LOCK=0, o SMTP) gravam as
+# chaves delas pela visão, e "Restaurar padrão", "Devolver ao arquivo" e
+# "Esquecer a senha da caixa" APAGAM chaves (DELETE pela visão: só as que
+# ela enxerga; o WHERE setting_key pede SELECT nessa coluna).
 settings                  SELECT                         drizzle
-unificar_webapp_configuracoes INSERT(setting_key,setting_value),UPDATE(setting_key,setting_value) visao
+unificar_webapp_configuracoes SELECT(setting_key),INSERT(setting_key,setting_value),UPDATE(setting_key,setting_value),DELETE visao
 # Auditoria (etapa 1 da migração total): acrescenta (nucleo/auditoria.ts) —
 # por COLUNA, sem id e sem created_at: o banco numera e põe a hora, e quem
 # tivesse SQL no Node não grava uma linha com a data que quiser (seg1-06); a
@@ -100,17 +126,30 @@ notifications             SELECT(id,user_id,module,type,title,message,link,read_
 # 'failed' e a visão apaga: o INSERT de volta recebe outro id e a hora de
 # agora (seg2-02; antes, com id e created_at no INSERT, a troca mantinha os
 # dois). O que fica, e não é alcance novo: quem tem SQL no Node lê a fila,
-# enfileira mensagens e suprime uma pendente (UPDATE status). to_name,
-# ref_type e ref_id nunca são lidos.
-mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(to_email,to_name,subject,body_html,module,ref_type,ref_id,is_test),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at) drizzle
+# enfileira mensagens e suprime uma pendente (UPDATE status). to_name nunca
+# é lido; ref_type e ref_id, só para a redefinição de senha: a rodada confere
+# o pedido em password_resets antes de montar o link (seg1-02 da revisão da
+# etapa 3).
+mail_queue                SELECT(id,to_email,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(to_email,to_name,subject,body_html,module,ref_type,ref_id,is_test),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at) drizzle
 unificar_webapp_fila_vencida SELECT,DELETE               visao
-# Testes de envio e pedidos de redefinição de senha: nesta etapa só a
-# limpeza mexe nelas (apaga pelo created_at; nenhuma outra coluna é lida —
-# os testes guardam IP e a conversa com o servidor, os pedidos o resumo do
-# token). As telas de e-mail e a recuperação de senha (etapa 3) acrescentam o
-# que pedirem.
-mail_tests                SELECT(created_at),DELETE      drizzle
-password_resets           SELECT(created_at),DELETE      drizzle
+# Testes de envio (etapa 3, aba "Teste de entrega" da tela de E-mail, só
+# do administrador): grava o pedido, acompanha os passos e mostra o
+# histórico com a conversa com o servidor; a limpeza apaga pelo created_at.
+# user_id é gravado e nunca lido.
+mail_tests                SELECT(id,to_email,user_name,ip,path,queue_id,result,steps,error_code,error_message,transcript,duration_ms,finished_at,created_at),INSERT(to_email,user_id,user_name,ip,path,result),UPDATE(path,queue_id,result,steps,error_code,error_message,transcript,duration_ms,finished_at),DELETE drizzle
+# Recuperação de senha (etapa 3): o pedido grava o resumo do token (nunca o
+# token), a redefinição confere e marca como usado; a limpeza apaga. O
+# INSERT vai só pela visão unificar_webapp_redefinicoes, que não aceita
+# pedido para administrador nem validade maior que 30 minutos
+# (carga_deploy2-02): com INSERT direto, quem tivesse SQL no Node gravava um
+# pedido para o administrador e trocava a senha dele pela redefinição do PHP
+# (que lê a mesma tabela enquanto está no ar: até a virada e na contingência).
+password_resets           SELECT(id,user_id,token_hash,expires_at,used_at,created_at),UPDATE(used_at),DELETE drizzle
+unificar_webapp_redefinicoes INSERT(user_id,token_hash,expires_at) visao
+# Migrações aplicadas: a tela de Atualizações de banco e o checkup só LEEM
+# (etapa 3). Quem grava é só o comando do operador (unificar-migrar), com a
+# conta de DDL, nunca o usuário do Node.
+schema_migrations         SELECT(filename,applied_at,notes) drizzle
 
 # ---- Intranet (piloto) ----------------------------------------------------
 intra_layouts             SELECT,INSERT,UPDATE,DELETE    drizzle

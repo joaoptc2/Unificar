@@ -100,6 +100,15 @@ export class ArmazemSessoes {
     return createHmac('sha256', this.segredo).update(id).digest('hex');
   }
 
+  /**
+   * Chave estável da sessão para registros amarrados a ela (o segredo do 2FA
+   * em configuração, nucleo/doisFatores.ts): o mesmo HMAC das chaves sess:,
+   * nunca o ID do cookie.
+   */
+  chaveDaSessao(id: string): string {
+    return this.hash(id);
+  }
+
   private ttlMs(s: DadosSessao, agora: number): number {
     const restanteTeto = s.criadaEm + this.opcoes.tetoSeg * 1000 - agora;
     return Math.max(1, Math.min(this.opcoes.inatividadeSeg * 1000, restanteTeto));

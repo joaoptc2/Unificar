@@ -32,7 +32,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
-import { Aparencia, OkResposta } from '@unificar/shared';
+import { Administracao, Aparencia, OkResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../api';
 import { Avisos } from '../avisos';
 import { esquecerPessoaDaTela, useMe } from '../consultas';
@@ -53,6 +53,7 @@ import {
   entradaComVolta,
   haAlteracoesNaoSalvas,
 } from '../sessao';
+import { paineisNaTela } from '../paginas/admin/paineis';
 import { AvisoDeSessao } from './AvisoDeSessao';
 import { AvisosDeCanto, limparAvisosDeCanto, Sino } from './Sino';
 
@@ -266,11 +267,17 @@ export function Shell() {
   const temLateral = secoes.length > 0;
   const tituloLateral = modulo?.nome ?? 'Administração';
   // O painel de um módulo na Administração mostra a marca do módulo no topo do
-  // menu (no PHP o painel define MODULE_SLUG): hoje, os de Documentos e da
-  // Manutenção.
-  const painelDoModulo = /^\/admin\/(documentos|manutencao)(\/|$)/.exec(local.pathname)?.[1];
+  // menu (no PHP o painel define MODULE_SLUG; paginas/admin/paineis.tsx).
+  const slugDoPainel = naAdministracao ? (/^\/admin\/([a-z0-9_-]+)/.exec(local.pathname)?.[1] ?? '') : '';
+  const painelAberto = paineisNaTela(me).find((p) => p.slug === slugDoPainel);
   const marcaLateral =
-    modulo ?? (painelDoModulo ? (me.modulos.find((m) => m.slug === painelDoModulo) ?? null) : null);
+    modulo ??
+    (painelAberto
+      ? (me.modulos.find((m) => m.slug === painelAberto.slug) ?? {
+          nome: painelAberto.rotulo,
+          icone: painelAberto.icone,
+        })
+      : null);
   const ativa = chaveDaTela ?? chaveAtiva(local.pathname);
   const inicial = me.usuario.nome.trim().charAt(0).toLocaleUpperCase('pt-BR');
   const { tela } = me;
@@ -378,10 +385,17 @@ export function Shell() {
                     {me.usuario.email}
                     {me.usuario.admin && <span className="badge text-bg-primary ms-1">Admin</span>}
                   </li>
+                  {/* core/views/layout.php:142-143 */}
                   <li>
-                    <Link className="dropdown-item" to="/trocar-senha">
+                    <Link className="dropdown-item" to="/perfil">
+                      <i className="bi bi-person me-2" aria-hidden="true" />
+                      Meu perfil
+                    </Link>
+                  </li>
+                  <li>
+                    <Link className="dropdown-item" to="/perfil/seguranca">
                       <i className="bi bi-shield-lock me-2" aria-hidden="true" />
-                      Alterar senha
+                      Senha e 2FA
                     </Link>
                   </li>
                   {temaLivre && (
@@ -514,6 +528,23 @@ export function Shell() {
         <main className="portal-main">
           <div id="portal-conteudo" className="portal-content">
             {error && <AvisoDeSessao erro={error} />}
+            {/* AD100 (core/views/layout.php:215-224): só o admin global, com pendentes.
+                O app não aplica (XA24): o botão leva à tela, que mostra o
+                comando, e não promete "Aplicar agora" como o PHP (web2-02). */}
+            {(me.migracoesPendentes ?? 0) > 0 && (
+              <div className="alert alert-warning d-flex align-items-center gap-2" role="alert">
+                <i className="bi bi-database-exclamation fs-5" aria-hidden="true" />
+                <div className="flex-grow-1">
+                  <strong>{Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopo}</strong>{' '}
+                  {Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopoTexto}{' '}
+                  {Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopoServidor}{' '}
+                  <code>{Administracao.COMANDO_APLICAR}</code>
+                </div>
+                <Link className="btn btn-sm btn-warning text-nowrap" to="/admin/atualizacoes">
+                  {Administracao.MENSAGENS_ADMINISTRACAO.verAtualizacoes}
+                </Link>
+              </div>
+            )}
             <Avisos />
             <Outlet context={{ me, modulo } satisfies ContextoShell} />
           </div>

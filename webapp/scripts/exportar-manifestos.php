@@ -2,18 +2,21 @@
 /**
  * Exporta os manifestos dos módulos PHP (modules/<slug>/module.php) como JSON.
  *
- * É a ponte entre as duas metades do sistema durante a convivência: o
- * catálogo de permissões continua nascendo no module.php, que o PHP lê em
- * toda requisição, e o TypeScript recebe uma cópia GERADA dele
- * (packages/shared/src/permissoes/catalogo.gerado.ts). Duas fontes escritas
- * à mão divergiriam no primeiro módulo que ganhasse uma ação nova; uma fonte
- * e uma cópia gerada, conferida no teste, não.
+ * Desde o fechamento da etapa 3 (AD119 de docs/porte-administracao.md), a
+ * FONTE do catálogo de permissões do app é o TypeScript
+ * (packages/shared/src/permissoes/catalogo.ts e, para as abas dos painéis,
+ * packages/shared/src/administracao/paineis.ts), escrito à mão. Enquanto o
+ * PHP existir, o mesmo catálogo também vive no module.php, que o PHP lê em
+ * toda requisição; este exportador é o lado PHP do conferidor
+ * (scripts/conferir-catalogo.mjs, `pnpm conferir:catalogo`), que falha se as
+ * duas fontes divergirem.
  *
  * Só sai o que é dado (slug, nome, ícone, descrição, 'todos', catálogo de
- * permissões e presets) e a PRESENÇA das chaves que são código (menu,
- * is_public, cron, display_name). Os closures não são executados aqui: o
- * manifesto é carregado sem o núcleo e sem banco, e nenhum deles roda na
- * carga — é a mesma garantia que o Core\Modules já pressupõe.
+ * permissões, presets e o painel da Administração) e a PRESENÇA das chaves
+ * que são código (menu, is_public, cron, display_name). Os closures não são
+ * executados aqui: o manifesto é carregado sem o núcleo e sem banco, e
+ * nenhum deles roda na carga — é a mesma garantia que o Core\Modules já
+ * pressupõe.
  *
  * Uso: php webapp/scripts/exportar-manifestos.php [caminho/para/modules]
  */
@@ -58,6 +61,27 @@ foreach ($arquivos as $arquivo) {
         ];
     }
 
+    // O painel da Administração (chave 'admin'), como o Core\AdminPanel o
+    // lê: rótulo e ícone próprios (ou os do módulo) e as abas.
+    $painel = null;
+    if (isset($m['admin']) && is_array($m['admin'])) {
+        $abas = [];
+        foreach ((array) ($m['admin']['tabs'] ?? []) as $chave => $t) {
+            $abas[] = [
+                'chave'     => (string) $chave,
+                'rotulo'    => (string) ($t['label'] ?? ''),
+                'icone'     => (string) ($t['icon'] ?? ''),
+                'perm'      => $t['perm'] ?? null,
+                'escondida' => !empty($t['hidden']),
+            ];
+        }
+        $painel = [
+            'rotulo' => (string) ($m['admin']['label'] ?? ($m['name'] ?? $m['slug'])),
+            'icone'  => (string) ($m['admin']['icon'] ?? ($m['icon'] ?? 'bi-app')),
+            'abas'   => $abas,
+        ];
+    }
+
     $modulos[] = [
         'slug'           => (string) $m['slug'],
         'nome'           => (string) ($m['name'] ?? $m['slug']),
@@ -70,6 +94,7 @@ foreach ($arquivos as $arquivo) {
         'nomePorPessoa'  => isset($m['display_name']) && is_callable($m['display_name']),
         'permissoes'     => $permissoes,
         'presets'        => $presets,
+        'painel'         => $painel,
     ];
 }
 
