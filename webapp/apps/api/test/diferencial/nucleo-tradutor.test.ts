@@ -212,7 +212,7 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     // Manutenção (parte a; os casos estão em manutencao-tradutor.test.ts)
     ['m=manutencao&page=os&id=9', '/app/manutencao', false],
     ['m=manutencao&page=service-orders&action=edit&id=9', '/app/manutencao/os/9', true],
-    // módulos ainda não portados
+    // canal de denúncias (RH parte c) e módulos ainda não portados
     ['m=rh&page=complaints&action=show&id=5', null],
     ['m=chat&page=canal&id=1', null],
   ];
@@ -246,7 +246,8 @@ describe('os links gravados (NC16, NC60)', () => {
     ['index.php', '/app/'],
     ['', null],
     [null, null],
-    ['index.php?m=rh&page=vacations#ferias', null],
+    // RH parte (a) portado: Férias (parte b) cai na entrada do módulo.
+    ['index.php?m=rh&page=vacations#ferias', '/app/rh'],
   ];
   for (const [link, caminho] of casos) {
     it(String(link), () => expect(destinoDoLink(link, DO_LINK)?.caminho ?? null).toBe(caminho));

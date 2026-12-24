@@ -11,14 +11,18 @@ import { z } from 'zod';
 export const PASSOS_ROTINA_RH = ['aniversarios', 'vencimentos', 'vacinas', 'limpeza'] as const;
 export type PassoRotinaRh = (typeof PASSOS_ROTINA_RH)[number];
 
-/** Resultado do passo de limpeza: só números e o motivo da suspensão dos órfãos (sem nome de arquivo). */
+/**
+ * Resultado do passo de limpeza: só números e o motivo da suspensão dos
+ * órfãos (sem nome de arquivo). Pasta que não se lê é pulada como no glob do
+ * PHP (nada apagado nela); só a falha ao ler as referências suspende.
+ */
 export const RelatorioLimpezaRh = z.object({
   notificacoesApagadas: z.number().int().nonnegative(),
   marcasDeVencimentoZeradas: z.number().int().nonnegative(),
   envioPublicoApagados: z.number().int().nonnegative(),
   orfaosRemovidos: z.number().int().nonnegative(),
   orfaosNaDuvida: z.number().int().nonnegative(),
-  orfaosSuspensa: z.enum(['leitura_do_banco', 'leitura_da_pasta']).nullable(),
+  orfaosSuspensa: z.enum(['leitura_do_banco']).nullable(),
   cacheExpiradoApagado: z.number().int().nonnegative(),
 });
 export type RelatorioLimpezaRh = z.infer<typeof RelatorioLimpezaRh>;
@@ -34,3 +38,23 @@ export const PASTAS_DE_ORFAOS = ['documents', 'certificates', 'resumes'] as cons
 
 /** Envios do formulário público guardados por 30 dias (cron/cleanup.php:134). */
 export const DIAS_ENVIO_PUBLICO = 30;
+
+/**
+ * As 11 colunas de arquivo do RH (Upload::COLUNAS_DE_ARQUIVO, H/Upload.php:
+ * 50-62): a limpeza de órfãos considera referenciado o nome final de TODAS
+ * (U3) — a mesma pasta documents/ guarda documentos, anexos de vencimento,
+ * certificados de treinamento e anexos de advertência.
+ */
+export const COLUNAS_DE_ARQUIVO_RH = [
+  ['rh_employee_documents', 'file_path'],
+  ['rh_expirations', 'file_path'],
+  ['rh_training_records', 'certificate_path'],
+  ['rh_warnings', 'file_path'],
+  ['rh_medical_certificates', 'file_path'],
+  ['rh_candidates', 'resume_path'],
+  ['rh_employee_vaccines', 'file_path'],
+  ['rh_announcements', 'attachment_path'],
+  ['rh_announcements', 'image_path'],
+  ['rh_rewards', 'image_path'],
+  ['rh_employees', 'photo'],
+] as const;

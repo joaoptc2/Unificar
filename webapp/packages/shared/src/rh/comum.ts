@@ -144,8 +144,42 @@ export function intRh(valor: string | number | null | undefined): number {
   if (typeof valor === 'number') return Number.isFinite(valor) ? Math.trunc(valor) : 0;
   const limpo = comoTexto(valor).replace(/[^\d-]/g, '');
   const m = /^-?\d+/.exec(limpo);
-  return m ? Number(m[0]) : 0;
+  // + 0: o inteiro do PHP não tem -0 ("-0" → 0).
+  return m ? Number(m[0]) + 0 : 0;
 }
+
+/**
+ * O prefixo numérico de um texto como o PHP 8 o lê ((float)/(int) de string:
+ * espaços do começo, sinal, dígitos, fração e expoente); sem número, 0.
+ */
+function prefixoNumericoPhp(valor: string): number {
+  const m = /^[ \t\n\r\v\f]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(valor);
+  const n = m?.[1] ? Number(m[1]) : 0;
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** `(float)$v` do PHP sobre um texto (vírgula não é decimal: "1,5" → 1). */
+export function floatPhp(valor: string | number | null | undefined): number {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
+  return prefixoNumericoPhp(comoTexto(valor));
+}
+
+/** `(int)$v` do PHP sobre um texto ("12abc" → 12, "1e3" → 1000, "1.9" → 1). */
+export function intCastPhp(valor: string | number | null | undefined): number {
+  return Math.trunc(floatPhp(valor)) + 0;
+}
+
+/** `$_POST[x] ? (float)$_POST[x] : null` (vazio e "0" viram null). */
+export const CampoDecimalOuNulo = Campo.transform((v) => {
+  const t = comoTexto(v);
+  return t === '' || t === '0' ? null : floatPhp(t);
+});
+
+/** `!empty($_POST[x])` de uma caixa de marcar. */
+export const CampoMarcado = z
+  .union([z.string().max(100), z.number(), z.boolean(), z.null()])
+  .optional()
+  .transform((v) => (typeof v === 'boolean' ? v : !['', '0'].includes(comoTexto(v))));
 
 /** `Sanitize::int($_POST[x] ?? 0)` como campo. */
 export const CampoInteiro = Campo.transform((v) => intRh(v));

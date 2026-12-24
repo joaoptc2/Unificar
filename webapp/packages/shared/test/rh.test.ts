@@ -108,7 +108,8 @@ describe('contratos de entrada', () => {
     expect(r.full_name).toBe('Pessoa Teste');
     expect(r.cpf).toBe('00000000191');
     expect(r.birth_date).toBe('1990-02-01');
-    expect(r.gender).toBe('');
+    // Fora da lista passa cru: o servidor recusa com 422 (XR14), não vira ''.
+    expect(r.gender).toBe('X');
     expect(r.email).toBe('teste@example.com');
     expect(r.phone).toBe('(11) 9999-0000 ');
     expect(r.department_id).toBe(3);
@@ -130,7 +131,8 @@ describe('contratos de entrada', () => {
 
   it('advertência: tipo padrão verbal', () => {
     expect(
-      RH.AdvertenciaEntrada.parse({ employee_id: 1, reason: 'x', warning_date: '2026-01-01' }).warning_type,
+      RH.AdvertenciaEntrada.parse({ employee_id: 1, reason: 'x', incident_date: '2026-01-01', type: '' })
+        .type,
     ).toBe('verbal');
   });
 

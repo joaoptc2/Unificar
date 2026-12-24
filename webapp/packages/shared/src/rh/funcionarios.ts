@@ -64,14 +64,15 @@ export type ListaFuncionariosResposta = z.infer<typeof ListaFuncionariosResposta
 /**
  * Campos do formulário (getFormData, EmployeeController.php:742-773),
  * normalizados como o PHP. A foto vem no multipart à parte. As mensagens de
- * validação, na ordem do PHP, são do servidor (RHA41); os ENUMs fora da
- * lista viram '' e o servidor recusa com 422 (XR14).
+ * validação, na ordem do PHP, são do servidor (RHA41); os ENUMs vêm como
+ * texto e o servidor recusa o valor fora da lista com 422 (XR14).
  */
 export const FuncionarioEntrada = z.object({
   full_name: textoRh(),
   cpf: CampoCpf,
   birth_date: CampoData,
-  gender: enumOuVazio(GENEROS),
+  /** Texto: vazio = "Sexo é obrigatório."; fora da lista = 422 (XR14). */
+  gender: textoRh(),
   phone: CampoTelefone,
   email: CampoEmail,
   address_street: textoRh(),
@@ -84,8 +85,9 @@ export const FuncionarioEntrada = z.object({
   job_position_id: CampoInteiro,
   department_id: CampoInteiro,
   admission_date: CampoData,
-  contract_type: enumOuVazio(CONTRATOS),
-  status: enumOuVazio(STATUS_FUNCIONARIO),
+  /** Texto: fora da lista (inclusive vazio) = 422 (XR14; o PHP dava 500). */
+  contract_type: textoRh(),
+  status: textoRh(),
   termination_date: CampoData,
   leave_date: CampoData,
   return_date: CampoData,
@@ -129,7 +131,6 @@ export const DocumentoDaFicha = z.object({
   id: IdRegistro,
   tipo: z.string(),
   titulo: z.string(),
-  validade: DataBanco.nullable(),
   enviadoEm: DataHoraBanco,
   temArquivo: z.boolean(),
 });

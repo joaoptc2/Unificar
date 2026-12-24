@@ -87,7 +87,7 @@ webapp/
 │   │   ├── migracoes.ts          atualizações de banco pela conta de DDL (dist/migracoes.js)
 │   │   ├── contas.ts             contas de administrador, só no servidor (dist/contas.js)
 │   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
-│   │                             documentos, manutencao, planejamento)
+│   │                             documentos, manutencao, planejamento, rh)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
@@ -792,6 +792,24 @@ banco chega embrulhado pelo Drizzle (`DrizzleQueryError`, com o do mysql2 em
 `cause`): quem decide pela resposta lê o código no `cause`, como
 `nucleo/errosBanco.ts` e o `erroDoBanco` de `diagramas.ts`.
 
+**RH, parte (a) — servidor (etapa 6a, 24/12/2026;
+[`porte-rh.md`](porte-rh.md#14-estado-no-servidor-etapa-6a--api), §14).**
+O módulo `rh` (`apps/api/src/modulos/rh/`) entra no registro com o menu, as
+rotas de §3.1 daquele documento (funcionários, ficha, atestados, documentos,
+salário, pontos, elogios, treinamentos, as rotas sem tela, departamentos,
+cargos, acessos e reenvio em massa), o tradutor dos `index.php?m=rh&…` e a
+tarefa `rh-rotina` (limpeza do `R/cron/cleanup.php`, de hora em hora, com o
+timer `unificar-tarefa@rh-rotina`). Cada contexto de rotas que recebe envio
+(`rotasFuncionarios`, `rotasFicha`, `rotasConfiguracao`) é um plugin
+encapsulado à parte, porque cada um registra o `multipart`. A consulta do
+CEP vai pelo servidor (`GET /api/rh/cep?cep=`, DR1): o CEP vai na consulta e
+não no caminho, porque o log de pedido grava o caminho sem a consulta
+(`nucleo/logSeguro.ts`) — regra geral para qualquer rota nova que receba
+dado pessoal: nunca no caminho. As contas criadas pelo RH (o
+`EmployeeAccess`) usam a visão de contas do núcleo, que não alcança
+administradores (XR10, DR12), e redefinir a senha derruba as sessões da
+conta (DR14). Telas: etapa seguinte.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -1131,7 +1149,13 @@ divergências, o tradutor e os logs sem dado pessoal),
 como oráculo pelo harness `diferencial/php/planejamento.php`, no 8.3 e no
 8.4) e `planejamento-fluxos.test.ts` (PHP vivo × app no mesmo banco: linhas,
 auditoria, leitura cruzada, e o que a tela do PHP calcula — cronograma,
-burndown, Painel — lido do HTML dela). `PREFIXO_REDIS_TESTE` troca o prefixo
+burndown, Painel — lido do HTML dela). O RH (etapa 6a) também:
+`rh-rotas.test.ts` (integração: matriz de permissões, CSRF, tetos, XR1, XR4,
+anonimização com atacante, log e auditoria sem dado pessoal),
+`rh-funcoes.test.ts` (harness `diferencial/php/rh.php`), `rh-tradutor.test.ts`
+(tradutor e menu × PHP), `rh-rotina.test.ts` (o `cleanup.php` × a tarefa, em
+duas cópias do banco e duas pastas iguais) e `rh-fluxos.test.ts` (PHP vivo ×
+app no mesmo banco). `PREFIXO_REDIS_TESTE` troca o prefixo
 das chaves do Redis nos testes (padrão `teste-webapp`), para frentes que
 rodam lado a lado na mesma máquina.
 

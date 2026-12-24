@@ -110,6 +110,18 @@ export const MENSAGENS_RH = {
   jaAnonimizado: 'Funcionário já foi anonimizado.',
   falhaAnonimizar: 'Falha ao anonimizar funcionário.',
   excluido: 'Funcionário excluído com sucesso.',
+  anonimizado:
+    'Funcionário anonimizado conforme LGPD. Registros estatísticos foram preservados; o usuário vinculado (se houver) foi desativado e anonimizado.',
+  /** app (XR13): teto do CSV. */
+  csvGrande: (max: number) =>
+    `A exportação passaria de ${max} linhas: filtre por situação ou departamento antes de exportar.`,
+  /** app (DR1): consulta do CEP pelo servidor. */
+  cepInvalido: 'CEP inválido: informe os 8 dígitos.',
+  cepNaoEncontrado: 'CEP não encontrado.',
+  cepIndisponivel: 'A consulta de CEP não respondeu. Preencha o endereço à mão.',
+  cepMuitasConsultas: 'Muitas consultas de CEP em pouco tempo. Aguarde um minuto.',
+  /** app (XR5): a foto aceita só imagem. */
+  dadosInvalidos: 'Dados inválidos. Confira os campos e tente novamente.',
 
   // ── Departamentos e cargos (RHA31-RHA38) ──────────────────────────────
   nomeObrigatorioDepto: 'Nome é obrigatório.',

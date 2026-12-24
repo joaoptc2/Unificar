@@ -136,7 +136,7 @@ export const TIPOS_DOCUMENTO = [
 ] as const;
 export type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
 
-/** Tipos de registro do histórico funcional (rh_employee_records.record_type). */
+/** Tipos de registro do histórico funcional (rh_employee_records.record_type, na ordem do ENUM). */
 export const TIPOS_REGISTRO = [
   'admissao',
   'promocao',
@@ -144,10 +144,8 @@ export const TIPOS_REGISTRO = [
   'afastamento',
   'retorno',
   'desligamento',
-  'advertencia',
-  'elogio',
   'alteracao',
-  'outro',
+  'observacao',
 ] as const;
 export type TipoRegistro = (typeof TIPOS_REGISTRO)[number];
 

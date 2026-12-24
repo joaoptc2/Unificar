@@ -78,6 +78,7 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
 11. [Dependências](#11-dependências)
 12. [Encaixe das partes (b) e (c)](#12-encaixe-das-partes-b-e-c)
 13. [Pendências e riscos](#13-pendências-e-riscos)
+14. [Estado no servidor (etapa 6a — API)](#14-estado-no-servidor-etapa-6a--api)
 
 ---
 
@@ -627,7 +628,7 @@ xls, xlsx`, MIME real conferido (`R/config/app.php`,
 | `POST /funcionarios/:id/dependentes` · `DELETE /dependentes/:id`  | `dependents.create` · `dependents.delete`   | RHA88        |
 | `POST /assinaturas` · `GET /assinaturas/:id`                      | `signatures.create` · `signatures.view`     | RHA89, XR16  |
 | `GET /arquivos/:tipo/:id`                                         | a do tipo (RHA19)                           | RHA19–RHA22  |
-| `GET /cep/:cep`                                                   | `employees.create` ou `employees.edit`      | DR1          |
+| `GET /cep?cep=`                                                   | `employees.create` ou `employees.edit`      | DR1          |
 | `GET /config/departamentos` · `POST` · `PUT /:id` · `DELETE /:id` | `departments.view/create/edit/delete`       | RHA31–RHA34  |
 | `GET /config/cargos` · `POST` · `PUT /:id` · `DELETE /:id`        | `positions.view/create/edit/delete`         | RHA35–RHA38  |
 | `GET /config/acessos`                                             | `employee_access.view`                      | RHA90        |
@@ -656,13 +657,21 @@ Administração seguem o padrão de abas de módulo da etapa 3:
 `node dist/tarefas.js rh-rotina` (trava `unificar:tarefa:rh-rotina:<md5>`,
 executor `node` quando `cron.executor = node`). Na parte (a) só o passo
 `limpeza` (RHA102–RHA107); o registro da rotina leva só as contagens de
-`RelatorioLimpezaRh`. Cadência: a do cron do RH no VPS (uma vez por dia,
-como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
+`RelatorioLimpezaRh`. Cadência: **de hora em hora, aos 5 minutos**
+(`deploy/vps/systemd/unificar-tarefa@rh-rotina.timer`, `OnCalendar=*-*-*
+*:05:00`), a mesma do PHP: o `cron.php` do núcleo chama o `cron` de cada
+módulo (`R/module.php:418-428`) a cada execução do `unificar-cron.timer`. A
+primeira versão desta especificação dizia "uma vez por dia" — corrigido na
+etapa API (DR11).
 
 ### 3.4 Configuração nova (sem segredo)
 
-`RH_CEP_TIMEOUT_MS` e `RH_CEP_POR_MINUTO` (DR1, valores padrão no
-`config.ts`, `.env.example` com valores vazios). Nenhuma outra.
+`RH_CEP_URL` (padrão `https://viacep.com.br/ws`), `RH_CEP_TIMEOUT_MS`
+(4000), `RH_CEP_POR_MINUTO` (30) — DR1 — e `RH_CSV_MAX_LINHAS` (20000, XR13).
+Valores padrão no `config.ts`; o `.env.example` e o
+`deploy/vps/webapp/webapp.env.modelo` trazem os **mesmos valores padrão**, e
+não vazios: número vazio não passa na validação do `config.ts` e derrubaria
+a subida. Nenhum é segredo.
 
 ### 3.5 Onde mora o código
 
@@ -675,9 +684,12 @@ como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
 ## 4. Decisões tomadas por padrão (a confirmar pelo dono)
 
 - **DR1 — CEP pelo servidor do app.** A ficha consulta o CEP por
-  `GET /api/rh/cep/:cep` (autenticada; só os 8 dígitos saem; teto por
+  `GET /api/rh/cep?cep=` (autenticada; só os 8 dígitos saem; teto por
   pessoa por minuto; cache curto no Redis com prefixo `rh:cep:`; o CEP não
-  vai para log). Alternativas registradas: liberar `connect-src` da ViaCEP
+  vai para log). O CEP vai na **consulta** e não no caminho: o log de pedido
+  do app grava o caminho sem a consulta (`nucleo/logSeguro.ts`), e com
+  `/cep/:cep` o CEP ia parar no log — achado pelo teste de integração na
+  etapa API. Alternativas registradas: liberar `connect-src` da ViaCEP
   na CSP (o navegador fala direto, como no PHP) ou tirar a consulta.
   Teste: integração com servidor de CEP falso, conferindo que só o CEP sai e
   que nada vai para o log.
@@ -704,6 +716,23 @@ como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
 - **DR10 — Anonimização estendida** (XR9): limpa também dependentes, agenda
   do funcionário, pedidos, salário, advertências, assinaturas, elogios,
   pontos (motivo), notas de treinamento e atestados; zera o nascimento.
+- **DR11 — Rotina `rh-rotina` de hora em hora** (aos :05), na cadência do
+  cron do PHP (§3.3). Na parte (a) só a limpeza roda; as partes (b) e (c)
+  decidem se os seus passos (aniversários, vencimentos, vacinas) continuam
+  na mesma cadência ou ganham timer próprio.
+- **DR12 — Conta de administrador também recusada ao garantir o acesso**
+  (`garantirAcesso`, o `EmployeeAccess::ensure`): se a conta com o CPF como
+  login for de administrador, o cadastro termina com o aviso de recusa e a
+  auditoria `employee_access.link_refused` com `motivo:
+conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
+  redefinir).
+- **DR13 — Auditoria das operações de conta depois do `COMMIT`.** O cadastro
+  e a edição juntam as auditorias de conta (criar, vincular, renomear) e as
+  gravam só depois da transação: uma auditoria de conta que foi desfeita não
+  fica no registro. O PHP gravava dentro da transação.
+- **DR14 — Redefinir a senha pelo RH derruba as sessões da conta** (a
+  redefinição individual e o reenvio em massa), como a troca de senha da
+  etapa 3. O PHP mantinha a sessão aberta com a senha antiga.
 
 ## 5. Divergências deliberadas
 
@@ -728,6 +757,9 @@ como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
 | **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                           | U2/LGPD                                 | fluxo: `audit_log.details` só com `campos`                           |
 | **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                       | sem disco compartilhado                 | integração: chave some no prazo; cadastro invalida                   |
 | **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                 | PDR6 (perda de foto)                    | fluxo com falha forçada: nada muda e a foto antiga existe            |
+| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                          | PDR18                                   | integração: editar sem departamento não grava "Departamento: → 0"    |
+| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                   | a foto é mostrada na ficha              | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto  |
+| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                 | nada do canal antes da parte (c)        | diferencial do tradutor (`rh-tradutor.test.ts`)                      |
 
 (XR2 e XR3 detalham partes de XR4 e XR6 e ficam para referência das telas.)
 
@@ -753,7 +785,12 @@ como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
   entrar com o login do administrador e a senha `ddmmaaaa`. Resultado: a
   senha do administrador vira a data escolhida pelo operador do RH (a troca
   obrigatória não protege: quem entra escolhe a nova). O mesmo vale para
-  qualquer conta não vinculada. No app: XR10 (e a visão
+  qualquer conta não vinculada. **Reproduzido na etapa API** (24/12/2026,
+  PHP 8.3, banco de teste com dados fictícios, chamando o
+  `EmployeeAccess` de verdade pela linha de comando): o administrador
+  aparece em `unlinkedUsers`, `linkExisting` devolve `ok`, `resetPassword`
+  devolve a senha, a senha antiga deixa de valer, a nova é o `ddmmaaaa` do
+  nascimento escolhido e a conta continua `is_admin = 1`. No app: XR10 (e a visão
   `unificar_webapp_contas` não enxerga administradores, o que já barra a
   gravação; o teste prova a recusa explícita).
 - **PDR2 — Redirecionamento aberto** na assinatura: volta ao `HTTP_REFERER`
@@ -800,6 +837,15 @@ como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
 - **PDR16 — CEP sobrescreve o que a pessoa digitou** e o select de conselho
   troca um valor desconhecido por `N/A` (`V/employees/form.php:225-227,332-380`).
 - **PDR17 — Foto do funcionário pública por endereço** (`H/Upload.php:107-121,297-313`).
+- **PDR18 — Alteração fantasma no histórico** (achado na etapa API). O
+  `detectChanges` compara o valor do banco com o do formulário como texto:
+  para quem não tem departamento (ou cargo), o banco tem `NULL` e o
+  formulário manda `0`, e toda edição grava no histórico
+  "Departamento: → 0" mesmo sem ninguém mexer no campo
+  (`C/EmployeeController.php:832-860`). Reprodução: cadastrar sem
+  departamento, editar só o telefone e abrir a aba Histórico — a linha
+  `alteracao` lista o departamento. Não é urgente (dado da própria ficha);
+  corrigido só no app (XR20).
 
 Os defeitos que são regra de negócio (PDR9, PDR15) seguem a decisão do dono
 (XR1, DR6); os demais são corrigidos só no app.
@@ -818,7 +864,7 @@ do salário (`str_replace`).
 ### 7.2 Fluxos (efeitos no banco) com o mesmo gesto
 
 O mesmo banco recriado duas vezes (`unificar_rh6a_*`), o mesmo gesto pelo
-PHP (127.0.0.1:8881) e pelo app; compara as linhas gravadas (sem ids e
+PHP (127.0.0.1:8882) e pelo app; compara as linhas gravadas (sem ids e
 horários): cadastro (funcionário, registro `admissao`, vencimentos, agenda,
 conta, vínculo, permissões, auditoria), edição com troca de situação e
 departamento, atestado (exceto o CID — XR4), documento, salário, pontos,
@@ -939,7 +985,10 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   ordem do cron do PHP: aniversários (c) → vencimentos (b) → vacinas (b) →
   limpeza (a). A rotina de vencimentos da parte (b) grava no registro **só
   ids e contagens**, com teste sobre a saída; as notificações que o cron do
-  PHP grava com nome de pessoa são questão da parte (b)/(c).
+  PHP grava com nome de pessoa são questão da parte (b)/(c). Os passos
+  entram em `apps/api/src/modulos/rh/tarefas.ts`, antes da chamada a
+  `limpezaRh`; as contagens novas vão em `contagens` (números) e o motivo de
+  falha em `comErro` (nomes fixos).
 - **Anonimização**: a função da parte (a) aceita limpadores registrados por
   parte — vacinas, férias e escalas (b); solicitações, onboarding,
   pesquisas, resgates e candidaturas ligadas (c). O teste de atacante
@@ -963,11 +1012,57 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
 ## 13. Pendências e riscos
 
 - **PDR1** é urgente no PHP em produção (relatório da etapa, no topo).
-- Conferir na etapa API se a limpeza do núcleo já apaga as notificações
-  lidas de todos os módulos com o mesmo prazo; se sim, o passo RHA102 fica
-  registrado como já coberto e o diferencial prova a igualdade.
+- ~~Conferir na etapa API se a limpeza do núcleo já apaga as notificações
+  lidas~~ — conferido: o passo RHA102 apaga as do módulo `rh` com o prazo da
+  limpeza do núcleo (`cleanup.notifications_days`, desligada = nada) e o
+  diferencial da rotina prova a igualdade com o `cleanup.php`.
 - O padrão das rotas de abas de módulo na Administração da etapa 3 decide o
   caminho final das telas de §3.2.
 - Privilégios das tabelas `rh_*` na etapa Publicar (§8).
 - A anonimização estendida (DR10) depende dos limpadores das partes (b) e
   (c) para fechar o teste de atacante.
+
+## 14. Estado no servidor (etapa 6a — API)
+
+Etapa API da parte (a), 24/12/2026. **Todos os requisitos RHA1–RHA108 estão
+feitos no servidor**; as telas (§3.2) são da etapa seguinte e não existem
+ainda. A tabela diz onde cada grupo mora e qual teste o prova (todos os
+caminhos relativos a `webapp/apps/api/`; os testes rodam no `pnpm test`).
+
+| Requisitos    | Assunto                                                            | Código                                                                       | Teste que prova                                                                                                         |
+| ------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| RHA1–RHA12    | módulo, catálogo, roteador (portão por rota), menu                 | `src/modulos/rh/modulo.ts`, `rotas.ts`, `@unificar/shared` `RH.*`            | `integracao/rh-rotas.test.ts` (matriz), `diferencial/rh-tradutor.test.ts` (menu × PHP), `nega-por-padrao`               |
+| RHA13–RHA22   | envio e download sobre o serviço de arquivos                       | `src/modulos/rh/arquivos.ts`                                                 | `rh-rotas` (foto `.gif` 422, `.png` servida, XR5), `rh-tradutor` (`files` só com tipo conhecido)                        |
+| RHA23–RHA30   | lista, filtros, CSV, impressão                                     | `src/modulos/rh/funcionarios.ts`, `rotasFuncionarios.ts`                     | `rh-rotas` (lista com CPF mascarado, tetos, matriz)                                                                     |
+| RHA31–RHA38   | departamentos e cargos                                             | `src/modulos/rh/rotasConfiguracao.ts`                                        | `diferencial/rh-fluxos.test.ts` (linha e auditoria × PHP), `rh-rotas` (XR1)                                             |
+| RHA39–RHA56   | cadastro, edição, vencimentos automáticos                          | `src/modulos/rh/funcionarios.ts`, `rotasFuncionarios.ts`                     | `rh-fluxos` (funcionário, histórico, vencimentos, conta, permissões, auditoria × PHP), `rh-rotas` (XR13, XR14, XR20)    |
+| RHA57–RHA66   | ficha (abas, histórico, impressão)                                 | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (o do PHP abre no app e vice-versa), `rh-rotas`                                                             |
+| RHA67–RHA72   | acesso ao portal (EmployeeAccess)                                  | `src/modulos/rh/acessos.ts`                                                  | `rh-fluxos` (mesma conta, mesma senha inicial), `rh-funcoes` (senha padrão × PHP), `rh-rotas` (DR12, DR14, XR6)         |
+| RHA73–RHA76   | atestados                                                          | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (linhas × PHP menos o CID, XR4), `rh-rotas` (CID só com `certificates.view`)                                |
+| RHA77–RHA89   | documentos, salário, pontos, elogios, treinamentos, rotas sem tela | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (salário × PHP), `rh-rotas` (matriz das gravações, 403 antes de gravar)                                     |
+| RHA90–RHA96   | aba de acessos e reenvio em massa                                  | `src/modulos/rh/acessos.ts`, `rotasConfiguracao.ts`                          | `rh-funcoes` (`motivoForaDoReenvio`, `nascimentoValido` × PHP), `rh-rotas` (422/409, sessões)                           |
+| RHA97–RHA99   | anonimização e exclusão                                            | `src/modulos/rh/anonimizacao.ts`                                             | `rh-rotas` (ids 5 e 1005, atacante sobre todas as colunas de texto de `rh_*` e `users`)                                 |
+| RHA100–RHA101 | auditoria (U2) e cache do painel                                   | `rotasFuncionarios.ts` (`detalhesU2`), Redis com prazo (XR18)                | `rh-rotas` (auditoria só com ids e nomes de campos; log sem nome, CPF, e-mail), `php-rh-auditoria`                      |
+| RHA102–RHA107 | rotina `rh-rotina` (limpeza)                                       | `src/modulos/rh/limpeza.ts`, `tarefas.ts`, timer `unificar-tarefa@rh-rotina` | `diferencial/rh-rotina.test.ts` (PHP × Node em cópias do banco e pastas iguais), `php-rh-limpeza-orfaos`, `implantacao` |
+| RHA108        | endereços antigos (tradutor)                                       | `src/modulos/rh/enderecosAntigos.ts`                                         | `rh-tradutor` (casos, 3 000 endereços sorteados nunca saem do domínio), `nucleo-tradutor`                               |
+
+**Testes novos desta etapa** (`test/`): `diferencial/rh-funcoes.test.ts`
+(com `diferencial/php/rh.php`), `diferencial/rh-tradutor.test.ts`,
+`diferencial/rh-rotina.test.ts`, `diferencial/rh-fluxos.test.ts` e
+`integracao/rh-rotas.test.ts`. O diferencial dos fluxos usa o PHP de verdade
+(`php -S` na porta da etapa, 8882 nesta rodada) no mesmo banco.
+
+**Testes do núcleo ajustados ao módulo novo** (como na etapa 7a da
+Manutenção): o `nucleo-tradutor` e o `nucleo-sino-php` passam a esperar a
+ficha do funcionário (`/app/rh/funcionarios/<id>`) ou a entrada do módulo
+(`/app/rh`) para os links das rotinas do RH, e o canal de denúncias continua
+sem destino; os e2e do sino (`nucleo-notificacoes`, `nucleo-revisao1`,
+`nucleo-revisao2`) usam a Enfermagem como exemplo de módulo ainda não
+portado; o e2e do shell conta o cartão do RH no Início e no topo. Até a
+etapa Web, o cartão do RH, o menu e os links traduzidos abrem a página de
+não encontrado do app (as rotas da API já respondem).
+
+**O que a etapa API corrigiu na própria especificação**: a rota do CEP
+(consulta, não caminho — DR1), a cadência da rotina (de hora em hora — DR11,
+§3.3), os modelos de configuração com valores padrão (§3.4), as decisões
+DR12–DR14, as divergências XR20–XR22 e o defeito PDR18.

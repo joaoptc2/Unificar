@@ -9,5 +9,6 @@ import { documentos } from './documentos/modulo';
 import { intranet } from './intranet/modulo';
 import { manutencao } from './manutencao/modulo';
 import { planejamento } from './planejamento/modulo';
+import { rh } from './rh/modulo';
 
-export const MODULOS: readonly ModuloDefinido[] = [intranet, documentos, manutencao, planejamento];
+export const MODULOS: readonly ModuloDefinido[] = [intranet, documentos, manutencao, planejamento, rh];
