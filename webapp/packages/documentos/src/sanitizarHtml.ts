@@ -379,6 +379,15 @@ function escaparAtributo(t: string): string {
   return t.replace(/[&\u00A0"]/g, (c) => (c === '&' ? '&amp;' : c === '\u00A0' ? '&nbsp;' : '&quot;'));
 }
 
+/**
+ * O escape do atributo com '<' e '>' também (revisão 2 da Aparência,
+ * seg2-01): o HTML continua o mesmo para o navegador, e um pós-processamento
+ * por expressão regular não acha mais uma tag dentro do texto de um atributo.
+ */
+function escaparAtributoSemTags(t: string): string {
+  return escaparAtributo(t).replace(/[<>]/g, (c) => (c === '<' ? '&lt;' : '&gt;'));
+}
+
 /** Um elemento aberto na serialização: os filhos que faltam e a tag de fechamento. */
 interface Aberto {
   filhos: readonly No[];
@@ -393,6 +402,10 @@ interface Aberto {
  * ~5 000 níveis) e os pedaços juntados uma vez no fim.
  */
 export function serializarFilhos(pai: Pai): string {
+  return serializar(pai, escaparAtributo);
+}
+
+function serializar(pai: Pai, escaparValor: (t: string) => string): string {
   const partes: string[] = [];
   const pilha: Aberto[] = [
     { filhos: pai.childNodes, i: 0, tagPai: 'tagName' in pai ? pai.tagName : '', fechar: '' },
@@ -408,7 +421,7 @@ export function serializarFilhos(pai: Pai): string {
     if (ehElemento(n)) {
       const nome = n.tagName;
       let abre = `<${nome}`;
-      for (const a of n.attrs) abre += ` ${a.name}="${escaparAtributo(a.value)}"`;
+      for (const a of n.attrs) abre += ` ${a.name}="${escaparValor(a.value)}"`;
       partes.push(`${abre}>`);
       if (VAZIOS.has(nome)) continue;
       const conteudo = (n as Partial<T.Template>).content;
@@ -601,6 +614,41 @@ export function sanitizarHtml(html: string): string {
   const corpo = corpoDoDocumento(imagemComoImg(filtroRapido(html)));
   percorrer(corpo);
   return serializarFilhos(corpo);
+}
+
+/**
+ * O sanitizador com os links trocados na própria árvore (revisão 2 da
+ * Aparência, seg2-01): o mural do Início guarda os links no formato do PHP
+ * (`index.php?m=…`), e a troca pelo destino no app acontece aqui, no
+ * atributo `href` de cada `<a>` já analisado e filtrado — nunca por
+ * expressão regular sobre o HTML pronto. O sanitizador (como o do PHP)
+ * deixa '<', '>' e aspas simples dentro de um atributo entre aspas duplas
+ * (title, alt), e uma expressão regular achava um `<a href='…'>` dentro do
+ * texto do title, reescrevia o valor com aspas duplas e fechava o title
+ * antes da hora: o resto virava marcação (`<meta http-equiv=refresh>` para
+ * outro site, campo de senha) no Início de todos. Aqui `trocar` recebe o
+ * endereço como o navegador o lê (entidades já resolvidas) e o resultado é
+ * serializado com escape, inclusive de '<' e '>' nos atributos. Os
+ * endereços que `trocar` devolve são caminhos do próprio app.
+ */
+export function sanitizarHtmlTrocandoLinks(html: string, trocar: (href: string) => string | null): string {
+  if (trimPhp(html) === '') return '';
+  const corpo = corpoDoDocumento(imagemComoImg(filtroRapido(html)));
+  percorrer(corpo);
+  const pilha: Pai[] = [corpo];
+  while (pilha.length > 0) {
+    const pai = pilha.pop()!;
+    for (const n of pai.childNodes) {
+      if (!ehElemento(n)) continue;
+      if (n.tagName === 'a') {
+        const href = n.attrs.find((a) => a.name === 'href');
+        const destino = href ? trocar(href.value) : null;
+        if (href && destino !== null) href.value = destino;
+      }
+      pilha.push((n as Partial<T.Template>).content ?? n);
+    }
+  }
+  return serializar(corpo, escaparAtributoSemTags);
 }
 
 /**

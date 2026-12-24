@@ -22,7 +22,7 @@ export function useTituloDaTela(titulo: string | null | undefined): void {
   useEffect(() => {
     if (!titulo) return;
     tituloDaTela = titulo;
-    if (me) aplicarMarca(me.marca, titulo);
+    if (me) aplicarMarca(me, titulo);
     return () => {
       if (tituloDaTela === titulo) tituloDaTela = null;
     };

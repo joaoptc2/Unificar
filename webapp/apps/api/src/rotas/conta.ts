@@ -8,6 +8,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { sanitizarHtmlTrocandoLinks } from '@unificar/documentos';
 import {
   ErroApi,
   MENSAGENS_SENHA,
@@ -19,9 +20,11 @@ import {
 import { autenticado } from '../contextos/autenticado';
 import { epocaDaSenha, MENSAGENS_LOGIN } from '../nucleo/autenticacao';
 import { limiteDaConfig } from '../nucleo/limiteLogin';
-import { carregarMarca } from '../nucleo/marca';
+import { marcaDaTela } from '../nucleo/aparencia/folhas';
+import { inicioDaMarca, lerMarca, marcaDoShell, resolverHrefDoMural } from '../nucleo/aparencia/marca';
 import { adminForaDoAlcance, tabelaDeContas } from '../nucleo/contas';
 import { modulosDoUsuario, type ModuloDefinido } from '../nucleo/modulos';
+import { destinoDoLink } from '../nucleo/tradutor';
 import { conferirSenha, gerarHashSenha } from '../nucleo/senhas';
 import { QUALQUER_USUARIO } from '../tipos';
 import { opcoesCookie } from './cookies';
@@ -43,7 +46,7 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
     // tela de senha (index.php), e quem acertou a senha inicial (a data de
     // nascimento) não deve conhecer o que a conta acessa sem antes trocá-la
     // — a troca é o que avisa o dono de verdade.
-    const [{ modulos: lista, permissoes, desativados }, marca] = await Promise.all([
+    const [{ modulos: lista, permissoes, desativados }, lida] = await Promise.all([
       u.forcePasswordChange
         ? { modulos: [], permissoes: {}, desativados: [] }
         : modulosDoUsuario({
@@ -52,7 +55,7 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
             usuario: { id: u.id, nome: u.name },
             definidos: modulos,
           }),
-      carregarMarca(db, config.APP_NAME, ctx.sessao.hospitalId),
+      lerMarca(db, ctx.sessao.hospitalId),
     ]);
     return {
       usuario: {
@@ -68,7 +71,21 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       modulos: lista,
       modulosDesativados: desativados,
       permissoes,
-      marca,
+      marca: marcaDoShell(lida, config.APP_NAME),
+      tela: marcaDaTela(config, lida),
+      // O mural é filtrado de novo ao ler (XA13), com os links do formato
+      // antigo trocados na árvore (revisão 2, seg2-01 e web2-05).
+      inicio: inicioDaMarca(lida.valores, u.name, (html) =>
+        sanitizarHtmlTrocandoLinks(
+          html,
+          (href) =>
+            destinoDoLink(resolverHrefDoMural(href, config.APP_URL), {
+              appUrl: config.APP_URL,
+              basePath: config.BASE_PATH,
+              modulos,
+            })?.caminho ?? null,
+        ),
+      ),
       moodle: config.MOODLE_ENABLED ? { url: config.MOODLE_URL, rotulo: config.MOODLE_LINK_LABEL } : null,
     };
   });

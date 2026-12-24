@@ -36,7 +36,7 @@ export function CopiaPublica() {
   const titulo =
     consulta.data?.titulo ?? (consulta.isError ? MENSAGENS_INTRANET.copiaIndisponivelTitulo : undefined);
   useEffect(() => {
-    if (publica) aplicarMarca(publica.marca, titulo);
+    if (publica) aplicarMarca(publica, titulo, 'marca');
     if (titulo !== undefined && consulta.data) document.title = titulo;
   }, [publica, titulo, consulta.data]);
 

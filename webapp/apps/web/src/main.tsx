@@ -35,6 +35,9 @@ import { Notificacoes as NotificacoesGerais } from './paginas/Notificacoes';
 import { PreviaLayout } from './paginas/PreviaLayout';
 import { TrocarSenha } from './paginas/TrocarSenha';
 import { Auditoria } from './paginas/admin/Auditoria';
+import { AmostraDaAparencia, AmostraDeTema } from './paginas/admin/aparencia/Amostra';
+import { TelaDeAparencia } from './paginas/admin/aparencia/Aparencia';
+import { Galeria } from './paginas/admin/aparencia/Galeria';
 import { FormularioLayout } from './paginas/admin/FormularioLayout';
 import { ListaLayouts } from './paginas/admin/ListaLayouts';
 import { VisaoGeral } from './paginas/admin/VisaoGeral';
@@ -185,6 +188,10 @@ const roteador = createBrowserRouter(
         // Planejamento: o papel do plano e a impressão do diagrama, em tela cheia.
         { path: '/planejamento/planos/:id/papel', element: <PapelPlano /> },
         { path: '/planejamento/diagramas/:id/imprimir', element: <ImprimirDiagrama /> },
+        // A amostra da Aparência (no <iframe> da tela e a prévia de um tema em
+        // outra aba): fora do shell, como a página de amostra do PHP.
+        { path: '/admin/aparencia/amostra', element: <AmostraDaAparencia /> },
+        { path: '/admin/aparencia/temas/:id/amostra', element: <AmostraDeTema /> },
         {
           path: '/',
           element: <Shell />,
@@ -199,6 +206,9 @@ const roteador = createBrowserRouter(
                 { path: 'notificacoes', element: <NotificacoesGerais /> },
                 { path: 'admin', element: <VisaoGeral /> },
                 { path: 'admin/auditoria', element: <Auditoria /> },
+                // Administração › Aparência e a galeria de superfícies (docs/porte-aparencia.md §3.2).
+                { path: 'admin/aparencia', element: <TelaDeAparencia /> },
+                { path: 'admin/aparencia/galeria', element: <Galeria /> },
                 {
                   path: 'intranet',
                   element: <AreaDaIntranet />,

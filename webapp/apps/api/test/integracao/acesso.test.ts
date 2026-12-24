@@ -330,7 +330,9 @@ describe('/me', () => {
     ]);
     // Nenhum endereço do PHP no /me: nem o LEGACY_URL, nem um index.php.
     expect(JSON.stringify(r.json())).not.toMatch(/index\.php|legado/i);
-    expect(me.marca.variaveis['--portal-primary']).toMatch(/^#[0-9a-f]{6}$/);
+    // As variáveis CSS saem das folhas da marca, não do JSON (XA5).
+    expect(me.marca).not.toHaveProperty('variaveis');
+    expect(me.tela.versao).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it('o nome por pessoa do "Meu espaço" (display_name) vale quando o módulo estiver no app', async () => {

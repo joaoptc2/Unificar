@@ -217,3 +217,14 @@ plan_board_cards          SELECT(id,board_id,column_id,title,description,assigne
 plan_card_comments        SELECT(id,card_id,user_id,body,created_at),INSERT(id,card_id,user_id,body,created_at) drizzle
 plan_diagrams             SELECT(id,title,description,kind,data,thumbnail_svg,plan_id,template_id,is_public,current_version,created_by,updated_by,created_at,updated_at,deleted_at),INSERT(id,title,description,kind,data,thumbnail_svg,plan_id,template_id,is_public,current_version,created_by,updated_by,created_at,updated_at,deleted_at),UPDATE(title,description,kind,data,thumbnail_svg,plan_id,is_public,current_version,updated_by,deleted_at) drizzle
 plan_diagram_versions     SELECT(id,diagram_id,version,title,data,note,created_by,created_at),INSERT(id,diagram_id,version,title,data,note,created_by,created_at) drizzle
+
+# ---- Aparência (etapa 4, webapp/docs/porte-aparencia.md) ------------------
+# Temas salvos do portal: a API da Aparência lê e grava (rotas /aparencia/temas),
+# mas a Aparência do app só é publicada na etapa 11, e os privilégios entram
+# com ela. Planejados (porte-aparencia.md §3.8), por coluna:
+# SELECT(id, name, description, values_json, is_snapshot) — applied_at só é
+# escrito —, INSERT(name, description, values_json, is_snapshot, created_by)
+# — o INSERT do app cita só estas, como o PHP; id, created_at e applied_at
+# ficam com o padrão da tabela —, UPDATE(applied_at) e DELETE. Conferido com
+# um usuário de banco só com esse GRANT (integracao/aparencia-revisao1.test.ts).
+brand_themes              -                              drizzle

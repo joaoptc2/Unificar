@@ -220,7 +220,9 @@ body.papel-corpo {
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--portal-muted, #64748b);
+  /* web2-03: a mesma mistura do .text-muted da camada de contraste (o
+     --portal-muted puro sobre o cabeçalho da tabela ficava em 4,33:1). */
+  color: color-mix(in srgb, var(--portal-muted, #64748b) 72%, var(--portal-text, #212529));
   font-weight: 600;
   border-bottom-width: 2px;
   white-space: nowrap;
@@ -252,6 +254,23 @@ body.papel-corpo {
 .badge-vencido {
   background-color: var(--portal-danger, #ef4444);
   color: var(--portal-on-danger, #fff);
+}
+/* web2-03: o texto dos selos de situação pela luminância do fundo de
+   verdade (no escuro as cores de estado clareiam, e o branco do
+   --portal-on-* ficava em 3,94 e 4,1:1), como os selos do Bootstrap na
+   camada de contraste (portal.css). */
+@supports (color: oklch(from red l c h)) {
+  .portal-body .badge-ativo,
+  .portal-body .badge-valido {
+    color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .badge-proximo {
+    color: oklch(from var(--portal-warning) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .badge-desligado,
+  .portal-body .badge-vencido {
+    color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0);
+  }
 }
 .doc-modulo .form-label {
   font-weight: 500;
@@ -673,4 +692,46 @@ body.man-publico .man-cartao-manutencao {
 /* A foto da OS na janela (lida com a sessão, DM4). */
 .man-modulo .man-foto-os {
   max-height: 70vh;
+}
+
+/* ---------- Administração › Aparência (docs/porte-aparencia.md AP35–AP62) ----------
+   O que o PHP punha em style="" (a CSP do app não aceita estilo inline). */
+/* A pré-visualização: a amostra em 1280×1000 reduzida a 56% num quadro de
+   560 px (admin_appearance.php:815-820); presa ao rolar, abaixo do topo. */
+.portal-previa-fixa {
+  top: 76px;
+}
+.portal-previa-quadro {
+  overflow: hidden;
+  border: 1px solid var(--portal-border);
+  border-radius: 8px;
+  height: 560px;
+}
+.portal-previa-quadro iframe {
+  width: 1280px;
+  height: 1000px;
+  border: 0;
+  background: #fff;
+  transform: scale(0.56);
+  transform-origin: 0 0;
+}
+/* A miniatura da imagem gravada (admin_appearance.php:496). */
+.portal-miniatura-marca {
+  max-height: 48px;
+  max-width: 150px;
+  background: #eef2f7;
+  border-radius: 6px;
+  padding: 4px;
+}
+/* As três bolinhas de cada tema salvo (admin_appearance.php:266-270). */
+.portal-bolinha {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+/* O quadro de cada cor na galeria (surfaces.php:63). */
+.portal-amostra-cor {
+  padding: 0.75rem;
 }

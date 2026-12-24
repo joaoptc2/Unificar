@@ -17,11 +17,14 @@
  *   locais com QR e a notificação do módulo Manutenção (apoio/manutencao.ts);
  * - apaga os planos, quadros, diagramas e modelos que um e2e anterior do
  *   Planejamento deixou (prefixo "E2E ") e garante o módulo ativo
- *   (apoio/planejamento.ts).
+ *   (apoio/planejamento.ts);
+ * - devolve a marca que um e2e da Aparência cortado no meio deixou mudada
+ *   (apoio/aparencia.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
  */
+import { devolverAparencia } from './apoio/aparencia';
 import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
@@ -103,6 +106,8 @@ export default async function preparar(): Promise<void> {
     await limparNucleo(pool);
     await prepararManutencao(pool);
     await prepararPlanejamento(pool);
+    // A marca que um e2e da Aparência cortado deixou (cor, Início, menu, temas, unidade).
+    await devolverAparencia(pool);
   } finally {
     await banco.encerrar();
   }

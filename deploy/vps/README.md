@@ -821,7 +821,7 @@ regra**; "pastas internas" é o bloco
 | `scripts/` | `Require all denied` + `Options -Indexes` | pastas internas (a recusa que vale continua em `scripts/_cli.php`) |
 | `storage/`, `storage/backups/` | `Require all denied` | pastas internas; no disco, `storage/` é 0770 do `unificar` (o `www-data` nem atravessa) |
 | `uploads/` | `<FilesMatch "\.(php\|phar\|phtml\|php[0-9]\|phps)$">` negado; `-ExecCGI`; `RemoveHandler`; `AddType text/plain`; `php_flag engine off` | a expressão de PHP dentro de `/uploads/` (nem executa, nem sai como texto); o Nginx não tem CGI; nada de `/uploads/` chega ao PHP-FPM |
-| `uploads/branding` | `Require all granted`; PHP negado; `.svg` com CSP sem script e nosniff (U8) | cai no "resto" de `/uploads/` (arquivo estático se existir); PHP e ocultos negados pelos blocos de cima; o `.svg` tem bloco próprio (`location ~* ^/uploads/branding/…\.svg$`, o mesmo da etapa 4) com `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` e `nosniff` (U8, `docs/correcoes-legado.md`) |
+| `uploads/branding` | `Require all granted`; PHP negado; `.svg` com CSP sem script e nosniff (U8) | cai no "resto" de `/uploads/` (arquivo estático se existir); PHP e ocultos negados pelos blocos de cima; o `.svg` tem bloco próprio (`location ~* ^/uploads/branding/…\.svg$`, o mesmo da etapa 4) com `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `nosniff` e os outros cabeçalhos do servidor repetidos (U8, `docs/correcoes-legado.md`; revisão 1 da Aparência, `webapp/docs/porte-aparencia.md` XA34) |
 | `uploads/rh/announcements` | `Require all granted`; PHP negado | `location ^~ /uploads/rh/`: só imagem de `employees`, `photos`, `announcements`, `rewards` (`Upload::$publicSubdirs`) |
 | `uploads/rh/announcement_files` | `Require all denied` | negado pelo mesmo bloco (não é subpasta pública); no disco, 0750 |
 | `uploads/chat/attachments` | `Require all denied` | `location ^~ /uploads/chat/ { deny all; }`, com exceção só para imagens de `emojis/` e `avatars/`; no disco, 0750 |
@@ -1411,6 +1411,17 @@ de quem o OOM escolhe. A
 conferência de saúde do gerador tem vaga própria e não espera na fila dos
 usuários; se duas conferências se cruzarem (`pdf_ocupado`), o `publicar.sh`
 e o `smoke-test.sh` tentam de novo em vez de voltar a versão (pdf2-05).
+
+Aparência no `webapp.env` (`webapp/docs/porte-aparencia.md`, §3.5, §16):
+`UPLOADS_URL` (vazio = `<LEGACY_URL>/uploads`, o de hoje; no `webapp.env` da
+virada, `UPLOADS_URL=/uploads`, e a CSP de imagens deixa de listar o endereço
+do PHP — padrão a confirmar pelo dono), `RATE_LIMIT_ESTATICO_PER_MIN` (3000,
+teto por IP das folhas da marca, do manifesto e do CSS livre, pedidos de toda
+página sem login) e `MARCA_CACHE_MS` (2000, quanto tempo a marca fica guardada
+na memória; a gravação pela tela renova na hora). O Nginx serve as imagens da
+marca de `uploads/branding` direto do disco: a API grava logo, favicon e fundo
+com 0644 e a pasta precisa ficar atravessável (o+rx) quando ela passar a ser
+gravável pelo Node (etapa 11).
 
 Tetos dos Documentos no `webapp.env`: `DOCUMENTOS_ENVIOS_POR_PESSOA` (2),
 `DOCUMENTOS_ENVIOS_MAX` (6) e `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (4) — envios

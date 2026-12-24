@@ -32,12 +32,26 @@ const EsquemaAmbiente = z
     /** Nome de reserva da marca, como app.name no config.php. */
     APP_NAME: z.string().min(1).default('Portal Corporativo'),
     /**
-     * Onde o Nginx serve os arquivos gravados (uploads/layouts, uploads/intranet):
-     * as imagens dos layouts no papel e a CSP. Nenhum link de tela aponta para
-     * o PHP; na limpeza depois da virada vira UPLOADS_URL
-     * (docs/migracao-total.md, §6, item 19).
+     * Onde o Nginx servia os arquivos gravados. As imagens de uploads/ já saem
+     * de UPLOADS_URL (abaixo; vazio = `<LEGACY_URL>/uploads`); o LEGACY_URL
+     * fica só como reserva dele e para um caminho gravado fora de uploads/.
+     * Nenhum link de tela aponta para o PHP (docs/migracao-total.md, §6, item
+     * 19; docs/porte-aparencia.md, XA4).
      */
     LEGACY_URL: z.string().default('/'),
+    /**
+     * Onde o Nginx serve a pasta uploads/ (logos e fundo da marca, imagens
+     * dos layouts e da Intranet), relativo à origem do app ou absoluto
+     * (docs/porte-aparencia.md §3.5, XA4). Vazio = `<LEGACY_URL>/uploads`,
+     * como hoje; no webapp.env da virada vira `/uploads` e a CSP deixa de
+     * listar o endereço do PHP. Padrão a confirmar pelo dono (§4, item 4).
+     */
+    UPLOADS_URL: z
+      .string()
+      .regex(/^(?:$|\/[A-Za-z0-9/_.-]*|https?:\/\/[A-Za-z0-9.:-]+(?:\/[A-Za-z0-9/_.-]*)?)$/, {
+        message: 'UPLOADS_URL deve ser vazio, um caminho (/uploads) ou http(s)://host/caminho',
+      })
+      .default(''),
 
     DB_HOST: z.string().default('localhost'),
     DB_PORT: z.coerce.number().int().default(3306),
@@ -72,6 +86,15 @@ const EsquemaAmbiente = z
     RATE_LIMIT_LOGIN_PER_MIN: z.coerce.number().int().positive().default(20),
     /** Teto de requisições por minuto e por IP no restante do contexto público. */
     RATE_LIMIT_PUBLIC_PER_MIN: z.coerce.number().int().positive().default(120),
+    /**
+     * Teto por minuto e por IP das folhas da marca e do manifesto (contexto
+     * estático; docs/porte-aparencia.md, revisão 1, carga1-02). Alto de
+     * propósito: o hospital inteiro pode sair por um IP só (NAT), e cada
+     * página aberta pede duas folhas.
+     */
+    RATE_LIMIT_ESTATICO_PER_MIN: z.coerce.number().int().positive().default(3000),
+    /** Validade, em ms, da marca guardada em memória para as folhas (0 desliga; carga1-02). */
+    MARCA_CACHE_MS: z.coerce.number().int().min(0).default(2000),
 
     /**
      * Credenciais e vínculo das contas gravados pela visão

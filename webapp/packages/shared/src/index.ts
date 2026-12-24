@@ -11,3 +11,5 @@ export * as Nucleo from './nucleo';
 export * as Manutencao from './manutencao';
 // Planejamento (etapa 9) como namespace: StatusPlano, DataBanco e outros coincidem com os de Documentos.
 export * as Planejamento from './planejamento';
+// Aparência, marca e portal inicial (etapa 4) como namespace.
+export * as Aparencia from './aparencia';

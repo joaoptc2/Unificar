@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SQL, is, type Column } from 'drizzle-orm';
 import { MySqlDialect, getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import {
+  brandThemes,
   criarBanco,
   docDocumentAcknowledgments,
   docDocumentCategories,
@@ -85,10 +86,11 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo, da Manutenção (parte a) e do Planejamento', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo, da Manutenção (parte a), do Planejamento e da Aparência', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
+      'brand_themes',
       'doc_document_acknowledgments',
       'doc_document_categories',
       'doc_document_history',
@@ -196,12 +198,14 @@ describe('schema Drizzle × information_schema', () => {
  * vínculo quando a ação some, e a chave única (diagram_id, version) é o que
  * acusa duas gravações simultâneas do mesmo diagrama.
  *
+ * Da Aparência (docs/porte-aparencia.md, §9): brand_themes.
+ *
  * O ON UPDATE CURRENT_TIMESTAMP de updated_at é do banco e não aparece no
  * Drizzle de propósito: o código novo nunca grava updated_at, para o valor
  * só mudar quando a linha muda, como no PHP (no Planejamento, a exceção é a
  * do PHP: o updated_at do quadro gravado à mão nas ações de cartão).
  */
-describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção e do Planejamento: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Planejamento e da Aparência: padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
   const piloto = [
     intraLayouts,
@@ -255,6 +259,12 @@ describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção e do Pla
     planCardComments,
     planDiagrams,
     planDiagramVersions,
+    // Aparência (etapa 4; docs/porte-aparencia.md, §9): a chave única do nome
+    // é o que recusa dois temas com o mesmo nome, e o padrão 0 de is_snapshot
+    // é o que faz um tema gravado sem a coluna entrar como tema próprio. A
+    // chave estrangeira fk_brand_theme_user só existe nos bancos migrados
+    // (014), não no banco recém-criado: aqui ela não aparece dos dois lados.
+    brandThemes,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

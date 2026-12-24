@@ -540,6 +540,20 @@ herdam.
   imagens (ajustar na virada); estender o diferencial de cores antes de
   desligar o PHP. Sem esta tela no D, o hospital perde o controle da marca.
 
+> **Etapa 4 (23/12/2026).** N8 e a parte da N15 desta etapa (o portal com as
+> opções da marca e o cartão do Moodle) portados, revisados em duas rodadas,
+> verificados e fechados: [`porte-aparencia.md`](porte-aparencia.md) (§15 a
+> §19: estado final, medições, revisões e conferência final; §20: velocidade
+> do porte). Os dois testes do PHP mudaram de casa (gabarito de contraste no
+> módulo único `tokens.ts`; teste visual da galeria no e2e). Antes do D: o
+> `webapp.env` da virada com `UPLOADS_URL=/uploads` (a CSP deixa de listar o
+> endereço do PHP), o cabeçalho dos SVG de `uploads/branding` no Nginx (no
+> modelo desde a revisão 1) e os GRANT de `brand_themes`. Decisões abertas
+> para o dono: as quatro de §4 de lá (fontes empacotadas, CSS livre como
+> arquivo, SVG por lista de permissões, CSP sem o PHP) e os defeitos do PHP
+> PDA1 (XSS por SVG), PDA2 (perda de configuração com várias unidades) e
+> PDA17 (o mural leva o IP de quem abre o Início a terceiros).
+
 #### N9. Assistente (IA)
 
 Chamada direta por HTTPS a uma API externa; desligado por padrão; chave
@@ -2117,7 +2131,7 @@ query, sem passar pelo tradutor comum se ele registrar algo.
    apagar as chaves do `REDIS_PREFIX` (§8.4).
 8. `permissoes.sh` sem PHP.
 9. Conferir o `webapp.env` (`APP_KEY`, `MOODLE_*`, `MAIL_*`, `LOGIN_*`,
-   `APP_URL`).
+   `APP_URL`, `UPLOADS_URL=/uploads` — [`porte-aparencia.md`](porte-aparencia.md), XA4).
 10. Aplicar o modo sem PHP, nesta ordem: `provisionar.sh` nas etapas nginx,
     systemd e sudoers; as migrações do D, se houver (lista e tempos da etapa
     11), pelo executor do Node com o usuário de DDL (a mesma conta dos

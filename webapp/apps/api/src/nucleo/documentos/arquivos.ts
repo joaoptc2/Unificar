@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Config } from '../../config';
+import { baseDosUploads } from '../uploads';
 
 export type TipoImagem = 'png' | 'jpg' | 'webp';
 
@@ -40,10 +41,18 @@ export function tipoPelosBytes(b: Uint8Array): TipoImagem | null {
   return null;
 }
 
-/** core_url(): URL de um caminho gravado (uploads/layouts/...) no PHP (LEGACY_URL). */
+/**
+ * core_url(): URL de um caminho gravado (uploads/layouts/...). Os de uploads/
+ * saem da base dos uploads (UPLOADS_URL; vazio = `<LEGACY_URL>/uploads`, o
+ * mesmo endereço de antes — XA4 de docs/porte-aparencia.md); o resto, do
+ * LEGACY_URL.
+ */
 export function urlDoLegado(config: Config, caminho: string): string {
+  const relativo = caminho.replace(/^\/+/, '');
+  if (relativo.startsWith('uploads/'))
+    return `${baseDosUploads(config)}/${relativo.slice('uploads/'.length)}`;
   const base = config.LEGACY_URL.replace(/\/+$/, '');
-  return `${base}/${caminho.replace(/^\/+/, '')}`;
+  return `${base}/${relativo}`;
 }
 
 /** Pastas de uploads/ de onde o PDF aceita embutir imagens. */

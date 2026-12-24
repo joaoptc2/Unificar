@@ -6,7 +6,8 @@
   "description": "Motor de documentos no papel timbrado (porte de Core\\DocLayout, HtmlSanitizer e CssSanitizer): funções puras, sem banco, sem rede, sem Fastify.",
   "exports": {
     ".": "./src/index.ts",
-    "./layout": "./src/layout.ts"
+    "./layout": "./src/layout.ts",
+    "./css": "./src/sanitizarCss.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

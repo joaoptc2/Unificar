@@ -11,7 +11,7 @@ import { OkResposta, problemaNaNovaSenha } from '@unificar/shared';
 import { api, ErroDaApi } from '../api';
 import { useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
-import { voltaValida } from '../sessao';
+import { textoDoCampo, voltaValida } from '../sessao';
 
 export function TrocarSenha() {
   const { data: me, error, isPending } = useMe();
@@ -20,9 +20,9 @@ export function TrocarSenha() {
   // Para onde ir depois da troca obrigatória: o endereço pedido antes de entrar (web-07).
   const [params] = useSearchParams();
   const volta = voltaValida(params.get('volta'));
-  const [atual, setAtual] = useState('');
-  const [nova, setNova] = useState('');
-  const [confirmacao, setConfirmacao] = useState('');
+  // As senhas NÃO são estado do React (revisão 1, seg1-01): campo controlado
+  // copia cada tecla para o atributo value, que o CSS livre do administrador
+  // conseguia ler. Os valores saem do formulário no envio.
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -30,7 +30,7 @@ export function TrocarSenha() {
     classeDoCorpo('portal-bare');
   }, []);
   useEffect(() => {
-    if (me) aplicarMarca(me.marca, 'Senha');
+    if (me) aplicarMarca(me, 'Senha');
   }, [me]);
 
   if (error instanceof ErroDaApi && error.status === 401)
@@ -38,8 +38,12 @@ export function TrocarSenha() {
   if (isPending || !me) return null;
   const obrigatoria = me.usuario.trocarSenha;
 
-  async function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const dados = new FormData(e.currentTarget);
+    const atual = textoDoCampo(dados, 'atual');
+    const nova = textoDoCampo(dados, 'nova');
+    const confirmacao = textoDoCampo(dados, 'confirmacao');
     setErro(null);
     const problema = problemaNaNovaSenha(nova, confirmacao);
     if (problema) {
@@ -89,11 +93,10 @@ export function TrocarSenha() {
                 </label>
                 <input
                   id="atual"
+                  name="atual"
                   type="password"
                   className="form-control"
                   autoComplete="current-password"
-                  value={atual}
-                  onChange={(e) => setAtual(e.target.value)}
                 />
               </div>
             )}
@@ -103,11 +106,10 @@ export function TrocarSenha() {
               </label>
               <input
                 id="nova"
+                name="nova"
                 type="password"
                 className="form-control"
                 autoComplete="new-password"
-                value={nova}
-                onChange={(e) => setNova(e.target.value)}
               />
               <div className="form-text">Pelo menos 8 caracteres.</div>
             </div>
@@ -117,11 +119,10 @@ export function TrocarSenha() {
               </label>
               <input
                 id="confirmacao"
+                name="confirmacao"
                 type="password"
                 className="form-control"
                 autoComplete="new-password"
-                value={confirmacao}
-                onChange={(e) => setConfirmacao(e.target.value)}
               />
             </div>
             <button className="btn btn-primary w-100" disabled={enviando}>

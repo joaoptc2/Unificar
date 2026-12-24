@@ -604,6 +604,23 @@ if [[ -n $RAIZ ]]; then
         plantar_png "$RAIZ/$rel/smoke-$s8.png"
         negado "/$rel/smoke-$s8.png"
     done
+
+    # SVG da marca aberto direto: sai (o logo é público), mas com a CSP que
+    # não roda script nem busca nada (sandbox) e com os cabeçalhos do servidor
+    # (o add_header do bloco não pode ter apagado o nosniff nem o HSTS).
+    plantar "$RAIZ/uploads/branding/smoke-$s8.svg" '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+    buscar "$BASE/uploads/branding/smoke-$s8.svg"
+    csp=$(cabecalho Content-Security-Policy)
+    if [[ $COD == 200 && $(quantos Content-Security-Policy) -eq 1 && $csp == *"default-src 'none'"* && $csp == *sandbox* ]]; then
+        ok "/uploads/branding/<svg> → 200 com CSP sandbox"
+    else
+        falha "/uploads/branding/<svg> → HTTP $COD, CSP: '${csp:0:120}'"
+    fi
+    if [[ $(cabecalho X-Content-Type-Options) == nosniff && ( $ESQUEMA != https || -n $(cabecalho Strict-Transport-Security) ) ]]; then
+        ok "/uploads/branding/<svg> mantém os cabeçalhos do servidor"
+    else
+        falha "/uploads/branding/<svg> perdeu os cabeçalhos do servidor (nosniff/HSTS)"
+    fi
 fi
 
 # ---------------------------------------------------------------------------

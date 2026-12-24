@@ -45,6 +45,40 @@ const ORIGEM = EXTERNO ? ORIGEM_EXTERNA : `http://localhost:${PORTA}`;
 if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
+// O prefixo do Redis da API: E2E_REDIS_PREFIX fixa um (para apagar as chaves
+// da execução no fim); sem ele, um sorteado por execução.
+// PREFIXO_REDIS_TESTE: o começo do prefixo numa máquina compartilhada (como nos testes da API).
+process.env.E2E_REDIS_PREFIX ??= `${process.env.PREFIXO_REDIS_TESTE ?? 'e2e-webapp'}:${randomBytes(4).toString('hex')}:`;
+
+/**
+ * Os specs que não convivem com outro rodando ao mesmo tempo (--workers=2):
+ * - mudam o estado de todo o portal: a Aparência (cor, logotipo, fundo da
+ *   entrada, Início e menu de todas as telas); o intranet-permissoes e o
+ *   documentos-permissoes (desligam o módulo em Administração › Módulos — as
+ *   telas do módulo nos outros specs davam 404 enquanto isso); o estados e o
+ *   documentos-correcoes2 (desligam todos os layouts de página — o
+ *   documentos-permissoes, ao mesmo tempo, não conseguia cadastrar); o
+ *   documentos-fluxos (troca a fonte padrão do layout padrão);
+ * - contam o que é de todos: o documentos-correcoes (a auditoria da conta da
+ *   Qualidade e os arquivos da pasta da unidade, que os outros specs de
+ *   Documentos também gravam), o documentos-listas (as não lidas da Qualidade
+ *   no sino) e o nucleo-auditoria (a ação mais recente da auditoria de todos).
+ * Spec novo que muda algo de todos ou conta o que é de todos entra aqui.
+ */
+const EXCLUSIVOS = new RegExp(
+  '(?:^|/)(?:' +
+    [
+      'aparencia[^/]*',
+      'intranet-permissoes',
+      'documentos-permissoes',
+      'estados',
+      'documentos-correcoes2?',
+      'documentos-fluxos',
+      'documentos-listas',
+      'nucleo-auditoria',
+    ].join('|') +
+    ')\\.spec\\.ts$',
+);
 
 /**
  * Testes que desligam um módulo inteiro no banco (Administração > Módulos,
@@ -70,20 +104,26 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  // Três faixas, cada uma com um worker. As specs de antes da Manutenção
+  // Quatro faixas, cada uma com um worker. As specs de antes da Manutenção
   // dividem contas e estado global (nenhum layout ativo, a contagem do sino e
   // a auditoria de quem acabou de agir) e foram escritas para rodar uma de
   // cada vez: continuam assim na faixa "chromium". As da Manutenção (contas,
   // dados e notificações só do módulo) andam ao lado, na faixa "manutencao".
   // As que desligam um módulo inteiro (MODULO_DESLIGADO) só começam quando as
-  // duas acabam. Com `--workers=2` as duas primeiras correm juntas; com o
-  // padrão (1 worker), tudo em fila.
+  // duas acabam. Os specs que mudam o estado de todo o portal ou contam o que
+  // é de todos (EXCLUSIVOS) rodam por último, um de cada vez, como "teardown"
+  // de um projeto vazio do qual os outros dependem (o teardown roda mesmo
+  // depois de uma falha). Com `--workers=2` as duas primeiras correm juntas;
+  // com o padrão (1 worker), tudo em fila. Um spec só, sem os exclusivos no
+  // fim: --no-deps.
   projects: [
+    { name: 'base', testMatch: /(?!)/, teardown: 'exclusivos' },
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: /manutencao-[^/]*\.spec\.ts$/,
+      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, EXCLUSIVOS],
       grepInvert: MODULO_DESLIGADO,
+      dependencies: ['base'],
       workers: 1,
     },
     {
@@ -91,14 +131,25 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: /manutencao-[^/]*\.spec\.ts$/,
       grepInvert: MODULO_DESLIGADO,
+      dependencies: ['base'],
       workers: 1,
     },
     {
       name: 'modulo-desligado',
       use: { ...devices['Desktop Chrome'] },
       grep: MODULO_DESLIGADO,
-      dependencies: ['chromium', 'manutencao'],
+      // Os specs EXCLUSIVOS que desligam módulo já rodam sozinhos, no fim.
+      testIgnore: EXCLUSIVOS,
+      dependencies: ['base', 'chromium', 'manutencao'],
       workers: 1,
+    },
+    {
+      name: 'exclusivos',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: EXCLUSIVOS,
+      workers: 1,
+      // As referências da tela (aparencia-visual) sem o nome do projeto no arquivo.
+      snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{platform}{ext}',
     },
   ],
   webServer: EXTERNO
@@ -131,8 +182,7 @@ export default defineConfig({
             DB_CONFIGURACOES_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-            // PREFIXO_REDIS_TESTE: o prefixo das chaves numa máquina compartilhada (como nos testes da API)
-            REDIS_PREFIX: `${process.env.PREFIXO_REDIS_TESTE ?? 'e2e-webapp'}:${randomBytes(4).toString('hex')}:`,
+            REDIS_PREFIX: process.env.E2E_REDIS_PREFIX,
             SESSION_SECRET: randomBytes(32).toString('hex'),
             UPLOADS_DIR: UPLOADS_E2E,
             // A raiz PRIVADA (fotos das OS da Manutenção, DM4): ao lado do
@@ -146,6 +196,9 @@ export default defineConfig({
             // As páginas públicas da Manutenção (QR do local): 10 POST por IP
             // em produção (DM8); o e2e inteiro vem de 127.0.0.1.
             RATE_LIMIT_MAN_PUBLICO_IP: '200',
+            RATE_LIMIT_ESTATICO_PER_MIN: '100000',
+            // Os e2e mexem na marca e em unidades direto no banco antes de abrir a página.
+            MARCA_CACHE_MS: '0',
           },
         },
         {

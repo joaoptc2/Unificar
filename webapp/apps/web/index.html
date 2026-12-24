@@ -7,9 +7,14 @@
     <!-- Nada do app é para buscadores: a cópia pública leva o token na URL (D15). -->
     <meta name="robots" content="noindex, nofollow" />
     <title>Portal</title>
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Portal" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%icones/icon-192.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%icones/icon-192.png" />
+    <!-- As folhas da marca (marca-sessao.css, css-livre.css) e o tema-inicial.js
+         entram no fim do <head>, depois do CSS do build (vite.config.ts). -->
   </head>
   <body class="portal-body">
     <noscript>Este sistema precisa de JavaScript habilitado no navegador.</noscript>
