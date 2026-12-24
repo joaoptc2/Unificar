@@ -1980,8 +1980,13 @@ estabilização, N14) e o `sql/legacy-migration` (não roda de novo).
 | ... com a verificação independente e a conferência final                               |                              ~352 |
 | ... com as sondas de carga ao vivo                                                     |                              ~309 |
 | Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF) |                              ~190 |
+| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)       |                              ~240 |
+| ... com a verificação independente e a correção das correções                          |                              ~225 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
+O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos
+que o PHP grava sem o id da mensagem e o deploy por coluna;
+[`porte-chat.md`](porte-chat.md#197-velocidade-do-porte), §19.7).
 
 ### 11.3 Conta do porte (nível 1: duas rodadas e fechamento)
 

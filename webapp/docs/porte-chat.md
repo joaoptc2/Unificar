@@ -2435,6 +2435,13 @@ O que faltava (todos corrigidos, §19.2):
    XC1–XC24, PDC1–PDC18, privilégios "por tabela" e "servidor em 22/12"; o
    README não citava as specs das revisões nem as variáveis das medições
    novas; o item 20 da §10 do plano não apontava o padrão adotado.
+6. **Roteiro automático parado desde a revisão 1.** Achado ao executar o
+   roteiro inteiro na rodada limpa (§19.3): o CHAT-08 esperava o link do
+   sino sem o `?entrar=0` que o tradutor passou a pôr no fid1-02 (§16.1,
+   XC35). O `chat.spec.ts` foi ajustado naquela rodada; o
+   `e2e-ambiente/chat.roteiro.ts`, que não entra no `pnpm e2e`, não — e
+   nenhuma rodada depois da integração o executou. O app estava certo; o
+   teste é que parava no CHAT-08 e deixava os 12 seguintes sem rodar.
 
 Conferido e sem mudança: as 43 rotas da §3.1 e a matriz de acesso; os textos
 das recusas contra o PHP (diferenciais); o tradutor (todos os padrões da
@@ -2456,10 +2463,30 @@ etapa: `index.php?m=chat&page=profile` (o PHP manda ao perfil do núcleo, que
 | 3 (roteiro)    | `roteiro-chat.md`: CHAT-09 marcado com ◆ e o quadro "antes/agora" do aviso sem o texto; `e2e-ambiente/chat.roteiro.ts` confere que o aviso do sino não traz o texto da mensagem direta.                                    | O roteiro inteiro executado de novo contra o app no banco do ambiente de testes (§19.3).                                                                                                                                                                          |
 | 4 (porta fixa) | `chat-fluxos.test.ts`: porta livre, como os outros diferenciais; `CHAT_FLUXOS_PORTA_PHP` fixa uma (a rodada final usou 9140).                                                                                              | O diferencial passou com porta livre e com a porta fixa (§19.3).                                                                                                                                                                                                  |
 | 5 (documentos) | Sumário e título do `porte-chat.md`; §7.1; parágrafo do chat e pendências em `arquitetura.md`; README (specs das revisões no `estado-global`, `MEDIR_CHAT_GERAL` e `MEDIR_CHAT_PARADA`); `migracao-total.md` §10, item 20. | `docs-ancoras.test.ts` e o `prettier --check`.                                                                                                                                                                                                                    |
+| 6 (roteiro)    | `e2e-ambiente/chat.roteiro.ts`: o CHAT-08 espera `/chat/canal/N?entrar=0#msg-M`, como o `chat.spec.ts`. O app não mudou.                                                                                                   | Antes da correção, na cópia limpa: 7 passaram, o CHAT-08 falhou e 12 não rodaram. Depois: os 20 passaram (§19.3).                                                                                                                                                 |
 
 ### 19.3 Rodada limpa final
 
-A rodada desta conferência está registrada no fim dela (abaixo, quando concluída).
+Numa cópia limpa do branch (`git clone` do worktree, `config/config.php`
+copiado, sem `node_modules` nem `dist`, bancos recriados,
+`pnpm install --frozen-lockfile --offline`), na máquina de desenvolvimento
+dividida com outras frentes (os comandos pesados na fila de duas vagas), em
+24/12/2026. O `deploy/vps/` não mudou nesta conferência; o ensaio não foi
+refeito.
+
+| Comando                                                                                                 | Resultado                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`, `pnpm lint`                                                                           | sem erro                                                                                                                                             |
+| `pnpm test` (banco `unificar_chat10_final_test`, `CHAT_FLUXOS_PORTA_PHP=9140`)                          | **tudo verde**: shared 75, db 114, documentos 82 e api 1 304 passaram (10 pulados: as medições), em 9 min                                            |
+| `pnpm e2e --workers=2` (`E2E_PORT=4140`, `E2E_PHP_PORT=9140`)                                           | **181 passaram**, sem repetição, em 7,5 min — inclusive os 13 do `chat.spec.ts`, os 10 do `chat-revisao1.spec.ts` e os 11 do `chat-revisao2.spec.ts` |
+| `pnpm verificar:permkeys`                                                                               | catálogo em dia (8 módulos, 248 permissões)                                                                                                          |
+| Diferenciais do módulo no PHP 8.4 (`PHP_BIN=/opt/php84/bin/php`)                                        | **32 passaram**: `chat-fluxos` 21, `chat-regras` 7, `chat-retencao-semeado` 4                                                                        |
+| `php tests/caracterizacao/verificar.php --banco=…_carac` (PHP 8.3)                                      | 7 alvos idênticos ao golden (346 divergências aprovadas em `excecoes.json`)                                                                          |
+| `php tests/ambiente/testar.php` (PHP 8.3)                                                               | 199 ok, 0 falha                                                                                                                                      |
+| Roteiro dos testadores (`e2e-ambiente/chat.roteiro.ts`) contra o build da cópia, no banco recém-semeado | **20 testes (os 22 casos) passaram** em 1,9 min, depois da lacuna 6 (§19.2); o log da API (`LOG_LEVEL=warn`) ficou vazio                             |
+
+Os bancos, as chaves do Redis, os uploads de teste e a cópia foram apagados
+no fim.
 
 ### 19.4 Estado final
 
@@ -2533,7 +2560,183 @@ novo nesta conferência.
 
 ### 19.7 Velocidade do porte
 
-Contada no fim desta conferência.
+Números da etapa 10 inteira, para comparar com os portes anteriores
+([`porte-documentos.md`](porte-documentos.md#20-velocidade-do-porte), §20;
+[`piloto-intranet.md`](piloto-intranet.md#13-velocidade-do-porte), §13) e
+conferir a estimativa do plano
+([`migracao-total.md`](migracao-total.md#11-estimativa), §5 e §11). Mesmo
+critério dos outros: linhas totais e "de código" (sem linha em branco nem
+linha só de comentário), contadas nesta conferência por um script de
+rascunho sobre o diff de `webapp/` e `deploy/` desde `9ec2aea` (arquivos
+novos inteiros; nos alterados, as linhas acrescentadas; sem o
+`pnpm-lock.yaml`).
+
+#### 19.7.1 O que foi portado (PHP)
+
+| Parte                                                                                                                   | Arquivos |    Linhas | De código |
+| ----------------------------------------------------------------------------------------------------------------------- | -------: | --------: | --------: |
+| Controladores (`AdminController`, `ApiController`, `ChannelController`, `ChatController`, `SearchController`)           |        5 |     1 892 |     1 415 |
+| Modelos (`Channel`, `Message`, `Model`, `User`)                                                                         |        4 |       936 |       778 |
+| Helpers (`AuditLog`, `Auth`, `Autoloader`, `Csrf`, `Database`, `Notification`, `Sanitize`, `Session`, `Upload`, `View`) |       10 |       691 |       507 |
+| Entrada (`module.php`, `index.php`, `admin_panel.php`, `config/app.php`)                                                |        4 |       330 |       225 |
+| Telas (`views/`: `admin/` 3, `channels/` 3, `chat/` 2, `search/` 1)                                                     |        9 |     1 149 |     1 039 |
+| JS e CSS (`assets/chat/chat.js`, `style.css`)                                                                           |        2 |     1 731 |     1 414 |
+| SQL (`sql/modules/chat.sql`, `sql/migrations/005_chat.sql`)                                                             |        2 |       467 |       325 |
+| **Total portado**                                                                                                       |   **36** | **7 196** | **5 703** |
+
+Fora da conta: o núcleo da etapa 1 que o chat usa sem portar de novo
+(notificações, tradutor, auditoria, tarefas, arquivos) e o roteiro antigo
+dos testadores (`docs/roteiro-de-testes/chat.md`, reescrito).
+
+#### 19.7.2 O que foi escrito (TypeScript, testes e publicação)
+
+| Código                                                                                                                                                                                  | Arquivos |     Linhas |  De código |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: | ---------: | ---------: |
+| API do módulo (`modulos/chat/`: rotas e rotas da configuração, consultas, mensagens, canais, anexos, presença, regras, retenção, endereços antigos, módulo e comum)                     |       12 |      4 769 |      3 733 |
+| Telas (`paginas/chat/`, 13 arquivos; `paginas/admin/chat/`, 2; `estilos/chat.css`)                                                                                                      |       16 |      6 427 |      5 819 |
+| Contratos (`packages/shared/src/chat/`)                                                                                                                                                 |        3 |        589 |        420 |
+| Schema Drizzle das tabelas `chat_*`                                                                                                                                                     |        1 |        244 |        202 |
+| **Total dos arquivos novos**                                                                                                                                                            |   **32** | **12 029** | **10 174** |
+| Acréscimos em arquivos que já existiam: núcleo da API (8 arquivos, +81), telas comuns (`main.tsx`, `menus.ts`, `Shell.tsx`, `Sino.tsx`, `api.ts`, `VisaoGeral.tsx`: +185), outros (+18) |       17 |       +284 |            |
+
+| Testes                                                                                                                                                                                  |    Linhas | De código |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Diferenciais contra o PHP (`chat-fluxos`, `chat-regras`, `chat-retencao-semeado` e o harness `diferencial/php/chat.php`)                                                                |     2 130 |     1 809 |
+| Integração (`chat-rotas`, `chat-revisao1`, `chat-revisao2`, `chat-tarefas`, as duas medições; os acréscimos em `usuario-do-banco`, `nucleo-arquivos` e `documentos-correcoes`)          |     3 991 |     3 624 |
+| Unidade e apoio (`chat-enderecos`, `apoio/chat.ts`; os acréscimos em `implantacao`, `schema-confere` e `servidorPhp`)                                                                   |       526 |       470 |
+| E2E (`chat.spec.ts`, `chat-revisao1.spec.ts`, `chat-revisao2.spec.ts`, `apoio/chat.ts`, `apoio/contraste.ts`, a config do ambiente; os acréscimos no apoio, no `preparar` e em 4 specs) |     2 184 |     1 816 |
+| Roteiro no ambiente (`e2e-ambiente/chat.roteiro.ts`)                                                                                                                                    |       524 |       466 |
+| **Total dos testes**                                                                                                                                                                    | **9 355** | **8 185** |
+
+Publicação: 2 arquivos novos em `deploy/vps` (o timer e o complemento da
+retenção, 48 linhas) e +385 linhas em 8 que já existiam (privilégios por
+coluna, visões, Nginx, `lib/webapp.sh`, `provisionar.sh`, `smoke-test.sh`,
+`ensaio-local.sh`, README §20). Documentos: esta especificação (~2 800
+linhas no fechamento) e o roteiro dos testadores (~570).
+
+**Proporções** (linhas de código, arquivos novos, como em Documentos parte 1;
+os acréscimos somam ~3% ao código e ~8% aos testes): **1,8 linha de
+TypeScript por linha de PHP portada** (Documentos parte 1: 1,7; piloto:
+2,9); **1,3 de testes** (Documentos parte 1: 1,8; piloto: 3,7); **3,1 no
+total** (Documentos parte 1: 3,5; piloto: 6,6). O servidor (contratos,
+schema e API: 4 355 de código) dá **1,3** por linha de PHP do servidor
+(3 250: controladores, modelos, helpers, entrada e SQL) — perto da
+tradução linha a linha. A tela é que pesa: 5 819 linhas para as 2 453 das
+views, do `chat.js` e do CSS (**2,4**), porque o `chat.js` remonta a lista
+inteira a cada polling e o app mantém o estado (cursor, thread aberta,
+rascunho, lidas, foco, leitor de tela) entre os pedidos.
+
+#### 19.7.3 Testes, por tipo
+
+Os casos da área, contados na rodada limpa (§19.3):
+
+| Tipo                                  |  Testes | Onde                                                                                                                                      |
+| ------------------------------------- | ------: | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Unidade                               |      52 | `chat-enderecos` (o tradutor dos endereços antigos); mais os casos do chat em `implantacao` e `schema-confere`, que não se contam à parte |
+| Integração da API                     |     124 | `chat-rotas` 81, `chat-revisao2` 25, `chat-revisao1` 14, `chat-tarefas` 4; mais 3 medições que só rodam com `MEDIR_CHAT*`                 |
+| Diferenciais contra o PHP (8.3 e 8.4) |      32 | `chat-fluxos` 21, `chat-regras` 7, `chat-retencao-semeado` 4                                                                              |
+| E2E (Playwright, build de produção)   |      34 | `chat.spec.ts` 13, `chat-revisao2.spec.ts` 11, `chat-revisao1.spec.ts` 10                                                                 |
+| **Total**                             | **242** |                                                                                                                                           |
+| Roteiro (fora da suíte)               |      20 | `e2e-ambiente/chat.roteiro.ts`: os 22 casos de [`roteiro-chat.md`](roteiro-chat.md) (CHAT-04 com CHAT-21 e CHAT-20 com CHAT-22)           |
+
+Na rodada limpa o workspace inteiro teve 1 575 casos de Vitest verdes (10
+pulados) e 181 de e2e. Por linha de PHP: piloto, 353 testes para 3 457
+linhas; Documentos parte 1, 273 para 6 065; chat, 242 para 7 196 — menos por
+linha porque cada diferencial de fluxo percorre a mesma conversa nos dois
+lados (PHP e app) com várias conferências por caso.
+
+#### 19.7.4 Tempo
+
+Relógio pelas datas dos commits do branch (`git log --format='%ci %s'
+9ec2aea..HEAD`) e pela criação do branch (22/12, 19:33, no reflog). As
+revisões rodaram as quatro lentes em paralelo, na mesma máquina (duas vagas
+para comando pesado) que as revisões e correções de outras frentes; as
+janelas incluem essa espera e dois reinícios da máquina (nas telas e no
+deploy), que não deu para separar.
+
+| Etapa                                                            | Quando (UTC)              |      Relógio |
+| ---------------------------------------------------------------- | ------------------------- | -----------: |
+| Especificar e API (a especificação foi escrita junto com a API)  | 22/12, 19:33–22:30        |       2 h 57 |
+| Telas                                                            | 22/12 22:30 – 23/12 03:34 |       5 h 04 |
+| Deploy                                                           | 23/12, 03:34–12:06        |       8 h 32 |
+| Integrar                                                         | 23/12, 12:06–14:46        |       2 h 40 |
+| **Construção**                                                   |                           |  **19 h 13** |
+| Revisão, rodada 1 (4 lentes), verificação dos achados e correção | 23/12, 14:46–19:05        |       4 h 19 |
+| Revisão, rodada 2, verificação e correção                        | 23/12, 19:05–23:58        |       4 h 53 |
+| Verificação independente das correções e correção das correções  | 23/12 23:58 – 24/12 02:27 |       2 h 29 |
+| Conferência final (esta)                                         | 24/12, 02:27–~03:45       |      ~1 h 18 |
+| **Total**                                                        | 22–24/12                  | **~32 h 12** |
+
+Construir levou ~60% do tempo; revisar, verificar e corrigir, ~36%; a
+conferência final, ~4% (Documentos parte 1, com a publicação: ~31%, ~65% e
+~6%). As revisões
+confirmaram 40 defeitos (21 na rodada 1, 19 na rodada 2, contando uma vez os
+achados repetidos entre lentes) e a verificação
+independente achou 4 correções incompletas (seg2-04, vc-seg-01, vc-carga-01,
+vc-web-01); todos corrigidos com teste. A conferência final achou 2
+requisitos sem teste, o roteiro automático parado, uma porta fixa e pontos
+de documentação — nenhum defeito de código (§19.1).
+
+**Ritmo:** ~7 200 linhas de PHP em ~19 h 13 de construção ≈ **375 linhas por
+hora** só construindo (Documentos parte 1, com a publicação: ~1 000). No **nível 1** do plano
+(construção, as duas rodadas com as correções e a conferência final: ~29 h 43) ≈ **240 linhas por hora**; no **nível 2** (tudo, com a verificação
+independente e a correção das correções: ~32 h 12) ≈ **225** (Documentos
+parte 1: ~464 e ~352; piloto: ~190).
+
+**Contra a estimativa** (`migracao-total.md` §5: 7 200 linhas; §11.3,
+bloco A a 400–464 linhas por hora): 15,5 a 18 h no nível 1 e 20,5 a 23,8 h
+no nível 2 (× 1,32). Saiu ~29,7 h no nível 1 e ~32,2 h no nível 2: **acima
+da faixa**, ~65% além da ponta de cima no nível 1 e ~35% no nível 2. A
+construção sozinha (19,2 h) já passou a faixa do nível 1: o deploy levou
+8,5 h de relógio (com um reinício) e as telas, 5 h. O chat andou no ritmo do
+**bloco B** (190 a 310 linhas por hora: 23 a 38 h no nível 1), não no do
+bloco A. Para o que falta com tempo real ou com avisos gravados pelo PHP, a
+ponta de baixo do bloco A (400) é otimista.
+
+#### 19.7.5 O que foi mais caro
+
+1. **Avisos que o PHP grava sem o id da mensagem** (XC39; seg2-01/fid2-03,
+   vc-seg-01; §18.2): para a exclusão levar junto os avisos da mensagem (o
+   trecho do texto está neles), o app precisou reconhecê-los pela conversa,
+   pelo trecho e pela hora, sem apagar o aviso de outra mensagem viva. Três
+   rodadas até fechar, cada uma com testes que gravam os avisos como o PHP
+   grava.
+2. **Polling e busca sob carga** (carga1-01 a carga1-06, carga2-01 a
+   carga2-04, vc-carga-01; PDC23, PDC30): o polling de quem volta atrasado
+   a um canal movimentado, as menções resolvidas numa consulta só, os tetos
+   e o tempo máximo da busca, o `UNION ALL` pelos dois braços do índice —
+   medidos com 50 000 mensagens.
+3. **O deploy** (8 h 32 de relógio): privilégios por coluna das dez tabelas
+   `chat_*` conferidos pelo próprio MariaDB, o timer da retenção instalado
+   desligado, as pastas de anexo e de emoji na caixa da unit, o Nginx e o
+   smoke-test — tudo ensaiado.
+4. **As telas** (o `chat.js` de 1 276 linhas virou 5 819 de código): três
+   ritmos de polling, threads em páginas, "digitando", menções com lista,
+   anexos, fixadas, favoritos, leitor de tela (PDC24, PDC27 a PDC29) e o
+   contraste no tema escuro simulado (vc-web-01).
+5. **Corridas** (seg2-04: edição contra exclusão; a conversa direta que não
+   duplica; a presença gravada no máximo uma vez por minuto): cada uma com
+   um teste que força a ordem dos pedidos.
+
+#### 19.7.6 O que os portes anteriores barataram
+
+- **O núcleo da etapa 1:** o chat grava os avisos pelo serviço de
+  notificações e o sino já os mostrava (só faltou o fragmento `#msg-N` no
+  tradutor, §15.4); os padrões de endereço antigo entraram no mapa do
+  módulo sem mexer no motor; a auditoria; o executor de tarefas com trava e
+  registro, que fez da retenção uma tarefa como as outras, com o
+  diferencial contra o cron no molde da limpeza do núcleo; o serviço de
+  arquivos para anexos e emojis.
+- **Documentos parte 1:** o teto de concorrência por chave (`PorChave`),
+  reusado sem mudança pela busca; o envio com arquivo temporário e tetos; o
+  `ServidorPhp` e o modelo dos diferenciais de fluxo; o teste
+  `usuario-do-banco` que confere os privilégios pelo próprio MariaDB.
+- **A infraestrutura de testes:** as contas e o `preparar` do e2e, o
+  projeto `estado-global`, o semeador do ambiente de testes (que já tinha o
+  chat) e o roteiro antigo dos testadores, reescrito em vez de criado.
+- **O deploy das etapas anteriores:** a unit `unificar-tarefa@`, os timers
+  desligados até a virada, o `smoke-test.sh` e o ensaio local, que o chat
+  só estendeu.
 
 ### 19.8 Para o merge com o branch principal
 
