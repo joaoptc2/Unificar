@@ -667,6 +667,23 @@ describe('acesso do funcionário: a senha inicial nunca aparece em aviso', () =>
 });
 
 // ---------------------------------------------------------------------------
+/** As linhas do log sem os campos numéricos do pino (o que sobra é o que o código escreveu). */
+function semNumerosDoLog(linhas: string[]): string {
+  return linhas
+    .join('')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      try {
+        const { time: _t, pid: _p, responseTime: _r, ...resto } = JSON.parse(l) as Record<string, unknown>;
+        return JSON.stringify(resto);
+      } catch {
+        return l;
+      }
+    })
+    .join('\n');
+}
+
 describe('CEP pelo servidor (DR1)', () => {
   it('só os 8 dígitos saem; não encontrado é 404; teto por pessoa; o CEP não vai para o log', async () => {
     await amb.deps.redis.del(`rh:cep:limite:${ids.rh}`, 'rh:cep:01001000', 'rh:cep:99999999');
@@ -681,7 +698,14 @@ describe('CEP pelo servidor (DR1)', () => {
     // o terceiro passou do teto de 3 por minuto (o 422 não conta: não consultou)
     await chamar('rh', 'GET', '/cep?cep=01001000');
     expect((await chamar('rh', 'GET', '/cep?cep=01001000')).statusCode).toBe(429);
-    expect(logs.slice(antes).join('')).not.toMatch(/01001|99999999/);
+    // Os números do próprio log (time, pid, responseTime) saem antes da busca:
+    // um responseTime como 24.54908599999999 tem "99999999" por acaso e fazia
+    // o teste falhar de vez em quando sem vazamento nenhum.
+    expect(semNumerosDoLog(logs.slice(antes))).not.toMatch(/01001|99999999/);
+    expect(semNumerosDoLog(['{"time":1,"responseTime":24.54908599999999,"msg":"x"}\n'])).not.toMatch(
+      /99999999/,
+    );
+    expect(semNumerosDoLog(['{"time":1,"msg":"cep 99999999"}\n'])).toMatch(/99999999/);
     await amb.deps.redis.del(`rh:cep:limite:${ids.rh}`, 'rh:cep:01001000', 'rh:cep:99999999');
   });
 });

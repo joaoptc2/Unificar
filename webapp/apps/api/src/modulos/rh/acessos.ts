@@ -45,6 +45,22 @@ export interface FuncionarioParaAcesso {
   departmentId: number | null;
 }
 
+/** Quantos bcrypt o reenvio em massa calcula ao mesmo tempo (o pool do libuv tem 4 threads). */
+export const HASHES_SIMULTANEOS = 2;
+
+/** Roda `fn` em cada item com no máximo `limite` ao mesmo tempo; rejeita na primeira falha. */
+export async function emParalelo<T>(
+  itens: readonly T[],
+  limite: number,
+  fn: (item: T) => Promise<void>,
+): Promise<void> {
+  let proximo = 0;
+  const trabalhador = async (): Promise<void> => {
+    while (proximo < itens.length) await fn(itens[proximo++]!);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limite, itens.length)) }, trabalhador));
+}
+
 /** Uma auditoria a gravar depois (as de dentro de uma transação). */
 export interface AuditoriaPendente {
   acao: string;
@@ -630,13 +646,17 @@ export async function reenviarSenhaPadrao(
       const plano = await planoReenvio(db, todos);
       if (esperado !== null && plano.redefinir.length !== esperado) throw new ReenvioRecusado('mudou');
       const hashes = new Map<number, { employeeId: number; nascimento: string | null; hash: string }>();
-      for (const c of plano.redefinir) {
+      // Medição (porte-rh.md §17.6): 800 contas em série eram ~190 s (bcrypt
+      // custo 12, ~235 ms cada), perto dos 300 s do Nginx. Dois de cada vez:
+      // metade do pool de threads do libuv, o login de quem chega continua
+      // sendo atendido no meio.
+      await emParalelo(plano.redefinir, HASHES_SIMULTANEOS, async (c) => {
         hashes.set(c.user_id, {
           employeeId: c.employee_id,
           nascimento: c.birth_date,
           hash: await gerarHashSenha(senhaPadrao({ birthDate: c.birth_date, cpf: c.cpf })),
         });
-      }
+      });
       return await db.transaction(async (tx) => {
         const t = tx as unknown as Db;
         const auditorias: AuditoriaPendente[] = [];

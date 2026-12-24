@@ -403,6 +403,21 @@ faz login várias vezes por minuto: num app local, suba a API com
 `RATE_LIMIT_LOGIN_PER_MIN` acima de 20. O MAN-30 (a rotina disparada à mão)
 só roda com `AMBIENTE_COMANDO_ROTINA`.
 
+### RH (parte a): roteiro, rotina e medição
+
+O roteiro (`e2e-ambiente/rh.roteiro.ts`, `docs/roteiro-rh.md`) roda como os
+outros, contra um app no banco do ambiente de testes recém-zerado; o RH-53 (a
+rotina disparada à mão) só com `AMBIENTE_COMANDO_ROTINA` (o comando que dispara
+a `rh-rotina` com o executor do Node). O diferencial da rotina no banco semeado
+(`test/diferencial/rh-rotina-semeado.test.ts`) entra no `pnpm test`. A medição
+(10 000 funcionários, reenvio de 800 contas, rotina; resultados em
+`docs/porte-rh.md`, §17.6) fica pulada no `pnpm test`:
+
+```bash
+cd apps/api && MEDIR_RH=1 MEDIR_RH_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  [RH_PHP_PORTA=<porta>] npx vitest run test/integracao/rh-medicoes.test.ts
+```
+
 ### Planejamento: roteiro, diferenciais e medição
 
 Os casos de `docs/roteiro-planejamento.md` (PLAN-01 a PLAN-18, reescritos

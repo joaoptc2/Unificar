@@ -464,8 +464,16 @@ describe('Nginx × API do RH (parte a, etapa 6a)', () => {
     expect(reenvio[1]!.replace(/^=\s*/, '').trim()).toBe('/app/api/rh/config/acessos/reenvio');
     expect(reenvio[2]).toMatch(/proxy_read_timeout 300s;/);
     expect(reenvio[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
-    // o resto do /app/ continua com 60 s
-    expect(conf.match(/proxy_read_timeout 300s;/g)).toHaveLength(1);
+    // e o "criar acessos para todos" (§17.6: ~250 ms por funcionário); o resto do /app/ continua com 60 s
+    const criarTodos = aninhados.find((m) => m[1]!.trim() === '= /app/api/rh/config/acessos/criar-todos');
+    expect(criarTodos?.[2]).toMatch(/proxy_read_timeout 300s;/);
+    expect(criarTodos?.[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    expect(conf.match(/proxy_read_timeout 300s;/g)).toHaveLength(2);
+    expect(
+      (await rotasDoModulo())
+        .filter((r) => r.url === '/app/api/rh/config/acessos/criar-todos')
+        .map((r) => String(r.method)),
+    ).toEqual(['POST']);
     const rotas = await rotasDoModulo();
     const doReenvio = rotas
       .filter((r) => r.url === '/app/api/rh/config/acessos/reenvio')

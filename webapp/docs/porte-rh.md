@@ -1264,3 +1264,160 @@ nessas linhas (manter as duas).
 **Pendente para a etapa 11**: as duas raízes do RH para o Node no modo
 "sem PHP" do `permissoes.sh`; a varredura da raiz pública legada pode sair
 quando ela estiver vazia; manter as negações do Nginx.
+
+## 17. Estado na integração (etapa 6a — Integrar)
+
+### 17.1 Rodada limpa
+
+`node_modules` e `dist` apagados, bancos recriados (`scripts/banco-local.php`),
+`pnpm install --frozen-lockfile --offline`, `typecheck`, `lint`, `test`,
+`e2e --workers=2` e `verificar:permkeys`, tudo por `pesado.sh`. Na primeira
+rodada, um teste falhou: o do CEP (DR1) procurava `99999999` no log inteiro e
+achou dentro de um `responseTime` (`24.54908599999999`) — falso alarme, sem
+vazamento. Corrigido (XRI1, §17.7). Resultado da rodada final: §17.8.
+
+### 17.2 Rotina no agendador: diferencial no banco do ambiente de testes
+
+`test/diferencial/rh-rotina-semeado.test.ts`: o banco é semeado pelo
+`scripts/ambiente-testes.php` e recebe bordas fictícias (notificações lidas e
+não lidas de várias idades e módulos, marcas de vencimento, envios públicos
+velhos e novos, arquivos referenciados, órfãos, na margem de 24 h, nomes "na
+dúvida", `photos/` e `vaccines/`, nas duas raízes), com o e-mail ligado e a
+entrega capturada (`sendmail_path` só do teste). Três cópias:
+
+- **PHP × Node:** `cron.php --module=rh` numa cópia e `node dist/tarefas.js
+rh-rotina` na outra. A limpeza (`R/cron/cleanup.php`) apaga e zera **as
+  mesmas linhas, pelo id** (notificações 2, marcas de vencimento 3, envios
+  públicos 2), remove os **mesmos arquivos** (12 órfãos; 6 na dúvida ficam;
+  `photos/`, `vaccines/` e `.gitkeep` nunca) e escreve as mesmas linhas de
+  contagem. O que só o PHP grava é o das partes (b) e (c), que o Node ainda
+  não roda: 14 notificações (vencimentos e vacinas), 8 e-mails "Alerta de
+  Vencimento", as marcas `notified_*` dos vencimentos e das doses e os pedidos
+  de vacina abertos — o teste confere que são só esses (§12, o que a parte (b)
+  tem de igualar). A `mail_queue` não muda em nenhum dos lados (o PHP envia
+  direto).
+- **Executor trocado no meio:** com `cron.executor = php`, o Node não grava
+  nada; o cron do PHP limpa; trocado para `node`, a rotina do Node não acha o
+  que apagar (zero em tudo), não manda e-mail e não cria notificação — nada em
+  dobro. Com a trava (`GET_LOCK`) presa, sai "em andamento" sem limpar.
+- O registro da rotina e a saída têm só contagens: nenhum nome, CPF, e-mail,
+  nome de arquivo ou IP.
+
+O agendador continua o da etapa Deploy (`unificar-tarefa@rh-rotina.timer`, aos
+:05 de cada hora, §16).
+
+### 17.3 Roteiro dos testadores no ambiente de testes
+
+[`docs/roteiro-rh.md`](roteiro-rh.md): os casos de `docs/roteiro-de-testes/rh.md`
+desta parte reescritos para o app, com os mesmos códigos (RH-03 a RH-13, RH-34,
+RH-46, RH-47, RH-49) e dois novos da migração (RH-52, o documento da ficha só
+abre com login e permissão; RH-53, a rotina disparada à mão). Executado passo a
+passo por `apps/web/e2e-ambiente/rh.roteiro.ts` (configuração
+`playwright.ambiente.config.ts`), só por HTTP, contra o build na porta da etapa,
+no banco do ambiente de testes recém-zerado, com a rotina disparada pelo comando
+de verdade (`AMBIENTE_COMANDO_ROTINA`). Resultado: §17.8.
+
+### 17.4 Endereços antigos (tradutor)
+
+Os padrões do RH (RHA108) estão em `enderecosAntigos.ts`, registrado no
+`defineModule`, desde a etapa API, e não mudaram: as telas da parte (a) (lista,
+ficha, cadastro, edição, impressão, treinamentos, configurações e acessos) vão
+para a tela nova; as das partes (b) e (c) caem na entrada do módulo com
+`exato: false`; as denúncias não são traduzidas (anonimato estrutural).
+Teste: `test/diferencial/rh-tradutor.test.ts`.
+
+### 17.5 Colunas lidas e gravadas
+
+A §8 foi conferida contra o código no fim desta etapa: nada mudou (a etapa só
+acrescentou testes, o cálculo dos bcrypt do reenvio dois de cada vez e o tempo
+do Nginx da rota "criar acessos para todos"). Os GRANT por coluna de
+`deploy/vps/mariadb/webapp-privilegios.txt` continuam os da etapa Deploy.
+
+### 17.6 Medições
+
+`test/integracao/rh-medicoes.test.ts` (só com `MEDIR_RH=1`), numa cópia do banco
+de testes: 10 000 funcionários fictícios (40 departamentos, 120 cargos, CPF no
+padrão fictício), 800 com conta, um funcionário com 1 000 linhas de histórico e
+300 documentos, atestados e treinamentos, 30 000 notificações velhas do RH,
+5 000 envios públicos e 3 000 órfãos. App: `inject` no mesmo processo, tempo,
+consultas por pedido e pico de memória de um pedido; PHP: `php -S` com os
+limites da produção (256 MB, 120 s).
+
+| Medição                       | App (p50 / p95) | Consultas | Pico (heap) | PHP (p50) | PHP pico |
+| ----------------------------- | --------------- | --------- | ----------- | --------- | -------- |
+| Lista, 1ª página              | 7 / 11 ms       | 5         | 0,6 MB      | 39 ms     | 0,7 MB   |
+| Lista, última página (500ª)   | 6 / 10 ms       | 5         | 0,5 MB      | 62 ms     | 0,7 MB   |
+| Busca por nome                | 31 / 39 ms      | 5         | 0,5 MB      | 59 ms     | 0,6 MB   |
+| Busca por CPF                 | 37 / 46 ms      | 5         | 0,5 MB      | —         | —        |
+| Status + departamento         | 4 / 8 ms        | 5         | 0,6 MB      | —         | —        |
+| CSV, 10 000 linhas (1,1 MB)   | 70 / 95 ms      | 5         | 18 MB       | 104 ms    | 42 MB    |
+| Ficha do funcionário pesado   | 14 / 17 ms      | 11        | 2,4 MB      | 54 ms     | 4,8 MB   |
+| Impressão do pesado           | 20 / 23 ms      | 13        | 2,5 MB      | 26 ms     | 2,0 MB   |
+| Acessos: visão geral (10 000) | 58 / 80 ms      | 3         | 18 MB       | 153 ms    | 48 MB    |
+| Reenvio: prévia (todos)       | 12 / 14 ms      | 4         | 2 MB        | 37 ms     | 1,4 MB   |
+
+- **Reenvio confirmado, 800 contas** (o teto da tela): em série, 188 s
+  (235 ms por conta, o bcrypt de custo 12), perto dos 300 s que o Nginx dá a
+  essa rota; a lista continuou respondendo no meio (p50 9 ms, máximo 80 ms: o
+  bcrypt roda fora do laço de eventos). Corrigido (XRI2): dois de cada vez.
+  Depois da correção: 106 s (132 ms por conta), com a lista respondendo no
+  meio (p50 10 ms, máximo 57 ms).
+- **Criar acessos para todos:** 247 ms por funcionário sem login (91 criados
+  em 23 s). Com os 60 s do Nginx, mais de ~240 sem login davam 504 com o
+  servidor ainda criando (o PHP, com 120 s de `max_execution_time`, pararia no
+  meio por volta de 480). Corrigido (XRI3): 300 s nessa rota, como no reenvio
+  (~1 200 funcionários por vez).
+- **Rotina** (`dist/tarefas.js rh-rotina`): 30 000 notificações, 5 000 envios e
+  3 000 órfãos em 1,0 s, pico de 171 MB do processo (a base do Node com o
+  módulo carregado); o cron do PHP, o mesmo volume em 0,2 s.
+- As respostas do app são menores que as páginas do PHP (a lista, 6 KB contra
+  81 KB; a visão dos acessos, 1,5 MB de JSON contra 13 MB de HTML).
+
+### 17.7 Achados e correções desta etapa
+
+- **XRI1 — teste do CEP instável.** `rh-rotas.test.ts` procurava os CEPs no log
+  inteiro, inclusive nos números do pino (`responseTime`), e falhava de vez em
+  quando sem vazamento. Agora tira `time`, `pid` e `responseTime` antes de
+  procurar, com dois casos que provam o filtro.
+- **XRI2 — reenvio de 800 contas perto do limite do Nginx.** Os bcrypt são
+  calculados dois de cada vez (`emParalelo`, `HASHES_SIMULTANEOS = 2`: metade
+  do pool de threads, o login dos outros continua sendo atendido). Teste:
+  `test/unidade/rh-paralelo.test.ts`; medição antes e depois em §17.6.
+- **XRI3 — "criar acessos para todos" com 60 s no Nginx.** Bloco próprio com
+  300 s em `deploy/vps/nginx/unificar-app.conf`; teste em
+  `implantacao.test.ts` (o bloco, o tempo e a rota que a API registra).
+- **Roteiro (§17.3): nenhum defeito do app.** As falhas das primeiras
+  execuções eram do próprio roteiro automatizado e foram corrigidas nele: nomes
+  das pessoas do ambiente, respostas 4xx esperadas tratadas como erro no
+  console, o link de **Permissões** clicado no lugar do de **Editar** (RH-13),
+  o endereço da auditoria (`/admin/auditoria`) e a ordem dos casos — o RH-11
+  volta a senha do Bruno para a padrão, então o roteiro (e o
+  [`roteiro-rh.md`](roteiro-rh.md)) faz o Bruno trocar a senha de novo antes do
+  RH-47.
+
+### 17.8 Resultado final e estado dos requisitos
+
+- **Rodada limpa final** (por `pesado.sh`, `node_modules` e `dist` apagados,
+  bancos recriados): `install`, `typecheck`, `test` (shared 601, db 191,
+  documentos 82, diagramas 12, API 2 329 passaram, 40 pulados — as medições,
+  que só rodam com a variável própria, e os que pedem o que esta máquina não
+  tem: PHP 8.4, outra variante do DOM, outro usuário do sistema),
+  `e2e --workers=2` (336 passaram) e
+  `verificar:permkeys` (8 módulos, 248 permissões, 4 painéis) verdes. O
+  `lint` acusou só formatação do Prettier em três arquivos desta etapa;
+  formatados, `pnpm lint` passou.
+- **Roteiro** (§17.3): 17 de 17 casos passaram no banco do ambiente de testes
+  recém-zerado, com a rotina disparada pelo comando de verdade; o log da API
+  terminou sem nenhuma linha de aviso ou erro.
+- O e2e da Aparência que falhou uma vez na primeira rodada (redirecionado para
+  `/app/entrar` enquanto as medições rodavam na mesma máquina) passou na rodada
+  final; não é do RH.
+
+Estado dos requisitos: RHA1–RHA108 como em §14 (API) e §15 (web) — os da parte
+(a) implementados e cobertos pelos testes de §7 e pelo roteiro (§17.3); os das
+partes (b) e (c) pendentes, com o encaixe da §12. Mudaram nesta etapa só os de
+acesso ao portal (RHA68–RHA73: o reenvio calcula os bcrypt dois de cada vez; a
+rota "criar acessos para todos" tem 300 s no Nginx). Para a parte (b), o
+diferencial de §17.2 já mostra o que o cron do PHP grava e envia (notificações,
+e-mails de vencimento, marcas `notified_*`, pedidos de vacina) e que a rotina do
+Node terá de igualar, com a entrega pela `mail_queue`.
