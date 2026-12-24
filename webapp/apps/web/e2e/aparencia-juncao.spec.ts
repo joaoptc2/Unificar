@@ -15,7 +15,11 @@
  * Comunicação (lista de canais, mensagens, thread, fixadas, membros,
  * explorar, novo/editar canal, configurações, conversa direta, busca e a
  * configuração na Administração) com o tema escuro de verdade, no lugar do
- * tema simulado do vc-web-01 (docs/porte-chat.md §19.9).
+ * tema simulado do vc-web-01 (docs/porte-chat.md §19.9). Na da etapa 7b, as
+ * da Manutenção parte (b) — Painel, Preventivas, Calibração, Calendário,
+ * Estoque e a peça, Técnicos, Limpeza, Inspeções, Indicadores, Mapa de calor
+ * e ANVISA —, com um setor na barra amarela do mapa de calor (o número
+ * escuro do PDM123 dentro do AA com a paleta escura de verdade).
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -39,6 +43,8 @@ const TELA = { width: 1400, height: 1000 };
 
 /** OSs a mais (cópias da OS em andamento) para a lista ter duas páginas (20 por página, MA20). */
 const PREFIXO_OS = 'E2E-J4-';
+/** Setores do mapa de calor (junção da 7b): um com o dobro do outro, que fica na barra amarela. */
+const PREFIXO_SETOR = 'E2E J7b setor ';
 
 test.beforeAll(async () => {
   await guardarAparencia(banco.pool);
@@ -55,11 +61,41 @@ test.beforeAll(async () => {
       WHERE o.id = ?`,
     [PREFIXO_OS, base],
   );
+  // O mapa de calor (MA261, PDM123): um setor com o dobro das OS do maior que já
+  // existe e outro com a metade dele, na faixa de 40% a 74% (bg-warning).
+  const [maior] = (await banco.pool.query(
+    `SELECT COALESCE(MAX(n), 0) AS n FROM (
+       SELECT COUNT(*) AS n FROM man_service_orders o JOIN man_equipment e ON e.id = o.equipment_id
+        WHERE o.created_at >= NOW() - INTERVAL 30 DAY GROUP BY e.sector_id) t`,
+  )) as unknown as [{ n: number }[]];
+  const meio = Number(maior[0]?.n ?? 0) + 1;
+  for (const [sufixo, n] of [
+    ['cheio', meio * 2],
+    ['meio', meio],
+  ] as const) {
+    const [s] = (await banco.pool.query(
+      'INSERT INTO man_sectors (hospital_id, name) VALUES ((SELECT MIN(id) FROM man_hospitals), ?)',
+      [PREFIXO_SETOR + sufixo],
+    )) as unknown as [{ insertId: number }];
+    const [e] = (await banco.pool.query(
+      'INSERT INTO man_equipment (hospital_id, name, sector_id) VALUES ((SELECT MIN(id) FROM man_hospitals), ?, ?)',
+      [PREFIXO_SETOR + sufixo, s.insertId],
+    )) as unknown as [{ insertId: number }];
+    await banco.pool.query(
+      `INSERT INTO man_service_orders (hospital_id, equipment_id, os_number, type, priority, status, title, created_at)
+       SELECT (SELECT MIN(id) FROM man_hospitals), ?, CONCAT(?, ?, '-', seq), 'corrective', 'low', 'open',
+              'E2E junção 7b', NOW()
+         FROM seq_1_to_${n}`,
+      [e.insertId, PREFIXO_OS, sufixo],
+    );
+  }
 });
 
 test.afterAll(async () => {
   try {
     await banco.pool.query('DELETE FROM man_service_orders WHERE os_number LIKE ?', [`${PREFIXO_OS}%`]);
+    await banco.pool.query('DELETE FROM man_equipment WHERE name LIKE ?', [`${PREFIXO_SETOR}%`]);
+    await banco.pool.query('DELETE FROM man_sectors WHERE name LIKE ?', [`${PREFIXO_SETOR}%`]);
     await limparChat(banco.pool);
     await devolverAparencia(banco.pool);
   } finally {
@@ -153,6 +189,33 @@ async function telasDaManutencao(): Promise<string[]> {
   ];
 }
 
+/** As telas da Manutenção (parte b), com o gestor do módulo (junção da etapa 7b). */
+async function telasDaManutencaoB(): Promise<string[]> {
+  const equipamento = await idDoEquipamento(banco.pool, MAN.equipamentos.monitor);
+  const [pecas] = (await banco.pool.query(
+    'SELECT id FROM man_parts WHERE name = ? ORDER BY id DESC LIMIT 1',
+    [MAN.pecas.filtro],
+  )) as unknown as [{ id: number }[]];
+  return [
+    '/app/manutencao/painel',
+    '/app/manutencao/preventivas',
+    '/app/manutencao/calibracao',
+    `/app/manutencao/calibracao/executar?equipamento=${equipamento}`,
+    '/app/manutencao/calendario',
+    '/app/manutencao/estoque',
+    `/app/manutencao/estoque/${pecas[0]!.id}`,
+    '/app/manutencao/tecnicos',
+    '/app/manutencao/limpeza',
+    '/app/manutencao/limpeza/checklists',
+    '/app/manutencao/limpeza/registrar',
+    '/app/manutencao/inspecoes',
+    '/app/manutencao/inspecoes/rotas',
+    '/app/manutencao/indicadores',
+    '/app/manutencao/mapa-de-calor',
+    '/app/manutencao/anvisa',
+  ];
+}
+
 const MODOS = [
   { modo: 'claro', aparelho: 'light', esquema: 'claro' },
   { modo: 'escuro', aparelho: 'light', esquema: 'escuro' },
@@ -208,6 +271,30 @@ for (const { modo, aparelho, esquema } of MODOS) {
     expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
     vigia.conferir();
     await publico.close();
+    await contexto.close();
+  });
+
+  test(`Manutenção (parte b) no tema ${modo} (aparelho ${aparelho}): painel, preventivas, calibração, calendário, estoque, técnicos, limpeza, inspeções, indicadores, mapa de calor e ANVISA sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'manGestor');
+    const falhas: string[] = [];
+    for (const caminho of await telasDaManutencaoB()) {
+      falhas.push(...(await medirTela(page, caminho, 'main')));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+      if (caminho === '/app/manutencao/mapa-de-calor') {
+        // PDM123: a barra amarela existe e o número dela entrou na medida acima.
+        const barra = page
+          .locator('tbody tr')
+          .filter({ hasText: `${PREFIXO_SETOR}meio` })
+          .locator('.progress-bar');
+        await expect(barra).toHaveClass(/bg-warning/);
+      }
+    }
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
     await contexto.close();
   });
 

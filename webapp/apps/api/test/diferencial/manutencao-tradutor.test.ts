@@ -208,6 +208,22 @@ describe('endereços antigos da Manutenção', () => {
     ['m=admin&a=module&slug=manutencao&tab=sectors', '/app/admin/manutencao/setores', true],
     ['m=admin&a=module&slug=manutencao&tab=categories', '/app/admin/manutencao/categorias', true],
     ['m=admin&a=module&slug=manutencao&tab=hospital', '/app/admin/manutencao', false],
+    // strtolower do PHP 8 só troca A–Z (junção da 7b com a 5, int5r-04): o "K" do Kelvin
+    // (U+212A) e o "İ" (U+0130) ficam e o preg_replace os tira — "stoc", "nspections",
+    // "looup", "hstory" e "cleanng" no PHP 8.3 e 8.4, páginas e ações desconhecidas; o
+    // toLowerCase do JS as levava a Estoque, Inspeções, busca por código, histórico e CSV.
+    ['m=manutencao&page=stoc%E2%84%AA', '/app/manutencao', false],
+    ['m=manutencao&page=%C4%B0nspections', '/app/manutencao', false],
+    ['m=manutencao&page=STOCK', '/app/manutencao/estoque', true],
+    ['m=manutencao&page=equipment&action=loo%E2%84%AAup&code=1', '/app/manutencao/equipamentos', false],
+    ['m=manutencao&page=equipment&action=h%C4%B0story&id=3', '/app/manutencao/equipamentos', false],
+    ['m=manutencao&page=equipment&action=HISTORY&id=3', '/app/manutencao/equipamentos/3', true],
+    ['m=manutencao&page=export&type=clean%C4%B0ng', '/app/manutencao', false],
+    [
+      'm=manutencao&page=qr-scan&token=%E2%84%AA' + TOKEN,
+      `/app/publico/manutencao/local?token=${TOKEN}`,
+      true,
+    ],
   ];
   for (const [q, caminho, exato] of casos) {
     it(q, () => {

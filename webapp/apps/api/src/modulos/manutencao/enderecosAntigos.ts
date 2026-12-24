@@ -22,7 +22,12 @@
  * destino sai do domínio (o tradutor do núcleo monta e confere o caminho).
  */
 import { inteiroPhp, Manutencao } from '@unificar/shared';
-import { inteiroPositivoPhp, type ConsultaAntiga, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
+import {
+  inteiroPositivoPhp,
+  minusculasPhp,
+  type ConsultaAntiga,
+  type MapaEnderecosAntigos,
+} from '../../nucleo/tradutor';
 
 const ENTRADA = { caminho: '/manutencao', exato: false } as const;
 
@@ -35,8 +40,7 @@ const texto = (v: string | undefined): string => (v ?? '').replace(/^[ \t\n\r\0\
  * outro token (fid1-04).
  */
 const token = (v: string | undefined): string =>
-  (v ?? '')
-    .toLowerCase()
+  minusculasPhp(v ?? '')
     .replace(/[^a-f0-9]/g, '')
     .slice(0, 64);
 
@@ -78,11 +82,15 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
     return { caminho: '/admin/manutencao', exato: aba === '' };
   }
 
-  const pagina = (q.texto('page') ?? 'dashboard').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'dashboard';
+  // strtolower do PHP 8 (minusculasPhp): só A–Z. O toLowerCase do JS trocaria
+  // também o "K" do Kelvin (U+212A) e o "İ" (U+0130), que o PHP deixa e o
+  // preg_replace depois tira: "stocK" seria Estoque aqui e página desconhecida
+  // no PHP (junção da etapa 7b com a 5, int5r-04).
+  const pagina = minusculasPhp(q.texto('page') ?? 'dashboard').replace(/[^a-z0-9-]/g, '') || 'dashboard';
   // fid2-01: cru, como calibration/cleaning/inspections/maintenance/stock/service_orders.php o comparam.
   const acao = q.texto('action') ?? '';
   // Só equipment.php normaliza: strtolower e preg_replace('/[^a-z_]/', '').
-  const acaoDeEquipamentos = acao.toLowerCase().replace(/[^a-z_]/g, '');
+  const acaoDeEquipamentos = minusculasPhp(acao).replace(/[^a-z_]/g, '');
   const id = () => inteiroPositivoPhp(q.texto('id'));
 
   switch (pagina) {
@@ -184,7 +192,7 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
       return { caminho: '/manutencao/busca', consulta: [['q', texto(q.texto('q'))]], exato: true };
 
     case 'export': {
-      const tipo = (q.texto('type') ?? '').toLowerCase().replace(/[^a-z_]/g, '');
+      const tipo = minusculasPhp(q.texto('type') ?? '').replace(/[^a-z_]/g, '');
       const formato = q.texto('format') === 'print' ? 'impressao' : 'csv';
       if (tipo === 'service_orders') return { caminho: `/api/manutencao/os/${formato}`, exato: true };
       // MA263, MA264: só o filtro de situação vai junto (o PHP também não filtra por equipamento).

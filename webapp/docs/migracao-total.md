@@ -216,6 +216,16 @@ backup externo tem cópias recentes e um ensaio de restauração.
      está em produção: por decisão do dono de 24/12/2026 (abertura deste
      documento), o PHP não é corrigido, e o diferencial mantém a divergência
      XC33. O PDC7 (título longo) já tinha sido corrigido no PHP pela U6.
+   - Os da Manutenção parte (b)
+     ([`porte-manutencao.md`](porte-manutencao.md#186-defeitos-do-php-achados-parte-b),
+     §18.6 e §18.16.7), PDM101 a PDM124, também ficam no PHP até a virada; o
+     app já corrige todos, cada um com teste. Isso vale para o **PDM121**
+     (colisão do número da OS no cron: o passo 1 para e o plano já avançado
+     fica sem a OS preventiva do período), que é perda de dado: por decisão
+     do dono de 24/12/2026, o PHP não é corrigido; o app sorteia de novo até
+     5 vezes e grava o plano e a OS na mesma transação (XM9), e a consulta
+     somente leitura dos planos que já perderam a OS fica para a etapa 11
+     (§5, junção da etapa 7b).
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Manutenção parte b, Meu espaço e etapa 11): ficam no PHP até a virada,
      com teste e divergência registrada no app (decisão de 24/12/2026).
@@ -1651,6 +1661,14 @@ passos da preparação e do dia da virada:
   cron do PHP, para os avisos de vencimento nunca rodarem nos dois lados nem
   ficarem sem nenhum (§2, item 5; executor único, §8.5).
 
+**Etapa 11: Manutenção parte (b) (junção da etapa 7b, 24/12/2026).** Antes
+do dia da troca, rodar a consulta somente leitura dos planos preventivos
+cuja última execução ficou sem a OS (PDM121: o passo 1 do cron do PHP avança
+o plano antes de gravar a OS e, na colisão do número, o plano fica sem ela)
+— `sql/consultas/manutencao-planos-sem-os-producao.sql`, só ids e
+contagens — e passar a lista à manutenção, que confere cada plano pela tela
+de Preventivas e abre a OS que faltou (`porte-manutencao.md` §18.16).
+
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
 ainda serve ao R2 fica até D+1 e sai na limpeza (§8.13).
@@ -2711,14 +2729,15 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 
 ### 11.2 Ritmos medidos
 
-| Medição                                                                                | Linhas de PHP por hora de relógio |
-| -------------------------------------------------------------------------------------- | --------------------------------: |
-| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)   |                              ~464 |
-| ... com a verificação independente e a conferência final                               |                              ~352 |
-| ... com as sondas de carga ao vivo                                                     |                              ~309 |
-| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF) |                              ~190 |
-| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)       |                              ~240 |
-| ... com a verificação independente e a correção das correções                          |                              ~225 |
+| Medição                                                                                   | Linhas de PHP por hora de relógio |
+| ----------------------------------------------------------------------------------------- | --------------------------------: |
+| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)      |                              ~464 |
+| ... com a verificação independente e a conferência final                                  |                              ~352 |
+| ... com as sondas de carga ao vivo                                                        |                              ~309 |
+| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)    |                              ~190 |
+| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)          |                              ~240 |
+| ... com a verificação independente e a correção das correções                             |                              ~225 |
+| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento) |                              ~250 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
 O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos
@@ -2896,6 +2915,22 @@ e com uma contingência curta (até a manhã de D+1).
 > 1 de Documentos, como a §11.3 supunha para elas. A recomendação refeita na
 > nota da etapa 1 (~275 a 405 h para o resto) fica como está até uma etapa
 > medida pelo relógio dos agentes confirmar ou não esse ritmo.
+
+> **Etapa 7b medida (24/12/2026).** A Manutenção parte (b) portou 4 532
+> linhas de PHP em 12 arquivos
+> ([`porte-manutencao.md`](porte-manutencao.md#1821-velocidade-do-porte-parte-b),
+> §18.21) em ~18 h 10 de relógio no nível 3 (duas rodadas, as sondas de carga
+> dos revisores, a verificação independente e o fechamento): ~250 linhas por
+> hora, contra a faixa de 14,7 a 17,0 h desta seção para o nível 3 (13,5 a
+> 16,2 h com o desconto da §11.4). A construção saiu a ~540 linhas por hora
+> (8 h 20); revisar, verificar e corrigir levou 8 h 05 (27 achados e 7 pontos
+> da verificação). É relógio de parede, com as frentes em paralelo na mesma
+> máquina, como nas notas das etapas 2 e 3. Com a parte (a) (~24,7 h no nível
+> 3, `porte-manutencao.md` §17.5), a etapa 7 fecha nas duas partes em ~43 h.
+> O que isso muda na conta: confirma a conciliação da nota da etapa 2 — a
+> faixa do bloco A vale para construir os módulos de tela e CRUD, e o que
+> passa do teto está na revisão —; os ~117 h do resto do bloco A continuam o
+> teto, não a conta nova.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 

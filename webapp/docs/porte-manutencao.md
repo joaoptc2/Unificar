@@ -3599,7 +3599,11 @@ não lista nem grava técnicos) e o diferencial `manutencao-fluxos`
 Nenhum é urgente de segurança, LGPD ou perda de dado a ponto de mexer no
 PHP antes da virada (o PDM117, certificado e fotos públicos, já tem o mesmo
 tratamento da foto da OS na parte a: a correção é do app e do Nginx da
-virada, DM4/DM105).
+virada, DM4/DM105). Nota da junção (24/12/2026): por decisão do dono desse
+dia ([`migracao-total.md`](migracao-total.md#2-princípios), §2, itens 3 e 4),
+nenhum defeito do PHP é mais corrigido no PHP, nem os urgentes; os PDM101 a
+PDM124, inclusive o PDM121 (perda de dado, achado depois desta tabela,
+§18.16), ficam no PHP até a virada, e o app os corrige.
 
 | #      | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                  | Reprodução                                                                                                                                                                                                                                            | No app                                                                   |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -4167,8 +4171,7 @@ no meio do dia), o roteiro dos testadores das duas partes no app, o
 tradutor, as colunas, as medições em volume realista e as correções do que
 apareceu.
 
-**Urgente (perda de dado, no PHP; não corrigido — o PHP é só leitura nesta
-frente): PDM121.** O passo 1 do cron do PHP (`M/cron/run.php:126-190`)
+**Perda de dado no PHP (não corrigido no PHP, por decisão do dono): PDM121.** O passo 1 do cron do PHP (`M/cron/run.php:126-190`)
 reivindica o plano vencido (avança o `next_date`) **antes** de gravar a OS,
 fora de transação, e sorteia o número com `generateOsNumber()`
 (`M/config.php:271-277`: `OS-AAAAMMDD-XXXX`, 4 dígitos hexadecimais, 65 536
@@ -4180,12 +4183,16 @@ planos vencidos, o PHP criou 470 OS, deixou 1 plano avançado sem OS e 1 201
 ainda vencidos; o app criou as 1 672 (repete o sorteio até 5 vezes, XM9, e
 reivindica o plano e grava a OS na mesma transação). Na operação normal
 (poucas OS por dia) a chance por dia é pequena; com atraso acumulado (o
-cron parado alguns dias) ou muitos planos, a colisão é quase certa. Para o
-dono: corrigir o PHP antes da virada (um novo sorteio na colisão e a
-reivindicação na mesma transação da OS, como o botão "Gerar OS" já faz em
-`M/pages/maintenance.php`) ou contar com a troca para o executor do Node; e
-conferir na produção os planos com `last_executed` sem OS preventiva
-correspondente (consulta somente leitura, para a etapa 11).
+cron parado alguns dias) ou muitos planos, a colisão é quase certa. Por
+decisão do dono de 24/12/2026 ("Não precisa se preocupar com o sistema
+atual, apenas com o novo.";
+[`migracao-total.md`](migracao-total.md#2-princípios), §2, itens 3 e 4), o
+PHP não é corrigido: o PDM121, como os demais PDM101–PDM124, fica no PHP até
+a virada, e o app já corrige (XM9: novo sorteio até 5 e plano + OS na mesma
+transação). A consulta somente leitura que lista os planos com
+`last_executed` sem a OS preventiva correspondente
+(`sql/consultas/manutencao-planos-sem-os-producao.sql`) fica para a etapa 11
+(`migracao-total.md` §5, pendências da etapa 11; nota da junção, 24/12/2026).
 
 #### 18.16.1 Rodada limpa
 
@@ -4272,6 +4279,14 @@ antigo das duas partes, os links que a rotina do PHP grava, 3 000 entradas
 sorteadas sem sair do domínio, o menu contra o `module.php`) e, no ambiente
 de testes, o MAN-29 e o MAN-31 (a notificação gravada pela rotina abre a
 OS).
+
+Na junção ao principal (24/12/2026; pendência int5r-04 da junção da etapa
+5): a página, a ação de equipamentos, o tipo da exportação e os tokens
+passam pelo `minusculasPhp` do núcleo (o `strtolower` do PHP 8 só troca
+A–Z) em vez do `toLowerCase`, que trocava também o "K" do Kelvin (U+212A) e
+o "İ" (U+0130): `page=stocK` (com o Kelvin) ia para o Estoque no app e é
+página desconhecida no PHP. Casos novos em `manutencao-tradutor.test.ts`,
+que reprovam com o código de antes.
 
 #### 18.16.5 Colunas lidas e gravadas
 
@@ -4379,10 +4394,10 @@ datas, como ficou na revisão 1 (carga1-02, §18.17; com o `DATE()` de antes,
    passou em todos os casos); a referência a essa CDN existe só no PHP
    (painel e mapa de calor, MA209).
 
-| #      | Defeito (PHP)                                                                                                   | Reprodução                                                                                                 | No app                                                 |
-| ------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| PDM121 | **Urgente (perda de dado):** colisão do número da OS no cron aborta o passo 1; o plano reivindicado fica sem OS | 1 672 planos vencidos, `php cron.php --module=manutencao`: 470 OS, 1 plano avançado sem OS, 1 201 vencidos | novo sorteio (até 5) e plano + OS numa transação (XM9) |
-| PDM122 | Calibração sem paginação esgota a memória                                                                       | 20 000 calibrações, `page=calibration`: 500 por `memory_limit`                                             | 220 ms, 6,8 MB                                         |
+| #      | Defeito (PHP)                                                                                                                                           | Reprodução                                                                                                 | No app                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| PDM121 | **Perda de dado (fica no PHP até a virada, decisão de 24/12/2026):** colisão do número da OS no cron aborta o passo 1; o plano reivindicado fica sem OS | 1 672 planos vencidos, `php cron.php --module=manutencao`: 470 OS, 1 plano avançado sem OS, 1 201 vencidos | novo sorteio (até 5) e plano + OS numa transação (XM9) |
+| PDM122 | Calibração sem paginação esgota a memória                                                                                                               | 20 000 calibrações, `page=calibration`: 500 por `memory_limit`                                             | 220 ms, 6,8 MB                                         |
 
 #### 18.16.8 Estado final de cada requisito (parte b)
 
@@ -4410,8 +4425,12 @@ estado dos requisitos que a revisão 1 mexeu, e a DM114, estão na §18.17.
 
 #### 18.16.9 O que fica e rodada final
 
-- **PDM121** antes da virada (acima): corrigir o PHP ou contar com o
-  executor do Node, e conferir os planos que já perderam a OS.
+- **PDM121** (acima): por decisão do dono de 24/12/2026
+  ([`migracao-total.md`](migracao-total.md#2-princípios), §2, itens 3 e 4), o
+  PHP não é corrigido e o defeito fica no PHP até a virada, como os demais
+  PDM101–PDM124; o app já corrige (XM9). A consulta dos planos que já
+  perderam a OS (`sql/consultas/manutencao-planos-sem-os-producao.sql`, só
+  leitura) fica para a etapa 11.
 - **Lista de calibrações sem paginação**, como no PHP (MA226). **Corrigido
   na revisão 1 (seg1-02/carga1-01, §18.17):** "como no PHP" não bastava — no
   PHP o `memory_limit` derruba só o pedido (PDM122), no Node a lista sem teto
