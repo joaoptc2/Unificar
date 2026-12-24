@@ -1727,10 +1727,13 @@ SQL
         aviso "segunda rodada da documentos-vencimentos: código $codigo, $(avisos_doc) aviso(s), $(emails_doc) e-mail(s)"; rc=1
     fi
     # Quem fala com o SMTP é a fila-email (a rotina não tem rede além do banco).
+    # O banco do ensaio pode ter outros documentos vencendo (no principal, os
+    # semeados por outras etapas): a fila entrega os deles também, então o SMTP
+    # recebe pelo menos os do documento fictício (junção da etapa 2).
     local antes_smtp
     antes_smtp=$(wc -l <"$RUN/smtp-recebidas")
     rodar fila-email
-    if [[ $codigo -eq 0 && $(emails_doc sent) -eq $emails && $(( $(wc -l <"$RUN/smtp-recebidas") - antes_smtp )) -eq $emails ]]; then
+    if [[ $codigo -eq 0 && $(emails_doc sent) -eq $emails && $(( $(wc -l <"$RUN/smtp-recebidas") - antes_smtp )) -ge $emails ]]; then
         ok "a fila-email entregou os $emails e-mail(s) da rotina ao SMTP de teste (sent)"
     else
         aviso "fila-email depois da rotina: código $codigo, $(emails_doc sent) de $emails enviados, recebidas $(( $(wc -l <"$RUN/smtp-recebidas") - antes_smtp ))"; rc=1
