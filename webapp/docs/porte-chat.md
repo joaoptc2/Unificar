@@ -2904,4 +2904,8 @@ O merge em `integra/10` acertou o que a §19.8 listava:
   `deploy/vps/README.md` §20 tem as duas listas.
 - **Ordem do menu**: o chat entra pela `sort_order` dos módulos (Documentos
   10, Comunicação 20, Manutenção 40): `layouts.spec.ts` e `shell.spec.ts`
-  com as listas dos dois lados.
+  com as listas dos dois lados. As três referências do
+  `aparencia-visual.spec.ts` (galeria clara e escura, tela de Aparência)
+  foram regravadas no projeto `exclusivos`: o menu ganhou "Comunicação" no
+  topo e na lateral (a galeria escura passava de 0,3% de pixels diferentes);
+  conferidas na tela, o resto é o que o principal já desenhava.
