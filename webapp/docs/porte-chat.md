@@ -806,8 +806,11 @@ Até a revisão da rodada 1, nenhum deles era urgente de segurança ou de
 perda de dado em produção além do que a §10, item 20, já trata (retenção,
 anexos de excluídas, auditoria com texto). **O PDC20 (achado na revisão) é
 LGPD e está em produção hoje: o aviso de resposta na thread chega a quem foi
-removido do canal (ou saiu), com o nome do canal e o começo da resposta —
-decisão do orquestrador/dono sobre corrigir o PHP antes da virada.**
+removido do canal (ou saiu), com o nome do canal e o começo da resposta.**
+Decisão do dono em 24/12/2026 ("Não precisa se preocupar com o sistema
+atual, apenas com o novo."): o PHP não é corrigido; o PDC20 fica no PHP até
+a virada, como os outros PDC, e o diferencial mantém a divergência XC33
+([`migracao-total.md`](migracao-total.md#2-princípios), §2, itens 3 e 4).
 Corrigidos só no app (§5), menos o PDC7, que a U6 (correções urgentes de
 23/12/2026) corrigiu também no PHP (nota da junção, 24/12/2026, no próprio
 PDC7). Reproduções feitas com o PHP 8.4 num banco fictício.
@@ -891,7 +894,8 @@ PDC7). Reproduções feitas com o PHP 8.4 num banco fictício.
   caracteres da resposta em `notifications.message`. Reprodução (leitura do
   código, confirmada no diferencial do app): A escreve no canal privado, A é
   removida, B responde na thread da mensagem de A → notificação `thread`
-  para A. No app: XC33.
+  para A. No app: XC33. Não será corrigido no PHP: decisão do dono de
+  24/12/2026 (§6, abertura); fica para a virada.
 - **PDC21 — "Sair" mostra o nome de canal privado alheio.**
   `ChannelController::leave` (`:332-358`) só confere se o canal existe: a
   quem não participa de um canal privado, responde "Você saiu do canal #<nome>." (o nome vaza; `channel_id` é sequencial). No app: XC34.
@@ -2602,8 +2606,9 @@ divergência registrada; o PDC7 foi corrigido também no PHP pela U6
 (correções urgentes de 23/12/2026; nota da junção, 24/12/2026), e o que
 sobra de diferença entre os dois cortes do título está no XC7. **Urgente (LGPD, em produção hoje): PDC20** — o
 aviso de resposta na thread chega a quem foi removido de um canal privado
-(ou saiu dele), com o nome do canal e o começo da resposta; decisão do
-orquestrador e do dono sobre corrigir o PHP antes da virada. Os outros
+(ou saiu dele), com o nome do canal e o começo da resposta; por decisão do
+dono de 24/12/2026, o PHP não é corrigido e o PDC20 fica para a virada (o
+app já corrige, XC33). Os outros
 tocam LGPD já coberta pelo item 20 (PDC5, PDC8, PDC22: texto na auditoria e
 nas notificações, anexo que fica, retenção nunca cumprida), segurança de
 baixo impacto (PDC17: conversa direta criada por GET; PDC21: "sair" mostra

@@ -13,6 +13,15 @@ dono do banco (§2, item 1). A única contingência é voltar ao retrato da
 virada até a manhã de D+1 (§8.12), prazo confirmado pelo dono em 23/12/2026;
 depois, só correção para frente.
 
+Decisão do dono em 24/12/2026: **"Não precisa se preocupar com o sistema
+atual, apenas com o novo."** O PHP em produção não recebe mais correção,
+nem urgente (§2, item 4; §10, itens 4 e 5): os defeitos do PHP achados daqui
+em diante, inclusive os de segurança e LGPD, como o PDC20 do chat, são só
+registrados no porte da etapa e corrigidos no app novo, e ficam no PHP até
+a virada (§2, item 3). O PHP continua sendo a especificação nos testes
+(diferenciais e `tests/caracterizacao`) até o congelamento dos gabaritos
+(§2, item 2).
+
 Para quem lê:
 
 - **O dono** lê a §1 (o que muda), a §2 (princípios), a §5 (ordem), da §8.10
@@ -199,6 +208,17 @@ backup externo tem cópias recentes e um ensaio de restauração.
      **PDI25** (CSV com `\"` que abre um campo novo; XI22). O app já os
      corrige, cada um com teste. O **PDI4** (a rotina de vencimento parava
      com título longo) foi corrigido no PHP pela U6 (urgente, 23/12/2026).
+   - Os do chat ([`porte-chat.md`](porte-chat.md#6-defeitos-do-php-achados),
+     §6), PDC1 a PDC30, também ficam no PHP até a virada; o app já corrige
+     todos, cada um com teste. Isso vale para o **PDC20** (o aviso de
+     resposta na thread chega a quem foi removido de um canal privado ou
+     saiu dele, com o nome do canal e o começo da resposta), que é LGPD e
+     está em produção: por decisão do dono de 24/12/2026 (abertura deste
+     documento), o PHP não é corrigido, e o diferencial mantém a divergência
+     XC33. O PDC7 (título longo) já tinha sido corrigido no PHP pela U6.
+   - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
+     Manutenção parte b, Meu espaço e etapa 11): ficam no PHP até a virada,
+     com teste e divergência registrada no app (decisão de 24/12/2026).
 4. **Nenhuma mudança nova no PHP enquanto ele estiver em produção**, além de
    segurança, LGPD ou perda de dado urgentes, sempre com teste e repetidas no
    TypeScript. Isso congela o alvo do porte. Os candidatos achados no
@@ -208,6 +228,12 @@ backup externo tem cópias recentes e um ensaio de restauração.
    `publicar.sh`, antes do congelamento de T-14 (§8.10) e só com a migração
    espelhada no `schema.sql` ou no `sql/modules` e aprovada pelos goldens e
    pelos diferenciais. Sem a aprovação, a migração fica para o D.
+   **Desde 24/12/2026** (decisão do dono, abertura deste documento), nem as
+   correções urgentes de segurança, LGPD ou perda de dado entram mais no
+   PHP: o defeito achado fica registrado no porte da etapa e é corrigido só
+   no app novo. As correções urgentes já feitas (U1–U5 em 12/12/2026, U6–U8
+   em 23/12/2026) continuam valendo, com os passos de produção da §10,
+   item 5.
 5. **Nunca os dois atendendo em produção.** Nem rotinas rodando nos dois
    lados: a fila de e-mail, os avisos e as preventivas têm um só executor de
    cada vez (§8.5).
@@ -2477,6 +2503,10 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
    porte que ele tolera, aprovada pelo dono caso a caso, com backup, antes de
    T-14 e espelhada no `schema.sql` ou no `sql/modules`. A alternativa é
    rodar todas as migrações do porte no D (a do 2FA, §8.4, inclusive).
+   **Decidido em 24/12/2026:** "Não precisa se preocupar com o sistema
+   atual, apenas com o novo." Nenhuma correção mais no PHP, nem urgente
+   (§2, item 4); a exceção proposta acima não muda código PHP e continua
+   como estava.
 5. **Escopo e correções urgentes.**
    - Cortes possíveis no D (cada um reduz horas, §11.7): backup e restauração
      pela tela (trocar por dump do MariaDB + cópia externa + tela de status:
