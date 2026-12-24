@@ -6,14 +6,19 @@
  * forma síncrona só quando a conta existia, e o tempo de resposta dizia quem
  * tem conta (PDA1). Depois da resposta, como o PHP: só conta ativa com senha
  * local recebe; token de 32 bytes em hexadecimal, sha256 dele em
- * password_resets, validade de 30 minutos no relógio do banco. O e-mail vai
- * pela fila do núcleo (enfileirar), com o link no formato antigo montado do
- * APP_URL (XA2: o PHP de retorno o atende e o tradutor leva ao
- * /redefinir-senha#token=…; nunca o Host do pedido). Com o Node como executor
- * da fila (settings cron.executor = node), na fila fica só o token cifrado
- * com a APP_KEY e o link é montado na hora do envio (seg1-02); enquanto o
- * executor é o PHP, o corpo vai com o link pronto, que o cron do PHP sabe
- * mandar (nucleo/linkDeRedefinicao.ts).
+ * password_resets, validade de 30 minutos no relógio do banco. O link sai no
+ * formato antigo montado do APP_URL (XA2: o PHP de retorno o atende e o
+ * tradutor leva ao /redefinir-senha#token=…; nunca o Host do pedido), e
+ * NUNCA fica em claro no banco (seg1-02, nucleo/linkDeRedefinicao.ts): com o
+ * Node como executor da fila (settings cron.executor = node), o e-mail vai
+ * pela fila do núcleo com só o token cifrado com a APP_KEY, e o link é
+ * montado na hora do envio; com o PHP como executor (ou a chave ausente), o
+ * cron do PHP não saberia abrir esse corpo, e o e-mail sai na hora pelo
+ * envio do núcleo (enviarEmail), como o forgot_send do PHP, sem passar pela
+ * fila (correção das correções). Falha desse envio não é refeita, como no
+ * PHP: a pessoa pede outro. Esses envios têm teto por processo
+ * (LIMITES_RECUPERACAO.enviosNaHora, o papel do pool do PHP-FPM): no teto, o
+ * pedido não gera link nem e-mail, e o log leva o código ENVIOS_SIMULTANEOS.
  *
  * Limites (XA1): por IP, 10 pedidos em 15 minutos → 429 (visível); por
  * conta, 3 e-mails por hora (silencioso: a resposta não muda). Os IPs e redes
@@ -47,9 +52,16 @@ import {
   tabelaDeRedefinicoes,
   type GravadorDeContas,
 } from './contas';
+import { enviarEmail } from './email/envio';
 import { enfileirar } from './email/fila';
+import { conferidorDeDestino } from './email/redeSegura';
 import type { IpsIsentos } from './ipsIsentos';
-import { corpoDaRedefinicaoParaAFila, REF_REDEFINICAO } from './linkDeRedefinicao';
+import {
+  corpoGuardadoDaRedefinicao,
+  corpoProntoDaRedefinicao,
+  executorDaFilaEhNode,
+  REF_REDEFINICAO,
+} from './linkDeRedefinicao';
 import { lerConfiguracao } from './settings';
 import { gerarHashSenha } from './senhas';
 import type { ArmazemSessoes } from './sessao';
@@ -104,7 +116,17 @@ export type DesfechoPedido =
   | 'email_substituto'
   | 'limite_conta'
   | 'enfileirado'
-  | 'fila_recusou';
+  | 'fila_recusou'
+  | 'enviado'
+  | 'envio_falhou'
+  | 'envio_ocupado';
+
+/**
+ * Envios na hora em andamento neste processo (executor PHP). A conferência e
+ * a reserva da vaga acontecem sem nenhum await entre elas: dois pedidos não
+ * pegam a última vaga juntos.
+ */
+let enviosNaHora = 0;
 
 /**
  * O trabalho do pedido, DEPOIS da resposta (C/auth.php:289-298). Devolve o
@@ -123,6 +145,28 @@ export async function processarPedido(d: DependenciasRecuperacao, emailCru: stri
   if (!Number(u.tem_senha)) return 'sem_senha_local';
   if (!d.gravador.alcanca({ isAdmin: Boolean(u.is_admin) })) return 'administrador';
   if (A.ehEmailSubstituto(u.email)) return 'email_substituto';
+  const naHora = !executorDaFilaEhNode(await lerConfiguracao(d.db, Nucleo.CHAVE_EXECUTOR));
+  if (naHora && enviosNaHora >= A.LIMITES_RECUPERACAO.enviosNaHora) {
+    d.log.warn(
+      { conta: Number(u.id), codigo: 'ENVIOS_SIMULTANEOS' },
+      'recuperação de senha: envios na hora no teto',
+    );
+    return 'envio_ocupado';
+  }
+  if (naHora) enviosNaHora++;
+  try {
+    return await gravarEMandar(d, u, naHora);
+  } finally {
+    if (naHora) enviosNaHora--;
+  }
+}
+
+/** Conta, grava o pedido e manda (na hora) ou enfileira o e-mail; `naHora` já reservou a vaga. */
+async function gravarEMandar(
+  d: DependenciasRecuperacao,
+  u: { id: number; email: string },
+  naHora: boolean,
+): Promise<DesfechoPedido> {
   const n = await contar(d.redis, `recuperar:conta:${u.id}`, A.LIMITES_RECUPERACAO.janelaContaMin * 60);
   if (n > d.config.RECUPERACAO_POR_CONTA) {
     d.log.info({ conta: Number(u.id) }, 'recuperação de senha: limite da conta');
@@ -135,14 +179,35 @@ export async function processarPedido(d: DependenciasRecuperacao, emailCru: stri
     VALUES (${u.id}, ${sha256Hex(token)}, DATE_ADD(NOW(), INTERVAL ${A.VALIDADE_REDEFINICAO_MIN} MINUTE))`)) as unknown as [
     { insertId: number },
   ];
-  // seg1-02: com o Node como executor da fila, só o token cifrado; o link é
-  // montado no envio. Com o PHP como executor, o link pronto (o cron do PHP
-  // manda o corpo como está).
-  const executor = await lerConfiguracao(d.db, Nucleo.CHAVE_EXECUTOR);
+  if (naHora) {
+    // seg1-02 (correção das correções): com o PHP como executor da fila, o
+    // e-mail sai agora, pelo envio do núcleo, como o forgot_send do PHP; o
+    // link fica só na memória deste pedido e na conversa com o SMTP. Nada da
+    // redefinição vai para mail_queue.
+    const envio = await enviarEmail(
+      d.db,
+      d.config,
+      u.email,
+      M.assuntoRecuperacao,
+      corpoProntoDaRedefinicao(token, d.config.APP_URL),
+      { conferirDestino: conferidorDeDestino(d.config) },
+    );
+    if (!envio.ok) {
+      d.log.warn(
+        { conta: Number(u.id), codigo: envio.codigo },
+        'recuperação de senha: o envio na hora não foi aceito',
+      );
+      return 'envio_falhou';
+    }
+    d.log.info({ conta: Number(u.id) }, 'recuperação de senha: e-mail enviado na hora');
+    return 'enviado';
+  }
+  // Com o Node como executor: pela fila, só com o token cifrado; o link é
+  // montado no envio (processarFila).
   const fila = await enfileirar(d.db, {
     para: u.email,
     assunto: M.assuntoRecuperacao,
-    html: corpoDaRedefinicaoParaAFila(token, d.config, executor),
+    html: corpoGuardadoDaRedefinicao(token, d.config.APP_KEY),
     modulo: null,
     refTipo: REF_REDEFINICAO,
     refId: res.insertId,

@@ -4,8 +4,9 @@
  * /auth/redefinir-senha. Só JSON e com a checagem de origem do contexto.
  *
  * O pedido responde SEMPRE o mesmo corpo, com o mesmo status, antes de
- * procurar a conta; o trabalho (conta, token, e-mail pela fila) roda depois
- * da resposta. Os trabalhos em andamento são esperados no fechamento do
+ * procurar a conta; o trabalho (conta, token, e-mail pela fila ou na hora,
+ * conforme o executor da fila: nucleo/recuperacao.ts) roda depois da
+ * resposta. Os trabalhos em andamento são esperados no fechamento do
  * servidor (onClose): uma parada do serviço não corta um pedido no meio.
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';

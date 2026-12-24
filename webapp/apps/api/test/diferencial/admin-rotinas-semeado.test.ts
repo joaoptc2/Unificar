@@ -2,14 +2,17 @@
  * ROTINAS que tocam o que Conta e Administração grava, num banco SEMEADO
  * pelo scripts/ambiente-testes.php (docs/porte-administracao.md §16.2, etapa
  * Integrar). O módulo não tem rotina própria (AD121): os pedidos de
- * recuperação de senha (password_resets e o e-mail na mail_queue) e os testes
- * de entrega (mail_tests e a mensagem de teste na fila) são tratados pelas
- * rotinas do núcleo — a fila de e-mail e a limpeza. Aqui elas rodam sobre as
- * linhas que as TELAS do app gravaram, com o gesto de quem usa:
+ * recuperação de senha (password_resets) e os testes de entrega (mail_tests e
+ * a mensagem de teste na fila) são tratados pelas rotinas do núcleo — a fila
+ * de e-mail e a limpeza. Aqui elas rodam sobre as linhas que as TELAS do app
+ * gravaram, com o gesto de quem usa:
  *
  *  - pelo app (fastify.inject): "Esqueci minha senha" de três contas
- *    semeadas, de um e-mail sem conta e de uma conta desativada; o
- *    administrador dispara dois testes de entrega pela fila e um direto;
+ *    semeadas, de um e-mail sem conta e de uma conta desativada — com o PHP
+ *    como executor da fila, o e-mail de redefinição sai NA HORA, como o
+ *    forgot_send do PHP, e nada dele entra na fila (seg1-02 da correção das
+ *    correções); o administrador dispara dois testes de entrega pela fila e
+ *    um direto;
  *  - parte das linhas envelhecida além do prazo da limpeza;
  *  - duas cópias do mesmo banco: o `php cron.php --module=core` (o cron do
  *    PHP, com a fila, o backup agendado desligado e a limpeza) numa; as
@@ -37,6 +40,7 @@ import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
+import { Nucleo } from '@unificar/shared';
 import { agoraSaoPaulo } from '../../src/nucleo/datas';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { API, comSessao, entrar } from '../apoio/http';
@@ -69,6 +73,28 @@ let configPhp: string;
 let servidor: SmtpFalso;
 const abertos: Banco[] = [];
 const ambientes: AmbienteTeste[] = [];
+
+/**
+ * As tarefas do Node numa cópia, esperando a vez quando a trava da tarefa
+ * está com outro. GET_LOCK('unificar:tarefa:<nome>') é do SERVIDOR MariaDB,
+ * não do banco: na máquina compartilhada, outra frente que roda ao mesmo
+ * tempo o nucleo-tarefas.test.ts (que segura a trava de propósito) ou a
+ * própria fila faz esta execução sair sem fazer nada ("já há uma execução…
+ * em andamento") — a rodada da correção das correções viu isso. Uma trava
+ * presa por ESTE teste continuaria ocupada e o teste falharia do mesmo jeito.
+ */
+async function tarefasDoNode(
+  argumentos: [string],
+  banco: string,
+  extra?: Record<string, string>,
+): Promise<Awaited<ReturnType<typeof rodarComandoDasTarefas>>> {
+  const ocupada = Nucleo.MENSAGENS_NUCLEO.tarefaEmAndamento(argumentos[0]);
+  for (let vez = 1; ; vez++) {
+    const r = await rodarComandoDasTarefas(argumentos, banco, extra);
+    if (!r.saida.includes(ocupada) || vez >= 30) return r;
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+}
 
 function abrir(nome: string): Banco {
   const b = bancoDaCopia(nome);
@@ -228,10 +254,10 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
       env: { ...process.env, UNIFICAR_DB_NAME: BANCO_TESTE },
     });
     const semeado = abrir(SEMEADO);
-    // Os pedidos entram com o PHP como executor da fila (a convivência, plano
-    // §8.5): a mensagem de redefinição vai com o link pronto, que o cron do
-    // PHP sabe mandar (seg1-02 da revisão da etapa 3). As cópias vêm depois,
-    // com o executor Node.
+    // Os pedidos entram com o PHP como executor da fila (plano §8.5): o cron do
+    // PHP não sabe abrir o corpo guardado, então o e-mail de redefinição sai
+    // na hora, pelo envio do núcleo, e o link nunca vai para a fila (seg1-02
+    // da correção das correções). As cópias vêm depois, com o executor Node.
     await configurarCopia(semeado, 'php');
     const emails = await linhasDe<{ username: string; email: string; active: number }>(
       semeado,
@@ -255,17 +281,20 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
       });
       expect(r.statusCode).toBe(200);
     }
-    // O trabalho roda depois da resposta: espera os três e-mails (só as contas ativas com senha local).
-    await expect
-      .poll(
-        async () =>
-          (await numeros(semeado, "SELECT COUNT(*) FROM mail_queue WHERE ref_type = 'password_reset'"))[0],
-        {
-          timeout: 15_000,
-        },
-      )
-      .toBe(3);
+    // O trabalho roda depois da resposta: os três e-mails (só as contas ativas
+    // com senha local) chegam ao SMTP sem rodada de fila nenhuma.
+    await expect.poll(() => servidor.mensagens.length, { timeout: 15_000 }).toBe(3);
+    await new Promise((ok) => setTimeout(ok, 100)); // o QUIT do último envio
+    const recuperacoes = capturar();
+    expect(recuperacoes.map((m) => m.para).sort()).toEqual([...ativos].sort());
+    for (const m of recuperacoes)
+      expect(m.dados).toMatch(/index\.php\?m=auth&(amp;)?a=reset&(amp;)?token=[0-9a-f]{64}/);
     expect((await numeros(semeado, 'SELECT COUNT(*) FROM password_resets'))[0]).toBe(3);
+    // Nada da redefinição na fila; nenhuma linha dela com um link de redefinição.
+    expect(
+      (await numeros(semeado, "SELECT COUNT(*) FROM mail_queue WHERE ref_type = 'password_reset'"))[0],
+    ).toBe(0);
+    for (const l of await fila(semeado)) expect(l.body_html).not.toMatch(/token=[0-9a-f]{64}/);
 
     const { sessao } = await entrar(amb.app, 'admin', SENHA_SEMEADA);
     expect(sessao).not.toBeNull();
@@ -297,15 +326,14 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
     const resetsAntes = await numeros(semeado, 'SELECT id FROM password_resets ORDER BY id');
     const testesAntes = await numeros(semeado, 'SELECT id FROM mail_tests ORDER BY id');
     const filaAntes = await fila(semeado);
-    expect(filaAntes.filter((l) => l.status === 'pending')).toHaveLength(5); // 3 recuperações + 2 testes
+    expect(filaAntes.filter((l) => l.status === 'pending')).toHaveLength(2); // os 2 testes pela fila
     expect(filaAntes.filter((l) => l.is_test === 1).map((l) => l.ref_type)).toEqual([
       'mail_test',
       'mail_test',
     ]);
 
-    // Nada guardado: o cron do PHP e as tarefas do Node mandam o mesmo corpo.
-    for (const l of filaAntes.filter((x) => x.ref_type === 'password_reset'))
-      expect(l.body_html).toMatch(/token=[0-9a-f]{64}/);
+    // Nenhuma linha da fila com o link de redefinição (seg1-02).
+    for (const l of filaAntes) expect(l.body_html).not.toMatch(/token=[0-9a-f]{64}/);
     await definirSettings(semeado.db, { 'cron.executor': 'node' });
     copiarBanco(COPIA_PHP, SEMEADO);
     copiarBanco(COPIA_NODE, SEMEADO);
@@ -320,19 +348,15 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
     await new Promise((ok) => setTimeout(ok, 100)); // o QUIT do último envio
     const doPhp = capturar();
     expect(php.codigo, php.saida).toBe(0);
-    expect(php.saida).toContain('[core] e-mails: 5 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
+    expect(php.saida).toContain('[core] e-mails: 2 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
     semDadoPessoal(php.saida);
 
-    const filaNode = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
+    const filaNode = await tarefasDoNode(['fila-email'], COPIA_NODE);
     await new Promise((ok) => setTimeout(ok, 100));
-    const limpezaNode = await rodarComandoDasTarefas(
-      ['limpeza'],
-      COPIA_NODE,
-      AMBIENTE_LIMPEZA(join(pasta, 'node')),
-    );
+    const limpezaNode = await tarefasDoNode(['limpeza'], COPIA_NODE, AMBIENTE_LIMPEZA(join(pasta, 'node')));
     const doNode = capturar();
     expect(filaNode.codigo, filaNode.saida).toBe(0);
-    expect(filaNode.saida).toContain('fila-email: 5 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
+    expect(filaNode.saida).toContain('fila-email: 2 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
     expect(limpezaNode.codigo, limpezaNode.saida).toBe(0);
     semDadoPessoal(filaNode.saida);
     semDadoPessoal(limpezaNode.saida);
@@ -344,10 +368,7 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
       filaAntes.filter((l) => l.status === 'pending').map((l) => l.id),
     );
     expect(doNode).toEqual(doPhp);
-    expect(doPhp).toHaveLength(5);
-    // O e-mail da recuperação chegou com o link no formato antigo (o tradutor leva ao app).
-    const recuperacao = doPhp.find((m) => m.para === ativos[0]);
-    expect(recuperacao?.dados).toMatch(/index\.php\?m=auth&(amp;)?a=reset&(amp;)?token=[0-9a-f]{64}/);
+    expect(doPhp.map((m) => m.para)).toEqual([DESTINO_FILA, DESTINO_FILA]);
 
     // A limpeza: os mesmos pedidos e testes apagados (os velhos), os mesmos que ficaram.
     const resetsPhp = await numeros(bPhp, 'SELECT id FROM password_resets ORDER BY id');
@@ -375,10 +396,10 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
     await new Promise((ok) => setTimeout(ok, 100));
     expect(r1.codigo, r1.saida).toBe(0);
     const entregues = capturar();
-    expect(entregues).toHaveLength(5);
+    expect(entregues).toHaveLength(2);
 
     await definirSettings(bTroca.db, { 'cron.executor': 'node' });
-    const r2 = await rodarComandoDasTarefas(['fila-email'], COPIA_TROCA);
+    const r2 = await tarefasDoNode(['fila-email'], COPIA_TROCA);
     expect(r2.codigo, r2.saida).toBe(0);
     expect(r2.saida).toContain('fila-email: 0 enviado(s)');
     expect(capturar()).toEqual([]);
@@ -399,7 +420,7 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
     const pendentes = (await fila(bTroca)).filter((l) => l.status === 'pending');
     expect(pendentes).toHaveLength(1);
     expect(pendentes[0]!.body_html).not.toMatch(/[0-9a-f]{64}/);
-    const r3 = await rodarComandoDasTarefas(['fila-email'], COPIA_TROCA);
+    const r3 = await tarefasDoNode(['fila-email'], COPIA_TROCA);
     await new Promise((ok) => setTimeout(ok, 100));
     expect(r3.saida).toContain('fila-email: 1 enviado(s)');
     const r4 = await cronDoPhp(COPIA_TROCA);

@@ -385,7 +385,14 @@ function FormularioLayoutEmail({ dados }: { dados: Administracao.LayoutEmailTela
                 </button>
               </div>
               <div className="card-body p-0">
-                <iframe title="Pré-visualização do e-mail" className="quadro-previa-email" src={previa} />
+                {/* O Referer da própria origem é a prova de que o pedido parte da tela em
+                    navegadores sem Sec-Fetch-Site (seg1-04); a página do app manda no-referrer. */}
+                <iframe
+                  title="Pré-visualização do e-mail"
+                  className="quadro-previa-email"
+                  src={previa}
+                  referrerPolicy="same-origin"
+                />
               </div>
               <div className="card-footer small text-muted">
                 Mostra os valores atuais do formulário, ainda não salvos. O HTML usa tabelas e estilo embutido

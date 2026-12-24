@@ -113,6 +113,13 @@ const post = (url: string, payload?: object) =>
     ...(payload ? { payload } : {}),
   });
 const get = (url: string) => amb.app.inject({ method: 'GET', url: `${API}${url}`, ...comSessao(admin) });
+/** O pedido do quadro da tela num navegador atual (Sec-Fetch-Site: same-origin). */
+const doQuadro = (url: string) =>
+  amb.app.inject({
+    method: 'GET',
+    url: `${API}${url}`,
+    ...comSessao(admin, { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'iframe' }),
+  });
 
 describe('configuração (AD66–AD68)', () => {
   it('normaliza como o MailConfig::save, cifra a senha e diz a origem', async () => {
@@ -407,7 +414,7 @@ describe('layout e prévia (AD90–AD92; XA23)', () => {
   it('GET da prévia (o quadro da tela): valores do endereço, salvos sem eles, a mesma CSP, sem cache', async () => {
     await put('/admin/email/layout', { valores: { header_bg: '#114477' } });
     const csp = "default-src 'none'; img-src data: http://localhost:5173; style-src 'unsafe-inline'; sandbox";
-    const doEndereco = await get(
+    const doEndereco = await doQuadro(
       `/admin/email/layout/previa?valores=${encodeURIComponent(JSON.stringify({ header_bg: '#bb2200' }))}&n=1`,
     );
     expect(doEndereco.statusCode).toBe(200);
@@ -447,9 +454,44 @@ describe('layout e prévia (AD90–AD92; XA23)', () => {
     const semValores = await deFora('/admin/email/layout/previa', 'cross-site');
     expect(semValores.statusCode).toBe(200);
     expect(semValores.body).toContain('#114477');
-    const doQuadro = await deFora(`/admin/email/layout/previa?valores=${valores}`, 'same-origin');
-    expect(doQuadro.statusCode).toBe(200);
-    expect(doQuadro.body).toContain('atacante.example/entrar');
+    const doQuadroAtual = await deFora(`/admin/email/layout/previa?valores=${valores}`, 'same-origin');
+    expect(doQuadroAtual.statusCode).toBe(200);
+    expect(doQuadroAtual.body).toContain('atacante.example/entrar');
+    // seg1-04 (correção das correções): sem Sec-Fetch-Site (Safari anterior ao
+    // 16.4, iPad e iPhone sem atualização, proxy que tira o cabeçalho), o
+    // Origin ou o Referer decidem; de fora, ou ilegível → 403.
+    const semFetchMetadata = (url: string, cab: Record<string, string>) =>
+      amb.app.inject({ method: 'GET', url: `${API}${url}`, ...comSessao(admin, cab) });
+    const origem = amb.deps.config.origem;
+    for (const cab of [
+      { referer: 'https://atacante.example/' } as Record<string, string>,
+      { referer: `https://atacante.example/?volta=${encodeURIComponent(origem)}` },
+      { referer: `${origem}.atacante.example/app/admin/email/layout` },
+      { referer: 'isto não é um endereço' },
+      { origin: 'https://atacante.example' },
+      { origin: 'null', referer: `${origem}/app/admin/email/layout` },
+    ]) {
+      const r = await semFetchMetadata(`/admin/email/layout/previa?valores=${valores}`, cab);
+      expect(r.body, JSON.stringify(cab)).not.toContain('atacante.example/entrar');
+      expect(r.statusCode, JSON.stringify(cab)).toBe(403);
+      expect(r.json().erro).toBe('origem');
+    }
+    // Sem prova nenhuma (nem Sec-Fetch-Site, nem Origin, nem Referer): os
+    // valores do endereço são ignorados; sai a prévia do que está salvo.
+    const semProva = await semFetchMetadata(`/admin/email/layout/previa?valores=${valores}`, {});
+    expect(semProva.statusCode).toBe(200);
+    expect(semProva.body).not.toContain('atacante.example');
+    expect(semProva.body).toContain('#114477');
+    // O quadro da tela nesses navegadores manda o Referer da própria origem
+    // (referrerPolicy="same-origin" no iframe): os valores valem.
+    for (const cab of [
+      { referer: `${origem}/app/admin/email/layout` } as Record<string, string>,
+      { origin: origem },
+    ]) {
+      const r = await semFetchMetadata(`/admin/email/layout/previa?valores=${valores}`, cab);
+      expect(r.statusCode, JSON.stringify(cab)).toBe(200);
+      expect(r.body).toContain('atacante.example/entrar');
+    }
     // Endereço longo demais é recusado; sem sessão, nada.
     expect((await get(`/admin/email/layout/previa?valores=${'x'.repeat(16_001)}`)).statusCode).toBe(400);
     const anonimo = await amb.app.inject({ method: 'GET', url: `${API}/admin/email/layout/previa` });
@@ -462,7 +504,7 @@ describe('layout e prévia (AD90–AD92; XA23)', () => {
     expect(ligado.body).toContain('<table');
     expect(ligado.body).toContain('Abrir o portal');
     // o switch desligado no formulário (ainda não salvo)
-    const desligado = await get(
+    const desligado = await doQuadro(
       `/admin/email/layout/previa?valores=${encodeURIComponent(JSON.stringify({ enabled: '0' }))}`,
     );
     expect(desligado.statusCode).toBe(200);

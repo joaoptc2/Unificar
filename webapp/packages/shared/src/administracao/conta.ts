@@ -30,6 +30,13 @@ export const LIMITES_RECUPERACAO = {
   janelaIpMin: 15,
   porConta: 3,
   janelaContaMin: 60,
+  /**
+   * Envios NA HORA ao mesmo tempo num processo da API (com o PHP como
+   * executor da fila, o e-mail de redefinição sai pelo envio do núcleo depois
+   * da resposta; seg1-02 da correção das correções). O PHP manda dentro do
+   * pedido, e o pool do PHP-FPM é o teto natural; no Node o teto é este.
+   */
+  enviosNaHora: 4,
 } as const;
 
 /**

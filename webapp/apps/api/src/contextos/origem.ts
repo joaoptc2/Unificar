@@ -27,6 +27,38 @@ export function origemConfiavel(req: FastifyRequest, origemDoApp: string): boole
   return true;
 }
 
+/**
+ * De onde veio um pedido que a página MOSTRA (seg1-04 da revisão da etapa 3,
+ * correção das correções): a prévia do layout de e-mail é um GET com os
+ * valores no endereço, aberto num quadro da própria tela, e um link de fora
+ * não pode fazer o navegador de um administrador mostrar conteúdo do
+ * atacante sob a origem do hospital.
+ *
+ *  - Com Sec-Fetch-Site (navegadores atuais): só `same-origin` é do app.
+ *  - Sem ele (navegador sem Fetch Metadata, como Safari anterior ao 16.4, ou
+ *    um proxy que tira o cabeçalho): o Origin, se veio, tem de ser o do app;
+ *    senão, o Referer, se veio, tem de ser da origem do app. Origin ou
+ *    Referer de outra origem, ou ilegível, é de fora.
+ *  - Sem nenhum dos três: não há prova (curl, monitoramento, navegador que
+ *    cortou o Referer) — quem chama decide o que fazer sem ela.
+ */
+export function procedenciaDoPedido(
+  req: FastifyRequest,
+  origemDoApp: string,
+): 'do-app' | 'de-fora' | 'sem-prova' {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined) return site === 'same-origin' ? 'do-app' : 'de-fora';
+  const origin = req.headers.origin;
+  if (origin !== undefined) return origin === origemDoApp ? 'do-app' : 'de-fora';
+  const referer = req.headers.referer;
+  if (referer === undefined) return 'sem-prova';
+  try {
+    return new URL(referer).origin === origemDoApp ? 'do-app' : 'de-fora';
+  } catch {
+    return 'de-fora';
+  }
+}
+
 export async function conferirOrigem(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
   if (metodoSeguro(req.method)) return;
   if (!origemConfiavel(req, req.server.deps.config.origem)) {

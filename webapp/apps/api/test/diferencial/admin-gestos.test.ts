@@ -25,8 +25,9 @@ import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
-import { BANCO_TESTE, definirSettings } from '../apoio/nucleo';
+import { BANCO_TESTE, definirSettings, normalizarMensagemSmtp } from '../apoio/nucleo';
 import { CONFIG_PHP, ClientePhp, ServidorPhp } from '../apoio/servidorPhp';
+import { SmtpFalso } from '../apoio/smtpFalso';
 import { abrirCorpoDaRedefinicao } from '../../src/nucleo/linkDeRedefinicao';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
@@ -618,6 +619,103 @@ describe('conta: perfil, recuperação e 2FA (AD1–AD25), nos dois sentidos', (
       confirm_password: 'Outra@12345',
     });
     expect(avisouNoPhp(r3, 'Link inválido ou expirado.')).toBe(true);
+  });
+
+  it('seg1-02: com o PHP como executor da fila, o app manda NA HORA o mesmo e-mail do forgot_send do PHP, e nada vai para a fila', async () => {
+    // O mesmo gesto dos dois lados ("Esqueci minha senha" de uma conta comum),
+    // o mesmo SMTP de teste. O app sobe com o APP_URL igual à origem do PHP:
+    // o link do e-mail (formato antigo) e a casca saem com a mesma origem.
+    const ip = await criarUsuario(db(), {
+      username: `${P}recphp`,
+      senha: SENHA,
+      email: `${P}recphp@example.com`,
+    });
+    const it = await criarUsuario(db(), {
+      username: `${P}rects`,
+      senha: SENHA,
+      email: `${P}rects@example.com`,
+    });
+    const smtp = await SmtpFalso.iniciar();
+    const restaurar = await guardarSettings(['mail.%', 'cron.executor']);
+    const ambPhp = await montarAmbiente({ extra: { ...arquivoDeEmail(), APP_URL: php.url } });
+    try {
+      await definirSettings(db(), {
+        'mail.enabled': '1',
+        'mail.host': '127.0.0.1',
+        'mail.port': String(smtp.porta),
+        'mail.encryption': '',
+        'mail.user': '',
+        'mail.pass': '',
+        'mail.from': 'portal@example.com',
+        'mail.from_name': 'Portal Ficticio',
+        'mail.reply_to': '',
+        'mail.ehlo': 'portal.example.com',
+        'mail.timeout': '5',
+        'mail.fallback_mail': '0',
+        'mail.lock': null,
+        'cron.executor': 'php',
+      });
+      const filaAntes = await db().execute(sql`SELECT COALESCE(MAX(id), 0) AS m FROM mail_queue`);
+      const ultimaDaFila = Number(linhas<{ m: number }>(filaAntes)[0]!.m);
+      const anon = new ClientePhp(php.url);
+      const rp = await anon.postar('index.php?m=auth&a=forgot_send', { email: `${P}recphp@example.com` });
+      const rn = await ambPhp.app.inject({
+        method: 'POST',
+        url: `${API}/auth/recuperar-senha`,
+        payload: { email: `${P}rects@example.com` },
+      });
+      expect(rn.statusCode).toBe(200);
+      expect(avisouNoPhp(rp, rn.json().mensagem)).toBe(true);
+      // O do PHP já chegou (síncrono); o do app, logo depois da resposta.
+      let tentativas = 0;
+      const de = (email: string) => smtp.mensagens.find((m) => m.para === email);
+      while (!de(`${P}rects@example.com`) && tentativas++ < 100) await new Promise((r) => setTimeout(r, 50));
+      const mp = de(`${P}recphp@example.com`);
+      const mn = de(`${P}rects@example.com`);
+      expect(mp, 'o forgot_send do PHP mandou').toBeDefined();
+      expect(mn, 'o app mandou na hora').toBeDefined();
+      const tokenDe = (dados: string) =>
+        /index\.php\?m=auth&(?:amp;)?a=reset&(?:amp;)?token=([0-9a-f]{64})/.exec(
+          normalizarMensagemSmtp(dados),
+        )?.[1];
+      const [tp, tn] = [tokenDe(mp!.dados), tokenDe(mn!.dados)];
+      // Cada link é o do pedido gravado da sua conta (o sha256 em password_resets).
+      for (const [id, token] of [
+        [ip, tp],
+        [it, tn],
+      ] as const) {
+        expect(token).toMatch(/^[0-9a-f]{64}$/);
+        const [l] = linhas<{ token_hash: string }>(
+          await db().execute(
+            sql`SELECT token_hash FROM password_resets WHERE user_id = ${id} ORDER BY id DESC LIMIT 1`,
+          ),
+        );
+        expect(l!.token_hash).toBe(createHash('sha256').update(token!).digest('hex'));
+      }
+      // A mesma mensagem (cabeçalhos, casca, corpo), fora o destino e o token.
+      const comparavel = (dados: string, email: string) =>
+        normalizarMensagemSmtp(dados)
+          .split(email)
+          .join('DESTINO')
+          .replace(/token=[0-9a-f]{64}/g, 'token=X');
+      const doPhp = comparavel(mp!.dados, `${P}recphp@example.com`);
+      expect(doPhp).toContain('O link vale por 30 minutos.');
+      expect(doPhp).toContain(`${php.url}/index.php?m=auth&`);
+      expect(comparavel(mn!.dados, `${P}rects@example.com`)).toBe(doPhp);
+      // Nada da redefinição na fila, de nenhum dos dois lados; nenhum link de redefinição nela.
+      const fila = linhas<{ to_email: string; body_html: string }>(
+        await db().execute(sql`SELECT to_email, body_html FROM mail_queue WHERE id > ${ultimaDaFila}`),
+      );
+      expect(fila.map((l) => l.to_email)).toEqual([]);
+      for (const l of linhas<{ body_html: string }>(
+        await db().execute(sql`SELECT body_html FROM mail_queue`),
+      ))
+        expect(l.body_html).not.toMatch(/token=[0-9a-f]{64}/);
+    } finally {
+      await ambPhp.encerrar();
+      await smtp.parar();
+      await restaurar();
+    }
   });
 
   it('2FA: ativado no app vale no login do PHP; auditoria igual à do PHP ({"qr":"local"})', async () => {

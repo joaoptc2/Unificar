@@ -22,8 +22,8 @@ import { Administracao } from '@unificar/shared';
 import type { Config } from '../../src/config';
 import { enfileirar, processarFila } from '../../src/nucleo/email/fila';
 import {
-  corpoDaRedefinicaoParaAFila,
   corpoGuardadoDaRedefinicao,
+  executorDaFilaEhNode,
   REF_REDEFINICAO,
 } from '../../src/nucleo/linkDeRedefinicao';
 import { sha256Hex } from '../../src/nucleo/recuperacao';
@@ -213,7 +213,7 @@ describe('a mensagem de redefinição na fila (seg1-02)', () => {
     ]);
   });
 
-  it('o corpo com o link pronto (enfileirado com o PHP como executor) sai como está, como o cron do PHP o mandaria', async () => {
+  it('uma linha antiga com o link pronto (gravada antes da correção das correções) sai como está, como o cron do PHP a mandaria', async () => {
     const { db } = banco;
     await db.execute(sql`DELETE FROM mail_queue`);
     const id = await criarUsuario(db, {
@@ -221,18 +221,16 @@ describe('a mensagem de redefinição na fila (seg1-02)', () => {
       senha: 'Senha@Ficticia1',
       email: `${P}recphp@example.com`,
     });
-    // Mesmo com o pedido vencido: o PHP manda o corpo guardado sem conferir o
-    // pedido, e a troca do executor no meio não pode mudar o que sai.
+    // O Node não grava mais assim (seg1-02: com o PHP como executor, o e-mail
+    // sai na hora). Uma linha antiga, mesmo com o pedido vencido, sai como o
+    // cron do PHP a mandaria: o link só vale com o pedido vivo.
     const token = sha256Hex('formato-do-php');
     const [res] = (await db.execute(sql`
       INSERT INTO password_resets (user_id, token_hash, expires_at)
       VALUES (${id}, ${sha256Hex(token)}, DATE_SUB(NOW(), INTERVAL 1 MINUTE))`)) as unknown as [
       { insertId: number },
     ];
-    const corpo = corpoDaRedefinicaoParaAFila(token, config, 'php');
-    expect(corpo).toBe(
-      Administracao.corpoEmailRecuperacao(Administracao.linkRedefinicao(config.APP_URL, token)),
-    );
+    const corpo = Administracao.corpoEmailRecuperacao(Administracao.linkRedefinicao(config.APP_URL, token));
     await enfileirar(db, {
       para: `${P}recphp@example.com`,
       assunto: 'Redefinição de senha',
@@ -246,7 +244,14 @@ describe('a mensagem de redefinição na fila (seg1-02)', () => {
     expect(r).toMatchObject({ enviados: 1, falhas: 0 });
     const dados = smtp.mensagens[0]!.dados.replace(/=\r?\n/g, '').replace(/=3D/g, '=');
     expect(dados).toContain(`index.php?m=auth&a=reset&token=${token}`);
-    // e com o executor Node o mesmo pedido vai guardado
-    expect(corpoDaRedefinicaoParaAFila(token, config, ' Node ')).toContain('<!--redefinicao:v1:');
+    // O executor é o Node só com `node` (aparado, minúsculas); ausente é o PHP.
+    expect([' Node ', 'node', 'php', '', null, undefined].map(executorDaFilaEhNode)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });

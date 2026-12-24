@@ -26,7 +26,8 @@ import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { sha256Hex } from '../../src/nucleo/recuperacao';
 import { abrirCorpoDaRedefinicao, MARCADOR_LINK_REDEFINICAO } from '../../src/nucleo/linkDeRedefinicao';
-import { definirSettings } from '../apoio/nucleo';
+import { definirSettings, normalizarMensagemSmtp } from '../apoio/nucleo';
+import { SmtpFalso } from '../apoio/smtpFalso';
 
 const A = Administracao;
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
@@ -117,11 +118,23 @@ afterAll(async () => {
   await new Promise((ok) => moodle.close(ok));
 });
 
-beforeEach(async () => {
-  await limparTentativas(amb.deps);
+/** Zera os contadores da recuperação (por IP e por conta) no Redis do teste. */
+async function zerarContadores(): Promise<void> {
   const chaves = await amb.deps.redis.keys(`${amb.deps.config.REDIS_PREFIX}recuperar:*`);
   if (chaves.length)
     await amb.deps.redis.del(...chaves.map((c) => c.slice(amb.deps.config.REDIS_PREFIX.length)));
+}
+
+async function idDe(username: string): Promise<number> {
+  const [l] = linhas<{ id: number }>(
+    await amb.deps.banco.db.execute(sql`SELECT id FROM users WHERE username = ${username}`),
+  );
+  return Number(l!.id);
+}
+
+beforeEach(async () => {
+  await limparTentativas(amb.deps);
+  await zerarContadores();
 });
 
 describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
@@ -200,43 +213,197 @@ describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
     await definirSettings(db, { 'cron.executor': null });
   });
 
-  it('com o PHP como executor da fila, o corpo vai com o link pronto, que o cron do PHP sabe mandar (seg1-02)', async () => {
+  it('seg1-02: com o PHP como executor (ou a chave ausente), o e-mail sai na hora e nada da redefinição fica na fila', async () => {
     const { db } = amb.deps.banco;
-    await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
-    for (const executor of [null, 'php']) {
-      await definirSettings(db, { 'cron.executor': executor });
-      expect((await pedir(`${P}rec@example.com`)).statusCode).toBe(200);
-      const fila = await esperar(async () => {
-        const l = linhas<{ body_html: string; ref_id: number }>(
-          await db.execute(
-            sql`SELECT body_html, ref_id FROM mail_queue WHERE to_email = ${`${P}rec@example.com`} ORDER BY id DESC LIMIT 1`,
-          ),
-        );
-        return l.length > 0 ? l : null;
+    const smtp = await SmtpFalso.iniciar();
+    // Uma porta onde nada escuta: o SMTP fora do ar.
+    const fechada = await new Promise<number>((ok) => {
+      const s = createServer();
+      s.listen(0, '127.0.0.1', () => {
+        const porta = (s.address() as AddressInfo).port;
+        s.close(() => ok(porta));
       });
-      // Nada guardado: nem marcador nem token cifrado; o link do APP_URL, como antes.
-      expect(fila[0]!.body_html).not.toContain(MARCADOR_LINK_REDEFINICAO);
-      expect(fila[0]!.body_html).not.toContain('<!--redefinicao:');
-      expect(fila[0]!.body_html).toMatch(
-        /^<p>Para redefinir sua senha, acesse: <a href="http:\/\/localhost:5173\/index\.php\?m=auth&a=reset&token=[0-9a-f]{64}">[^<]+<\/a><\/p><p>O link vale por 30 minutos\.<\/p>$/,
+    });
+    const conta = await criarUsuario(db, {
+      username: `${P}recphp`,
+      senha: SENHA,
+      email: `${P}recphp@example.com`,
+    });
+    const pedidosDaConta = async () =>
+      linhas<{ id: number; token_hash: string }>(
+        await db.execute(
+          sql`SELECT id, token_hash FROM password_resets WHERE user_id = ${conta} ORDER BY id`,
+        ),
       );
-      const token = /token=([0-9a-f]{64})/.exec(fila[0]!.body_html)![1]!;
-      const [pr] = linhas<{ token_hash: string }>(
-        await db.execute(sql`SELECT token_hash FROM password_resets WHERE id = ${fila[0]!.ref_id}`),
+    const semTokenNaFila = async () => {
+      const fila = linhas<{ to_email: string; ref_type: string | null; body_html: string }>(
+        await db.execute(sql`SELECT to_email, ref_type, body_html FROM mail_queue`),
       );
-      expect(pr!.token_hash).toBe(sha256Hex(token));
+      expect(fila.filter((l) => l.to_email.startsWith(P))).toEqual([]);
+      for (const l of fila) expect(l.body_html).not.toMatch(/token=[0-9a-f]{64}/);
+    };
+    try {
+      await definirSettings(db, {
+        'mail.enabled': '1',
+        'mail.host': '127.0.0.1',
+        'mail.port': String(smtp.porta),
+        'mail.encryption': '',
+        'mail.user': '',
+        'mail.pass': '',
+        'mail.from': 'portal@example.com',
+        'mail.from_name': 'Portal Ficticio',
+        'mail.timeout': '5',
+        'mail.lock': null,
+      });
       await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+      for (const executor of [null, 'php', ' PHP ']) {
+        await zerarContadores();
+        await definirSettings(db, { 'cron.executor': executor });
+        smtp.limpar();
+        const antes = (await pedidosDaConta()).length;
+        expect((await pedir(`${P}recphp@example.com`)).statusCode).toBe(200);
+        // Chega ao SMTP logo depois da resposta, sem rodada de fila nenhuma.
+        const msg = await esperar(async () =>
+          smtp.mensagens.find((m) => m.para === `${P}recphp@example.com`),
+        );
+        const dados = normalizarMensagemSmtp(msg.dados);
+        expect(dados).toContain('Subject: =?UTF-8?');
+        const token =
+          /http:\/\/localhost:5173\/index\.php\?m=auth&(?:amp;)?a=reset&(?:amp;)?token=([0-9a-f]{64})/.exec(
+            dados,
+          )?.[1];
+        expect(token, `executor ${String(executor)}`).toMatch(/^[0-9a-f]{64}$/);
+        const pedidos = await pedidosDaConta();
+        expect(pedidos).toHaveLength(antes + 1);
+        expect(pedidos.at(-1)!.token_hash).toBe(sha256Hex(token!));
+        // Nada da redefinição na fila; nenhuma linha da fila com um link de redefinição.
+        await semTokenNaFila();
+      }
+      // SMTP fora do ar: o pedido fica gravado (o PHP também grava antes de
+      // mandar), nada vai para a fila e a pessoa pede outro, como no PHP.
+      await zerarContadores();
+      await definirSettings(db, { 'cron.executor': null, 'mail.port': String(fechada) });
+      const linhasDeLog = logs.length;
+      const antes = (await pedidosDaConta()).length;
+      expect((await pedir(`${P}recphp@example.com`)).statusCode).toBe(200);
+      await esperar(async () =>
+        logs.slice(linhasDeLog).some((l) => l.includes('o envio na hora não foi aceito')) ? true : null,
+      );
+      expect((await pedidosDaConta()).length).toBe(antes + 1);
+      await semTokenNaFila();
+      const falha = logs.slice(linhasDeLog).find((l) => l.includes('o envio na hora não foi aceito'))!;
+      expect(JSON.parse(falha)).toMatchObject({ conta, codigo: 'CONEXAO' });
+    } finally {
+      await smtp.parar();
+      await definirSettings(db, {
+        'cron.executor': null,
+        'mail.enabled': null,
+        'mail.host': null,
+        'mail.port': null,
+        'mail.encryption': null,
+        'mail.user': null,
+        'mail.pass': null,
+        'mail.from': null,
+        'mail.from_name': null,
+        'mail.timeout': null,
+      });
     }
-    await definirSettings(db, { 'cron.executor': null });
+  });
+
+  it('seg1-02: os envios na hora têm teto por processo; no teto, nem link nem e-mail, e a vaga volta depois', async () => {
+    // O PHP manda dentro do pedido (o pool do PHP-FPM limita); o Node manda
+    // depois da resposta, então o teto é explícito (LIMITES_RECUPERACAO).
+    // Os pedidos vêm do IP de saída do hospital (LOGIN_IP_EXEMPT, sem o teto
+    // do IP): muita gente atrás do NAT pedindo ao mesmo tempo.
+    const doNat = (email: string) =>
+      amb.app.inject({
+        method: 'POST',
+        url: `${API}/auth/recuperar-senha`,
+        payload: { email },
+        remoteAddress: '198.51.100.9',
+      });
+    const { db } = amb.deps.banco;
+    const teto = A.LIMITES_RECUPERACAO.enviosNaHora;
+    const smtp = await SmtpFalso.iniciar({ demoraNoFim: 1500 });
+    const emails = Array.from({ length: teto + 2 }, (_, i) => `${P}teto${i}@example.com`);
+    const contas: number[] = [];
+    for (const [i, email] of emails.entries())
+      contas.push(await criarUsuario(db, { username: `${P}teto${i}`, senha: SENHA, email }));
+    const pedidosDasContas = async () =>
+      Number(
+        linhas<{ n: number }>(
+          await db.execute(
+            sql`SELECT COUNT(*) AS n FROM password_resets WHERE user_id IN (${sql.join(contas, sql`, `)})`,
+          ),
+        )[0]!.n,
+      );
+    try {
+      await definirSettings(db, {
+        'mail.enabled': '1',
+        'mail.host': '127.0.0.1',
+        'mail.port': String(smtp.porta),
+        'mail.encryption': '',
+        'mail.user': '',
+        'mail.pass': '',
+        'mail.from': 'portal@example.com',
+        'mail.from_name': 'Portal Ficticio',
+        'mail.timeout': '5',
+        'mail.lock': null,
+        'cron.executor': null,
+      });
+      const linhasDeLog = logs.length;
+      const respostas = await Promise.all(emails.map((e) => doNat(e)));
+      expect(respostas.map((r) => r.statusCode)).toEqual(emails.map(() => 200));
+      // Os que passaram do teto saem logo, só com o id e o código.
+      const noTeto = () => logs.slice(linhasDeLog).filter((l) => l.includes('ENVIOS_SIMULTANEOS'));
+      await esperar(async () => (noTeto().length >= 2 ? true : null));
+      // Os do teto chegam ao SMTP e terminam (o servidor demora a responder ao fim).
+      const enviados = () => logs.slice(linhasDeLog).filter((l) => l.includes('e-mail enviado na hora'));
+      await esperar(async () => (enviados().length >= teto ? true : null), 10_000);
+      expect(smtp.mensagens).toHaveLength(teto);
+      expect(enviados()).toHaveLength(teto);
+      expect(noTeto()).toHaveLength(2);
+      const recusadas = noTeto().map((l) => (JSON.parse(l) as { conta: number }).conta);
+      for (const c of recusadas) expect(contas).toContain(c);
+      // Só os do teto geraram link no banco; nada na fila.
+      expect(await pedidosDasContas()).toBe(teto);
+      const fila = linhas<{ n: number }>(
+        await db.execute(sql`SELECT COUNT(*) AS n FROM mail_queue WHERE to_email LIKE ${`${P}teto%`}`),
+      );
+      expect(Number(fila[0]!.n)).toBe(0);
+      // A vaga volta: o pedido de quem ficou de fora, feito de novo, sai.
+      smtp.limpar();
+      await zerarContadores();
+      const deNovo = emails[contas.indexOf(recusadas[0]!)]!;
+      expect((await doNat(deNovo)).statusCode).toBe(200);
+      await esperar(async () => smtp.mensagens.find((m) => m.para === deNovo), 10_000);
+      expect(await pedidosDasContas()).toBe(teto + 1);
+    } finally {
+      await smtp.parar();
+      await definirSettings(db, {
+        'mail.enabled': null,
+        'mail.host': null,
+        'mail.port': null,
+        'mail.encryption': null,
+        'mail.user': null,
+        'mail.pass': null,
+        'mail.from': null,
+        'mail.from_name': null,
+        'mail.timeout': null,
+      });
+    }
   });
 
   it('limite por conta é silencioso; por IP, 429 (XA1)', async () => {
     const { db } = amb.deps.banco;
-    await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+    const conta = await idDe(`${P}rec`);
+    await db.execute(sql`DELETE FROM password_resets WHERE user_id = ${conta}`);
     for (let i = 0; i < 3; i++) expect((await pedir(`${P}rec@example.com`)).statusCode).toBe(200);
     await new Promise((r) => setTimeout(r, 400));
+    // Cada pedido aceito grava um pedido de redefinição (e o e-mail, na hora ou
+    // pela fila, conforme o executor): o terceiro passa do teto da conta.
     const [{ n } = { n: -1 }] = linhas<{ n: number }>(
-      await db.execute(sql`SELECT COUNT(*) AS n FROM mail_queue WHERE to_email = ${`${P}rec@example.com`}`),
+      await db.execute(sql`SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ${conta}`),
     );
     expect(Number(n)).toBe(2);
     const r = await pedir(`${P}rec@example.com`);
@@ -441,6 +608,7 @@ describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
   it('nada de e-mail, token ou senha no log', () => {
     const tudo = logs.join('\n');
     expect(tudo).not.toContain(`${P}rec@example.com`);
+    expect(tudo).not.toContain(`${P}recphp@example.com`);
     expect(tudo).not.toContain('Nova@Senha12');
     expect(tudo).not.toMatch(/token=[0-9a-f]{64}/);
   });

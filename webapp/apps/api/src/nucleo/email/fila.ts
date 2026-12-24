@@ -17,10 +17,11 @@
  *    foto para 300 pessoas) estourava o heap da API ou da tarefa — e, com a
  *    reserva vencida, a rodada seguinte pegava o mesmo lote e caía de novo.
  *    O PHP lê o lote inteiro (php-cli sem memory_limit no cron);
- *  - a mensagem de redefinição de senha enfileirada com o Node como
- *    executor chega aqui com o token cifrado e o link é montado só agora,
- *    se o pedido ainda vale; a enfileirada com o PHP como executor traz o
- *    link pronto e sai como está (nucleo/linkDeRedefinicao.ts; seg1-02).
+ *  - a mensagem de redefinição de senha (só enfileirada com o Node como
+ *    executor; com o PHP, ela sai na hora e não passa por aqui) chega com o
+ *    token cifrado e o link é montado só agora, se o pedido ainda vale; uma
+ *    linha antiga com o link pronto sai como está
+ *    (nucleo/linkDeRedefinicao.ts; seg1-02).
  *
  * LGPD: to_email, to_name, subject, body_html e last_error são dado pessoal
  * e nunca vão para log ou journal — só o id da linha e o código (XN6).
@@ -302,8 +303,8 @@ export async function processarFila(
  * guardado sem o token em claro (enfileirado com o Node como executor): o
  * pedido (ref_id) ainda vale — nem usado, nem vencido, nem invalidado por uma
  * troca de senha — e o token cifrado abre com a APP_KEY; senão, null. Corpo
- * com o link pronto (enfileirado com o PHP como executor, ou antes desta
- * correção): sai como está, como o cron do PHP o mandaria.
+ * com o link pronto (uma linha antiga: o Node não grava mais assim, seg1-02
+ * da correção das correções): sai como está, como o cron do PHP o mandaria.
  */
 async function corpoDaRedefinicao(
   db: Db,

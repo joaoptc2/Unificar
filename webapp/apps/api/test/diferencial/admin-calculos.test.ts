@@ -400,7 +400,14 @@ describe('higiene da restauração (AD107): restaurar-higiene.sql × BackupResto
       const r = Object.fromEntries(cab!.map((k, i) => [k, val![i]]));
       const [da, db] = [await depois(A), await depois(B)];
       // A data do texto da fila é a do minuto de cada lado: o PHP a devolve, o SQL a recebeu.
-      expect(db).toEqual(da);
+      // A época nova sem uma válida antes é o relógio de cada lado (time() no
+      // PHP, UNIX_TIMESTAMP() no SQL), que rodam um depois do outro: o segundo
+      // pode virar entre os dois (a rodada da correção das correções viu
+      // 1798068131 × 1798068132). Ela é comparada com folga, o resto inteiro.
+      const semEpoca = (x: Awaited<ReturnType<typeof depois>>) => ({ ...x, n: { ...x.n, epoca: undefined } });
+      expect(semEpoca(db)).toEqual(semEpoca(da));
+      if (epoca === '4102444800') expect(db.n?.epoca).toBe(da.n?.epoca);
+      else expect(Math.abs(Number(db.n?.epoca) - Number(da.n?.epoca))).toBeLessThanOrEqual(5);
       const res = php!.resultado as {
         mail_queue: { afetadas: number };
         password_resets: number;

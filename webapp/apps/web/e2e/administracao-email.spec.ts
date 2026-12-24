@@ -238,6 +238,12 @@ test('layout: a pré-visualização acompanha o que se digita; salvar e restaura
   await page.goto('/app/admin/email/layout');
   const quadro = page.frameLocator('iframe[title="Pré-visualização do e-mail"]');
   await expect(quadro.locator('body')).toBeVisible();
+  // seg1-04: o quadro manda o Referer da própria origem (a página do app é
+  // no-referrer), a prova do pedido em navegador sem Sec-Fetch-Site.
+  await expect(page.locator('iframe[title="Pré-visualização do e-mail"]')).toHaveAttribute(
+    'referrerpolicy',
+    'same-origin',
+  );
   await page.locator('#ml-signature').fill('Equipe de testes do e2e');
   await expect(quadro.locator('body')).toContainText('Equipe de testes do e2e', { timeout: 10_000 });
   await page.getByRole('button', { name: 'Salvar layout' }).click();

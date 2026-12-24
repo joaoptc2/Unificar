@@ -30,6 +30,7 @@ import {
 } from '../../admin/email/configuracao';
 import { diagnostico, verificarDns, verificarPortas } from '../../admin/email/diagnostico';
 import { autenticado } from '../../contextos/autenticado';
+import { procedenciaDoPedido } from '../../contextos/origem';
 import { ipDoCliente } from '../../nucleo/auditoria';
 import { agoraSaoPaulo } from '../../nucleo/datas';
 import { processarFila, reenfileirarFalhas } from '../../nucleo/email/fila';
@@ -324,12 +325,17 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
   // a do app, que recusa o estilo embutido do e-mail. Sem `valores`, os salvos
   // (o GET do PHP, C/admin_mail.php:819-850). Só lê: nada é gravado.
   //
-  // seg1-04: os valores do endereço só valem quando o pedido parte do próprio
-  // app (o quadro da tela manda Sec-Fetch-Site: same-origin). Um link vindo
-  // de outro site, aberto por um admin logado (o cookie Lax vai na navegação
-  // de nível superior), mostraria rodapé e link do atacante sob a origem do
-  // hospital — o PHP só aceitava valores não salvos por POST com CSRF (AD92).
-  // Sem valores, a prévia do que está salvo, como o PHP.
+  // seg1-04: os valores do endereço só valem quando o pedido prova que parte
+  // do próprio app (procedenciaDoPedido: Sec-Fetch-Site same-origin, ou, sem
+  // ele, Origin/Referer da origem do app — o quadro da tela manda o Referer
+  // com referrerPolicy="same-origin"). Um link vindo de outro site, aberto
+  // por um admin logado (o cookie Lax vai na navegação de nível superior),
+  // mostraria rodapé e link do atacante sob a origem do hospital — o PHP só
+  // aceitava valores não salvos por POST com CSRF (AD92). Prova contrária →
+  // 403; nenhuma prova (navegador sem Fetch Metadata que cortou o Referer,
+  // proxy) → os valores são ignorados e sai a prévia do que está salvo
+  // (correção das correções). Sem valores, a prévia do que está salvo, como o
+  // PHP.
   app.get(
     '/layout/previa',
     {
@@ -343,13 +349,14 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
     },
     async (req, reply) => {
       let corpo: Administracao.GravacaoLayoutEmail | null = null;
-      const site = req.headers['sec-fetch-site'];
-      if (req.query.valores !== undefined && site !== undefined && site !== 'same-origin') {
+      const procedencia =
+        req.query.valores === undefined ? 'sem-prova' : procedenciaDoPedido(req, config.origem);
+      if (procedencia === 'de-fora') {
         return reply
           .code(403)
           .send({ erro: 'origem', mensagem: 'Pedido recusado: ele não partiu desta aplicação.' });
       }
-      if (req.query.valores !== undefined) {
+      if (req.query.valores !== undefined && procedencia === 'do-app') {
         let cru: unknown = null;
         try {
           cru = JSON.parse(req.query.valores);
