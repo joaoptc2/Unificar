@@ -1,6 +1,6 @@
 /**
  * Diferencial dos fluxos do chat (docs/porte-chat.md §7.1): o PHP de verdade
- * (php -S em 127.0.0.1:9102, numa cópia do banco) e o app (noutra cópia, do
+ * (php -S em 127.0.0.1, numa cópia do banco) e o app (noutra cópia, do
  * mesmo estado) recebem o mesmo gesto da pessoa, passo a passo; depois de
  * cada passo as linhas de chat_*, notifications e audit_log das duas cópias
  * são comparadas linha a linha. Os ids coincidem (mesmo estado, mesma ordem
@@ -46,7 +46,13 @@ import { ClientePhp, CONFIG_PHP, ServidorPhp } from '../apoio/servidorPhp';
 
 const P = 'chat10f_';
 const SENHA = 'Senha@Ficticia1';
-const PORTA_PHP = 9102;
+/**
+ * Porta do `php -S`: uma porta livre qualquer, como os outros diferenciais
+ * (uma porta fixa faria duas rodadas do `pnpm test` na mesma máquina se
+ * chocarem); `CHAT_FLUXOS_PORTA_PHP` fixa uma, para quem roda numa faixa de
+ * portas combinada (porte-chat.md §19.2).
+ */
+const PORTA_PHP = process.env.CHAT_FLUXOS_PORTA_PHP ? Number(process.env.CHAT_FLUXOS_PORTA_PHP) : undefined;
 const COPIA_PHP = nomeDaCopia('fluxo_php');
 const COPIA_NODE = nomeDaCopia('fluxo_node');
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), 'php/chat.php');
@@ -309,7 +315,7 @@ beforeAll(async () => {
   servidor = await ServidorPhp.iniciar(COPIA_PHP, raiz.ambientePhp, {
     raizPublica: raiz.publica,
     sessoesProprias: true,
-    porta: PORTA_PHP,
+    ...(PORTA_PHP ? { porta: PORTA_PHP } : {}),
   });
   amb = await montarAmbiente({
     extra: {

@@ -7,7 +7,7 @@
  * e "digitando" no Redis (XC8), anexos só para membros, busca, configuração,
  * tetos e LGPD (nenhum texto de mensagem no log nem na auditoria).
  */
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -983,6 +983,32 @@ describe('presença, status e digitando no Redis (XC8)', () => {
     expect((await pedir('caio', 'GET', '/pulso')).json().naoLidas).toHaveProperty(String(dm));
   });
 
+  it('CH31: chat_presence.last_seen_at gravado no máximo uma vez por minuto (a trava chat:visto)', async () => {
+    const c = await criarCanal(db(), { nome: `${P}visto`, membros: [[ids.bia, 'member']] });
+    const visto = async () =>
+      (
+        await uma<{ v: string | null }>(
+          sql`SELECT DATE_FORMAT(last_seen_at, '%Y-%m-%d %H:%i:%s') AS v FROM chat_presence WHERE user_id = ${ids.bia}`,
+        )
+      )[0]?.v ?? null;
+    // Como se a Bia não abrisse o chat havia mais de um minuto.
+    await amb.deps.redis.del(`chat:visto:${ids.bia}`);
+    await db().execute(sql`DELETE FROM chat_presence WHERE user_id = ${ids.bia}`);
+    await pedir('bia', 'GET', `/canais/${c}/mensagens?depois=0`);
+    expect(await visto()).not.toBeNull();
+    // Dentro do mesmo minuto, nem o polling nem o pulso regravam (User::updateLastSeen).
+    await db().execute(
+      sql`UPDATE chat_presence SET last_seen_at = '2020-01-01 00:00:00' WHERE user_id = ${ids.bia}`,
+    );
+    await pedir('bia', 'GET', `/canais/${c}/mensagens?depois=0`);
+    await pedir('bia', 'GET', '/pulso');
+    expect(await visto()).toBe('2020-01-01 00:00:00');
+    // Passado o minuto (a trava venceu), o próximo pedido regrava.
+    await amb.deps.redis.del(`chat:visto:${ids.bia}`);
+    await pedir('bia', 'GET', '/pulso');
+    expect(await visto()).not.toBe('2020-01-01 00:00:00');
+  });
+
   it('digitando aparece para os outros, some ao parar e não vale para quem não é membro', async () => {
     const c = await criarCanal(db(), {
       nome: `${P}digita`,
@@ -1188,6 +1214,39 @@ describe('busca, pessoas e configuração (CH35–CH40)', () => {
     );
     await pedir('mod', 'DELETE', `/configuracao/emojis/${row!.id}`);
     expect(existsSync(arquivo)).toBe(false);
+  });
+
+  it('CHAT2: emojis migrados em avatars/ aparecem e saem com o arquivo; caminho fora das pastas de emoji não', async () => {
+    mkdirSync(join(uploads, 'chat', 'avatars'), { recursive: true });
+    mkdirSync(join(uploads, 'chat', 'attachments'), { recursive: true });
+    const legado = join(uploads, 'chat', 'avatars', 'legado_chat10r.png');
+    const fora = join(uploads, 'chat', 'attachments', 'fora_chat10r.png');
+    writeFileSync(legado, PNG_1PX);
+    writeFileSync(fora, PNG_1PX);
+    await db().execute(sql`INSERT INTO chat_custom_emojis (name, image_path, created_by, created_at) VALUES
+      ('chat10r_legado', 'uploads/chat/avatars/legado_chat10r.png', ${ids.mod}, NOW()),
+      ('chat10r_fora', 'uploads/chat/attachments/fora_chat10r.png', ${ids.mod}, NOW())`);
+    const emojis = (await pedir('ana', 'GET', '/emojis')).json().emojis as {
+      nome: string;
+      url: string | null;
+    }[];
+    expect(emojis.find((e) => e.nome === 'chat10r_legado')?.url).toMatch(
+      /\/uploads\/chat\/avatars\/legado_chat10r\.png$/,
+    );
+    // O caminho de anexo nunca vira endereço público de emoji.
+    expect(emojis.find((e) => e.nome === 'chat10r_fora')?.url).toBeNull();
+    const ids2 = await uma<{ id: number; name: string }>(
+      sql`SELECT id, name FROM chat_custom_emojis WHERE name IN ('chat10r_legado', 'chat10r_fora')`,
+    );
+    for (const e of ids2) {
+      expect((await pedir('mod', 'DELETE', `/configuracao/emojis/${e.id}`)).statusCode).toBe(200);
+    }
+    expect(existsSync(legado)).toBe(false);
+    // A linha sai, mas o arquivo fora das pastas de emoji (um anexo) fica.
+    expect(existsSync(fora)).toBe(true);
+    expect(
+      await uma(sql`SELECT id FROM chat_custom_emojis WHERE name IN ('chat10r_legado', 'chat10r_fora')`),
+    ).toEqual([]);
   });
 
   it('janela de exclusão: grava em settings com teto e piso; auditoria com os dois valores', async () => {

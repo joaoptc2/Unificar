@@ -137,7 +137,9 @@ conversando ao mesmo tempo, cada uma no seu contexto (as contas `chat*` de
 `e2e/apoio/contas.ts`: dois membros, a moderadora, o leitor e a consulta da
 configuração); o `e2e/apoio/chat.ts` apaga antes e depois os canais
 "e2e-", as conversas diretas e mensagens dessas contas, as categorias
-"E2E ", os emojis "e2e_" e a janela de exclusão. As imagens dos layouts vão para uma pasta temporária
+"E2E ", os emojis "e2e_" e a janela de exclusão; o `chat-revisao1.spec.ts` e o
+`chat-revisao2.spec.ts` (os achados das revisões) usam as mesmas contas e rodam
+no projeto `estado-global`, depois dos outros. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -202,7 +204,9 @@ cd apps/api && MEDIR_NUCLEO=1 MEDIR_NUCLEO_SAIDA=/caminho/medicoes.jsonl DB_NAME
 O polling do chat (2 s com a aba visível, 8 s em segundo plano, pulso de
 30 s, "digitando" e envios) contra o build da API como processo único, numa
 cópia do banco de testes apagada no fim; fica pulado no `pnpm test`
-(resultados em `docs/porte-chat.md`, §12):
+(resultados em `docs/porte-chat.md`, §12; `MEDIR_CHAT_GERAL=200000` acrescenta
+um canal geral grande já lido por todos, §16.4, e `MEDIR_CHAT_PARADA=100000`
+uma conversa grande e parada, §17.4):
 
 ```bash
 pnpm --filter @unificar/api build

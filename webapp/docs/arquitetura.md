@@ -744,9 +744,11 @@ contador de Documentos no topo virou o do sino). A tela geral
 (`/notificacoes`), a Visão geral (`/admin`, com a atividade recente) e o log
 de auditoria (`/admin/auditoria`, só o admin global) completam a etapa.
 
-**Comunicação (chat) — etapa 10 da migração total; servidor em 22/12/2026.**
+**Comunicação (chat) — etapa 10 da migração total; concluída em 24/12/2026**
+(servidor, telas, implantação preparada, integração, duas rodadas de revisão,
+a correção das correções e o fechamento; `porte-chat.md`, §12 a §19).
 Especificado em [`porte-chat.md`](porte-chat.md) (CH1–CH48, divergências
-XC1–XC24, defeitos PDC1–PDC18), com o estado no servidor em §12 daquele
+XC1–XC46, defeitos do PHP PDC1–PDC30), com o estado final em §19 daquele
 documento. As rotas de `/api/chat/...` (canais, membros, conversa direta,
 mensagens, threads, reações, fixados, anexos, presença, "digitando", busca e
 a configuração da Administração central) estão em
@@ -764,8 +766,9 @@ pulso e o "digitando" não renovam a sessão. A conversa direta é criada sob
 `GET_LOCK` do par, na mesma conexão da trava. A rotina `chat-retencao`
 (`jobs` do módulo, timer instalado desligado) cumpre o `retention_days` de
 cada canal e limpa anexo e texto das mensagens excluídas. As dez tabelas
-entraram na lista de privilégios do Node por tabela e as duas chaves `chat.*`
-na visão de configurações. As telas (`apps/web/src/paginas/chat` e
+entraram na lista de privilégios do Node por coluna (levantada pelo próprio
+MariaDB, `porte-chat.md` §14.2) e as duas chaves `chat.*` na visão de
+configurações. As telas (`apps/web/src/paginas/chat` e
 `admin/chat`, `porte-chat.md` §13) tiraram o `semTelas`: o conteúdo das
 mensagens é desenhado como nós do React, nunca HTML; o `img-src` da CSP ganhou
 as origens de imagem do chat (emojis públicos e a prévia dos anexos pela
@@ -1050,6 +1053,14 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   `excecoes.json`; D3–D5, D7, D8 e C5 entram só no porte (recusa de data
   inválida), registrados em `excecoes.json` nessa hora. O resumo de todas as
   correções está em `docs/correcoes-legado.md`.
+- Comunicação (chat) (`docs/porte-chat.md`): concluída em 24/12/2026 —
+  servidor, telas, implantação preparada (timer da retenção desligado),
+  integração, duas rodadas de revisão, a correção das correções e o
+  fechamento (§19); velocidade em §19.7. Ficam: as decisões do dono (D1–D3,
+  os tetos novos e o trecho nos avisos, §19.5), o PDC20 do PHP em produção
+  (§6), a rota pública do `index.php` para o `chat.js` antigo, o dono das
+  pastas `uploads/chat/` e o timer ligado (etapa 11), a medição do polling
+  no VPS de testes e o tema escuro de verdade quando a etapa 4 entrar.
 - Documentos, parte 1 (`docs/porte-documentos.md`): concluída em
   11/12/2026 — servidor, telas, interoperação com o PHP vivo pela tela (papel
   com 0 pixel diferente), publicação no VPS (privilégios por coluna, pasta

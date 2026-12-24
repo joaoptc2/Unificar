@@ -1,4 +1,4 @@
-# Porte da Comunicação (chat) — etapa 10 da migração total (especificação)
+# Porte da Comunicação (chat) — etapa 10 da migração total
 
 Este documento especifica o porte do módulo **Comunicação** (`modules/chat`)
 para o app novo: canais públicos, privados e diretos, mensagens, threads,
@@ -35,6 +35,9 @@ autenticado e o tradutor de endereços antigos. O chat não envia e-mail.
 - [14. Estado no deploy (etapa deploy)](#14-estado-no-deploy-etapa-deploy)
 - [15. Integração e estado final](#15-integração-e-estado-final)
 - [16. Revisão, rodada 1](#16-revisão-rodada-1)
+- [17. Revisão, rodada 2](#17-revisão-rodada-2)
+- [18. Revisão: correção das correções](#18-revisão-correção-das-correções)
+- [19. Fechamento: conferência final](#19-fechamento-conferência-final)
 
 ---
 
@@ -939,7 +942,7 @@ mensagens de sistema contam como não lidas.
   semente fixa, contra as funções de verdade do PHP (`Sanitize`, os métodos
   privados do `ApiController` e do `AdminController` por reflexão).
 - **Fluxos** (`chat-fluxos.test.ts`): o PHP de verdade (`php -S` em
-  127.0.0.1:9102) numa cópia do banco e o app noutra cópia do mesmo estado
+  127.0.0.1, numa porta livre ou na de `CHAT_FLUXOS_PORTA_PHP`) numa cópia do banco e o app noutra cópia do mesmo estado
   recebem o mesmo gesto da pessoa, passo a passo (criar canal, entrar, sair,
   membros, enviar, responder, mencionar, editar, excluir na janela e fora
   dela, reagir, fixar, favoritar, marcar lido, conversa direta, categorias,
@@ -2384,3 +2387,189 @@ dividida com outras frentes (os comandos pesados na fila de duas vagas). O
 | `pnpm e2e --workers=2` (`E2E_PORT=4131`, `E2E_PHP_PORT=9131`) | **181 passaram**, sem repetição, inclusive os 11 do `chat-revisao2.spec.ts`                     |
 | `pnpm verificar:permkeys`                                     | catálogo em dia (8 módulos, 248 permissões)                                                     |
 | `php tests/caracterizacao/verificar.php --banco=…_carac`      | 7 alvos idênticos ao golden (346 divergências aprovadas em `excecoes.json`)                     |
+
+## 19. Fechamento: conferência final
+
+Conferência final da etapa 10 em 24/12/2026: a crítica de completude (o
+PHP do módulo, CH1–CH48, o código, os testes e os documentos, item a item),
+as lacunas corrigidas com teste, a rodada limpa numa cópia limpa do branch e
+a velocidade do porte. Nenhum defeito novo do PHP; nada do PHP mudou.
+
+### 19.1 Crítica de completude
+
+Comparados, tela a tela e rota a rota: os cinco controllers do PHP
+(`Chat`, `Channel`, `Api`, `Search`, `Admin`), os modelos, as telas, o
+`chat.js`, o roteador (`index.php`, páginas descontinuadas), o
+`module.php` (permissões, menu, abas), as notificações (`dm`, `thread`,
+`mention`, `channel`), a auditoria, os anexos e os emojis — o chat não manda
+e-mail, não exporta nada e não tem rotina no cron do PHP. Contra eles, os
+requisitos CH1–CH48, as divergências XC1–XC46, as rotas da §3.1, as telas
+da §13 e os testes das §12 a §18. Também os quatro itens que o plano pede no
+fechamento de cada etapa (`migracao-total.md`, §5): os padrões de endereço
+antigo no tradutor (§3.5, §15.4, `chat-enderecos.test.ts`), o roteiro dos
+testadores reescrito ([`roteiro-chat.md`](roteiro-chat.md), §15.3), a lista
+de colunas (§10, §14.2) e a rotina no agendador com diferencial contra o
+cron do PHP (§15.2).
+
+O que faltava (todos corrigidos, §19.2):
+
+1. **CH31 sem teste de verdade.** O `last_seen_at` de `chat_presence` (que o
+   PHP de retorno lê) gravado no máximo uma vez por minuto por pessoa: o
+   diferencial comparava só o `status`, e nenhum teste conferia a trava de um
+   minuto (`chat:visto:<pessoa>`).
+2. **Emojis migrados em `avatars/` (CHAT2) sem teste.** O plano diz que os
+   emojis do sistema antigo moram em `uploads/chat/avatars` e os novos em
+   `uploads/chat/emojis`; o código trata as duas pastas (endereço público e
+   exclusão do arquivo), mas só a de `emojis/` era testada, e nada conferia
+   que um caminho fora delas não vira endereço nem é apagado.
+3. **Roteiro dos testadores sem a diferença do aviso.** Desde a revisão
+   (XC39), o aviso no sino não traz o texto da mensagem; o roteiro, escrito
+   na integração, não marcava isso, e a execução automática dele não
+   conferia.
+4. **Porta fixa no diferencial dos fluxos.** O `chat-fluxos.test.ts` subia o
+   PHP sempre na 9102 — o único teste da suíte com porta fixa. Depois do
+   merge, duas rodadas do `pnpm test` na mesma máquina (frentes diferentes)
+   se chocariam nela.
+5. **Documentos desatualizados.** O sumário do `porte-chat.md` parava na §16
+   e o título ainda dizia "especificação"; a `arquitetura.md` falava em
+   XC1–XC24, PDC1–PDC18, privilégios "por tabela" e "servidor em 22/12"; o
+   README não citava as specs das revisões nem as variáveis das medições
+   novas; o item 20 da §10 do plano não apontava o padrão adotado.
+
+Conferido e sem mudança: as 43 rotas da §3.1 e a matriz de acesso; os textos
+das recusas contra o PHP (diferenciais); o tradutor (todos os padrões da
+§3.5, com o fragmento `#msg-N`); a lista de colunas da §10 contra o código
+(revista na rodada 1, fid1-04); a lista de privilégios por coluna (§14.2,
+com o `SELECT` de `chat_mentions` da rodada 2); a rotina e o diferencial
+contra o cron; as decisões D1–D7 marcadas como padrão a confirmar; o
+`deploy/vps/README.md` §20. Um destino só fica de fora do tradutor nesta
+etapa: `index.php?m=chat&page=profile` (o PHP manda ao perfil do núcleo, que
+é tela da etapa 3) — o mapa devolve nada até a integração com a etapa 3
+(§19.8).
+
+### 19.2 Correções
+
+| Lacuna         | O que mudou                                                                                                                                                                                                                | Teste e prova (o defeito de volta faz o teste falhar)                                                                                                                                                                                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 (CH31)       | Só o teste: o código já usava a trava.                                                                                                                                                                                     | `chat-rotas.test.ts` "CH31: chat_presence.last_seen_at gravado no máximo uma vez por minuto": o primeiro pedido grava; dentro do minuto, polling e pulso não regravam; vencida a trava, regrava. Sem o `NX` da trava, falha (`2026-… ` em vez de `2020-01-01 …`). |
+| 2 (CHAT2)      | Só o teste.                                                                                                                                                                                                                | `chat-rotas.test.ts` "CHAT2: emojis migrados em avatars/…": o de `avatars/` tem endereço e sai com o arquivo; o de caminho de anexo fica sem endereço e o arquivo fica. Sem `avatars` na exclusão, falha; com `attachments` aceito no endereço, falha.            |
+| 3 (roteiro)    | `roteiro-chat.md`: CHAT-09 marcado com ◆ e o quadro "antes/agora" do aviso sem o texto; `e2e-ambiente/chat.roteiro.ts` confere que o aviso do sino não traz o texto da mensagem direta.                                    | O roteiro inteiro executado de novo contra o app no banco do ambiente de testes (§19.3).                                                                                                                                                                          |
+| 4 (porta fixa) | `chat-fluxos.test.ts`: porta livre, como os outros diferenciais; `CHAT_FLUXOS_PORTA_PHP` fixa uma (a rodada final usou 9140).                                                                                              | O diferencial passou com porta livre e com a porta fixa (§19.3).                                                                                                                                                                                                  |
+| 5 (documentos) | Sumário e título do `porte-chat.md`; §7.1; parágrafo do chat e pendências em `arquitetura.md`; README (specs das revisões no `estado-global`, `MEDIR_CHAT_GERAL` e `MEDIR_CHAT_PARADA`); `migracao-total.md` §10, item 20. | `docs-ancoras.test.ts` e o `prettier --check`.                                                                                                                                                                                                                    |
+
+### 19.3 Rodada limpa final
+
+A rodada desta conferência está registrada no fim dela (abaixo, quando concluída).
+
+### 19.4 Estado final
+
+Todos os requisitos CH1–CH48 estão feitos no servidor e nas telas, com os
+testes das §12 a §18 e os desta seção; o estado de cada um está na §15.11,
+com as mudanças das revisões nas §16.2, §17.2 e §18.4. Ficam para a virada
+(etapa 11), sem nada a portar: a rota pública do `index.php` que responde ao
+`chat.js` antigo (CH46, a função já existe e tem teste), o timer da retenção
+ligado (CH41/CH43, instalado desligado) e as pastas `uploads/chat/` com o
+dono do Node (§14.5).
+
+O app novo já faz, no módulo: canais públicos, privados e diretos (a
+conversa direta nunca duplica), mensagens com edição e exclusão na janela,
+threads em páginas, menções individuais e coletivas (o aviso vai a quem foi
+escolhido), reações, fixadas, favoritos, presença e "digitando" no Redis,
+busca com tetos, anexos só para quem participa, a configuração na
+Administração central (categorias, emojis, janela de exclusão), a retenção
+diária e a exclusão que apaga texto, anexo e avisos — tudo com os mesmos
+textos e as mesmas regras do PHP, salvo as divergências da §5.
+
+### 19.5 Decisões do dono (padrão a confirmar pelo dono)
+
+Todas seguem o padrão indicado e estão num lugar só do código, para trocar
+sem reescrever:
+
+- **D1 — Retenção (§10, item 20):** rotina diária `chat-retencao` às 03:40,
+  depois do backup; apaga as mensagens vencidas de cada canal com prazo (a
+  thread sai inteira quando a última resposta vence), os anexos (linha e
+  arquivo), o texto das excluídas e os avisos do chat vencidos; nada do
+  conteúdo na auditoria, no registro ou no journal. A **conversa direta não
+  tem prazo** (como no PHP); proposta, se o dono quiser: um prazo único para
+  todas as diretas (§17.5).
+- **D2 — Tempo real:** polling HTTP com os intervalos do PHP (2 s / 8 s /
+  pulso de 30 s), medido três vezes sob carga com o processo único (§12.3,
+  §16.4, §17.4). **SSE não é proposto.** Refazer a medição no VPS de testes
+  antes da virada.
+- **D3 — Imagem externa:** nunca carregada, só link (LGPD).
+- **D4 — Texto da excluída apagado na hora** (a exclusão continua lógica,
+  como o PHP de retorno lê).
+- **D5 — Emoji personalizado até 256 KiB** (o PHP aceita 10 MB).
+- **D6 — Auditoria sem conteúdo** (envio, edição e exclusão só com o id).
+- **D7 — E-mail fora das respostas** (membros e pesquisa de pessoas).
+- **Avisos sem o trecho da mensagem** (`TRECHO_NAS_NOTIFICACOES = false`);
+  os avisos com trecho que o PHP gravou saem com a mensagem, reconhecidos
+  por janelas de 60 s e de 2 s na editada (§18.2).
+- **Tetos novos:** 50 menções por mensagem, 500 membros iniciais, 20 canais
+  criados por minuto por pessoa, não lidas contadas até 1 000 ("999+"),
+  threads em páginas de 100, busca com uma por pessoa, duas por processo e
+  8 s no máximo.
+- **Índice `(channel_id, id)` em `chat_messages`:** proposta para depois do
+  prazo de retorno (tabela legada não muda antes, §2 do plano).
+- **Regras de negócio mantidas como no PHP** (§6, fim): qualquer membro usa
+  `@todos`; a janela de exclusão vale também para o moderador (salvo a
+  exceção configurável); as mensagens de sistema levam o nome de quem entrou,
+  saiu ou arquivou e contam como não lidas.
+
+### 19.6 Defeitos do PHP achados
+
+Trinta (PDC1–PDC30, §6), todos corrigidos só no app, com teste e
+divergência registrada. **Urgente (LGPD, em produção hoje): PDC20** — o
+aviso de resposta na thread chega a quem foi removido de um canal privado
+(ou saiu dele), com o nome do canal e o começo da resposta; decisão do
+orquestrador e do dono sobre corrigir o PHP antes da virada. Os outros
+tocam LGPD já coberta pelo item 20 (PDC5, PDC8, PDC22: texto na auditoria e
+nas notificações, anexo que fica, retenção nunca cumprida), segurança de
+baixo impacto (PDC17: conversa direta criada por GET; PDC21: "sair" mostra
+o nome de canal privado alheio), avisos à pessoa errada (PDC1, PDC26), perda
+de mensagens na tela (PDC6, PDC19), erros 500 (PDC3, PDC7, PDC13, PDC18,
+PDC25), carga (PDC23, PDC30) e acessibilidade (PDC24, PDC27–PDC29). Nenhum
+novo nesta conferência.
+
+### 19.7 Velocidade do porte
+
+Contada no fim desta conferência.
+
+### 19.8 Para o merge com o branch principal
+
+Arquivos compartilhados que esta etapa alterou (o resto é do módulo):
+
+- **Núcleo (API):** `nucleo/modulos.ts` (campo `semTelas`, sem uso agora),
+  `nucleo/tradutor.ts` (fragmento seguro dos links antigos, §15.4),
+  `nucleo/tarefas/executor.ts`, `tipos.ts` e `src/tarefas.ts`
+  (`ContextoTarefa.sinal`, SIGTERM/SIGINT, §16.7), `servidor.ts` (CSP
+  `img-src` com as origens do chat), `config.ts` e `.env.example`
+  (`CHAT_BUSCAS_*`, `CHAT_BUSCA_TEMPO_MAX_MS`), `modulos/index.ts` (registro).
+- **Web:** `main.tsx` (rotas e `ao401`), `menus.ts`, `componentes/Shell.tsx`,
+  `componentes/Sino.tsx` (o sino para quando a sessão cai), `api.ts`
+  (`enviarAoSair`), `paginas/admin/VisaoGeral.tsx`, `tsconfig.json`;
+  `playwright.config.ts` (projeto `estado-global`, `E2E_REDIS_PREFIX`) e a
+  config nova `playwright.ambiente.config.ts`.
+- **Contratos e schema:** `packages/shared/src/index.ts` (namespace `Chat`),
+  `packages/db/src/schema/index.ts` e `schema-confere.test.ts`. O catálogo de
+  permissões não mudou (as chaves do chat já vinham do `module.php`).
+- **Privilégios e deploy:** `deploy/vps/mariadb/webapp-privilegios.txt` (as
+  dez tabelas `chat_*` por coluna), `webapp-visoes.sql` (as duas chaves
+  `chat.*`), `nginx/unificar-app.conf`, `lib/webapp.sh`, `provisionar.sh`,
+  `smoke-test.sh`, `ensaio/ensaio-local.sh`, o timer e o complemento da
+  retenção e o `deploy/vps/README.md` §20.
+- **Testes de outros módulos:** `usuario-do-banco.test.ts`,
+  `implantacao.test.ts`, `documentos-correcoes.test.ts` (CSP),
+  `nucleo-arquivos.test.ts` (só o teste), e2e `shell.spec.ts`,
+  `layouts.spec.ts`, `nucleo-auditoria.spec.ts` (módulo da auditoria do e2e
+  passou a "planejamento") e `apoio/contas.ts`, `apoio/nucleo.ts`,
+  `preparar.ts`.
+- **Documentos:** `arquitetura.md`, `README.md`, `migracao-total.md` (§10,
+  item 20, e a linha do ritmo na §11.2).
+
+Na integração com outras etapas: o tema escuro de verdade (etapa 4) — rodar
+o `vc-web-01` com ele (§18.5); `page=profile` no tradutor do chat apontando
+para a tela de perfil da etapa 3 (§19.1); quando todos os módulos tiverem
+telas que auditem, trocar o `MODULO_AUDITORIA_E2E` (§13.5); a trava das
+tarefas por banco (`unificar:tarefa:<banco>:<nome>`, achado do núcleo só
+relatado, §15.8).

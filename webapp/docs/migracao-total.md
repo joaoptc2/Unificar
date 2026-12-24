@@ -1932,7 +1932,10 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     para a raiz depois.
 20. **Retenção do chat** (LGPD): cumprir a retenção por canal com um job,
     apagar os anexos das mensagens excluídas, não gravar conteúdo na
-    auditoria.
+    auditoria. Padrão adotado na etapa 10, a confirmar: rotina diária às
+    03:40, depois do backup; texto e anexo da excluída apagados na hora;
+    avisos do chat sem o trecho da mensagem; conversa direta sem prazo
+    (como no PHP) — [`porte-chat.md`](porte-chat.md#195-decisões-do-dono-padrão-a-confirmar-pelo-dono), §19.5.
 21. **Lembrete do Meu espaço:** implementar no worker ou tirar da tela.
 22. **Canal de denúncias:** exceção para que o administrador global não leia
     denúncias fora da comissão; contar ou não as falhas do acompanhamento por

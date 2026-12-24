@@ -289,10 +289,12 @@ test('CHAT-09: mensagem direta', async ({ browser }) => {
   await b.goto('/app/');
   await expect(sino(b)).toHaveAccessibleName(/não lida/, { timeout: 15_000 });
   await sino(b).click();
-  await listaDoSino(b)
+  const avisoDaDireta = listaDoSino(b)
     .filter({ hasText: `${RH} enviou uma mensagem` })
-    .first()
-    .click();
+    .first();
+  // ◆ XC39 (LGPD): o aviso não traz o texto da mensagem.
+  await expect(avisoDaDireta).not.toContainText('Resposta direta (teste)');
+  await avisoDaDireta.click();
   await expect(mensagem(b, 'Resposta direta (teste)')).toBeVisible();
   for (const p of [a, b]) await p.context().close();
 });

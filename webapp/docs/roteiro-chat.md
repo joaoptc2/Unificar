@@ -1,6 +1,6 @@
 # Roteiro de testes — Comunicação (chat) no app novo
 
-Versão de 23/12/2026, para o app novo (migração total). É o roteiro de
+Versão de 24/12/2026, para o app novo (migração total). É o roteiro de
 [`docs/roteiro-de-testes/chat.md`](../../docs/roteiro-de-testes/chat.md)
 reescrito para as telas do app, **com os mesmos códigos** (CHAT-01 a
 CHAT-20), para comparar caso a caso com o que os testadores já fizeram no
@@ -69,7 +69,7 @@ Bruno é `000.000.002-72`.
 | CHAT-06 | Reagir com emoji                                           | teste.ccih                    |
 | CHAT-07 | Responder em thread e citar                                | teste.ccih + teste.enfermagem |
 | CHAT-08 | Mencionar uma pessoa                                       | teste.rh + teste.qualidade    |
-| CHAT-09 | Mensagem direta                                            | teste.rh + teste.qualidade    |
+| CHAT-09 | Mensagem direta ◆                                          | teste.rh + teste.qualidade    |
 | CHAT-10 | Nova mensagem direta com outra pessoa                      | teste.enfermagem + Ana        |
 | CHAT-11 | Anexar arquivo                                             | teste.enfermagem + teste.ccih |
 | CHAT-12 | Explorar canais e entrar num canal público                 | teste.enfermagem              |
@@ -266,7 +266,7 @@ destacada.
 | :-: | :----: | ---------- |
 |  ☐  |   ☐    |            |
 
-### CHAT-09 · Mensagem direta
+### CHAT-09 · Mensagem direta ◆
 
 **Pré-condição:** navegador A com `teste.rh`, B com `teste.qualidade`.
 
@@ -279,8 +279,15 @@ destacada.
 
 **Resultado esperado:** a conversa tem a mensagem semeada "Oi! Pode revisar
 o POP de higienização das mãos? (mensagem fictícia)"; o campo de escrever
-diz "Mensagem para Teste Qualidade (perfil fictício)". O clique no sino do B
-abre a conversa com a mensagem nova.
+diz "Mensagem para Teste Qualidade (perfil fictício)". O aviso no sino do B
+não traz o texto da mensagem. O clique no sino do B abre a conversa com a
+mensagem nova.
+
+> **◆ Diferente do portal atual** — **Antes:** o aviso no sino mostrava o
+> começo da mensagem (conversa direta e resposta em thread), e esse texto
+> ficava guardado nos avisos mesmo depois de a mensagem ser editada,
+> excluída ou passar do prazo do canal. **Agora:** o aviso diz só quem
+> enviou e onde; o texto fica na conversa (LGPD).
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |
