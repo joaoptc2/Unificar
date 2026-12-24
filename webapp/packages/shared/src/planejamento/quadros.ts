@@ -193,10 +193,12 @@ export const ItemVinculavel = z.object({
 });
 export type ItemVinculavel = z.infer<typeof ItemVinculavel>;
 
+/** XPL38: `inativo` marca o membro que ficou inativo (continua membro; a tela mostra "(inativo)"). */
 export const MembroQuadro = z.object({
   usuarioId: IdRegistro,
   nome: z.string(),
   papel: z.enum(['owner', 'member']),
+  inativo: z.literal(true).optional(),
 });
 export type MembroQuadro = z.infer<typeof MembroQuadro>;
 

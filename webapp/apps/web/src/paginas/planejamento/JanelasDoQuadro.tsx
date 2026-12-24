@@ -21,6 +21,7 @@ import {
   M,
   mensagemDoErro,
   notificar,
+  opcoesDoRegistro,
   useAlgoPorSalvar,
   rotuloDoUsuario,
 } from './comum';
@@ -296,7 +297,8 @@ export function JanelaCartao({
                   onChange={(e) => setResponsavel(e.target.value)}
                 >
                   <option value="">—</option>
-                  {detalhe.usuarios.map((u) => (
+                  {/* XPL38: o inativo só aparece no cartão em que está gravado (cartão novo: só ativos) */}
+                  {opcoesDoRegistro(detalhe.usuarios, cartao?.responsavelId).map((u) => (
                     <option key={u.id} value={String(u.id)}>
                       {rotuloDoUsuario(u)}
                     </option>

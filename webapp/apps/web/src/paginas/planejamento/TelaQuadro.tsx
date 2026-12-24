@@ -27,6 +27,7 @@ import {
   M,
   mensagemDoErro,
   notificar,
+  rotuloDoUsuario,
   SemPermissao,
   useAcaoComAviso,
   usePlanejamento,
@@ -462,7 +463,7 @@ function Quadro({ d }: { d: Detalhe }) {
           <option value="none">Sem responsável</option>
           {d.membros.map((m) => (
             <option key={m.usuarioId} value={String(m.usuarioId)}>
-              {m.nome}
+              {rotuloDoUsuario(m)}
             </option>
           ))}
         </select>

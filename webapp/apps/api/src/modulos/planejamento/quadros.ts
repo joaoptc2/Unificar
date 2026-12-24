@@ -750,7 +750,12 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
         pode(req, 'plans.view'),
       ]);
       const membros = await db
-        .select({ usuarioId: planBoardMembers.userId, nome: users.name, papel: planBoardMembers.role })
+        .select({
+          usuarioId: planBoardMembers.userId,
+          nome: users.name,
+          papel: planBoardMembers.role,
+          ativo: users.active,
+        })
         .from(planBoardMembers)
         .innerJoin(users, eq(users.id, planBoardMembers.userId))
         .where(eq(planBoardMembers.boardId, q.id))
@@ -791,7 +796,14 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
           planoTitulo: q.planTitle,
         },
         etiquetas: etiquetas(q.labels ?? ''),
-        membros: membros.map((m) => ({ usuarioId: m.usuarioId, nome: m.nome ?? '', papel: m.papel })),
+        // XPL38: o membro que ficou inativo continua membro e vem marcado (o filtro de
+        // responsável da tela o mostra como "(inativo)"; o PHP o lista sem marca).
+        membros: membros.map((m) => ({
+          usuarioId: m.usuarioId,
+          nome: m.nome ?? '',
+          papel: m.papel,
+          ...(m.ativo ? {} : { inativo: true as const }),
+        })),
         // XPL38: os responsáveis já gravados nos cartões entram mesmo inativos (marcados).
         usuarios: await usuariosAtivos(
           db,

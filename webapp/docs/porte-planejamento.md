@@ -257,7 +257,8 @@ sino) e não tem página pública.
   término deve ser posterior ao início."; título cortado em 200, setor em 150,
   descrição com trim (vazia → nula); responsável só se ativo; tipo inválido →
   plano de trabalho; status inválido → o atual (novo: rascunho). O erro volta
-  ao formulário com o aviso.
+  ao formulário com o aviso. No app, o responsável já gravado continua mesmo
+  inativo (XPL38).
 - **PL25 — Editar** (`M/pages/plans.php:61-69`): grava os campos, o status e
   `updated_by`; auditoria `planejamento.plan_update` `{title}`; "Plano
   atualizado."; vai à página do plano. Não toca progresso nem modelo.
@@ -371,6 +372,7 @@ sino) e não tem página pública.
   nulo, e vale o nome livre, 150); com usuário, o nome livre fica nulo; custo
   com vírgula ou ponto, 2 casas, vazio nulo; onde 200, indicador 255; datas
   inválidas nulas. O tipo pode ser trocado sem conferir a hierarquia (PDP13).
+  No app, o responsável já gravado continua mesmo inativo (XPL38).
 - **PL49 — Notificação ao responsável** (`M/pages/api.php:217-220`): quando
   o responsável passa a ser um usuário diferente de mim e do anterior:
   "Você é responsável por um item do plano", mensagem = título (200), link
@@ -586,7 +588,8 @@ vertical-align: top; }`.
   visível e não arquivado (409 "Quadro arquivado: desarquive para alterar.");
   "Informe o título do cartão."; coluna do quadro (inválida → a atual na
   edição → a primeira; sem colunas: "O quadro não tem colunas. Configure o
-  quadro primeiro."); responsável só se ativo; prioridade inválida → média;
+  quadro primeiro."); responsável só se ativo (no app, o já gravado continua
+  mesmo inativo: XPL38); prioridade inválida → média;
   pontos só se o quadro usa pontos (0–999), senão nulos; etiquetas
   normalizadas; vínculo: com `plans.view`, item de plano não excluído (sem
   conferir tipo nem estado), senão nulo; sem `plans.view`, mantém o vínculo
@@ -1293,6 +1296,17 @@ renormalizava), então o JSON gravado é o mesmo.
 | XPL37 | Defeitos do PHP corrigidos sem mudar regra: criar quadros ao mesmo tempo sem impasse (PDP23); criar cartão ou coluna sob a trava do quadro (sem impasse com mover/reordenar); o recálculo em lote trava as linhas dos planos (PDP26); a linha "Hoje" do Gantt desenhada dentro da trilha (PDP25); o atraso do cartão também em texto e o nome acessível com prioridade, atraso, etiquetas e checklist (PDP27); link de nó que vira `//host` vai ao Início; as setas, com filtro, contam só os cartões visíveis                                                                                                                                                                                                                                                                                                                                                                                           | defeito do PHP corrigido / acessibilidade                                               | integração `planejamento-revisao2.test.ts` (seg2-02, seg2-03, carga2-02, carga2-05); e2e `planejamento-revisao2.spec.ts` (web2-01, web2-04, web2-05)                                                                          |
 | XPL38 | Responsável e membro que ficaram inativos (decisão do dono de 23/12/2026, "Deixa para o app novo", `migracao-total.md` §10, item 5): o responsável já gravado do plano (PL24), do item (PL48) e do cartão (PL93) continua aceito ao salvar mesmo inativo, e quem já é membro do quadro continua membro se continuar marcado (PL76; desmarcado, sai); as listas de escolha (PL8) trazem esses inativos marcados (`inativo: true`; a tela mostra "Nome (inativo)") — `GET /usuarios?plano=N` (o responsável e os dos itens do plano), a tela do quadro (os responsáveis dos cartões) e a configuração (os membros). Escolher um inativo **novo** continua anulado, e a lista sem vínculo continua só com os ativos, como no PHP. O PHP só lista ativos e anula o inativo ao salvar: editar o plano, o item, o cartão ou o quadro apagava o vínculo (o defeito do tipo da U7, que fica sem correção no PHP) | decisão do dono (defeito do PHP corrigido só no app)                                    | integração `planejamento-inativos.test.ts`; diferencial `planejamento-inativos.test.ts` (PHP × app: a única diferença é essa); e2e `planejamento-inativos.spec.ts`                                                            |
 
+**XPL38 por registro (junção ao principal, revisão rev9-01 e rev9-04):** a
+lista de escolha da API junta os inativos de todos os registros da tela (os
+responsáveis de todos os cartões do quadro; o do plano e os de todos os itens),
+mas cada formulário só oferece os ativos e o inativo gravado **nele**
+(`opcoesDoRegistro`, em `apps/web/src/paginas/planejamento/comum.tsx`, como a
+U7 da Manutenção): o formulário do plano não oferece o inativo de um item, um
+item não oferece o de outro, e o cartão novo ou outro cartão não oferecem o de
+um cartão — escolhê-lo seria escolher um inativo novo, que a API anula. O
+filtro de responsável da tela do quadro lista os membros e marca o inativo
+"(inativo)" (`membros[].inativo`); o PHP o lista sem marca.
+
 Texto com UTF-8 inválido dentro de um corpo JSON comum (itens, cartões,
 formulários) chega ao módulo com o caractere trocado por U+FFFD (é o leitor
 JSON do app); o PHP gravaria os bytes como vieram. A tela sempre manda UTF-8
@@ -1545,7 +1559,9 @@ quadro com arrastar pelo mouse e pelo teclado, filtros e `?cartao=`;
 editor: inserir, conectar (arrastando e pelo painel), desfazer, salvar,
 versões, restaurar, exportar SVG/PNG/JSON, imprimir sem violação de CSP;
 celular (PLAN-18); `deviceScaleFactor` 1 nas capturas; os inativos já gravados
-marcados "(inativo)" nos formulários (XPL38, `planejamento-inativos.spec.ts`).
+marcados "(inativo)" nos formulários, só no registro em que estão gravados (não
+no cartão novo nem em outro item ou cartão), e no filtro de responsável da tela
+do quadro (XPL38, `planejamento-inativos.spec.ts`).
 
 ---
 

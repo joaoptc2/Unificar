@@ -11,11 +11,14 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { CONTAS } from './apoio/contas';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 
 const USUARIO = 'e2e_pla_saiu';
 const NOME = 'E2E Responsável que saiu';
 const ROTULO = `${NOME} (inativo)`;
+/** Uma ativa (quem entra): a lista já carregou quando ela aparece. */
+const GESTORA = CONTAS.plaGestor.nome;
 let saiu = 0;
 
 async function noBanco<T>(fn: (q: (sql: string, valores?: unknown[]) => Promise<unknown[]>) => Promise<T>) {
@@ -134,5 +137,77 @@ test('XPL38: quadro e cartão — o membro e o responsável inativos aparecem ma
     q('SELECT assignee_id AS d FROM plan_board_cards WHERE id = ?', [cartao]),
   )) as { d: number | null }[];
   expect([m.length, c!.d]).toEqual([1, saiu]);
+  vigia.conferir();
+});
+
+test('XPL38: o inativo de um registro não é oferecido nos outros nem nos novos', async ({ page }) => {
+  // A lista da API junta os inativos de todos os registros da tela; escolher o de outro registro
+  // (ou num registro novo) é escolher um inativo novo, que a API anula sem aviso. Cada
+  // formulário só oferece os ativos e o inativo gravado nele (como a U7 da Manutenção).
+  const vigia = vigiar(page);
+  await entrar(page, 'plaGestor');
+  const plano = await criar(page, '/planejamento/planos', {
+    titulo: unico('Plano de outro inativo'),
+    tipo: 'project',
+    status: 'active',
+  });
+  const acaoA = 'E2E Ação A do inativo';
+  const acaoB = 'E2E Ação B sem responsável';
+  const itemA = await criar(page, `/planejamento/planos/${plano}/itens`, { titulo: acaoA });
+  await criar(page, `/planejamento/planos/${plano}/itens`, { titulo: acaoB });
+  const quadro = await criar(page, '/planejamento/quadros', {
+    nome: unico('Quadro de outro inativo'),
+    tipo: 'kanban',
+    membros: [],
+  });
+  const cartaoA = await criar(page, `/planejamento/quadros/${quadro}/cartoes`, { titulo: 'E2E Cartão A' });
+  const cartaoB = await criar(page, `/planejamento/quadros/${quadro}/cartoes`, { titulo: 'E2E Cartão B' });
+  await noBanco(async (q) => {
+    await q('UPDATE plan_plan_items SET responsible_id = ? WHERE id = ?', [saiu, itemA]);
+    await q('UPDATE plan_board_cards SET assignee_id = ? WHERE id = ?', [saiu, cartaoA]);
+    await q("INSERT INTO plan_board_members (board_id, user_id, role) VALUES (?, ?, 'member')", [
+      quadro,
+      saiu,
+    ]);
+  });
+  const opcaoDoInativo = `option[value="${saiu}"]`;
+
+  // formulário do plano (o responsável geral não é o inativo do item A): não oferece o inativo
+  await page.goto(`/app/planejamento/planos/${plano}/editar`);
+  const dono = page.getByLabel('Responsável geral');
+  await expect(dono.locator('option', { hasText: GESTORA })).toHaveCount(1);
+  await expect(dono.locator(opcaoDoInativo)).toHaveCount(0);
+
+  // item B: não oferece o inativo do item A; o item A, sim (marcado e escolhido)
+  await page.goto(`/app/planejamento/planos/${plano}`);
+  await page.getByRole('button', { name: `Editar: ${acaoB}`, exact: true }).click();
+  const formB = page.getByRole('form', { name: `Editar item: ${acaoB}`, exact: true });
+  await expect(formB.getByLabel('Quem (usuário)').locator('option', { hasText: GESTORA })).toHaveCount(1);
+  await expect(formB.getByLabel('Quem (usuário)').locator(opcaoDoInativo)).toHaveCount(0);
+  await formB.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(formB).toHaveCount(0);
+  await page.getByRole('button', { name: `Editar: ${acaoA}`, exact: true }).click();
+  const formA = page.getByRole('form', { name: `Editar item: ${acaoA}`, exact: true });
+  await expect(formA.getByLabel('Quem (usuário)').locator(opcaoDoInativo)).toHaveText(ROTULO);
+
+  // tela do quadro: o filtro de responsável lista o membro inativo, marcado
+  await page.goto(`/app/planejamento/quadros/${quadro}`);
+  const filtro = page.getByRole('combobox', { name: 'Responsável', exact: true });
+  await expect(filtro.locator(opcaoDoInativo)).toHaveText(ROTULO);
+
+  // cartão novo: só os ativos
+  await page.getByRole('button', { name: 'Novo cartão', exact: true }).click();
+  const novo = page.getByRole('dialog', { name: 'Novo cartão' });
+  await expect(novo.getByLabel('Responsável').locator('option', { hasText: GESTORA })).toHaveCount(1);
+  await expect(novo.getByLabel('Responsável').locator(opcaoDoInativo)).toHaveCount(0);
+
+  // cartão B: não oferece o inativo do cartão A; o cartão A, sim
+  await page.goto(`/app/planejamento/quadros/${quadro}?cartao=${cartaoB}`);
+  const janelaB = page.getByRole('dialog', { name: `Cartão #${cartaoB}` });
+  await expect(janelaB.getByLabel('Responsável').locator('option', { hasText: GESTORA })).toHaveCount(1);
+  await expect(janelaB.getByLabel('Responsável').locator(opcaoDoInativo)).toHaveCount(0);
+  await page.goto(`/app/planejamento/quadros/${quadro}?cartao=${cartaoA}`);
+  const janelaA = page.getByRole('dialog', { name: `Cartão #${cartaoA}` });
+  await expect(janelaA.getByLabel('Responsável').locator(opcaoDoInativo)).toHaveText(ROTULO);
   vigia.conferir();
 });

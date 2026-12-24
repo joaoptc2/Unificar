@@ -18,6 +18,7 @@ import {
   Cabecalho,
   L,
   M,
+  opcoesDoRegistro,
   SemPermissao,
   useAcaoComAviso,
   useAlgoPorSalvar,
@@ -231,7 +232,8 @@ function Formulario({
                   onChange={(e) => setResponsavel(e.target.value)}
                 >
                   <option value="">—</option>
-                  {usuarios.map((u) => (
+                  {/* XPL38: só o inativo gravado no plano (não os dos itens; plano novo: só ativos) */}
+                  {opcoesDoRegistro(usuarios, plano?.responsavelId).map((u) => (
                     <option key={u.id} value={String(u.id)}>
                       {rotuloDoUsuario(u)}
                     </option>

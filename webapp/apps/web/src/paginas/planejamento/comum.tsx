@@ -96,7 +96,6 @@ export function quando(inicio: string | null, fim: string | null): string {
   return aparar(`${dataBr(inicio)} – ${dataBr(fim)}`, ' –');
 }
 
-/** number_format($v, 2, ',', '.') com o "R$ " da tabela 5W2H. */
 /**
  * XPL38 (decisão do dono de 23/12/2026): quem já estava gravado e ficou inativo continua
  * nas listas de escolha, marcado "(inativo)", como no X4/XI4 de Documentos e na U7 da Manutenção.
@@ -105,6 +104,22 @@ export function rotuloDoUsuario(u: { nome: string; inativo?: true }): string {
   return u.inativo ? `${u.nome} (inativo)` : u.nome;
 }
 
+/**
+ * XPL38: as opções de UM registro — os ativos e, se houver, o inativo já gravado nesse
+ * registro (`gravado`). A lista da API junta os inativos de todos os registros da tela (os
+ * responsáveis de todos os cartões do quadro; o do plano e os de todos os itens): oferecer o
+ * inativo de outro registro, ou num registro novo, faria a API anulá-lo sem aviso, porque um
+ * inativo novo continua anulado. Como na U7 da Manutenção (novo: só os ativos; edição: os
+ * ativos e o atual).
+ */
+export function opcoesDoRegistro<U extends { id: number; inativo?: true }>(
+  usuarios: readonly U[],
+  gravado: number | null | undefined,
+): U[] {
+  return usuarios.filter((u) => !u.inativo || u.id === gravado);
+}
+
+/** number_format($v, 2, ',', '.') com o "R$ " da tabela 5W2H. */
 export function moeda(v: number): string {
   const [inteiro, centavos] = Math.abs(v).toFixed(2).split('.') as [string, string];
   const milhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.');

@@ -159,12 +159,23 @@ describe('XPL38: o responsável e o membro já gravados continuam mesmo inativos
     }
 
     // a tela do quadro (responsável do cartão) e a configuração (membro) trazem o inativo, marcado
-    const tela = await ok<{ usuarios: Usuario[] }>('GET', `${PL}/quadros/${quadro}`);
+    const tela = await ok<{
+      usuarios: Usuario[];
+      membros: { usuarioId: number; nome: string; papel: string; inativo?: true }[];
+    }>('GET', `${PL}/quadros/${quadro}`);
     expect(tela.usuarios.find((u) => u.id === saiu)).toEqual({
       id: saiu,
       nome: `Pessoa que saiu ${P}`,
       inativo: true,
     });
+    // o filtro de responsável da tela lista os membros: o inativo vem marcado (rev9-04), o ativo não
+    expect(tela.membros.find((m) => m.usuarioId === saiu)).toEqual({
+      usuarioId: saiu,
+      nome: `Pessoa que saiu ${P}`,
+      papel: 'member',
+      inativo: true,
+    });
+    expect(tela.membros.find((m) => m.usuarioId === ativo)?.inativo).toBeUndefined();
     const config = await ok<{ membros: number[]; usuarios: Usuario[] }>(
       'GET',
       `${PL}/quadros/${quadro}/configuracao`,

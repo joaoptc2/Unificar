@@ -77,7 +77,7 @@ webapp/
 │   │   ├── planejamentoRecalcular.ts  recálculo em lote do Planejamento
 │   │   │                         (dist/planejamento-recalcular.js; scripts/planejamento-recalcular.mjs)
 │   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
-│   │                             documentos, planejamento)
+│   │                             documentos, manutencao, planejamento)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/

@@ -290,9 +290,19 @@ describe('XPL38 nos dois lados: o inativo já gravado', () => {
     expect(nossos(opcoes(telaQuadro.corpo, 'assignee_id').map((o) => o.id))).toEqual(
       ordenados([gestor, ativo]),
     );
-    const telaApp = (await app('GET', `${PL}/quadros/${quadroApp}`)).usuarios as Usuario[];
+    const detalheApp = await app('GET', `${PL}/quadros/${quadroApp}`);
+    const telaApp = detalheApp.usuarios as Usuario[];
     expect(nossos(telaApp.map((u) => u.id))).toEqual(ordenados([gestor, ativo, saiu]));
     expect(telaApp.find((u) => u.id === saiu)?.inativo).toBe(true);
+
+    // filtro de responsável da tela (os membros): os dois listam o membro inativo; só o app o marca
+    const filtro = /<select[^>]*id="fltAssignee"[^>]*>([\s\S]*?)<\/select>/.exec(telaQuadro.corpo);
+    expect(filtro, 'select fltAssignee').not.toBeNull();
+    const doFiltroPhp = [...filtro![1]!.matchAll(/<option value="(\d+)">/g)].map((o) => Number(o[1]));
+    expect(nossos(doFiltroPhp)).toEqual(ordenados([gestor, ativo, saiu]));
+    const membrosTela = detalheApp.membros as { usuarioId: number; inativo?: true }[];
+    expect(nossos(membrosTela.map((m) => m.usuarioId))).toEqual(nossos(doFiltroPhp));
+    expect(membrosTela.filter((m) => m.inativo).map((m) => m.usuarioId)).toEqual([saiu]);
   });
 
   it('plano e item: com a mesma entrada, só o responsável inativo difere; inativo novo, iguais', async () => {

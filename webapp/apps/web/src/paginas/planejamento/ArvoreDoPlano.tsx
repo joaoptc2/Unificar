@@ -27,6 +27,7 @@ import {
   mensagemDoErro,
   moeda,
   notificar,
+  opcoesDoRegistro,
   SeloTipoItem,
   useAlgoPorSalvar,
   rotuloDoUsuario,
@@ -732,7 +733,8 @@ function FormEditar({
           onChange={muda('responsavelId')}
         >
           <option value="">— (nome livre abaixo)</option>
-          {usuarios.map((u) => (
+          {/* XPL38: o inativo só aparece no item em que está gravado */}
+          {opcoesDoRegistro(usuarios, it.responsavelId).map((u) => (
             <option key={u.id} value={String(u.id)}>
               {rotuloDoUsuario(u)}
             </option>

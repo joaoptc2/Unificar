@@ -480,8 +480,9 @@ describe('planos e itens', () => {
     const criar = aud.find((a) => a.acao === 'planejamento.plan_create' && a.entidadeId === String(plano));
     expect(criar).toMatchObject({ modulo: 'planejamento', entidade: 'plan_plans', usuario: ids.gestor });
     expect(JSON.parse(criar!.detalhes!)).toEqual({ title: `Plano B ${MARCA}`, template_id: null });
-    // sem auditoria: adicionar, editar e concluir item (PL152)
-    expect(aud.filter((a) => a.entidadeId === String(acao))).toEqual([]);
+    // sem auditoria: adicionar, editar e concluir item (PL152). Fora as linhas do plano: num
+    // banco novo o plano e o item podem ter o mesmo id (o plan_create entrava no filtro).
+    expect(aud.filter((a) => a.entidade !== 'plan_plans' && a.entidadeId === String(acao))).toEqual([]);
   });
 
   it('plano arquivado: 409 ao editar e ao mudar o status; o papel abre com CSP', async () => {
