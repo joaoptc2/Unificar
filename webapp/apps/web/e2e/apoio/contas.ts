@@ -27,6 +27,39 @@ const DOC = {
   categories: ['view', 'create', 'edit', 'delete'].map((a) => `categories.${a}`),
   layouts: ['view', 'create', 'edit', 'delete'].map((a) => `layouts.${a}`),
 };
+/** As chaves da Comunicação (modules/chat/module.php: presets "member" e "admin"). */
+const CHAT = {
+  membro: [
+    'chat.view',
+    'chat.create',
+    'chat.edit',
+    'chat.delete',
+    'channels.view',
+    'channels.create',
+    'search.view',
+  ],
+  todas: [
+    'chat.view',
+    'chat.create',
+    'chat.edit',
+    'chat.delete',
+    'chat.moderate',
+    'settings.view',
+    'settings.edit',
+    'channels.view',
+    'channels.create',
+    'channels.edit',
+    'channels.delete',
+    'search.view',
+    'categories.view',
+    'categories.create',
+    'categories.edit',
+    'categories.delete',
+    'emojis.view',
+    'emojis.create',
+    'emojis.delete',
+  ],
+};
 /** Leitura e ciência (o grupo "Colaboradores" do ambiente de testes). */
 const LEITURA_DOC = ['dashboard.view', 'documents.view', 'documents.acknowledge'];
 /** Indicadores e planos de ação (parte 2, docs/porte-documentos-parte2.md, DI1). */
@@ -487,6 +520,39 @@ export const CONTAS = {
     nome: 'Iago Indicadores (e2e)',
     email: 'iago.indicadores@example.com',
     concessoes: { documentos: ['indicators.view'] },
+  },
+  /**
+   * Comunicação (docs/porte-chat.md, §13): o preset "Membro" do
+   * modules/chat/module.php, duas pessoas para conversar entre si. Nomes sem
+   * parênteses: o token da menção (o nome com pontos) não os aceita.
+   */
+  chatAna: {
+    usuario: 'e2e_chat_ana',
+    nome: 'Ana Conversa',
+    concessoes: { chat: CHAT.membro },
+  },
+  chatBia: {
+    usuario: 'e2e_chat_bia',
+    nome: 'Bia Conversa',
+    concessoes: { chat: CHAT.membro },
+  },
+  /** Todas as chaves do chat (o preset "Administrador": modera, configura). */
+  chatMod: {
+    usuario: 'e2e_chat_mod',
+    nome: 'Moa Moderadora',
+    concessoes: { chat: CHAT.todas },
+  },
+  /** Só lê: chat.view (sem enviar, sem explorar canais, sem buscar). */
+  chatLeitor: {
+    usuario: 'e2e_chat_leitor',
+    nome: 'Leo Leitor',
+    concessoes: { chat: ['chat.view'] },
+  },
+  /** Só consulta a configuração (as três abas, sem criar nem editar). */
+  chatConsulta: {
+    usuario: 'e2e_chat_consulta',
+    nome: 'Cora Consulta',
+    concessoes: { chat: ['categories.view', 'emojis.view', 'settings.view'] },
   },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {

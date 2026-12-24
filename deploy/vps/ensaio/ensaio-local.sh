@@ -416,6 +416,7 @@ validar_producao() {
         USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
         NODE_BIN="$(command -v node)" SMTP_REDE=$'# smtp.exemplo.com.br (exemplo)\nIPAddressAllow=192.0.2.25 2001:db8::25' \
         LIMPEZA_ESCRITA='ReadWritePaths=-/srv/unificar/portal/storage/logs -/srv/unificar/backups/tmp' \
+        CHAT_ESCRITA='ReadWritePaths=-/srv/unificar/portal/uploads/chat/attachments' \
         TAREFA_FALHOU_BIN="$EB/sbin/unificar-tarefa-falhou"
     install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     # A unit do app novo com os valores de produção. NODE_BIN: um node que
@@ -1557,18 +1558,131 @@ exec setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs 
 CAIXA
 }
 
+# tarefas_chat — a retenção do chat (chat-retencao; webapp/docs/porte-chat.md
+# §3.6 e §14) pela unit, na caixa imitada, com o usuário de banco de
+# produção. Chamada de dentro de tarefas() (usa ex, rodar, registro, codigo e
+# saida de lá), com o executor já em "node". Dados fictícios: um canal com
+# prazo de 7 dias, uma mensagem vencida com anexo, uma recente, uma excluída
+# (noutro canal, sem prazo) com texto e anexo, e um arquivo de controle nos
+# emojis. Os arquivos são gravados pelo usuário do PHP, como o chat do PHP.
+#   a. executor php: a unit roda e não faz nada;
+#   b. executor node, pasta dos anexos como o permissoes.sh a deixa hoje (do
+#      PHP, 0750): a rotina vê a pasta sem gravação (EACCES) e sai com 1
+#      ANTES de apagar qualquer linha;
+#   c. a pasta com o dono do modo "sem PHP" (etapa 11, plano §8.3; imitado
+#      aqui com chown) mas a unit SEM o complemento anexos.conf: o disco é
+#      somente leitura para ela (EROFS) e a rotina recusa do mesmo jeito;
+#   d. com o complemento: apaga a vencida e os dois anexos, limpa o texto da
+#      excluída, mantém a recente e não toca nos emojis; registro "ok";
+#   e. o permissoes.sh devolve a pasta ao PHP.
+tarefas_chat() {
+    local rc=0 uid canal canal2 velha nova excl a1 a2 f1 f2 controle conf
+    local anexos=$RAIZ/uploads/chat/attachments
+    conf=$ETC/systemd/unificar-tarefa@chat-retencao.service.d/anexos.conf
+    msg "5. Retenção do chat (chat-retencao): só com o executor node e só apagando na pasta dos anexos"
+    if [[ -f $conf ]] && grep -qx "ReadWritePaths=-$anexos" "$conf"; then
+        ok "complemento da unit: ReadWritePaths=-${anexos#"$EB"/} e nenhuma outra pasta"
+    else
+        aviso "complemento anexos.conf ausente ou com outra gravação: $(grep '^ReadWritePaths' "$conf" 2>/dev/null)"; rc=1
+    fi
+    uid=$(mariadb -N -B "$DB" -e "SELECT MIN(id) FROM users")
+    a1=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n').txt
+    a2=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n').txt
+    f1=$anexos/$a1
+    f2=$anexos/$a2
+    controle=$RAIZ/uploads/chat/emojis/ensaio-controle.png
+    # shellcheck disable=SC2016  # os "$1".."$3" são do sh -c
+    setpriv --reuid="$USUARIO_APP" --regid="$USUARIO_APP" --init-groups -- sh -c \
+        'head -c 64 /dev/urandom >"$1"; head -c 64 /dev/urandom >"$2"; head -c 64 /dev/urandom >"$3"' sh "$f1" "$f2" "$controle"
+    canal=$(mariadb -N -B "$DB" -e "INSERT INTO chat_channels (name, slug, type, created_by, retention_days)
+        VALUES ('Ensaio retenção', 'ensaio-retencao-$a1', 'public', $uid, 7); SELECT LAST_INSERT_ID()")
+    canal2=$(mariadb -N -B "$DB" -e "INSERT INTO chat_channels (name, slug, type, created_by)
+        VALUES ('Ensaio sem prazo', 'ensaio-sem-prazo-$a1', 'public', $uid); SELECT LAST_INSERT_ID()")
+    velha=$(mariadb -N -B "$DB" -e "INSERT INTO chat_messages (channel_id, user_id, content, type, created_at, updated_at)
+        VALUES ($canal, $uid, 'Mensagem fictícia vencida', 'text', NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 10 DAY); SELECT LAST_INSERT_ID()")
+    nova=$(mariadb -N -B "$DB" -e "INSERT INTO chat_messages (channel_id, user_id, content, type)
+        VALUES ($canal, $uid, 'Mensagem fictícia recente', 'text'); SELECT LAST_INSERT_ID()")
+    excl=$(mariadb -N -B "$DB" -e "INSERT INTO chat_messages (channel_id, user_id, content, type, deleted_at)
+        VALUES ($canal2, $uid, 'Mensagem fictícia excluída', 'text', NOW()); SELECT LAST_INSERT_ID()")
+    mariadb "$DB" -e "INSERT INTO chat_message_attachments (message_id, user_id, original_name, file_path, file_type, file_size)
+        VALUES ($velha, $uid, 'a.txt', 'uploads/chat/attachments/$a1', 'text/plain', 64),
+               ($excl, $uid, 'b.txt', 'uploads/chat/attachments/$a2', 'text/plain', 64)"
+    estado_chat() {
+        # "linhas/anexos/texto ARQUIVOS" numa linha só (o mariadb termina com \n).
+        local n
+        n=$(mariadb -N -B "$DB" -e "SELECT CONCAT_WS('/',
+              (SELECT COUNT(*) FROM chat_messages WHERE id IN ($velha, $nova, $excl)),
+              (SELECT COUNT(*) FROM chat_message_attachments WHERE message_id IN ($velha, $excl)),
+              (SELECT COUNT(*) FROM chat_messages WHERE id = $excl AND content <> ''))")
+        printf '%s %s%s%s' "$n" "$([[ -f $f1 ]] && echo A || echo -)" "$([[ -f $f2 ]] && echo B || echo -)" "$([[ -f $controle ]] && echo C || echo -)"
+    }
+    local intacto="3/2/1 ABC"
+    [[ $(estado_chat) == "$intacto" ]] || { aviso "dados fictícios do chat não ficaram como esperado: $(estado_chat)"; rc=1; }
+
+    ex php --confirmar >/dev/null || rc=1
+    rodar chat-retencao
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(estado_chat) == "$intacto" ]]; then
+        ok "a. executor php: saiu com 0, 'executor é o PHP', nada apagado (linhas, anexos e arquivos intactos)"
+    else
+        aviso "a. executor php: código $codigo, estado $(estado_chat)"; rc=1
+    fi
+    ex node --confirmar >/dev/null || rc=1
+
+    rodar chat-retencao
+    if [[ $codigo -eq 1 && $saida == *'codigo=EACCES'* && $saida == *'erro=RetencaoChat codigo=PASTA_SEM_GRAVACAO'* \
+        && $(estado_chat) == "$intacto" && $(registro chat-retencao) == *'"situacao":"falha"'* ]]; then
+        ok "b. pasta dos anexos do PHP (0750): sem gravação (EACCES), saiu com 1 (a unit ficaria em failed) sem apagar nenhuma linha"
+    else
+        aviso "b. pasta do PHP: código $codigo, estado $(estado_chat), registro $(registro chat-retencao | head -c 120)"; rc=1
+    fi
+
+    chown -h "$USUARIO_WEBAPP:$USUARIO_WEBAPP" -- "$anexos" "$f1" "$f2"
+    mv -f -- "$conf" "$conf.fora"
+    rodar chat-retencao
+    mv -f -- "$conf.fora" "$conf"
+    if [[ $codigo -eq 1 && $saida == *'codigo=EROFS'* && $(estado_chat) == "$intacto" ]]; then
+        ok "c. pasta do Node, unit SEM o complemento: disco somente leitura (EROFS), saiu com 1 sem apagar nada"
+    else
+        aviso "c. sem o complemento: código $codigo, estado $(estado_chat)"; rc=1
+    fi
+
+    rodar chat-retencao
+    if [[ $codigo -eq 0 && $(estado_chat) == "2/0/0 --C" && $(registro chat-retencao) == *'"situacao":"ok"'* \
+        && $(registro chat-retencao) == *'"arquivosApagados":2'* ]]; then
+        ok "d. com o complemento: a vencida e os 2 anexos (linha e arquivo) apagados, o texto da excluída limpo, a recente e os emojis intactos; registro ok"
+    else
+        aviso "d. com o complemento: código $codigo, estado $(estado_chat), registro $(registro chat-retencao | head -c 200)"; rc=1
+    fi
+    if grep -qiE 'fictícia|ensaio|attachments|\.txt' <<<"$saida"; then
+        aviso "o journal da retenção tem texto, nome de canal ou de arquivo"; rc=1
+    else
+        ok "o journal da retenção só com contagens: $(grep -o 'situacao=[a-z]*.*' <<<"$saida" | head -c 160)"
+    fi
+
+    permissoes_com_webapp >/dev/null
+    if [[ $(stat -c '%U:%G %a' "$anexos") == "$USUARIO_APP:$USUARIO_APP 750" ]]; then
+        ok "e. o permissoes.sh devolveu uploads/chat/attachments ao PHP (0750)"
+    else
+        aviso "e. uploads/chat/attachments ficou $(stat -c '%U:%G %a' "$anexos")"; rc=1
+    fi
+    rm -f -- "$controle"
+    mariadb "$DB" -e "DELETE FROM chat_messages WHERE channel_id IN ($canal, $canal2); DELETE FROM chat_channels WHERE id IN ($canal, $canal2)"
+    return $rc
+}
+
 tarefas() {
     local rc=0 envx=$ETC/unificar-tarefas.env comp=$EB/backup-comprovante/ultimo.json
     [[ -f $WEBAPP_BASE/atual/api/dist/tarefas.js && -f $ETC/webapp.env ]] || erro "rode '$0 webapp' antes (falta a versão construída ou o webapp.env)"
     msg "Tarefas agendadas do Node: as units de produção preenchidas para o ensaio (webapp_renderizar_tarefas)"
     install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     install -m 0755 "$VPS/executor.sh" "$EB/sbin/unificar-executor"
-    local smtp escrita
+    local smtp escrita chat
     smtp=$(webapp_smtp_rede "$ETC/webapp.env" "$DB")
     escrita=$(webapp_limpeza_escrita "$ETC/webapp.env")
+    chat=$(webapp_chat_escrita "$ETC/webapp.env")
     webapp_renderizar_tarefas "$VPS/systemd" "$ETC/systemd" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
-        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" \
+        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" CHAT_ESCRITA="$chat" \
         TAREFA_FALHOU_BIN="$EB/sbin/unificar-tarefa-falhou"
     if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC"/systemd/unificar-tarefa@*.timer; then
         ok "systemd-analyze verify: unit modelo, timers, complementos e o aviso de falha sem erro"
@@ -1840,11 +1954,13 @@ SQL
     fi
     mariadb "$DB" -e "DELETE FROM man_equipment WHERE id = $eid_m; DELETE FROM man_hospitals WHERE id = $hid_m"
 
+    tarefas_chat || rc=1
+
     msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
     UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor UNIFICAR_SYSTEMD_DIR=$ETC/systemd \
         bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base nao --tarefas "$URL" 2>&1 | sed -n '/^8\. \|8\. Rotinas/,$p' || rc=1
 
-    msg "5. ACCOUNT LOCK no usuário do PHP (unificar-executor travar-php): o cron.php não conecta"
+    msg "6. ACCOUNT LOCK no usuário do PHP (unificar-executor travar-php): o cron.php não conecta"
     local antes depois cod_cron=0 saida_cron cmd
     ex travar-php --confirmar || rc=1
     antes=$(mariadb -N -B -e "SELECT setting_value FROM settings WHERE setting_key='cron.last_run_at'" "$DB")
@@ -1863,7 +1979,7 @@ SQL
     fi
     ex destravar-php --confirmar || rc=1
 
-    msg "6. Retorno (unificar-executor php): a tarefa volta a não fazer nada"
+    msg "7. Retorno (unificar-executor php): a tarefa volta a não fazer nada"
     local reg_antes
     reg_antes=$(registro fila-email)
     ex php --confirmar || rc=1

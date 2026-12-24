@@ -140,7 +140,10 @@ export default defineConfig({
   // Seis faixas, cada uma com um worker. As specs de antes da Manutenção
   // dividem contas e estado global (nenhum layout ativo, a contagem do sino e
   // a auditoria de quem acabou de agir) e foram escritas para rodar uma de
-  // cada vez: continuam assim na faixa "chromium". As da Manutenção (contas,
+  // cada vez: continuam assim na faixa "chromium". Os da Comunicação também
+  // (chat, chat-revisao1 e chat-revisao2 usam as mesmas contas e apagam no
+  // fim os canais "e2e-" e as mensagens delas, apoio/chat.ts: um ao lado do
+  // outro, um apagava o que o outro usava). As da Manutenção (contas,
   // dados e notificações só do módulo) andam ao lado, na faixa "manutencao".
   // Os SOZINHOS (Documentos, parte 2) começam quando as duas acabam, sem nada
   // ao lado ("chromium-sozinho"). As que desligam um módulo inteiro

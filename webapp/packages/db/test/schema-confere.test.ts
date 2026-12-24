@@ -13,6 +13,16 @@ import { SQL, is, type Column } from 'drizzle-orm';
 import { MySqlDialect, getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import {
   brandThemes,
+  chatChannelCategories,
+  chatChannelFavorites,
+  chatChannelMembers,
+  chatChannels,
+  chatCustomEmojis,
+  chatMentions,
+  chatMessageAttachments,
+  chatMessageReactions,
+  chatMessages,
+  chatPresence,
   criarBanco,
   docDocumentAcknowledgments,
   docDocumentCategories,
@@ -95,11 +105,21 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração e da Enfermagem', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração, da Enfermagem e do chat', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
       'brand_themes',
+      'chat_channel_categories',
+      'chat_channel_favorites',
+      'chat_channel_members',
+      'chat_channels',
+      'chat_custom_emojis',
+      'chat_mentions',
+      'chat_message_attachments',
+      'chat_message_reactions',
+      'chat_messages',
+      'chat_presence',
       'doc_document_acknowledgments',
       'doc_document_categories',
       'doc_document_history',
@@ -223,7 +243,7 @@ describe('schema Drizzle × information_schema', () => {
  * só mudar quando a linha muda, como no PHP (no Planejamento, a exceção é a
  * do PHP: o updated_at do quadro gravado à mão nas ações de cartão).
  */
-describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Planejamento e da Aparência: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Planejamento, da Aparência e do chat: padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
   const piloto = [
     intraLayouts,
@@ -299,6 +319,21 @@ describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Plan
     enfMedicos,
     enfCirurgias,
     enfTentativas,
+    // Comunicação (etapa 10, docs/porte-chat.md §9): o CASCADE leva membros,
+    // mensagens, reações, anexos, menções e favoritos junto com o canal (e as
+    // respostas junto com a raiz, o que a rotina de retenção usa); as chaves
+    // únicas são o INSERT IGNORE de membros, reações e favoritos; category_id
+    // e pinned_by não têm chave estrangeira.
+    chatPresence,
+    chatChannelCategories,
+    chatChannels,
+    chatChannelMembers,
+    chatMessages,
+    chatMessageReactions,
+    chatMessageAttachments,
+    chatMentions,
+    chatCustomEmojis,
+    chatChannelFavorites,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

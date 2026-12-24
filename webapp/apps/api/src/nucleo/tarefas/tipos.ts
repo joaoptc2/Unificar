@@ -23,9 +23,10 @@ export interface ContextoTarefa {
    */
   linha: (texto: string) => void;
   /**
-   * carga2-05: o SIGTERM do systemd (parada, prazo da unit). A tarefa termina
-   * o que está em voo (a mensagem da fila, o lote da limpeza), não começa
-   * mais nada e devolve o que fez.
+   * carga2-05: o SIGTERM do systemd (parada, prazo da unit) ou o SIGINT de
+   * quem roda à mão. A tarefa termina o que está em voo (a mensagem da fila,
+   * o lote da limpeza ou da chat-retencao, porte-chat.md carga1-01), não
+   * começa mais nada e devolve o que fez.
    */
   parar: AbortSignal;
 }

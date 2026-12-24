@@ -36,6 +36,13 @@
  * edição, tentativa, questionário, retornos, avaliação, exclusão,
  * importação e as listas) respondem; reescrever quem gravou ou apagar
  * tentativa por fora da cascata é recusado.
+ * Comunicação (etapa 10, porte-chat.md §14.2): com esses GRANT (por coluna,
+ * levantados pelo próprio MariaDB) o chat inteiro roda — canais, membros,
+ * mensagens, thread, menção, reação, fixar, anexo, exclusão, conversa
+ * direta, presença, busca, a configuração (as duas chaves chat.* pela visão)
+ * e a rotina de retenção; o que ficou de fora (reescrever o autor, o canal ou
+ * a data de uma mensagem, ler o metadata, apagar canal, ler as menções, as
+ * tabelas do chat que o Node não usa) é recusado.
  * O e2e no ensaio local (deploy/vps/ensaio/ensaio-local.sh webapp-testar)
  * roda o fluxo inteiro da Intranet com esse usuário.
  *
@@ -84,6 +91,7 @@ import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { executarTarefa } from '../../src/nucleo/tarefas/executor';
 import { executarVencimentos } from '../../src/modulos/documentos/indicadores/vencimentos';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
+import { CHAVES_MEMBRO, criarMensagem, limparChat, pessoaDoChat } from '../apoio/chat';
 import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
 import { diasAtras, limparEnfermagem } from '../apoio/enfermagem';
 import { criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -393,6 +401,37 @@ describe('a lista de privilégios do Node', () => {
       UPDATE: ['ativo'],
       DELETE: 'tabela',
     });
+  });
+
+  it('Comunicação: só por coluna, sem DELETE onde não há exclusão física, sem reescrever autor, canal ou data', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const usadas = ['chat_channels', 'chat_channel_members', 'chat_messages', 'chat_message_reactions',
+      'chat_message_attachments', 'chat_mentions', 'chat_channel_categories', 'chat_custom_emojis',
+      'chat_channel_favorites', 'chat_presence']; // prettier-ignore
+    for (const t of usadas)
+      for (const [op, cols] of Object.entries(daLista.get(t) ?? {}))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+    // canais nunca são apagados; menções só nascem (e a exclusão lê quem foi mencionado,
+    // seg2-01/carga2-03); presença não é apagada
+    for (const t of ['chat_channels', 'chat_mentions', 'chat_presence'])
+      expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined();
+    expect(daLista.get('chat_mentions')).toEqual({
+      SELECT: ['message_id', 'user_id'],
+      INSERT: ['message_id', 'user_id', 'type', 'created_at'],
+    });
+    const msg = daLista.get('chat_messages')!;
+    for (const c of ['id', 'channel_id', 'user_id', 'parent_id', 'type', 'created_at', 'metadata'])
+      expect(msg.UPDATE, `chat_messages UPDATE(${c})`).not.toContain(c);
+    expect(msg.SELECT).not.toContain('metadata');
+    const canais = daLista.get('chat_channels')!;
+    for (const c of ['id', 'slug', 'type', 'created_by', 'is_general', 'created_at'])
+      expect(canais.UPDATE, `chat_channels UPDATE(${c})`).not.toContain(c);
+    expect(daLista.get('chat_channel_members')!.UPDATE).toEqual(['last_read_message_id']);
+    for (const t of ['chat_message_reactions', 'chat_message_attachments', 'chat_custom_emojis', 'chat_channel_favorites'])
+      expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined(); // prettier-ignore
+    // as tabelas do chat que o Node não usa (enquetes, tarefas, reuniões...) ficam fora da lista
+    const doChat = lista.filter((l) => l.tabela.startsWith('chat_')).map((l) => l.tabela);
+    expect(doChat.sort()).toEqual([...usadas].sort());
   });
 });
 
@@ -2386,6 +2425,246 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
       if (estavaAtivo === null) await db.execute(sql`DELETE FROM modules WHERE slug = 'documentos'`);
       else if (estavaAtivo === false) await definirModuloAtivo(db, 'documentos', false);
+    }
+  });
+
+  it('Comunicação (chat) com esse usuário: canais, mensagens, thread, menção, reação, anexo, diretas, presença, configuração e retenção', async () => {
+    const db = raiz.deps.banco.db;
+    const CH = `${API}/chat`;
+    const [m] = (await db.execute(
+      sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = 'chat_channels'`,
+    )) as unknown as [{ n: number }[]];
+    if (Number(m[0]!.n) === 0) return; // instalação sem o módulo do chat
+    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'chat'`)) as unknown as [
+      { active: number }[],
+    ];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'chat', true);
+    const chavesDoTeste = [
+      'chat.delete_window_seconds',
+      'chat.moderator_bypass_delete_window',
+      'cron.executor',
+      Nucleo.chaveExecucao('chat-retencao'),
+    ];
+    const settingsAntes = (await db.execute(
+      sql`SELECT setting_key AS k, setting_value AS v FROM settings WHERE setting_key IN (${sql.join(
+        chavesDoTeste.map((c) => sql`${c}`),
+        sql`, `,
+      )})`,
+    )) as unknown as [{ k: string; v: string | null }[]];
+    /** O que o fluxo lê da mensagem enviada. */
+    type Enviada = { mensagem: { id: number; anexos: { id: number }[] } };
+    const ids: number[] = [];
+    try {
+      const hash = await gerarHashSenha('Senha@Forte1');
+      const admId = await criarUsuario(db, { username: `${P}chatadm`, hash, admin: true });
+      const memId = await pessoaDoChat(db, P, 'chatmem', CHAVES_MEMBRO, {
+        hash,
+        nomeCompleto: 'Membro Ficticio Chat',
+      });
+      ids.push(admId, memId);
+      await limparTentativas(raiz.deps);
+      const adm = (await entrar(restrito.app, `${P}chatadm`, 'Senha@Forte1')).sessao as Sessao;
+      const mem = (await entrar(restrito.app, `${P}chatmem`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (
+        quem: Sessao,
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        corpo?: unknown,
+      ) => {
+        const multi = corpo instanceof Object && 'payload' in corpo && 'headers' in corpo;
+        const r = await restrito.app.inject({
+          method,
+          url: `${CH}${url}`,
+          ...comSessao(
+            quem,
+            corpo === undefined
+              ? {}
+              : multi
+                ? (corpo as { headers: Record<string, string> }).headers
+                : { 'content-type': 'application/json' },
+          ),
+          ...(corpo === undefined
+            ? {}
+            : { payload: multi ? (corpo as { payload: Buffer }).payload : JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+        return r;
+      };
+
+      // a lista (com a entrada automática nos canais gerais), categorias e canais
+      await pedir(adm, 'GET', '/canais');
+      await pedir(mem, 'GET', '/canais');
+      const cat = (await pedir(adm, 'POST', '/configuracao/categorias', { nome: `${P}Categoria`, ordem: 1 })).json<{ id: number }>(); // prettier-ignore
+      const pub = (await pedir(adm, 'POST', '/canais', { nome: `${P}Publico`, categoriaId: cat.id })).json<{ id: number }>(); // prettier-ignore
+      const priv = (await pedir(adm, 'POST', '/canais', { nome: `${P}Privado`, tipo: 'private' })).json<{ id: number }>(); // prettier-ignore
+      await pedir(adm, 'PUT', `/configuracao/categorias/${cat.id}`, {
+        nome: `${P}Categoria Nova`,
+        ordem: 2,
+        canais: [pub.id],
+      });
+      await pedir(adm, 'GET', '/configuracao/categorias');
+      await pedir(adm, 'PUT', `/canais/${pub.id}`, {
+        nome: `${P}Publico Novo`,
+        descricao: 'Fictício',
+        topico: 'Tópico fictício',
+        categoriaId: cat.id,
+      });
+      await pedir(adm, 'PUT', `/canais/${pub.id}/configuracoes`, {
+        somenteLeitura: false,
+        retencaoDias: 1,
+        modoLentoSegundos: 0,
+        maxFixadas: 50,
+        threads: true,
+      });
+      await pedir(adm, 'GET', `/canais/${pub.id}/configuracoes`);
+      await pedir(mem, 'GET', '/canais/explorar');
+
+      // membros: entrar e sair do público; adicionar e remover no privado
+      await pedir(mem, 'POST', `/canais/${pub.id}/entrar`);
+      await pedir(adm, 'POST', `/canais/${priv.id}/membros`, { usuarioId: memId });
+      await pedir(adm, 'GET', `/canais/${priv.id}/membros`);
+      await pedir(adm, 'DELETE', `/canais/${priv.id}/membros/${memId}`);
+
+      // mensagens: envio com menção, resposta na thread, edição, reação, fixar
+      const raizMsg = (await pedir(adm, 'POST', `/canais/${pub.id}/mensagens`, { conteudo: `Olá @${P}chatmem agulha`, mencoes: [memId] })).json<Enviada>(); // prettier-ignore
+      const resposta = (await pedir(mem, 'POST', `/canais/${pub.id}/mensagens`, { conteudo: 'Resposta fictícia', respostaA: raizMsg.mensagem.id })).json<Enviada>(); // prettier-ignore
+      await pedir(mem, 'PUT', `/mensagens/${resposta.mensagem.id}`, { conteudo: 'Resposta editada' });
+      await pedir(mem, 'POST', `/mensagens/${raizMsg.mensagem.id}/reacoes`, { emoji: '👍' });
+      await pedir(mem, 'POST', `/mensagens/${raizMsg.mensagem.id}/reacoes`, { emoji: '👍' });
+      await pedir(adm, 'POST', `/mensagens/${raizMsg.mensagem.id}/reacoes`, { emoji: '🎉' });
+      await pedir(adm, 'POST', `/mensagens/${raizMsg.mensagem.id}/fixar`);
+      await pedir(adm, 'GET', `/canais/${pub.id}/fixadas`);
+      await pedir(mem, 'GET', `/mensagens/${raizMsg.mensagem.id}/thread`);
+      await pedir(mem, 'GET', `/canais/${pub.id}/mensagens?depois=0`);
+      await pedir(mem, 'GET', `/canais/${pub.id}/mensagens/anteriores?antes=${resposta.mensagem.id}`);
+      await pedir(mem, 'GET', `/canais/${pub.id}`);
+      await pedir(mem, 'POST', `/canais/${pub.id}/lido`);
+      await pedir(mem, 'POST', `/canais/${pub.id}/favorito`);
+      await pedir(mem, 'POST', `/canais/${pub.id}/digitando`, { digitando: true });
+      const [mencoes] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM chat_mentions WHERE message_id = ${raizMsg.mensagem.id} AND user_id = ${memId}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(mencoes[0]!.n)).toBe(1);
+
+      // anexo: envio, download e a exclusão da mensagem (apaga a linha e o arquivo)
+      const corpo = multipart({ conteudo: '' }, { anexo: { nome: 'foto.png', tipo: 'image/png', bytes: PNG_1PX } }); // prettier-ignore
+      const comAnexo = (await pedir(mem, 'POST', `/canais/${pub.id}/mensagens/anexo`, corpo)).json<Enviada>(); // prettier-ignore
+      const anexo = comAnexo.mensagem.anexos[0]!;
+      await pedir(adm, 'GET', `/anexos/${anexo.id}`);
+      const [linhaAnexo] = (await db.execute(
+        sql`SELECT file_path AS f FROM chat_message_attachments WHERE id = ${anexo.id}`,
+      )) as unknown as [{ f: string }[]];
+      const arquivo = join(pastas.uploads, linhaAnexo[0]!.f.slice('uploads/'.length));
+      expect((await readdir(join(pastas.uploads, 'chat', 'attachments'))).length).toBeGreaterThan(0);
+      await pedir(mem, 'DELETE', `/mensagens/${comAnexo.mensagem.id}`);
+      const [sobraAnexo] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM chat_message_attachments WHERE id = ${anexo.id}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(sobraAnexo[0]!.n)).toBe(0);
+      expect((await readdir(join(pastas.uploads, 'chat', 'attachments'))).map((n) => join(pastas.uploads, 'chat', 'attachments', n))).not.toContain(arquivo); // prettier-ignore
+
+      // seg2-01/carga2-03: a exclusão lê os mencionados em chat_mentions (message_id, user_id)
+      // e apaga o aviso da menção só deles, pelo índice de notifications
+      const avisoDaMencao = sql`SELECT COUNT(*) AS n FROM notifications
+        WHERE user_id = ${memId} AND module = 'chat' AND type = 'mention' AND link LIKE ${`%#msg-${raizMsg.mensagem.id}`}`;
+      const [antesDaExclusao] = (await db.execute(avisoDaMencao)) as unknown as [{ n: number }[]];
+      expect(Number(antesDaExclusao[0]!.n)).toBe(1);
+      await pedir(adm, 'DELETE', `/mensagens/${raizMsg.mensagem.id}`);
+      const [depoisDaExclusao] = (await db.execute(avisoDaMencao)) as unknown as [{ n: number }[]];
+      expect(Number(depoisDaExclusao[0]!.n)).toBe(0);
+
+      // conversa direta, presença, busca e pessoas
+      const direta = (await pedir(adm, 'POST', '/diretas', { usuarioId: memId })).json<{ canalId: number }>(); // prettier-ignore
+      await pedir(adm, 'POST', `/canais/${direta.canalId}/mensagens`, { conteudo: 'Direta fictícia' });
+      await pedir(mem, 'PUT', '/status', { status: 'dnd' });
+      await pedir(mem, 'GET', '/status');
+      await pedir(mem, 'GET', '/pulso');
+      await pedir(mem, 'GET', '/busca?q=agulha');
+      await pedir(mem, 'GET', '/usuarios?q=Membro');
+
+      // emojis e a janela de exclusão (pela visão de configurações)
+      const emoji = multipart({ nome: `${P}festa` }, { imagem: { nome: 'e.png', tipo: 'image/png', bytes: PNG_1PX } }); // prettier-ignore
+      await pedir(adm, 'POST', '/configuracao/emojis', emoji);
+      await pedir(mem, 'GET', '/emojis');
+      const emojis = (await pedir(adm, 'GET', '/configuracao/emojis')).json<{ emojis: { id: number; nome: string }[] }>(); // prettier-ignore
+      const meu = emojis.emojis.find((e) => e.nome === `${P}festa`)!;
+      await pedir(adm, 'DELETE', `/configuracao/emojis/${meu.id}`);
+      await pedir(adm, 'PUT', '/configuracao/mensagens', { janelaSegundos: 600, excecaoModerador: true });
+      expect((await pedir(adm, 'GET', '/configuracao/mensagens')).json()).toEqual({
+        janelaSegundos: 600,
+        excecaoModerador: true,
+      });
+
+      // sair, arquivar e apagar a categoria
+      await pedir(mem, 'POST', `/canais/${pub.id}/sair`);
+      await pedir(adm, 'POST', `/canais/${priv.id}/arquivar`);
+      await pedir(adm, 'DELETE', `/configuracao/categorias/${cat.id}`);
+
+      // retenção pela tarefa, com esse usuário: a mensagem velha do canal com prazo sai
+      const velha = await criarMensagem(db, {
+        canal: pub.id,
+        autor: admId,
+        conteudo: 'Velha fictícia',
+        idadeSegundos: 3 * 86_400,
+      });
+      await definirSettings(db, { 'cron.executor': 'node' });
+      const linhas: string[] = [];
+      expect(
+        await executarTarefa('chat-retencao', {
+          banco: restrito.deps.banco,
+          config: restrito.deps.config,
+          modulos: MODULOS,
+          saida: (l) => linhas.push(l),
+        }),
+      ).toBe(Nucleo.SAIDA_TAREFA.ok);
+      const [sobra] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM chat_messages WHERE id = ${velha}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(sobra[0]!.n)).toBe(0);
+      expect(linhas.join('\n')).not.toContain('fictícia');
+
+      // o que o recorte por coluna deixa de fora, o banco recusa
+      const coluna = { code: 'ER_COLUMNACCESS_DENIED_ERROR' };
+      const tabela = { code: 'ER_TABLEACCESS_DENIED_ERROR' };
+      await expect(conexao.query('UPDATE chat_messages SET user_id = 0 WHERE id = 0')).rejects.toMatchObject(
+        coluna,
+      );
+      await expect(conexao.query('UPDATE chat_messages SET created_at = NOW() WHERE id = 0')).rejects.toMatchObject(coluna); // prettier-ignore
+      await expect(conexao.query('SELECT metadata FROM chat_messages LIMIT 1')).rejects.toMatchObject(coluna);
+      await expect(conexao.query("UPDATE chat_channels SET type = 'public' WHERE id = 0")).rejects.toMatchObject(coluna); // prettier-ignore
+      await expect(conexao.query('DELETE FROM chat_channels WHERE id = 0')).rejects.toMatchObject(tabela);
+      await expect(conexao.query('SELECT type FROM chat_mentions LIMIT 1')).rejects.toMatchObject(coluna);
+      await expect(conexao.query('UPDATE chat_mentions SET user_id = 0 WHERE message_id = 0')).rejects.toMatchObject(tabela); // prettier-ignore
+      await expect(conexao.query('DELETE FROM chat_mentions WHERE message_id = 0')).rejects.toMatchObject(
+        tabela,
+      );
+      await expect(conexao.query('UPDATE chat_message_attachments SET file_path = 0 WHERE id = 0')).rejects.toMatchObject(tabela); // prettier-ignore
+      await expect(conexao.query('SELECT status_text FROM chat_presence LIMIT 1')).rejects.toMatchObject(
+        coluna,
+      );
+      for (const t of ['chat_polls', 'chat_tasks', 'chat_settings', 'chat_bookmarks']) {
+        const [existe] = (await db.execute(
+          sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = ${t}`,
+        )) as unknown as [{ n: number }[]];
+        if (Number(existe[0]!.n) > 0)
+          await expect(conexao.query(`SELECT 1 FROM \`${t}\` LIMIT 1`), t).rejects.toMatchObject(tabela);
+      }
+    } finally {
+      await limparChat(db, P);
+      await db.execute(
+        sql`DELETE FROM settings WHERE setting_key IN (${sql.join(
+          chavesDoTeste.map((c) => sql`${c}`),
+          sql`, `,
+        )})`,
+      );
+      for (const { k, v } of settingsAntes[0])
+        await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
+      if (ids.length > 0) {
+        await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`); // prettier-ignore
+        await db.execute(sql`DELETE FROM audit_log WHERE user_id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`); // prettier-ignore
+      }
+      if (estavaAtivo !== true) await definirModuloAtivo(db, 'chat', estavaAtivo ?? false);
     }
   });
 });

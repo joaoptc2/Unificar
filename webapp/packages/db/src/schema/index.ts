@@ -5,3 +5,4 @@ export * from './aparencia';
 export * from './manutencao';
 export * from './planejamento';
 export * from './enfermagem';
+export * from './chat';

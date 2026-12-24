@@ -101,9 +101,9 @@ export const MENSAGENS_NUCLEO = {
     (quando
       ? `; a primeira volta à fila em ${quando.replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*$/, '$3/$2/$1 $4')} (horário do banco) e sai na rodada seguinte`
       : ''),
-  /** novo (carga2-05): SIGTERM do systemd (parada, prazo da unit) */
-  tarefaInterrompida: (nome: string) =>
-    `${nome}: SIGTERM recebido; termina o que está em voo, não começa mais nada e sai`,
+  /** novo (carga2-05): SIGTERM do systemd (parada, prazo da unit) ou SIGINT de quem roda à mão */
+  tarefaInterrompida: (nome: string, sinal: 'SIGTERM' | 'SIGINT' = 'SIGTERM') =>
+    `${nome}: ${sinal} recebido; termina o que está em voo, não começa mais nada e sai`,
   redefinicaoVencida:
     'O link de redefinição venceu, já foi usado ou não pôde ser montado: a mensagem não foi enviada (a pessoa pode pedir outro).',
   /** novo (XN12) */

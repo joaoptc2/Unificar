@@ -33,9 +33,17 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   // e o Planejamento (etapa 9) e a Enfermagem (etapa 5) também.
   const topo = page.getByRole('navigation', { name: 'Módulos' });
   const cartoes = await page.locator('.portal-module-card .fw-semibold').allInnerTexts();
-  expect(cartoes.sort()).toEqual(['Documentos', 'Enfermagem', 'Intranet', 'Manutenção', 'Planejamento']);
+  expect(cartoes.sort()).toEqual([
+    'Comunicação',
+    'Documentos',
+    'Enfermagem',
+    'Intranet',
+    'Manutenção',
+    'Planejamento',
+  ]);
   const noTopo = await topo.locator('.portal-module-nav .nav-link:not([target])').allInnerTexts();
   expect(noTopo.map((t) => t.trim()).sort()).toEqual([
+    'Comunicação',
     'Documentos',
     'Enfermagem',
     'Intranet',

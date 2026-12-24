@@ -17,3 +17,5 @@ export * as Aparencia from './aparencia';
 export * as Administracao from './administracao';
 // Enfermagem (Busca Fonada da CCIH) como namespace: vários nomes coincidem com os de outros módulos.
 export * as Enfermagem from './enfermagem';
+// Comunicação (chat) como namespace: nomes como MensagemResposta coincidem com os de outros contratos.
+export * as Chat from './chat';

@@ -33,8 +33,12 @@ type Pool = Banco['pool'];
 export const MARCA = '(e2e núcleo)';
 /** Início das ações de auditoria semeadas por estes e2e. */
 export const ACAO_E2E = 'e2e.auditoria.';
-/** Módulo das linhas semeadas: um do catálogo que nenhuma tela do app audita. */
-export const MODULO_AUDITORIA_E2E = 'chat';
+/**
+ * Módulo das linhas semeadas: um do catálogo que nenhuma tela do app audita
+ * (era o "chat" até a Comunicação ganhar telas, docs/porte-chat.md §13: o
+ * e2e do chat grava auditoria e, rodando ao lado deste, mudaria a contagem).
+ */
+export const MODULO_AUDITORIA_E2E = 'planejamento';
 
 export async function idDaConta(pool: Pool, conta: NomeConta): Promise<number> {
   const [linhas] = (await pool.query('SELECT id FROM users WHERE username = ?', [

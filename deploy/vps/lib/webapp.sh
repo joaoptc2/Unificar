@@ -586,6 +586,23 @@ webapp_limpeza_escrita() {
     fi
 }
 
+# webapp_chat_escrita WEBAPP_ENV — a ReadWritePaths da tarefa chat-retencao:
+# SÓ a pasta dos anexos do chat, <UPLOADS_DIR>/chat/attachments (a rotina
+# apaga os anexos das mensagens vencidas e das excluídas; webapp/docs/
+# porte-chat.md §14). O "-" faz o systemd subir sem a pasta (nenhum anexo
+# gravado ainda). Sem UPLOADS_DIR no webapp.env, nenhuma pasta: a rotina sai
+# com erro (SEM_PASTA) antes de apagar qualquer linha.
+webapp_chat_escrita() {
+    local env=$1 up
+    up=$(valor_env "$env" UPLOADS_DIR)
+    if [[ -z $up ]]; then
+        printf '# UPLOADS_DIR vazio no webapp.env: nenhuma pasta liberada; a rotina sai com\n# erro (SEM_PASTA) sem apagar nada até o UPLOADS_DIR ser definido.\n'
+        return 0
+    fi
+    [[ $up =~ ^/[A-Za-z0-9._/-]+$ && $up != / && $up != *..* ]] || erro "UPLOADS_DIR: caminho inválido '$up'"
+    printf 'ReadWritePaths=-%s/chat/attachments\n' "${up%/}"
+}
+
 # webapp_renderizar_tarefas MODELOS DESTINO CHAVE=valor...
 #
 # Grava em DESTINO (a /etc/systemd/system, ou a pasta do ensaio) a unit
@@ -593,7 +610,7 @@ webapp_limpeza_escrita() {
 # (os unificar-tarefa@<nome>.timer de MODELOS, a pasta deploy/vps/systemd) e
 # os complementos de cada tarefa (unificar-tarefa@<nome>.service.d/*.conf).
 # As chaves: USUARIO_WEBAPP WEBAPP_ENV WEBAPP_ATUAL NODE_BIN SMTP_REDE
-# LIMPEZA_ESCRITA TAREFA_FALHOU_BIN. Deixa WEBAPP_TAREFAS_MUDOU=1 quando algum
+# LIMPEZA_ESCRITA CHAT_ESCRITA TAREFA_FALHOU_BIN. Deixa WEBAPP_TAREFAS_MUDOU=1 quando algum
 # arquivo mudou (quem chama recarrega o systemd).
 webapp_renderizar_tarefas() {
     local modelos=${1%/} destino=${2%/} f rel

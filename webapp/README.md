@@ -238,7 +238,15 @@ que grava e um lote para a paginação; cada teste leva no nome o código
 ENF-xx do roteiro dos testadores (`enfermagem-fluxos`, `-roteiro` e
 `-permissoes`) ou o achado da revisão que ele prova (`-revisao1`,
 `-revisao2`); o `-fechamento` abre no navegador cada endereço antigo do
-módulo, pelo sino. As imagens dos layouts vão para uma pasta temporária
+módulo, pelo sino. O `chat.spec.ts`
+cobre a Comunicação (`docs/porte-chat.md`, §13) com duas ou três pessoas
+conversando ao mesmo tempo, cada uma no seu contexto (as contas `chat*` de
+`e2e/apoio/contas.ts`: dois membros, a moderadora, o leitor e a consulta da
+configuração); o `e2e/apoio/chat.ts` apaga antes e depois os canais
+"e2e-", as conversas diretas e mensagens dessas contas, as categorias
+"E2E ", os emojis "e2e_" e a janela de exclusão; o `chat-revisao1.spec.ts` e o
+`chat-revisao2.spec.ts` (os achados das revisões) usam as mesmas contas e rodam
+na faixa `chromium`, um de cada vez, nunca ao lado do `chat.spec.ts`. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -260,6 +268,14 @@ revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
 ```
+
+Os arquivos que mudam por um instante o estado de todo o sistema (módulo
+desativado, nenhum layout ativo, notificações do cron do PHP para as contas
+de Documentos) ou que leem o que todos gravam (a atividade recente da
+auditoria) ficam no projeto `estado-global` do `playwright.config.ts`:
+rodam depois de todos os outros, um de cada vez, para o `--workers=2` não os
+pôr ao lado de outro arquivo. Para rodar só um deles, sem passar antes pelos
+outros: `playwright test estados --no-deps`.
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
 `DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
@@ -349,6 +365,38 @@ cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
 `AMBIENTE_SENHA` troca a senha das contas de teste, se a do ambiente não for a
 do guia. Os casos gravam no banco (tentativas, questionários, uma importação):
 semeie de novo antes de repetir.
+
+### Medição do chat
+
+O polling do chat (2 s com a aba visível, 8 s em segundo plano, pulso de
+30 s, "digitando" e envios) contra o build da API como processo único, numa
+cópia do banco de testes apagada no fim; fica pulado no `pnpm test`
+(resultados em `docs/porte-chat.md`, §12; `MEDIR_CHAT_GERAL=200000` acrescenta
+um canal geral grande já lido por todos, §16.4, e `MEDIR_CHAT_PARADA=100000`
+uma conversa grande e parada, §17.4):
+
+```bash
+pnpm --filter @unificar/api build
+cd apps/api && MEDIR_CHAT=1 MEDIR_CHAT_PESSOAS=300 DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/chat-medicoes.test.ts
+```
+
+Com volume de hospital (100 000 mensagens fictícias, 300 canais com não
+lidas; lista, abrir o canal, polling, anteriores, thread, busca, pulso, envio
+e a rotina de retenção sobre 120 000 mensagens vencidas), também pulado no
+`pnpm test` e apagado no fim (resultados em `docs/porte-chat.md`, §15.6;
+`MEDIR_CHAT_VOLUME_DETALHE=1` mostra as consultas mais demoradas):
+
+```bash
+pnpm --filter @unificar/api build
+cd apps/api && MEDIR_CHAT_VOLUME=1 [MEDIR_CHAT_VOLUME_SAIDA=/caminho/medicoes.jsonl] \
+  DB_NAME=<banco de testes> npx vitest run test/integracao/chat-medicoes-volume.test.ts
+```
+
+O roteiro dos testadores do chat (`docs/roteiro-chat.md`) roda contra um
+ambiente de testes com `AMBIENTE_URL=<endereço> npx playwright test -c
+playwright.ambiente.config.ts e2e-ambiente/chat.roteiro.ts` em `apps/web`
+(como está em `docs/porte-chat.md`, §15.3).
 
 ### Medição de Documentos
 
@@ -663,8 +711,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   em `src/tarefas.ts` — `docs/porte-nucleo.md`); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
   —, Documentos parte 1 — `docs/porte-documentos.md` —, a Manutenção parte
-  (a) — `docs/porte-manutencao.md` — e a Busca Fonada da CCIH da Enfermagem
-  — `docs/porte-enfermagem.md`).
+  (a) — `docs/porte-manutencao.md` —, a Busca Fonada da CCIH da Enfermagem
+  — `docs/porte-enfermagem.md` — e a Comunicação (chat) — `docs/porte-chat.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -712,7 +760,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   cadastro e edição, relatório com folha de impressão, roteiro, importação
   por CSV e listas; `docs/porte-enfermagem.md`, §14). As fontes da marca vêm dos
   pacotes `@fontsource/*`, copiadas para `{BASE}/fontes/` no build (nada do
-  Google Fonts) e fora do pré-cache do service worker. O topo, o
+  Google Fonts) e fora do pré-cache do service worker; e as da
+  Comunicação (`docs/porte-chat.md`, §13): o chat com a lista de canais e
+  conversas, mensagens com polling, thread, reações, fixadas, anexos,
+  menções, presença e "digitando" (`src/paginas/chat`, visual em
+  `src/estilos/chat.css`), explorar, criar, editar e configurar canais,
+  conversa direta, busca e a configuração na Administração
+  (`src/paginas/admin/chat`: categorias, emojis e mensagens). O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app (os itens da parte 2 do menu —
   Dashboard, Indicadores, Planos de Ação — voltaram com as telas dela). E2e em

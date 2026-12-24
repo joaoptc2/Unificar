@@ -10,8 +10,8 @@
  * Administracao.PAINEIS_DOS_MODULOS, conferida contra os module.php). Aqui
  * fica só o que é da tela: o caminho da web de cada aba e onde fica o
  * módulo. Um painel entra no menu e nos cartões quando o porte do módulo
- * registra as telas dele em TELAS_DOS_PAINEIS (hoje, Documentos e
- * Manutenção); os demais (Comunicação, RH) entram com o porte de cada um.
+ * registra as telas dele em TELAS_DOS_PAINEIS (hoje, Documentos,
+ * Manutenção e Comunicação); os demais (RH) entram com o porte de cada um.
  *
  * As recusas são as do PHP: sem painel, sem declaração ou módulo desativado
  * → 404 "Este módulo não possui painel de configuração."; nenhuma aba
@@ -47,6 +47,18 @@ export const TELAS_DOS_PAINEIS: Readonly<Partial<Record<Slug, TelaDoPainel>>> = 
       if (/^setores\/[^/]+\/usuarios\/?$/.test(resto)) return 'sector_users';
       if (/^setores\/?$/.test(resto)) return 'sectors';
       if (/^categorias\/?$/.test(resto)) return 'categories';
+      return null;
+    },
+  },
+  // Comunicação (docs/porte-chat.md CH38–CH40): a moldura é a do próprio
+  // módulo (paginas/admin/chat/Painel.tsx); aqui, o menu e o cartão.
+  chat: {
+    modulo: '/chat',
+    caminhos: { categories: 'categorias', emojis: 'emojis', settings: 'mensagens' },
+    abaDoCaminho: (resto) => {
+      if (/^categorias\/?$/.test(resto)) return 'categories';
+      if (/^emojis\/?$/.test(resto)) return 'emojis';
+      if (/^mensagens\/?$/.test(resto)) return 'settings';
       return null;
     },
   },

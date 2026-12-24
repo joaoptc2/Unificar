@@ -24,7 +24,9 @@
  * - apaga as contas, os grupos e as configurações de e-mail que os e2e da
  *   Administração deixaram (apoio/administracao.ts);
  * - recria as cirurgias fictícias da Busca Fonada da CCIH
- *   (apoio/enfermagem.ts).
+ *   (apoio/enfermagem.ts);
+ * - apaga os canais, as conversas e as mensagens que o e2e da Comunicação
+ *   deixou e garante o módulo ativo (apoio/chat.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
@@ -32,6 +34,7 @@
 import { devolverAparencia } from './apoio/aparencia';
 import { limparAdministracao } from './apoio/administracao';
 import { abrirBanco } from './apoio/banco';
+import { limparChat } from './apoio/chat';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
 import { prepararEnfermagem } from './apoio/enfermagem';
@@ -122,6 +125,8 @@ export default async function preparar(): Promise<void> {
     // A marca que um e2e da Aparência cortado deixou (cor, Início, menu, temas, unidade).
     await devolverAparencia(pool);
     await prepararEnfermagem(pool);
+    // Restos do e2e da Comunicação (apoio/chat.ts).
+    await limparChat(pool);
   } finally {
     await banco.encerrar();
   }

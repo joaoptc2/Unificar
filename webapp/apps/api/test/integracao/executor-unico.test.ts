@@ -319,8 +319,15 @@ exit 0
         'unificar-tarefa@fila-email.timer',
         'unificar-tarefa@limpeza.timer',
         'unificar-tarefa@documentos-vencimentos.timer',
+        'unificar-tarefa@chat-retencao.timer',
       ])
         copyFileSync(fileURLToPath(new URL(`systemd/${u}`, VPS)), join(units, u));
+      // O complemento da retenção do chat como o provisionar.sh o escreve (a gravação só nos anexos).
+      mkdirSync(join(units, 'unificar-tarefa@chat-retencao.service.d'), { recursive: true });
+      writeFileSync(
+        join(units, 'unificar-tarefa@chat-retencao.service.d', 'anexos.conf'),
+        '[Service]\nReadWritePaths=-/srv/unificar/uploads/chat/attachments\n',
+      );
       const comprovante = join(dir, 'comprovante.json');
       const hora = (minutosAtras: number) =>
       new Intl.DateTimeFormat('sv-SE', {
@@ -355,16 +362,22 @@ exit 0
       // documentos-vencimentos roda de hora em hora (como a manutencao-rotina):
       // parada há 4 h já reprova — não espera o prazo de 26 h da diária.
       registro('documentos-vencimentos', 4 * 60);
+      // chat-retencao é diária (03:40), como a limpeza: o prazo de 26 h.
+      registro('chat-retencao', 2 * 24 * 60);
       const velho = smoke().stdout;
       expect(velho).toMatch(/FALHA.*tarefa fila-email: última execução ok, mas há 4\d min \(prazo 15 min\)/);
       expect(velho).toMatch(/FALHA.*tarefa limpeza: última execução ok, mas há \d+ min \(prazo 1560 min\)/);
       expect(velho).toMatch(
         /FALHA.*tarefa documentos-vencimentos: última execução ok, mas há 24\d min \(prazo 180 min\)/,
       );
+      expect(velho).toMatch(
+        /FALHA.*tarefa chat-retencao: última execução ok, mas há \d+ min \(prazo 1560 min\)/,
+      );
       expect(velho).toContain('esta máquina (só --tarefas)');
       registro('fila-email', 2);
       registro('limpeza', 3 * 60);
       registro('documentos-vencimentos', 70);
+      registro('chat-retencao', 20 * 60);
       const recente = smoke().stdout;
       expect(recente).toMatch(/ok.*tarefa fila-email: última execução ok, há [23] min \(prazo 15\)/);
       expect(recente).toMatch(/ok.*tarefa limpeza: última execução ok, há 18\d min \(prazo 1560\)/);
@@ -372,7 +385,10 @@ exit 0
         /ok.*tarefa documentos-vencimentos: última execução ok, há 7\d min \(prazo 180\)/,
       );
       expect(recente).toMatch(/ok.*tarefa documentos-vencimentos tem timer instalado/);
-      expect(recente).not.toMatch(/FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos)/);
+      expect(recente).toMatch(/ok.*tarefa chat-retencao: última execução ok, há 120\d min \(prazo 1560\)/);
+      expect(recente).toMatch(/ok.*tarefa chat-retencao tem timer instalado \(\*-\*-\* 03:40\)/);
+      expect(recente).toMatch(/ok.*chat-retencao grava só em -\/srv\/unificar\/uploads\/chat\/attachments/);
+      expect(recente).not.toMatch(/FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos|chat-retencao)/);
       // carga2-02: a fila que parou na configuração do e-mail registra "retida", e o smoke reprova
       const v = JSON.stringify({
         tarefa: 'fila-email',

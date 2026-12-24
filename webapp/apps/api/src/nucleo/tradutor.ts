@@ -40,18 +40,32 @@ export interface DestinoNoModulo {
   /** Falso quando caiu na página inicial do módulo por não haver tela equivalente. */
   exato: boolean;
   /**
-   * Fragmento (#...) — só o token da redefinição de senha (etapa 3, XA2): no
-   * fragmento ele não vai ao servidor nem ao log de ninguém. Só [0-9a-z=].
+   * Fragmento (#...), sem o '#': o token da redefinição de senha (etapa 3,
+   * XA2: no fragmento ele não vai ao servidor nem ao log de ninguém) ou o que
+   * a tela do app entende (ex.: `msg-120`, a mensagem do chat que o link
+   * aponta). Só sai se casar com FRAGMENTO_SEGURO; o resto é descartado.
    */
   fragmento?: string;
 }
 
 /**
+ * Fragmento que pode seguir no caminho traduzido: o token da redefinição
+ * (XA2, só o formato do PHP) ou letras, dígitos, '-' e '_', até 64 (o das telas).
+ */
+const FRAGMENTO_SEGURO = /^(?:token=[0-9a-f]{64}|[A-Za-z0-9_-]{1,64})$/;
+
+/**
  * Mapa de um módulo. `via` = 'modulo' para `index.php?m=<slug>&...` e
  * 'admin' para `index.php?m=admin&a=module&slug=<slug>&...` (o painel de
- * configuração do módulo na Administração do PHP).
+ * configuração do módulo na Administração do PHP). `fragmento` = o que vinha
+ * depois do '#' no link gravado (sem o '#'), quando havia: o mapa decide se a
+ * tela dele o entende (DestinoNoModulo.fragmento).
  */
-export type MapaEnderecosAntigos = (q: ConsultaAntiga, via: 'modulo' | 'admin') => DestinoNoModulo | null;
+export type MapaEnderecosAntigos = (
+  q: ConsultaAntiga,
+  via: 'modulo' | 'admin',
+  fragmento?: string,
+) => DestinoNoModulo | null;
 
 // ---------------------------------------------------------------------------
 // Decodificação como o PHP (php_default_treat_data + php_url_decode)
@@ -278,8 +292,7 @@ function montar(basePath: string, d: DestinoNoModulo): Nucleo.DestinoTraduzido |
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
     .join('&');
-  if (d.fragmento !== undefined && !/^[0-9a-z=]+$/.test(d.fragmento)) return null;
-  const fragmento = d.fragmento !== undefined ? `#${d.fragmento}` : '';
+  const fragmento = d.fragmento !== undefined && FRAGMENTO_SEGURO.test(d.fragmento) ? `#${d.fragmento}` : '';
   const caminho = `${basePath}${d.caminho === '/' ? '/' : d.caminho}${consulta ? `?${consulta}` : ''}${fragmento}`;
   const conferido = Nucleo.DestinoTraduzido.safeParse({ caminho, exato: d.exato });
   if (!conferido.success || !conferido.data.caminho.startsWith(`${basePath}/`)) return null;
@@ -295,7 +308,8 @@ export interface OpcoesTradutor {
 
 /**
  * A query de um index.php?... (sem o '?' e sem o fragmento) → o destino no
- * app, ou null quando não há rota interna.
+ * app, ou null quando não há rota interna. `fragmento` (sem o '#'): o do link
+ * gravado, que só segue se o mapa do módulo o aceitar.
  */
 /**
  * preg_replace('/[^a-z0-9_-]/', '', strtolower($v)) do PHP: o strtolower do
@@ -315,6 +329,7 @@ export function minusculasPhp(v: string): string {
 export function traduzirEnderecoAntigo(
   query: string,
   opcoes: OpcoesTradutor,
+  fragmento?: string,
 ): Nucleo.DestinoTraduzido | null {
   const q = lerConsultaPhp(query);
   // index.php: o MODULE_SLUG sai de $_GET['m'] com as mesmas regras do PHP
@@ -327,8 +342,9 @@ export function traduzirEnderecoAntigo(
   const via = m === 'admin' ? 'admin' : 'modulo';
   const slug = via === 'admin' ? nomeNormalizadoPhp(q.texto('slug')) : m;
   const modulo = opcoes.modulos.find((x) => x.slug === slug);
-  if (!modulo?.enderecosAntigos) return null;
-  const d = modulo.enderecosAntigos(q, via);
+  // módulo sem telas no app ainda (semTelas): nenhum destino interno
+  if (!modulo?.enderecosAntigos || modulo.semTelas) return null;
+  const d = modulo.enderecosAntigos(q, via, fragmento);
   return d ? montar(opcoes.basePath, d) : null;
 }
 
@@ -340,13 +356,16 @@ export interface OpcoesDoLink extends OpcoesTradutor {
 /**
  * O destino de um link gravado em notifications.link (NC16): relativo
  * (`index.php?...`, `/index.php?...`) ou absoluto do mesmo host
- * (`http(s)://<host>[/<pasta>]/index.php?...`), com ou sem fragmento. Link de
- * outro host, sem `index.php` ou vazio → null.
+ * (`http(s)://<host>[/<pasta>]/index.php?...`), com ou sem fragmento (que só
+ * segue se o mapa do módulo o entender: o `#msg-N` das menções do chat). Link
+ * de outro host, sem `index.php` ou vazio → null.
  */
 export function destinoDoLink(link: string | null, opcoes: OpcoesDoLink): Nucleo.DestinoTraduzido | null {
   const bruto = (link ?? '').trim();
   if (bruto === '' || /[\s\\]/.test(bruto)) return null;
-  const semFragmento = bruto.split('#', 1)[0]!;
+  const cerquilha = bruto.indexOf('#');
+  const semFragmento = cerquilha >= 0 ? bruto.slice(0, cerquilha) : bruto;
+  const fragmento = cerquilha >= 0 ? bruto.slice(cerquilha + 1) : undefined;
   let resto: string;
   if (/^https?:\/\//i.test(semFragmento)) {
     let url: URL;
@@ -367,5 +386,5 @@ export function destinoDoLink(link: string | null, opcoes: OpcoesDoLink): Nucleo
     if (!m) return null;
     resto = m[1] ?? '';
   }
-  return traduzirEnderecoAntigo(resto, opcoes);
+  return traduzirEnderecoAntigo(resto, opcoes, fragmento);
 }

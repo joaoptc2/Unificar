@@ -37,6 +37,7 @@ import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro
 import { baseAbsolutaDosUploads } from './nucleo/uploads';
 import type { ModuloDefinido } from './nucleo/modulos';
 import { erroDoParserMultipart, pedidoInterrompidoPeloCliente } from './nucleo/pedidoInterrompido';
+import { fontesDeImagemDoChat } from './modulos/chat/anexos';
 import { NAO_ENCONTRADO_API, type Dependencias } from './tipos';
 
 export interface OpcoesApp {
@@ -109,6 +110,8 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
           `${baseAbsolutaDosUploads(config)}/branding/`,
           `${config.origem}${config.BASE_PATH}/icones/`,
           `${config.origem}${config.BASE_PATH}/assets/`,
+          // Comunicação (docs/porte-chat.md §13): os emojis e a prévia dos anexos.
+          ...fontesDeImagemDoChat(config),
         ],
         fontSrc: ["'self'"],
         connectSrc: ["'self'"],

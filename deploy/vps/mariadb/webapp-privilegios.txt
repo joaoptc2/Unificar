@@ -298,3 +298,57 @@ enf_cirurgias             SELECT(id,data_cirurgia,medico,paciente,celular,email,
 enf_tentativas            SELECT(id,cirurgia_id,fase,data,resultado,sucesso,observacao),INSERT(id,cirurgia_id,fase,data,resultado,sucesso,observacao,created_by,created_at) drizzle
 enf_procedimentos         SELECT(id,nome,protese_padrao,prazo_padrao,ativo,ordem),INSERT(nome,protese_padrao,prazo_padrao,ordem),UPDATE(nome,protese_padrao,prazo_padrao,ordem,ativo),DELETE drizzle
 enf_medicos               SELECT(id,nome,ativo,ordem),INSERT(nome),UPDATE(ativo),DELETE drizzle
+
+# ---- Comunicação (chat, etapa 10 da migração total, webapp/docs/porte-chat.md)
+# POR COLUNA, levantado pelo próprio MariaDB (porte-chat.md §14.2), como o dos
+# Documentos: cada comando que a API do chat mandou ao banco — nos testes de
+# integração do módulo, no fluxo de usuario-do-banco.test.ts e no e2e das
+# telas (chat.spec.ts, com a API num usuário de banco só com esta lista) — foi
+# preparado (PREPARE, que confere os privilégios sem executar) por um usuário
+# com só estas linhas; a cada recusa entrou a coluna que o banco pediu e,
+# depois, cada coluna foi tirada de novo para ver se fazia falta. O que fica
+# de fora, de propósito, está na tabela do porte-chat.md §14.2: nenhuma
+# tabela do chat que o Node não usa (enquetes, tarefas, reuniões, processos,
+# equipes, favoritos de mensagem, exportações e chat_settings ficam sem
+# privilégio nenhum), nenhum DELETE onde a exclusão é lógica, nenhum UPDATE
+# que reescreva o autor, o canal ou a data de uma mensagem. As linhas filhas
+# de uma mensagem apagada (reações, anexos, menções) saem por ON DELETE
+# CASCADE, que não pede privilégio nelas. As duas chaves chat.* de settings
+# vão pela visão unificar_webapp_configuracoes.
+#
+# Canais: lê o que as telas mostram e as regras usam (nunca created_at e
+# updated_at); nasce com nome, slug, tipo, autor e categoria; muda nome,
+# descrição, tópico, categoria, as configurações e o arquivamento — nunca
+# slug, tipo, autor ou o "geral". Nenhum canal é apagado.
+chat_channels             SELECT(id,name,slug,description,type,topic,created_by,is_archived,is_general,is_readonly,retention_days,slow_mode_seconds,max_pinned,allow_threads,category_id),INSERT(name,slug,description,type,created_by,is_archived,category_id),UPDATE(name,description,topic,category_id,is_archived,is_readonly,retention_days,slow_mode_seconds,max_pinned,allow_threads) drizzle
+# Membros: entrar (INSERT IGNORE), sair ou ser removido (DELETE), última
+# lida (o único UPDATE). A preferência de aviso (notifications) não é lida.
+chat_channel_members      SELECT(id,channel_id,user_id,role,last_read_message_id,joined_at),INSERT(channel_id,user_id,role,joined_at),UPDATE(last_read_message_id),DELETE drizzle
+# Mensagens: lê as colunas da tela e das regras (nunca metadata nem
+# reaction_count); nasce com canal, autor, pai, texto e tipo; muda só o
+# texto (edição e a exclusão, que o apaga), as marcas de edição, de fixada e
+# de exclusão e os contadores — nunca channel_id, user_id, parent_id, type
+# ou created_at. DELETE só pela rotina de retenção (chat-retencao).
+chat_messages             SELECT(id,channel_id,user_id,parent_id,content,type,is_edited,edited_at,is_pinned,pinned_by,pinned_at,reply_count,created_at,updated_at,deleted_at),INSERT(channel_id,user_id,parent_id,content,type),UPDATE(content,is_edited,edited_at,is_pinned,pinned_by,pinned_at,reply_count,reaction_count,updated_at,deleted_at),DELETE drizzle
+# Reações: alternar (INSERT IGNORE e DELETE); nenhuma é reescrita.
+chat_message_reactions    SELECT(id,message_id,user_id,emoji),INSERT(message_id,user_id,emoji,created_at),DELETE drizzle
+# Anexos: o registro do arquivo; a exclusão da mensagem apaga a linha (e o
+# arquivo). Quem enviou e quando não são lidos de volta.
+chat_message_attachments  SELECT(id,message_id,original_name,file_path,file_type,file_size),INSERT(message_id,user_id,original_name,file_path,file_type,file_size,created_at),DELETE drizzle
+# Menções: acrescenta; a exclusão de uma mensagem (e a varredura das
+# excluídas na retenção) lê quem foi mencionado nela para apagar os avisos
+# só desses destinatários, pelo índice de notifications (seg2-01, carga2-03).
+# O tipo da menção não é lido; nada é reescrito nem apagado.
+chat_mentions             SELECT(message_id,user_id),INSERT(message_id,user_id,type,created_at) drizzle
+# Categorias da Administração > Mensagens: o recolhido (is_collapsed) não é
+# usado; quem criou só é gravado.
+chat_channel_categories   SELECT(id,name,order_num),INSERT(name,order_num,created_by,created_at),UPDATE(name,order_num),DELETE drizzle
+chat_custom_emojis        SELECT(id,name,image_path,created_by,created_at),INSERT(name,image_path,created_by,created_at),DELETE drizzle
+chat_channel_favorites    SELECT(id,channel_id,user_id),INSERT(user_id,channel_id,created_at),DELETE drizzle
+# Presença: INSERT ... ON DUPLICATE KEY UPDATE do status e do visto por
+# último, sem nenhuma consulta à tabela (o "online" e o "digitando" ficam no
+# Redis). O MariaDB pede UPDATE em todas as colunas do INSERT quando há ON
+# DUPLICATE KEY UPDATE, e SELECT das colunas que ele reescreve (por isso o
+# SELECT de status e last_seen_at; porte-chat.md §14.2). Texto e emoji do
+# status e o fuso não são tocados.
+chat_presence             SELECT(status,last_seen_at),INSERT(user_id,status,last_seen_at),UPDATE(user_id,status,last_seen_at) drizzle

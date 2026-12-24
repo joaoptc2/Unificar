@@ -32,21 +32,24 @@
 #                       indicadores e planos, API só com sessão, limites de
 #                       corpo do Nginx iguais aos da API — a gravação de
 #                       documento e a importação CSV — e, com --raiz, a
-#                       pasta uploads/documentos dividida com o PHP) e, com
-#                       --log-acesso, o canal sem rastro fora do log.
+#                       pasta uploads/documentos dividida com o PHP), o chat
+#                       (API e anexos só com sessão, 11 MB na mensagem com
+#                       anexo e 1 MB no resto) e, com --log-acesso, o canal
+#                       sem rastro fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
 #    --tarefas          As rotinas NESTA máquina (precisa de root): o
 #                       executor único (unificar-executor estado: nunca as
 #                       rotinas nos dois lados, nem em nenhum), a unit modelo
-#                       e um timer por tarefa do Node instalados e válidos, e
+#                       e um timer por tarefa do Node instalados e válidos (a
+#                       retenção do chat gravando só na pasta dos anexos), e
 #                       — com cron.executor = node — o registro da última
 #                       execução de cada tarefa sem falha E recente (fila-email
 #                       há até 15 min, manutencao-rotina e
-#                       documentos-vencimentos há até 3 h, limpeza há até
-#                       26 h) e o comprovante do backup do dia. Só nomes,
-#                       estados e contagens na saída.
+#                       documentos-vencimentos há até 3 h, limpeza e
+#                       chat-retencao há até 26 h) e o comprovante do backup
+#                       do dia. Só nomes, estados e contagens na saída.
 #                       Sem url-base ("smoke-test.sh --tarefas"), só isso.
 #
 #  Com --raiz (root), o resultado da rodada vai para SMOKE_ESTADO (variável
@@ -84,7 +87,7 @@ TAREFAS=0
 BASE=""
 
 uso() {
-    sed -n '4,55p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,59p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -205,12 +208,14 @@ negado() {
 # em dia (carga1-05): mais ou menos o dobro do intervalo da agenda, com a
 # folga do RandomizedDelaySec e de uma rodada longa. fila-email (a cada 5
 # min): 15; manutencao-rotina e documentos-vencimentos (de hora em hora,
-# aos :05): 3 h; limpeza (diária, 04:20): 26 h. Tarefa nova sem prazo
-# aqui: a diária — a de hora em hora entra na lista ao lado.
+# aos :05): 3 h; limpeza (diária, 04:20) e chat-retencao (diária, 03:40):
+# 26 h. Tarefa nova sem prazo aqui: a diária — a de hora em hora entra na
+# lista ao lado.
 prazo_da_tarefa() {
     case $1 in
         fila-email) printf '15' ;;
         manutencao-rotina | documentos-vencimentos) printf '180' ;;
+        limpeza | chat-retencao) printf '1560' ;;
         *) printf '1560' ;;
     esac
 }
@@ -256,7 +261,7 @@ conferir_tarefas() {
     # modelo) e, no mínimo, as desta versão — um timer que faltou na
     # instalação (a rotina da Manutenção parada, sem aviso) reprova aqui.
     USUARIO_WEBAPP_T=${USUARIO_WEBAPP:-unificar-webapp}
-    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos)
+    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos chat-retencao)
     exec_t=$(sed -n 's/^ExecStart=//p' "$UNITS/unificar-tarefa@.service" 2>/dev/null | head -1)
     node_t=${exec_t%% *}
     js_t=$(grep -o '[^ ]*/dist/tarefas\.js' <<<"$exec_t" | head -1)
@@ -287,6 +292,17 @@ conferir_tarefas() {
         fi
     else
         falha "unit modelo ou timers das tarefas ausentes em $UNITS (sudo provisionar.sh --somente webapp)"
+    fi
+    # A retenção do chat grava SÓ na pasta dos anexos (o complemento dela).
+    conf_chat=$UNITS/unificar-tarefa@chat-retencao.service.d/anexos.conf
+    if [[ -f $UNITS/unificar-tarefa@chat-retencao.timer ]]; then
+        rw_chat=$(grep '^ReadWritePaths=' "$conf_chat" 2>/dev/null || true)
+        if [[ $rw_chat =~ ^ReadWritePaths=-?/[^[:space:]]+/uploads/chat/attachments$ ]] \
+            && ! grep -q '^ReadWritePaths=' "$UNITS/unificar-tarefa@.service" 2>/dev/null; then
+            ok "chat-retencao grava só em ${rw_chat#ReadWritePaths=}"
+        else
+            falha "chat-retencao: complemento anexos.conf ausente ou com outra gravação ('${rw_chat:-nenhuma}'): sudo provisionar.sh --somente webapp"
+        fi
     fi
     if [[ $exe_t == node ]]; then
         for t in "${tarefas_t[@]}"; do
@@ -885,6 +901,44 @@ if [[ $APP -eq 1 ]]; then
     rm -f "$TMP/2mb.bin" "$TMP/importacao.bin"
     negado "/uploads/documentos/"
     negado "/uploads/documentos/hospital_1/"
+
+    # ---- Comunicação (chat, etapa 10 da migração total) --------------------
+    # A tela é do shell do PWA; a API exige sessão (nem o anexo sai sem ela,
+    # nem o polling); os limites de corpo do Nginx são os da API: 11 MB para a
+    # mensagem com anexo (com a mesma resposta em JSON que o Node daria) e
+    # 1 MB para o resto (unificar-app.conf). A pasta dos anexos continua
+    # negada pelo domínio (seção 4 e logo abaixo).
+    buscar "$BASE/app/chat"
+    if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "/app/chat → 200 (shell do app)"; else falha "/app/chat → HTTP $COD"; fi
+    for caminho in /app/api/chat/canais /app/api/chat/pulso '/app/api/chat/canais/1/mensagens?depois=0' \
+                   /app/api/chat/anexos/1 /app/api/chat/busca?q=x /app/api/chat/configuracao/categorias; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    buscar "$BASE/app/api/chat/canais/1/mensagens/anexo" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 11534337' -H 'Expect:' --data-binary ''
+    if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q 'Reduza o arquivo' "$TMP/corpo"; then
+        ok "mensagem com anexo de mais de 11 MB → 413 em JSON, com a mensagem da API"
+    else
+        falha "mensagem com anexo de mais de 11 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+    fi
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    buscar "$BASE/app/api/chat/canais/1/mensagens/anexo" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+        ok "mensagem com anexo de 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+    else
+        falha "mensagem com anexo de 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+    fi
+    buscar "$BASE/app/api/chat/canais" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 413 ]]; then ok "o resto da API do chat com 2 MB → 413 (1 MB, o limite da API)"; else falha "criar canal com 2 MB → HTTP $COD (esperado 413)"; fi
+    rm -f "$TMP/2mb.bin"
+    negado "/uploads/chat/attachments/"
 
     # Com --raiz (root, nesta máquina): a pasta dividida com o PHP.
     if [[ -n $RAIZ && -d $RAIZ/uploads/documentos ]]; then

@@ -20,7 +20,10 @@
  * 250 e a mensagem já entregue voltava como pendente: enviada de novo quando
  * a reserva vencesse. O TimeoutStopSec da unit dá o prazo; um SIGKILL (ou
  * falta de memória) ainda pode repetir a mensagem em voo: a entrega é
- * "pelo menos uma vez", como no PHP.
+ * "pelo menos uma vez", como no PHP. As tarefas que trabalham em lotes (a
+ * limpeza, a chat-retencao) param entre um lote e outro, sem deixar nada pela
+ * metade (porte-chat.md, carga1-01). O SIGINT (Ctrl+C de quem roda à mão)
+ * faz o mesmo; um segundo sinal do mesmo tipo encerra na hora.
  */
 import { criarBanco } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
@@ -47,6 +50,10 @@ async function principal(argumentos: string[]): Promise<number> {
   const parada = new AbortController();
   process.once('SIGTERM', () => {
     saida(Nucleo.MENSAGENS_NUCLEO.tarefaInterrompida(nomes[0]!));
+    parada.abort();
+  });
+  process.once('SIGINT', () => {
+    saida(Nucleo.MENSAGENS_NUCLEO.tarefaInterrompida(nomes[0]!, 'SIGINT'));
     parada.abort();
   });
   const config = carregarConfig();

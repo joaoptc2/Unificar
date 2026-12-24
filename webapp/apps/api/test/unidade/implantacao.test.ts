@@ -54,17 +54,20 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Administracao, Documentos, Manutencao, Nucleo } from '@unificar/shared';
+import { Administracao, Chat, Documentos, Manutencao, Nucleo } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
 import { MODULOS } from '../../src/modulos';
 import { fontesDeImagem } from '../../src/nucleo/documentos/pagina';
 import { listarTarefas } from '../../src/nucleo/tarefas/executor';
 import { baseAbsolutaDosUploads } from '../../src/nucleo/uploads';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
+import { chat } from '../../src/modulos/chat/modulo';
+import { PERFIL_EMOJI } from '../../src/modulos/chat/anexos';
 import { documentos } from '../../src/modulos/documentos/modulo';
 import { MENSAGENS_ENVIO } from '../../src/modulos/manutencao/fotos';
 import { manutencao } from '../../src/modulos/manutencao/modulo';
 import { FOLGA_DO_ENVELOPE_DA_IMPORTACAO } from '../../src/modulos/documentos/indicadores/rotas';
+import { PERFIL_CHAT } from '../../src/nucleo/arquivos';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
 import { TETO_PEDIDO_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
 import { construirApp } from '../../src/servidor';
@@ -483,6 +486,88 @@ describe('Nginx × API da Manutenção (parte a, carga1-04)', () => {
   });
 });
 
+describe('Nginx × API do chat (etapa 10 da migração total, porte-chat.md §14)', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  const envio = /location ~ (\^\/app\/api\/chat\/\S+) \{([\s\S]*?)\n {8}\}/.exec(conf)!;
+  const resto = conf.slice(
+    conf.indexOf('location /app/api/chat/ {'),
+    conf.indexOf('location ~ ^/app/api/chat/'),
+  );
+  const mb = (trecho: string) => Number(/client_max_body_size (\d+)m;/.exec(trecho)?.[1]) * 1024 * 1024;
+  const reEnvio = new RegExp(envio[1]!);
+
+  /** As rotas que o módulo registra, com as opções do Fastify (a mesma API do VPS). */
+  async function rotasDoModulo(): Promise<RouteOptions[]> {
+    const rotas: RouteOptions[] = [];
+    const deps = criarDependencias(configDeTeste());
+    const modulo = {
+      ...chat,
+      rotas: (async (app, opcoes) => {
+        app.addHook('onRoute', (r) => {
+          rotas.push(r);
+        });
+        await chat.rotas!(app, opcoes);
+      }) as typeof chat.rotas,
+    };
+    const app = await construirApp(deps, { modulos: [modulo], logger: false });
+    try {
+      await app.ready();
+    } finally {
+      await app.close();
+      await encerrarDependencias(deps);
+    }
+    return rotas;
+  }
+  /** As rotas de envio de arquivo: as que recusam pelo Content-Length antes de ler (pedidoGrandeDemais). */
+  const temEnvio = (r: RouteOptions) =>
+    [r.onRequest ?? []].flat().some((f) => String(f).includes('pedidoGrandeDemais'));
+
+  it('mensagem com anexo (multipart): 11 MB no Nginx, o mesmo teto do pedido na API', () => {
+    expect(mb(envio[2]!)).toBe(PERFIL_CHAT.tetos.pedido);
+  });
+
+  it('o resto da API do chat: 1 MB, o bodyLimit padrão do Fastify (o emoji fica abaixo disso)', async () => {
+    expect(mb(resto)).toBe(1024 * 1024);
+    expect(PERFIL_EMOJI.tetos.pedido).toBeLessThanOrEqual(1024 * 1024);
+    const rotas = await rotasDoModulo();
+    expect(rotas.length).toBeGreaterThan(40);
+    for (const r of rotas) {
+      expect(r.url, `${String(r.method)} ${r.url}`).toMatch(/^\/app\/api\/chat\//);
+      expect(r.bodyLimit ?? 1024 * 1024, `${String(r.method)} ${r.url}`).toBeLessThanOrEqual(1024 * 1024);
+    }
+  });
+
+  it('a regra dos 11 MB cobre só a mensagem com anexo; o emoji fica no 1 MB', async () => {
+    const rotas = await rotasDoModulo();
+    const comEnvio = rotas.filter(temEnvio);
+    expect(comEnvio.map((r) => `${String(r.method)} ${r.url}`).sort()).toEqual([
+      'POST /app/api/chat/canais/:id/mensagens/anexo',
+      'POST /app/api/chat/configuracao/emojis',
+    ]);
+    expect(reEnvio.test('/app/api/chat/canais/123/mensagens/anexo')).toBe(true);
+    for (const r of rotas.filter((x) => !x.url.endsWith('/mensagens/anexo')))
+      expect(reEnvio.test(r.url.replace(/:[a-zA-Z]+/g, '123')), r.url).toBe(false);
+  });
+
+  it('acima de 11 MB, o Nginx responde o mesmo 413 em JSON da API (a tela mostra a mensagem dela)', () => {
+    expect(envio[2]).toMatch(/error_page 413 = @unificar_chat_grande;/);
+    expect(envio[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    const nomeado = conf.slice(conf.indexOf('location @unificar_chat_grande {'));
+    const corpo = /return 413 '([^']+)';/.exec(nomeado)?.[1];
+    expect(JSON.parse(corpo!)).toEqual({ erro: 'grande', mensagem: Chat.MENSAGENS_CHAT.envioGrande });
+    expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
+  });
+
+  it('o bloco do chat é prefixo comum (sem "^~"), e a pasta dos anexos continua negada pelo domínio', () => {
+    expect(conf).toMatch(/\n {4}location \/app\/api\/chat\/ \{/);
+    expect(conf).not.toMatch(/location \^~ \/app\/api\/chat/);
+    const site = ler('nginx/unificar.conf');
+    const bloco = site.slice(site.indexOf('location ^~ /uploads/chat/ {'));
+    expect(bloco.slice(0, bloco.indexOf('location ^~ /uploads/chat/emojis/'))).toMatch(/deny all;/);
+    expect(site).not.toMatch(/location[^\n]*\/uploads\/chat\/attachments/);
+  });
+});
+
 describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () => {
   it('o publicar confere /healthz/documentos, e o Nginx não a expõe', () => {
     expect(ler('publicar.sh')).toContain(
@@ -725,6 +810,7 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     expect(valor(modelo, 'IPAddressAllow')).toEqual(['localhost']);
     const complementos = readdirSync(new URL('systemd/', VPS)).filter((f) => f.endsWith('.service.d'));
     expect(complementos.sort()).toEqual([
+      'unificar-tarefa@chat-retencao.service.d',
       'unificar-tarefa@fila-email.service.d',
       'unificar-tarefa@limpeza.service.d',
     ]);
@@ -732,6 +818,12 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
       /^\[Service\]\n@@SMTP_REDE@@$/m,
     );
     expect(ler('systemd/unificar-tarefa@limpeza.service.d/limpeza.conf')).not.toMatch(/IPAddress/);
+    // a retenção do chat: só a pasta dos anexos, depois do backup da noite,
+    // sem rede nova (porte-chat.md §14)
+    const chat = ler('systemd/unificar-tarefa@chat-retencao.service.d/anexos.conf');
+    expect(chat).toMatch(/^\[Service\]\n@@CHAT_ESCRITA@@$/m);
+    expect(valor(chat, 'After')).toEqual(['unificar-backup.service']);
+    expect(chat).not.toMatch(/^(Requires|Wants|BindsTo|IPAddress\w*|ReadWritePaths)=/m);
   });
 
   it('um timer por tarefa do código, com a agenda do código, Persistent=true e a instância certa', () => {
@@ -878,6 +970,33 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
       expect(bashLib('webapp_limpeza_escrita "$1"', env).status).not.toBe(0);
       writeFileSync(env, 'LIMPEZA_LOGS_DIRS=/\nBACKUP_DIR=\n');
       expect(bashLib('webapp_limpeza_escrita "$1"', env).status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a gravação da retenção do chat: só <UPLOADS_DIR>/chat/attachments (com "-"), nenhuma sem UPLOADS_DIR, caminho estranho recusado', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(env, 'UPLOADS_DIR=/srv/unificar/portal/uploads\n');
+      const r = bashLib('webapp_chat_escrita "$1"', env);
+      expect(r.status).toBe(0);
+      expect(r.stdout.match(/^ReadWritePaths=.*$/gm)).toEqual([
+        'ReadWritePaths=-/srv/unificar/portal/uploads/chat/attachments',
+      ]);
+      writeFileSync(env, 'UPLOADS_DIR="/srv/unificar/portal/uploads/"\n');
+      expect(bashLib('webapp_chat_escrita "$1"', env).stdout).toMatch(
+        /^ReadWritePaths=-\/srv\/unificar\/portal\/uploads\/chat\/attachments$/m,
+      );
+      writeFileSync(env, 'UPLOADS_DIR=\n');
+      const vazio = bashLib('webapp_chat_escrita "$1"', env);
+      expect(vazio.status).toBe(0);
+      expect(vazio.stdout).not.toMatch(/^ReadWritePaths/m);
+      for (const ruim of ['/srv/x y', '/', 'relativo/uploads', '/srv/../etc']) {
+        writeFileSync(env, `UPLOADS_DIR=${ruim}\n`);
+        expect(bashLib('webapp_chat_escrita "$1"', env).status, ruim).not.toBe(0);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

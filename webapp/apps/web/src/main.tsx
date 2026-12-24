@@ -13,6 +13,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './estilos/portal.css';
 import './estilos/telas.css';
+import './estilos/chat.css';
 import { lazy, StrictMode, Suspense, type ReactElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, useParams, useSearchParams } from 'react-router';
@@ -116,6 +117,12 @@ import { ImprimirDiagrama } from './paginas/planejamento/ImprimirDiagrama';
 import { ListaModelos } from './paginas/planejamento/ListaModelos';
 import { FormularioModelo } from './paginas/planejamento/FormularioModelo';
 import { AreaDaEnfermagem } from './paginas/enfermagem/Area';
+import { AreaDoChat, PaginaDesconhecidaDoChat } from './paginas/chat/comum';
+import { TelaDoChat } from './paginas/chat/TelaDoChat';
+import { AbrirDireta, ConfiguracoesCanal, ExplorarCanais, FormularioCanal } from './paginas/chat/Canais';
+import { Busca } from './paginas/chat/Busca';
+import { PainelChat, PrimeiraAbaChat } from './paginas/admin/chat/Painel';
+import { AbaCategoriasChat, AbaEmojisChat, AbaMensagensChat } from './paginas/admin/chat/Abas';
 
 // O editor (com o Quill) só carrega quando alguém abre um documento para editar.
 const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
@@ -441,6 +448,41 @@ const roteador = createBrowserRouter(
                     { path: '*', element: <EnfDesconhecida /> },
                   ],
                 },
+                {
+                  // Comunicação (docs/porte-chat.md, §13): a tela do chat (o canal
+                  // aberto pelo endereço, ou o primeiro da lista), os canais, a
+                  // conversa direta e a busca.
+                  path: 'chat',
+                  element: <AreaDoChat />,
+                  children: [
+                    {
+                      // A mesma tela para /chat e /chat/canal/:id: trocar de canal não a desmonta.
+                      element: <TelaDoChat />,
+                      children: [{ index: true }, { path: 'canal/:id' }],
+                    },
+                    { path: 'canais', element: <ExplorarCanais /> },
+                    { path: 'canais/novo', element: <FormularioCanal key="novo" /> },
+                    { path: 'canal/:id/editar', element: <FormularioCanal /> },
+                    { path: 'canal/:id/configuracoes', element: <ConfiguracoesCanal /> },
+                    { path: 'direta/:usuarioId', element: <AbrirDireta /> },
+                    { path: 'busca', element: <Busca /> },
+                    { path: '*', element: <PaginaDesconhecidaDoChat /> },
+                  ],
+                },
+                {
+                  path: 'admin/chat',
+                  element: <PainelChat />,
+                  children: [
+                    { index: true, element: <PrimeiraAbaChat /> },
+                    { path: 'categorias', element: <AbaCategoriasChat /> },
+                    { path: 'emojis', element: <AbaEmojisChat /> },
+                    { path: 'mensagens', element: <AbaMensagensChat /> },
+                    {
+                      path: '*',
+                      element: <PaginaDeErro status={404} mensagem="Aba de configuração desconhecida." />,
+                    },
+                  ],
+                },
                 { path: 'admin/layouts', element: <ListaLayouts /> },
                 { path: 'admin/layouts/novo', element: <FormularioLayout /> },
                 { path: 'admin/layouts/:id', element: <FormularioLayout /> },
@@ -470,7 +512,15 @@ const cliente = new QueryClient({
 
 // Um 401 de qualquer consulta ou gravação revalida o /me: a sessão acabou, e
 // o shell mostra a faixa "Sua sessão terminou" sem desmontar a tela (web-06).
-definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
+// Uma vez só: com o /me já em erro (a faixa já está na tela, e ele se repete
+// sozinho a cada 15 s) ou já a caminho, outro 401 não pede o /me de novo —
+// senão cada consulta da tela que recebe 401 vira um /me, e o /me que volta
+// faz as consultas tentarem de novo (web1-01).
+definirAo401(() => {
+  const me = cliente.getQueryState(['me']);
+  if (me?.status === 'error' || me?.fetchStatus === 'fetching') return;
+  void cliente.invalidateQueries({ queryKey: ['me'] }, { cancelRefetch: false });
+});
 // web-15: a renovação do token achou outra pessoa na sessão — o /me de novo
 // decide (com algo por salvar, a faixa; sem nada, a tela troca de pessoa).
 definirAoOutraPessoa(() => void cliente.invalidateQueries({ queryKey: ['me'] }));

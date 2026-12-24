@@ -121,7 +121,7 @@ uma regra do Nginx sumir, o disco recusa (é a segunda tranca que os
 | `apparmor/unificar-chromium` | o perfil que libera o sandbox do Chromium no Ubuntu 24.04 |
 | `lib/webapp.sh` | downloads conferidos, privilégios do banco, build e troca de versão (provisionar, publicar e ensaio) |
 | `mariadb/webapp-visoes.sql` | as visões pelas quais o Node grava contas comuns e as chaves de `settings` das tarefas (nada além delas) |
-| `systemd/unificar-tarefa@.service` + `unificar-tarefa@<nome>.timer` + `unificar-tarefa@<nome>.service.d/` | as tarefas agendadas do Node (fila de e-mail, limpeza): unit modelo, um timer por tarefa, os complementos de cada uma; instaladas desligadas até a virada |
+| `systemd/unificar-tarefa@.service` + `unificar-tarefa@<nome>.timer` + `unificar-tarefa@<nome>.service.d/` | as tarefas agendadas do Node (fila de e-mail, limpeza, retenção do chat): unit modelo, um timer por tarefa, os complementos de cada uma; instaladas desligadas até a virada |
 | `systemd/unificar-tarefa-falhou@.service` + `tarefa-falhou.sh` | o aviso de falha de uma tarefa (`OnFailure=`) ao monitoramento (`unificar-tarefa-falhou`) |
 | `executor.sh` | quem roda as rotinas, o `cron.php` ou o Node, e o `ACCOUNT LOCK` do usuário do PHP para o dia da virada (`unificar-executor`) |
 
@@ -1070,7 +1070,7 @@ muda e as portas comuns ficam livres). Depois:
 | `backup` | `backup.sh` dentro da caixa da unit, segundo backup incremental, ping de monitoramento, `--conferir` e `restaurar-ensaio.sh` com contagem por tabela |
 | `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone (com o app novo ligado: o passo 2b diz o que construiria; um commit sem `webapp/` é avisado) |
 | `webapp`, `webapp-testar` | o app novo: Node, pnpm e Chromium conferidos, build como `deploy`, Node na caixa da unit atrás do Nginx, e2e + smoke `--app` + sandbox, isolamento e canal sem rastro (seção 20) |
-| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; trava, a `manutencao-rotina` dando o código a um equipamento fictício, `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
+| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; a retenção do chat só apaga com a pasta dos anexos gravável e nunca deixa arquivo para trás; trava, a `manutencao-rotina` dando o código a um equipamento fictício, `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
 
 `ensaio-local.sh parar` para o Nginx, o PHP-FPM e o Node do ensaio; `limpar`
 apaga a pasta e os usuários do banco.
@@ -1183,6 +1183,16 @@ PHP também não envia nas transições).
 > `MAIL_*`, e há tarefas agendadas do Node — **instaladas e desligadas**:
 > quem envia e-mail e limpa continua sendo o `cron.php` até o dia da virada.
 > Ver "Tarefas agendadas do app novo", abaixo.
+
+> **Comunicação (etapa 10 da migração total).** O app tem o chat
+> (`/app/chat`, `webapp/docs/porte-chat.md`), **preparado, não ligado**: o
+> chat que as pessoas usam continua sendo o do PHP. O que entrou no VPS:
+> privilégios por coluna nas tabelas `chat_*`, o `location /app/api/chat/`
+> com os limites de corpo da API, a tarefa `chat-retencao` (timer desligado,
+> gravação só em `uploads/chat/attachments`), as conferências do smoke test
+> e o passo do chat no ensaio. A pasta dos anexos continua do PHP e negada
+> no Nginx; o Node só grava nela depois do modo "sem PHP" do
+> `permissoes.sh` (etapa 11).
 
 ### Decisão: o build roda NO SERVIDOR
 
@@ -1453,6 +1463,35 @@ ao Node trocar o `cron.executor`, a configuração do SMTP ou a marca. O
 `setting_key` (regra do MariaDB, conferida); o `CHECK OPTION` impede que isso
 mova uma linha para fora das chaves da visão.
 
+**Comunicação (chat, etapa 10 da migração total), por coluna.** As dez
+tabelas `chat_*` do schema Drizzle, levantadas como nos Documentos: o SQL que
+o módulo manda de verdade (testes de rotas, de tarefas, do usuário do banco e
+o e2e do chat inteiro com um usuário restrito) repetido com `PREPARE` por um
+usuário só com a lista — o MariaDB confere os privilégios sem executar —, e
+cada coluna tirada uma a uma para provar que faz falta
+(`webapp/docs/porte-chat.md` §14.2). O PHP do chat continua no ar e é quem
+os usuários usam; o app grava as mesmas linhas.
+
+| Tabela | O Node pode | Fica de fora |
+|---|---|---|
+| `chat_channels` | ler o que as telas mostram; criar canal; UPDATE de nome, descrição, tópico, categoria, arquivado, somente leitura, retenção, modo lento, fixadas, threads | DELETE (canal só arquiva); trocar `slug`, `type`, `created_by`, `is_general` ou as datas |
+| `chat_channel_members` | ler, entrar (INSERT), sair (DELETE), UPDATE só de `last_read_message_id` | trocar o papel ou o canal de um membro; `notifications` |
+| `chat_messages` | ler (sem `metadata`), enviar, editar, fixar, apagar (lógico) e DELETE (a retenção) | trocar autor, canal, mensagem-mãe, tipo ou `created_at` de uma mensagem; `metadata` |
+| `chat_message_reactions`, `chat_channel_favorites` | ler, INSERT, DELETE | UPDATE |
+| `chat_message_attachments` | ler (sem `user_id`), INSERT, DELETE (exclusão e retenção) | UPDATE (repontar o arquivo de um anexo) |
+| `chat_mentions` | INSERT (`message_id`, `user_id`, `type`, `created_at`); ler `message_id` e `user_id` (a exclusão de uma mensagem acha os mencionados para apagar o aviso deles) | ler `type`, alterar, apagar (o `ON DELETE CASCADE` da mensagem não pede privilégio); `team_id` |
+| `chat_channel_categories`, `chat_custom_emojis` | ler, criar, UPDATE de nome e ordem (categorias), DELETE | `is_collapsed`; UPDATE em emoji |
+| `chat_presence` | INSERT/UPDATE de `user_id`, `status`, `last_seen_at`; SELECT só de `status` e `last_seen_at` (o `ON DUPLICATE KEY UPDATE` lê as colunas que reescreve) | `status_text`, `status_emoji`, `timezone`; DELETE |
+| `chat_polls`, `chat_tasks`, `chat_settings` e as outras tabelas do PHP fora do schema | nada | tudo |
+
+O `usuario-do-banco.test.ts` monta esses GRANT num usuário descartável,
+percorre o fluxo do chat (canal, mensagem, anexo, reação, menção, presença,
+retenção) e confere as recusas (`ER_COLUMNACCESS_DENIED_ERROR` ao trocar o
+autor ou a data de uma mensagem, ler `metadata`, trocar o tipo de canal;
+`ER_COLUMNACCESS_DENIED_ERROR` também ao ler o tipo de uma menção;
+`ER_TABLEACCESS_DENIED_ERROR` ao apagar canal, alterar ou apagar menção ou
+repontar anexo).
+
 **Contas de administrador fora do alcance do Node** (pdf2-04). Senha, troca
 obrigatória, vínculo pelo Moodle, nome e e-mail não são gravados direto em
 `users`: o `mariadb/webapp-visoes.sql` cria a visão `unificar_webapp_contas`
@@ -1597,6 +1636,18 @@ ligado, com os acertos que o ensaio pediu:
   aqui (e a mensagem) junto.
 - `/app/api/healthz/documentos` (a conferência da pasta, abaixo) dá 404 pelo
   domínio, como a do PDF.
+- **Chat** (`location /app/api/chat/`, etapa 10, o mesmo desenho dos
+  Documentos): **11 MB** só para o anexo (`POST
+  /app/api/chat/canais/<id>/mensagens/anexo`: o teto do arquivo, 10 MB, mais
+  o multipart — o `PERFIL_CHAT.tetos.pedido` da API) e **1 MB** para o resto
+  da API do chat, inclusive o envio de emoji (o teto da imagem já é 1 MB).
+  Acima de 11 MB, o mesmo 413 em JSON que o Node daria
+  (`{"erro":"grande","mensagem":"Envio maior que o limite do servidor. Reduza
+  o arquivo."}`). O `implantacao.test.ts` enumera as rotas do chat e falha se
+  outra rota de envio aparecer fora da regra, se uma rota aceitar mais de
+  1 MB ou se o texto do 413 mudar de um lado só. `/uploads/chat/attachments`
+  continua negado (o `location ^~ /uploads/chat/` do `unificar.conf`): o
+  anexo só sai pela rota autenticada (do PHP ou do app).
 
 ### Tarefas agendadas do app novo
 
@@ -1612,6 +1663,7 @@ Cada rotina do núcleo é um comando do mesmo build da API (plano §4.2):
 ```bash
 sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
     /srv/unificar/webapp/atual/api/dist/tarefas.js --listar      # nome e agenda
+# chat-retencao  *-*-* 03:40        a retenção do chat (prazo de cada canal; anexos e texto das excluídas)
 # documentos-vencimentos  *-*-* *:05:00  avisos de vencimento de Documentos (notificações e fila)
 # fila-email   *:0/5            a fila de e-mail (até TAREFAS_FILA_LIMITE por rodada)
 # limpeza      *-*-* 04:20      os prazos da Administração > Limpeza, depois do backup
@@ -1630,16 +1682,20 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
 | `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção (parte a: os códigos de identificação em lote) |
 | `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila: a mesma unit modelo, **sem complemento** (o `dist/tarefas.js` só abre o banco, pelo socket; nada de Redis, SMTP ou HTTP — quem fala com o SMTP é a `fila-email`) |
+| `unificar-tarefa@chat-retencao.timer` | 03:40 (+ até 5 min), `Persistent=true`: depois do backup, antes da limpeza |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
+| `unificar-tarefa@chat-retencao.service.d/anexos.conf` | `After=unificar-backup.service` e `ReadWritePaths=-<UPLOADS_DIR>/chat/attachments` — só a pasta dos anexos (abaixo) |
 | `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |
 
 **A caixa** é a da unit da API (`ProtectSystem=strict`, `ProtectHome`,
 `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, nenhuma capability,
 `ProtectKernel*`, `ProtectProc=invisible`…), mais fechada onde o Chromium
 não está: `RestrictNamespaces=yes` (a API precisa de `user pid net`) e
-famílias de endereço sem `AF_NETLINK`. **Nenhuma `ReadWritePaths`**: a fila
-só fala com o banco e com o SMTP. A limpeza só ganha as pastas de
+famílias de endereço sem `AF_NETLINK`. **Nenhuma `ReadWritePaths`** na unit
+modelo: a fila só fala com o banco e com o SMTP. A retenção do chat ganha
+**só** `uploads/chat/attachments` (do `UPLOADS_DIR` do `webapp.env`; nem os
+emojis nem os avatares). A limpeza só ganha as pastas de
 `LIMPEZA_LOGS_DIRS` e o `<BACKUP_DIR>/tmp` quando o `webapp.env` os define
 (no modo sem PHP; até lá ficam vazios e esses dois alvos são pulados).
 `systemd-analyze security`: **2.7 OK** (a da API, 3.2).
@@ -1737,6 +1793,28 @@ backup novo); e o **comprovante** que o `backup.sh` grava ao terminar bem
 simula, registra `recusada` e sai com 3. `LIMPEZA_EXIGE_BACKUP=0` é recusado
 em produção.
 
+**Retenção do chat** (`chat-retencao`; plano §10, item 20;
+`webapp/docs/porte-chat.md` §3.6 e §14). Uma vez por dia apaga as mensagens
+que passaram do `retention_days` de cada canal (com respostas, reações,
+menções e anexos — linha e arquivo) e, das mensagens já excluídas, o texto e
+os anexos. **Antes de tocar no banco** confere que pode apagar na pasta dos
+anexos: sem `UPLOADS_DIR` (`erro=RetencaoChat codigo=SEM_PASTA`) ou sem
+gravação (`codigo=PASTA_SEM_GRAVACAO`, com o errno numa linha antes:
+`EACCES` = dono da pasta errado, `EROFS` = sem o `ReadWritePaths` do
+complemento) sai com 1 sem apagar nenhuma linha; um arquivo que não sai
+depois da transação também dá 1 (`ANEXOS_NAO_APAGADOS`, com as contagens).
+Nunca apaga a linha deixando o arquivo no disco. Registro e journal só com
+contagens (`canais`, `respostas`, `raizes`, `anexos`, `arquivosApagados`,
+`excluidasLimpas`): nada do texto, do nome do arquivo ou do canal.
+
+> **Até o modo "sem PHP" do `permissoes.sh` (etapa 11, plano §8.3)** a pasta
+> `uploads/chat/attachments` é do usuário do PHP (`unificar:unificar 0750`)
+> e o Node não grava nela: ligar o timer antes disso só dá a saída 1 todo
+> dia, sem apagar nada. O mesmo vale para enviar anexo ou emoji pelo
+> `/app/chat`: a unit da API ainda não tem `uploads/chat/*` no
+> `ReadWritePaths` (plano §6, item 15, "No D"). Quem atende o chat até lá é
+> o PHP.
+
 **Registro**: cada execução grava `settings`
 `tarefas.<nome>.ultima_execucao` (início, fim, duração, situação, motivo,
 contagens; nada pessoal) pela visão `unificar_webapp_configuracoes`.
@@ -1819,6 +1897,8 @@ sudo systemctl start unificar-tarefa@limpeza.service   # com o comprovante do di
 journalctl -u unificar-tarefa@limpeza -n 20
 sudo systemctl start unificar-tarefa@documentos-vencimentos.service
 journalctl -u unificar-tarefa@documentos-vencimentos -n 20   # só contagens
+sudo systemctl start unificar-tarefa@chat-retencao.service   # depois do permissoes.sh sem PHP
+journalctl -u unificar-tarefa@chat-retencao -n 20
 # só então: TAREFAS_NODE=1 no unificar.env, e
 sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp   # liga os timers
 sudo unificar-smoke-test --tarefas https://<DOMINIO>
@@ -1857,12 +1937,14 @@ fora do ar): aí o timer fica como está, com aviso (achado carga1-07).
 > `systemctl --failed`. As tarefas do Node saem com 1 nesse caso.
 
 `unificar-smoke-test --tarefas` (root) confere o executor único, a unit
-modelo e um timer por tarefa válidos (`systemd-analyze verify`), um timer
-para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo
-`fila-email`, `limpeza`, `manutencao-rotina` e `documentos-vencimentos`) e,
-com o executor `node`, o registro da última execução de cada tarefa sem
-falha **e recente** (fila-email há até 15 min, manutencao-rotina e
-documentos-vencimentos, as duas de hora em hora, há até 3 h, limpeza há até
+modelo (sem `ReadWritePaths`), o complemento da retenção do chat só com
+`uploads/chat/attachments` e um timer por tarefa válidos (`systemd-analyze
+verify`), um timer para cada tarefa que o `dist/tarefas.js` publicado
+declara (no mínimo `fila-email`, `limpeza`, `manutencao-rotina`,
+`documentos-vencimentos` e `chat-retencao`) e, com o executor `node`, o
+registro da última execução de cada tarefa sem falha **e recente**
+(fila-email há até 15 min, manutencao-rotina e documentos-vencimentos, as
+duas de hora em hora, há até 3 h, limpeza e chat-retencao, diárias, há até
 26 h: um "ok" de dias
 atrás não prova que o timer roda — carga1-05) e o comprovante do backup do
 dia. Uma fila-email que parou numa falha de configuração (senha, servidor,
@@ -2050,6 +2132,7 @@ versão publicada (e o Node e o Nginx os negam).
 | quem roda as rotinas? | `sudo unificar-executor` (executor, timers dos dois lados, PHP-FPM, usuário do PHP travado; sai com 1 se puderem rodar nos dois lados) |
 | `unificar-tarefa@<nome>` em `failed` | `journalctl -u unificar-tarefa@<nome> -n 50` (só ids e contagens); saída 3 na limpeza = sem o comprovante do backup do dia: `cat /var/lib/unificar/backup-comprovante/ultimo.json` e `journalctl -u unificar-backup` |
 | fila de e-mail parada com o executor `node` | "executor é o PHP" no journal: `cron.executor` não é `node`; `codigo=CONEXAO` ou `TEMPO_ESGOTADO`: o `IPAddressAllow` do `smtp.conf` × o servidor da tela (`sudo provisionar.sh --somente webapp`); `retidos` subindo (`codigo=AUTENTICACAO`, `SEM_SERVIDOR`…): a configuração do e-mail ou o `APP_KEY` diferente da `app.key`; zeros com `esperando=N`: as mensagens esperam a próxima tentativa (60 min, XN31), não estão perdidas — a consulta em "Mensagens esperando a próxima tentativa" acima |
+| `unificar-tarefa@chat-retencao` em `failed` com `erro=RetencaoChat` | `codigo=PASTA_SEM_GRAVACAO` (com `codigo=EACCES` na linha antes): a pasta ainda é do PHP — `ls -ld /srv/unificar/portal/uploads/chat/attachments`; o dono passa ao Node só no modo sem PHP do `permissoes.sh`; `codigo=EROFS`: falta o complemento `anexos.conf` (`sudo provisionar.sh --somente webapp`); `SEM_PASTA`: `UPLOADS_DIR` vazio no `webapp.env`; nenhuma linha foi apagada |
 | tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK(CONCAT('unificar:tarefa:<nome>', ':', LEFT(MD5(DATABASE()), 7)))`, no banco da instalação, mostra a conexão |
 
 ### Ensaio local do app novo
@@ -2088,7 +2171,7 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 |---|---|
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações; da parte 2, o Dashboard, os indicadores, o lançamento, a importação CSV, os modelos e os planos de ação), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR) e 1 MB no resto |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR) e 1 MB no resto; no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado |
 | isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
@@ -2108,7 +2191,8 @@ banco de produção:
 | `documentos-vencimentos` (executor `node`) | um aviso por gestor ativo com `documents.approve` (o de um gestor fictício com o marcador `[doc_id=N]`, o título "Documento vence em 10 dias: …" e o link no formato antigo) e o e-mail na fila com o link **absoluto** pela origem do `APP_URL`; registro `ok` pela visão; journal só com contagens; a rodada seguinte (a hora seguinte do timer) não repete nada; a `fila-email` entrega esses e-mails ao SMTP de teste |
 | trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada (a `fila-email` e a `documentos-vencimentos`) |
 | limpeza | com uma linha fictícia vencida em cada tabela (auditoria, notificação lida, fila, teste de e-mail, tentativa de login, pedido de senha): sem o comprovante do dia sai com 3, registra `recusada` e não apaga nenhuma; com o comprovante do `backup` do ensaio, apaga as seis pelo usuário de banco de produção, sem erro de privilégio |
-| `smoke-test.sh --tarefas` | o executor único, as units, um timer para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo `fila-email`, `limpeza` e `manutencao-rotina`) e os registros (situação e frescor); sem url-base, só isso |
+| retenção do chat | o complemento só com `uploads/chat/attachments`; com uma mensagem antiga num canal com prazo de 7 dias, uma recente e uma excluída (texto e anexo; arquivos fictícios gravados como o PHP): executor `php` não toca em nada; `node` com a pasta ainda do PHP sai com 1 (`EACCES`, `PASTA_SEM_GRAVACAO`) e não apaga linha; com a pasta do Node (o modo sem PHP imitado) e sem o complemento, sai com 1 (`EROFS`); com os dois, apaga a antiga e limpa a excluída (linhas e arquivos), não toca num arquivo de controle em `uploads/chat/emojis`, registro com `arquivosApagados`, journal sem texto nem nome de arquivo; o `permissoes.sh` devolve a pasta ao PHP |
+| `smoke-test.sh --tarefas` | o executor único, as units (e o complemento da retenção só com a pasta dos anexos), um timer para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo `fila-email`, `limpeza`, `manutencao-rotina` e `chat-retencao`) e os registros (situação e frescor); sem url-base, só isso |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
 | `unificar-executor php` | a tarefa volta a não fazer nada (um aviso apagado da `documentos-vencimentos` não volta: quem avisaria é o `cron.php`); o `estado` fecha com "executor único: o PHP" |
 

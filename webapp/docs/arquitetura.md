@@ -87,12 +87,13 @@ webapp/
 │   │   ├── migracoes.ts          atualizações de banco pela conta de DDL (dist/migracoes.js)
 │   │   ├── contas.ts             contas de administrador, só no servidor (dist/contas.js)
 │   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
-│   │                             documentos, manutencao, planejamento, enfermagem)
+│   │                             documentos, manutencao, planejamento, enfermagem, chat)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
     ├── arquitetura.md      este arquivo
     ├── piloto-intranet.md  especificação do piloto: requisitos, rotas, PDF, diferenciais
+    ├── porte-chat.md       especificação e estado do porte da Comunicação (chat)
     └── adr/                decisões curtas (TypeScript 6; segredo TOTP em claro)
 ```
 
@@ -692,7 +693,12 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
   `jobs` (o `cron`: tarefas `{ nome, agenda, executar }` com o nome
   prefixado pelo slug, rodadas pelo `dist/tarefas.js`) e `enderecosAntigos`
   (o mapa dos `index.php?m=<slug>&...` para as telas do app, usado pelo
-  tradutor do sino).
+  tradutor do sino);
+- **`semTelas`** (etapa 10, núcleo): a API do módulo está pronta e as telas
+  ainda não — rotas, tarefas e privilégios valem, mas o módulo fica fora do
+  topo, do menu e do Início, e o tradutor não leva os endereços antigos dele
+  a uma tela inexistente (§6, item 2, da migração total). A etapa das telas
+  tira a marca (a Comunicação já tirou: `porte-chat.md`, §13).
 
 As rotas de um módulo recebem `config.modulo` (vai para `audit_log.module`) e
 só podem exigir permissões **do próprio módulo** — o servidor recusa subir se
@@ -931,6 +937,36 @@ mudam notificações refazem toda consulta com `notificacoes` na chave (o
 contador de Documentos no topo virou o do sino). A tela geral
 (`/notificacoes`), a Visão geral (`/admin`, com a atividade recente) e o log
 de auditoria (`/admin/auditoria`, só o admin global) completam a etapa.
+
+**Comunicação (chat) — etapa 10 da migração total; concluída em 24/12/2026**
+(servidor, telas, implantação preparada, integração, duas rodadas de revisão,
+a correção das correções e o fechamento; `porte-chat.md`, §12 a §19).
+Especificado em [`porte-chat.md`](porte-chat.md) (CH1–CH48, divergências
+XC1–XC46, defeitos do PHP PDC1–PDC30), com o estado final em §19 daquele
+documento. As rotas de `/api/chat/...` (canais, membros, conversa direta,
+mensagens, threads, reações, fixados, anexos, presença, "digitando", busca e
+a configuração da Administração central) estão em
+`apps/api/src/modulos/chat/`, sobre os serviços do núcleo: `notificar()` em
+todo aviso (dentro da mesma transação da mensagem), o perfil `chat` do
+serviço de arquivos (anexos em `uploads/chat/attachments`, só pela API e só
+para membros; emojis em `uploads/chat/emojis`, com teto reduzido), a
+auditoria do contexto sem o texto das mensagens e o tradutor com os
+endereços antigos do módulo. Presença, status escolhido e "digitando" moram
+no Redis com validade (`chat:vivo:`, `chat:status:`, `chat:digitando:`;
+`chat_presence` continua gravada no formato do PHP). O tempo real continua
+por polling HTTP (2 s / 8 s / pulso de 30 s), medido com o processo único:
+300 pessoas, 113 pedidos/s, 37% de um núcleo, p95 de 88 ms. O polling, o
+pulso e o "digitando" não renovam a sessão. A conversa direta é criada sob
+`GET_LOCK` do par, na mesma conexão da trava. A rotina `chat-retencao`
+(`jobs` do módulo, timer instalado desligado) cumpre o `retention_days` de
+cada canal e limpa anexo e texto das mensagens excluídas. As dez tabelas
+entraram na lista de privilégios do Node por coluna (levantada pelo próprio
+MariaDB, `porte-chat.md` §14.2) e as duas chaves `chat.*` na visão de
+configurações. As telas (`apps/web/src/paginas/chat` e
+`admin/chat`, `porte-chat.md` §13) tiraram o `semTelas`: o conteúdo das
+mensagens é desenhado como nós do React, nunca HTML; o `img-src` da CSP ganhou
+as origens de imagem do chat (emojis públicos e a prévia dos anexos pela
+API).
 
 ---
 
@@ -1303,6 +1339,14 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   revisão, a verificação independente das correções e a conferência final
   (§16 a §19); velocidade em §20. Ficam as decisões do dono (§19.4), as
   telas da etapa 3 e a virada.
+- Comunicação (chat) (`docs/porte-chat.md`): concluída em 24/12/2026 —
+  servidor, telas, implantação preparada (timer da retenção desligado),
+  integração, duas rodadas de revisão, a correção das correções e o
+  fechamento (§19); velocidade em §19.7. Ficam: as decisões do dono (D1–D3,
+  os tetos novos e o trecho nos avisos, §19.5), o PDC20 do PHP em produção
+  (§6), a rota pública do `index.php` para o `chat.js` antigo, o dono das
+  pastas `uploads/chat/` e o timer ligado (etapa 11), e a medição do polling
+  no VPS de testes.
 - Documentos, parte 1 (`docs/porte-documentos.md`): concluída em
   11/12/2026 — servidor, telas, interoperação com o PHP vivo pela tela (papel
   com 0 pixel diferente), publicação no VPS (privilégios por coluna, pasta

@@ -2619,7 +2619,10 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     para a raiz depois.
 20. **Retenção do chat** (LGPD): cumprir a retenção por canal com um job,
     apagar os anexos das mensagens excluídas, não gravar conteúdo na
-    auditoria.
+    auditoria. Padrão adotado na etapa 10, a confirmar: rotina diária às
+    03:40, depois do backup; texto e anexo da excluída apagados na hora;
+    avisos do chat sem o trecho da mensagem; conversa direta sem prazo
+    (como no PHP) — [`porte-chat.md`](porte-chat.md#195-decisões-do-dono-padrão-a-confirmar-pelo-dono), §19.5.
 21. **Lembrete do Meu espaço:** implementar no worker ou tirar da tela.
 22. **Canal de denúncias:** exceção para que o administrador global não leia
     denúncias fora da comissão; contar ou não as falhas do acompanhamento por
@@ -2679,8 +2682,13 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 | ... com a verificação independente e a conferência final                               |                              ~352 |
 | ... com as sondas de carga ao vivo                                                     |                              ~309 |
 | Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF) |                              ~190 |
+| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)       |                              ~240 |
+| ... com a verificação independente e a correção das correções                          |                              ~225 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
+O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos
+que o PHP grava sem o id da mensagem e o deploy por coluna;
+[`porte-chat.md`](porte-chat.md#197-velocidade-do-porte), §19.7).
 
 ### 11.3 Conta do porte (nível 1: duas rodadas e fechamento)
 

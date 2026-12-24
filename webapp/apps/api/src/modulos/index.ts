@@ -5,6 +5,7 @@
  * virada (docs/migracao-total.md, §1 e §5).
  */
 import type { ModuloDefinido } from '../nucleo/modulos';
+import { chat } from './chat/modulo';
 import { documentos } from './documentos/modulo';
 import { enfermagem } from './enfermagem/modulo';
 import { intranet } from './intranet/modulo';
@@ -17,4 +18,5 @@ export const MODULOS: readonly ModuloDefinido[] = [
   manutencao,
   planejamento,
   enfermagem,
+  chat,
 ];

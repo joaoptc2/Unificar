@@ -62,7 +62,7 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
   // os itens do admin global (porte-administracao.md AD27, com a Aparência de
   // porte-aparencia.md AP32; o Assistente entra com a etapa 8), os layouts e,
   // de "Configuração dos módulos" (AdminPanel::modulesFor), os painéis que já
-  // têm tela no app.
+  // têm tela no app, na ordem dos módulos (sort_order: Documentos, Comunicação, Manutenção).
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
   await expect(lateral.locator('.portal-sidebar-heading')).toHaveText([
     'Administração',
@@ -82,6 +82,7 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
     'Auditoria',
     'Layouts de documentos',
     'Documentos',
+    'Comunicação',
     'Manutenção',
   ]);
   await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toHaveAttribute(

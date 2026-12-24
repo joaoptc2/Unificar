@@ -141,7 +141,11 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/enfermagem\/roteiro\/?$/.test(caminho)) return 'roteiro';
   if (/^\/enfermagem\/importar\/?$/.test(caminho)) return 'importar';
   if (/^\/enfermagem\/listas\/?$/.test(caminho)) return 'config';
-  if (/^\/enfermagem\//.test(caminho)) return '';
+  if (/^\/enfermagem\//.test(caminho)) return ''; // Comunicação (View::activeKey do PHP): canais → 'channels', busca →
+  // 'search', o resto do módulo → 'chat'.
+  if (/^\/chat\/canais(\/|$)/.test(caminho)) return 'channels';
+  if (/^\/chat\/busca(\/|$)/.test(caminho)) return 'search';
+  if (/^\/chat(\/|$)/.test(caminho)) return 'chat';
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo
   // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.
