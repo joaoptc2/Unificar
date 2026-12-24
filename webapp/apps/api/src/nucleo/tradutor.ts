@@ -6,11 +6,12 @@
  * app, SEMPRE relativo ao próprio domínio e dentro do BASE_PATH.
  *
  * Uma função só, sem banco: o sino e a tela geral traduzem na hora de
- * mostrar (o link continua gravado no formato antigo durante o prazo de
- * retorno, para o PHP de retorno entender), e a rota pública da etapa 11 usa
- * a mesma. Cada módulo registra o seu mapa pelo `enderecosAntigos` do
- * defineModule; aqui moram só o do núcleo (início, notificações, auditoria,
- * o cadastro de layouts e a Aparência, que são do núcleo).
+ * mostrar (o link continua gravado no formato antigo e o app o traduz; sem
+ * prazo de retorno ao PHP desde a decisão de 23/12/2026, migracao-total.md
+ * §2.1), e a rota pública da etapa 11 usa a mesma. Cada módulo registra o
+ * seu mapa pelo `enderecosAntigos` do defineModule; aqui moram só o do
+ * núcleo (início, notificações, auditoria, o cadastro de layouts e a
+ * Aparência, que são do núcleo).
  *
  * Nada que não tenha rota interna vira destino: módulo ainda não portado,
  * link de outro host, parâmetro inválido → null (a tela fica onde está). O
@@ -146,12 +147,11 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
   // (vazia = 'portal' com sessão, :22-25); ação que ele não conhece é 404 (:406-407).
   if (m === '' || m === 'auth') {
     const a = minusculasPhp(q.texto('a') ?? '').replace(/[^a-z0-9_]/g, '');
-    if (a === '' || a === 'portal') return { caminho: '/', exato: true };
-    if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
     // O portal inicial (docs/porte-aparencia.md §3.9). brand_css e manifest
     // são recursos, não telas: sem destino (a rota pública da etapa 11
     // responde pelo recurso novo).
-    if (a === 'portal') return { caminho: '/', exato: true };
+    if (a === '' || a === 'portal') return { caminho: '/', exato: true };
+    if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
     // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).
     if (a === 'notification_open') return { caminho: '/notificacoes', exato: false };
     // Perfil, segurança, sair, login...: as telas da conta são da etapa 3; sem rota interna por ora.
