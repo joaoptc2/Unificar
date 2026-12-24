@@ -2092,6 +2092,26 @@ e com volta.
   conferência é a etapa 2 (Documentos parte 2): se ela sair perto de 6 100
   linhas em 13 a 15 h no nível 1, a faixa vale.
 
+> **Etapa 3 medida (24/12/2026).** A etapa 3 (Conta e Administração) portou
+> ~6 560 linhas de PHP (5 240 de código; `porte-administracao.md` §21) — mais
+> que as 4 400 da §5, porque `admin.php` e `admin_mail.php` entraram inteiros
+> e o checkup contou inteiro; o backup ficou fora (DA1). Pelas datas dos
+> commits, a construção levou ~19,2 h, revisar, verificar e corrigir ~10,1 h,
+> e o fechamento ~1,4 h. É relógio de parede, com as frentes da migração
+> rodando em paralelo na mesma máquina e dividindo as vagas do `pesado.sh` e
+> do `ensaio.sh`: os números são teto e não somam com os da etapa 1, medidos
+> pelo relógio dos agentes. No nível 1 (construção, duas rodadas e o
+> fechamento, ~27 h) foram ~240 linhas por hora, abaixo da faixa do bloco C
+> (310 a 464); no nível 2 (~30,7 h), ~210. As revisões confirmaram 34
+> achados, a maior parte nas telas, na recuperação de senha e nas telas do
+> e-mail; o fechamento achou uma divergência de fidelidade e um defeito novo
+> do PHP (PDA23). O que isso muda na conta: confirma a nota da etapa 1 — o
+> resto do bloco C (aparência, assistente, backup) entra no ritmo de baixo —
+> e mostra que as telas de CRUD da Administração não saíram no ritmo da parte
+> 1 de Documentos, como a §11.3 supunha para elas. A recomendação refeita na
+> nota da etapa 1 (~275 a 405 h para o resto) fica como está até uma etapa
+> medida pelo relógio dos agentes confirmar ou não esse ritmo.
+
 ---
 
 ## 12. Documentos ajustados

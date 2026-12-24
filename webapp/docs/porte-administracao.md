@@ -74,6 +74,7 @@ execução (`tarefas.<nome>.ultima_execucao`), o tradutor de endereços antigos
 18. [Revisão, rodada 2 (23/12/2026)](#18-revisão-rodada-2-23122026)
 19. [Revisão: correção das correções (23/12/2026)](#19-revisão-correção-das-correções-23122026)
 20. [Fechamento (24/12/2026)](#20-fechamento-24122026)
+21. [Velocidade do porte](#21-velocidade-do-porte)
 
 ---
 
@@ -2858,7 +2859,7 @@ que o `medir-documentos` exige) antes do `pnpm test` e de novo antes do e2e:
 
 Conferência final da etapa 3: a crítica de completude (o PHP × AD1–AD121 ×
 o código × os testes × os documentos), as correções com teste, a rodada limpa
-numa cópia limpa do ramo e a medida da velocidade.
+numa cópia limpa do ramo e a medida da velocidade (§21).
 
 ### 20.1 Crítica de completude
 
@@ -2916,6 +2917,13 @@ numa cópia limpa do ramo e a medida da velocidade.
    `arquitetura.md` (§6, §7 e a árvore) com o catálogo escrito à mão e o
    conferidor; a nota da etapa 3 no item 20 do §6 de `migracao-total.md` e a
    medida da etapa no §11.7.
+5. **O diferencial do XA35, independente da ordem** (achado pela rodada
+   limpa, §20.5). O caso dependia de o banco de testes ainda estar sem a
+   linha de `enfermagem` em `modules`; outro arquivo da mesma execução abre
+   Administração > Módulos no PHP (AD49), que insere as linhas que faltam,
+   antes da cópia. O teste agora apaga a linha do módulo escolhido na própria
+   cópia, como no banco instalado; provado com todas as linhas presentes e
+   com o banco recém-criado, no PHP 8.3 e no 8.4.
 
 ### 20.3 Estado final dos requisitos
 
@@ -2948,3 +2956,205 @@ estas linhas:
   `exportar-manifestos.php` e o conferidor (o `catalogo.ts` fica como fonte).
 - **Núcleo, só relatado** (§19.6): a trava das tarefas é do servidor MariaDB
   inteiro.
+
+### 20.5 Rodada limpa final
+
+Em 24/12/2026, numa cópia limpa do ramo (`git clone` do worktree, sem
+`node_modules` nem `dist`, com o `config/config.php` da máquina copiado), pelo
+`pesado.sh`, no commit `58f4e14`, com o banco de teste recriado
+(`scripts/banco-local.php --recriar`, num banco `…_teste`) antes do
+`pnpm test`, do e2e e dos diferenciais:
+
+| Passo                                         | Resultado                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm install --frozen-lockfile --offline`    | ok                                                                                                                                                                                                                                                                                                                                                                                   |
+| `pnpm typecheck`, `pnpm lint`                 | ok (ESLint e Prettier)                                                                                                                                                                                                                                                                                                                                                               |
+| `pnpm verificar:permkeys`                     | ok: "catálogo do TypeScript igual ao dos module.php (8 módulos, 248 permissões, 4 painéis)."                                                                                                                                                                                                                                                                                         |
+| `pnpm test`                                   | shared 498, db 78, documentos 82; API 1 370 de 1 384 (13 pulados) e 1 falha do ambiente da rodada: o caso de `implantacao` que roda o comando do operador com outro usuário não atravessa a pasta temporária que a rodada apontou para o rascunho (`TMPDIR`); com o temporário padrão, o arquivo passa inteiro (56 de 56)                                                            |
+| `pnpm e2e --workers=2`                        | 179 testes, build de produção                                                                                                                                                                                                                                                                                                                                                        |
+| diferenciais do módulo no PHP 8.4 (`PHP_BIN`) | 190 de 191: o caso XA35/PDA23 dependia de o banco de testes ainda estar sem a linha de `enfermagem` em `modules`, e outro arquivo da mesma execução abre Administração > Módulos no PHP (AD49), que a insere; corrigido (§20.2, item 5)                                                                                                                                              |
+| segunda passada, no commit `7d911d7`          | API (`pnpm --filter @unificar/api test`, temporário padrão): 1 370 de 1 384 (13 pulados), `implantacao` inteiro; 1 falha fora do módulo, `intranet-pdf` ("rede bloqueada", do piloto, sem mudança nesta etapa), que recebeu acertos na isca sob a carga da máquina — passou na primeira passada e 3 vezes seguidas sozinha (15 de 15); diferenciais do módulo no PHP 8.4: 191 de 191 |
+| `tests/caracterizacao/verificar.php` (8.3)    | OK: 7 alvos idênticos ao golden (346 divergências aprovadas em `excecoes.json`)                                                                                                                                                                                                                                                                                                      |
+| `tests/ambiente/testar.php`                   | PASSOU: 199 ok, 0 falha (bancos e porta da etapa)                                                                                                                                                                                                                                                                                                                                    |
+| ensaio local                                  | não rodado: o fechamento não mudou nada em `deploy/vps/` nem nos privilégios                                                                                                                                                                                                                                                                                                         |
+
+---
+
+## 21. Velocidade do porte
+
+Números da etapa 3 inteira, para comparar com a etapa 1 (`porte-nucleo.md`
+§20), a parte 1 de Documentos (`porte-documentos.md` §20) e o piloto
+(`piloto-intranet.md` §13), e para conferir a estimativa do plano
+(`migracao-total.md` §5 e §11). Mesmo critério dos portes anteriores: linhas
+totais e "de código" (sem linha em branco nem linha só de comentário).
+Contados no fechamento (24/12/2026).
+
+### 21.1 O que foi portado (PHP)
+
+Arquivos inteiros onde a etapa portou o arquivo; só os trechos usados onde
+portou uma parte (os números de linha do §1.1). Contagem com um script de
+rascunho que soma as linhas dos arquivos e trechos abaixo:
+
+| Parte                 | Arquivos e trechos                                                                        |    Linhas | De código |
+| --------------------- | ----------------------------------------------------------------------------------------- | --------: | --------: |
+| Conta                 | `C/auth.php` 154–333, 414–475, 577–774 e 814–826                                          |       453 |       411 |
+| Administração         | `C/admin.php` inteiro, menos o que a etapa 1 portou (29–52, 74, 241–311 e 1396–1700)      |     1 299 |     1 163 |
+| Permissões e módulos  | `N/Perms.php`, `N/Access.php`, `N/Modules.php`, `N/AdminPanel.php`                        |       837 |       535 |
+| Telas do e-mail       | `C/admin_mail.php`, `N/MailTester.php`, `N/MailDiagnostics.php`, `N/MailInbox.php`        |     2 380 |     1 989 |
+| Atualizações de banco | `N/Migrations.php`, `install.php`, `scripts/migrate.php`, `core/views/layout.php` 215–224 |       683 |       480 |
+| Checkup (reescrito)   | `N/HealthCheck.php`                                                                       |       905 |       659 |
+| **Total**             |                                                                                           | **6 557** | **5 237** |
+
+Fora da conta: o backup (`admin_backup.php`, `N/Backup*.php`, 6 023 linhas),
+lido só para a decisão DA1 e trocado pela tela de status e pelo
+`unificar-restaurar`; a sonda de exposição (`N/Exposicao.php`, 665), que vira
+o `smoke-test.sh --raiz`; o cliente IMAP do Meu espaço (`N/ImapCliente.php`,
+402), da etapa 8; e o que o app já tinha antes desta etapa (entrada, troca de
+senha, `Totp`, sessão, auditoria, os serviços de e-mail e a fila da etapa 1).
+
+### 21.2 O que foi escrito (TypeScript, testes e publicação)
+
+O diff de `webapp/` e `deploy/vps/` desde `9ec2aea` (o commit anterior à
+etapa) até a árvore do fechamento, sem o `pnpm-lock.yaml`: linhas
+acrescentadas (arquivos novos inteiros) e removidas.
+
+| Código                                                                                                                                                                                                                                    | Linhas (+) | De código (+) | Removidas |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: | --------: |
+| API (`apps/api/src`: e-mail da administração 1 451, rotas da administração 772, checkup 525, ficha 393, comando `unificar-contas` 376, usuários 366, recuperação 285, comando e tela das migrações 417, rota da conta 249, o resto 1 604) |      6 438 |         5 260 |        70 |
+| Telas (`apps/web/src`: Administração 4 576, Conta 696, o resto 347)                                                                                                                                                                       |      5 619 |         5 077 |       167 |
+| Contratos e mensagens (`packages/shared/src`, quase tudo em `administracao/`)                                                                                                                                                             |      2 027 |         1 430 |         8 |
+| Schema (`packages/db`) e scripts (`scripts/`: o conferidor do catálogo e o exportador)                                                                                                                                                    |        282 |           201 |       126 |
+| **Total do código**                                                                                                                                                                                                                       | **14 366** |    **11 968** |   **371** |
+
+| Testes                                                                                        |  Linhas (+) | De código (+) |
+| --------------------------------------------------------------------------------------------- | ----------: | ------------: |
+| Diferenciais contra o PHP (7 arquivos novos, 2 ampliados) e o harness `administracao.php`     |       2 822 |         2 372 |
+| Integração (8 arquivos novos e os casos novos em `usuario-do-banco`)                          |       4 305 |         3 846 |
+| Unidade da API (casos novos em `implantacao` e `docs-ancoras`) e dos pacotes (`shared`, `db`) | 416 + 1 078 |   347 + 1 001 |
+| Apoio da API                                                                                  |         121 |            93 |
+| E2E (6 specs novos, 11 ajustados; −591 linhas reescritas)                                     |       2 544 |         2 085 |
+| Roteiro dos testadores executado no ambiente de testes (`e2e-ambiente`)                       |       1 338 |         1 136 |
+| **Total dos testes**                                                                          |  **12 624** |    **10 880** |
+
+Publicação (`deploy/vps`): +1 697 linhas (1 134 de código), −90. Documentos:
+esta especificação (~3 160 linhas) e o roteiro `roteiro-administracao.md`
+(1 337).
+
+**Proporções** (linhas de código): **2,3 linhas de TypeScript por linha de
+PHP portada** (etapa 1: 1,8; Documentos parte 1: 1,7; piloto: 2,9); **2,1 de
+testes** (etapa 1: 3,0; Documentos: 1,8; piloto: 3,7); **4,4 no total**
+(etapa 1: 4,8; Documentos: 3,5; piloto: 6,6). O código pesa mais que na
+etapa 1 porque esta etapa é quase toda tela (§14.1): formulários, ficha de
+permissões, as sete abas do e-mail, celular e acessibilidade, e o PHP mistura a
+marcação nos controllers (as views estão dentro de `admin.php` e
+`admin_mail.php`), contadas uma vez só do lado do PHP.
+
+### 21.3 Testes, por tipo
+
+Casos escritos (`it(`/`test(` acrescentados); os gerados por laço ou por
+tabela (os presets do AD118, os destinos do tradutor) só aparecem na
+execução:
+
+| Tipo                     | Arquivos                                                                                                                                                                                                                               | Casos escritos |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: |
+| Unidade                  | API: `implantacao` e `docs-ancoras` (15); pacotes: `shared` (`administracao.test.ts`, com o gabarito tirado do PHP, `permissoes.test.ts`, `nucleo.test.ts`) e `db` (`schema-confere`) (36)                                             |             51 |
+| Integração               | `conta-administracao`, `administracao`, `administracao-email`, `administracao-comandos`, `administracao-lista-consultas`, `administracao-medicoes`, `fila-envio-por-linha`, `operador-do-banco` e os casos novos em `usuario-do-banco` |             85 |
+| Diferencial contra o PHP | `admin-gestos`, `admin-calculos`, `admin-email-ciclo`, `admin-email-entrega`, `admin-acessos-padrao`, `admin-revisao1`, `admin-rotinas-semeado`; casos novos em `menu-e-marca` e `nucleo-tradutor`                                     |             36 |
+| E2E                      | `administracao-conta`, `-usuarios`, `-formularios`, `-email`, `-sistema`, `-revisao1` e os ajustes nos outros                                                                                                                          |             44 |
+| Roteiro executado        | `e2e-ambiente/administracao.roteiro.ts` (ACESSO e ADM contra o app no banco do ambiente de testes)                                                                                                                                     |             53 |
+| **Total**                |                                                                                                                                                                                                                                        |        **269** |
+
+Os diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`), com o SMTP falso e o `imap_falso.py` atendendo os dois lados.
+
+### 21.4 Tempo
+
+Pelas datas dos commits do ramo (UTC; cada etapa vai do commit anterior ao
+seu). É relógio de parede: as frentes da migração rodaram em paralelo na
+mesma máquina, dividindo as duas vagas do `pesado.sh` e a do `ensaio.sh`, e
+os intervalos contam essa espera, que os commits não separam:
+
+| Etapa                                                | De → até (commits)        |      Relógio |
+| ---------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                          | 22/12 19:04 → 20:43       |       1 h 39 |
+| API                                                  | 22/12 20:43 → 23:24       |       2 h 41 |
+| Telas                                                | 22/12 23:24 → 23/12 04:05 |       4 h 41 |
+| Publicação                                           | 23/12 04:05 → 12:05       |       8 h 00 |
+| Integrar                                             | 23/12 12:05 → 14:17       |       2 h 12 |
+| **Construção**                                       |                           |  **19 h 13** |
+| Revisão, rodada 1 (4 lentes), verificação e correção | 23/12 14:17 → 17:43       |       3 h 26 |
+| Revisão, rodada 2, verificação e correção            | 23/12 17:43 → 20:42       |       2 h 59 |
+| Verificação independente e correção das correções    | 23/12 20:42 → 24/12 00:21 |       3 h 39 |
+| Fechamento (esta conferência)                        | 24/12 00:21 → ~01:45      |      ~1 h 24 |
+| **Total**                                            | 22/12 19:04 → ~01:45      | **~30 h 41** |
+
+Construir (com a publicação) levou ~63% do tempo; revisar, verificar e
+corrigir, ~33%; o fechamento, ~5%. As revisões confirmaram 34 achados
+(19 na rodada 1, 11 na rodada 2 e 4 nas próprias correções, 2 deles
+reabertos de código: seg1-02 e seg1-04), todos corrigidos com teste; o
+fechamento achou uma divergência de fidelidade (o acesso padrão do Moodle
+num módulo `'todos'`), um defeito novo do PHP (PDA23) e fez o AD119 e os
+dois diferenciais pendentes.
+
+Ritmo: ~6 560 linhas de PHP em ~19,2 h de construção ≈ **340 linhas por
+hora** só construindo (etapa 1: ~720; Documentos parte 1: ~1 000). No
+**nível 1** do plano (construção, as duas rodadas com as correções e o
+fechamento: ~27,0 h) ≈ **240 linhas por hora**; no **nível 2** (mais a
+verificação independente e a correção das correções: ~30,7 h) ≈
+**210**. Sem a espera pelas vagas o número subiria, mas não há como
+separá-la pelos commits; a etapa 1 foi medida pelo relógio dos agentes e não
+é diretamente comparável.
+
+### 21.5 O que foi mais caro
+
+1. **As telas** (8 achados de web, 4 h 41 de construção, 4 576 linhas só
+   na Administração): formulários que perdiam o digitado ao reabrir de uma
+   cópia em cache, a lista de usuários no celular, a paginação acessível, o
+   foco do 2FA, o aviso de conta que o gravador não alcança. É o maior
+   bloco de código da etapa e o que mais pesou na proporção do §21.2.
+2. **A recuperação de senha** (6 achados em três rodadas): pedidos que não
+   caíam quando a credencial mudava, o link pronto em claro na fila (seg1-02,
+   reaberto na correção das correções porque, com o PHP como executor, a
+   fila continuava guardando o link), a corrida no uso do token, o IP isento
+   do login fora da conta do limite, a visão do banco que deixava pedido de
+   administrador.
+3. **As telas do e-mail** (9 achados): a prévia do layout aceita de outra
+   origem, o "Processar agora" que lia a fila inteira, a trava do teste de
+   entrega em outra conexão, o ciclo do recebimento que enviava com "Enviar
+   e-mails" desligado e sem a casca do portal, o `tab=` com nomes que não
+   são abas. O PHP tem defeitos próprios nessa área (PDA15, PDA22).
+4. **A publicação** (8 h 00 de relógio): os privilégios por coluna de
+   `users` e as visões, o `unificar-migrar`, o `unificar-contas`, o
+   `unificar-restaurar` e o ensaio local completo pelo `ensaio.sh`.
+
+### 21.6 O que os portes anteriores barataram
+
+- **O núcleo da etapa 1**: o envio de e-mail com a trava de rede, a fila, o
+  `MailConfig` com a senha cifrada, a casca do portal, a auditoria, o
+  tradutor e o executor das tarefas já existiam; as telas do e-mail só os
+  usaram (a etapa 1 tinha deixado as telas, o IMAP e o backup para cá).
+- **Os apoios de teste**: o `ServidorPhp`/`ClientePhp`, o `copiarBanco` das
+  cópias do banco, o SMTP falso e o `imap_falso.py`; os diferenciais desta
+  etapa são quase só o gesto e a comparação.
+- **O que já estava portado da conta**: a entrada com Moodle, a troca de
+  senha, o `Totp` com o anti-replay, a sessão e o cálculo das permissões
+  (`permissoes.ts`, das correções do legado); a ficha e os grupos usam o
+  mesmo cálculo.
+- **O `deploy/vps`** com o runbook, o ensaio local e os testes de
+  privilégios por coluna (`usuario-do-banco`, `implantacao`): cada tabela
+  nova foi uma linha a mais, não um mecanismo novo.
+
+### 21.7 A estimativa
+
+A §5 do plano dava **4 400 linhas** para a etapa 3 (10 400 com o backup
+portado 1:1), no ritmo do bloco C (§11.3: 310 a 464 linhas por hora no nível
+1), isto é, ~9,5 a ~14 h no nível 1. Saíram **~6 560 linhas** (sem o backup,
+substituído por status e linha de comando, como a DA1 pede) em ~27,0 h no
+nível 1, ≈ 240 linhas por hora, abaixo da ponta baixa da faixa. As
+linhas a mais vêm de `admin.php` e `admin_mail.php` contados inteiros (a
+estimativa contava ~800 de painel e configurações e as telas do e-mail
+dentro dos ~4 700 do e-mail) e do checkup contado inteiro (a estimativa
+contava metade). O que isso diz para o resto: o bloco C que sobra (aparência,
+assistente, backup) deve ser contado na ponta baixa, como a nota da etapa 1
+já recomendava, e as telas de CRUD não saíram no ritmo da parte 1 de
+Documentos. A nota da etapa 3 no §11.7 do plano refaz a conta.
