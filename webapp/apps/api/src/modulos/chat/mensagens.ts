@@ -4,7 +4,8 @@
  * com as regras e os textos do PHP (docs/porte-chat.md CH17–CH26) e as
  * divergências XC1, XC4, XC5, XC7, XC18, XC19 e XC21. Toda gravação de
  * várias linhas roda numa transação, notificações inclusive: ou tudo, ou
- * nada (o PHP gravava a resposta e respondia 500 se o aviso falhasse, PDC7).
+ * nada (o PHP grava a resposta antes do aviso e responde 500 se ele falhar:
+ * PDC7, o título longo, até a U6 de 23/12/2026).
  *
  * Nada aqui loga o texto da mensagem, o nome de ninguém ou o nome do anexo.
  */

@@ -593,7 +593,20 @@ Cada uma tem teste; os diferenciais registram a divergência.
   o canal).
 - **XC7 — Título de notificação cortado em 190 caracteres (PDC7).** O
   `notificar()` do núcleo recusa título maior; o chat corta antes (os nomes
-  de canal vão até 200).
+  de canal vão até 200). Desde a U6 (correções urgentes de 23/12/2026,
+  [`correcoes-legado.md`](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026);
+  nota da junção, 24/12/2026), o PHP também corta: todo aviso do chat passa
+  por `Notification::create` → `Core\Notifications::add` →
+  `Notifications::caber()`, que deixa 189 caracteres e põe "…". O que ainda
+  diverge, conferido contra o `caber()` de verdade no `chat-regras.test.ts`
+  (PHP 8.3 e 8.4): o app conta unidades UTF-16 (a régua do `notificar()`) e
+  o PHP conta pontos de código, então, com emoji ou outro caractere fora do
+  BMP, o app corta antes (ou corta um título que no PHP cabe inteiro); e o
+  app troca `\r`, `\n` e `\0` por espaço (o `notificar()` recusa quebra de
+  linha, e o nome do canal pode ter `\n`), enquanto o PHP grava como veio.
+  Com texto só do BMP e sem quebra de linha os dois gravam o mesmo título
+  (também no passo "canal de nome longo" do `chat-fluxos.test.ts`). Fica
+  assim: a régua é a do núcleo do app; igualar as duas, só se o dono pedir.
 - **XC8 — Presença e "digitando" no Redis (PDC9, PDC10, PDC12).** Online é
   ter feito polling ou pulso nos últimos 90 s (sem pulso, offline, mesmo que
   a aba tenha morrido sem avisar); o status escolhido fica guardado (o "Não
@@ -795,8 +808,9 @@ anexos de excluídas, auditoria com texto). **O PDC20 (achado na revisão) é
 LGPD e está em produção hoje: o aviso de resposta na thread chega a quem foi
 removido do canal (ou saiu), com o nome do canal e o começo da resposta —
 decisão do orquestrador/dono sobre corrigir o PHP antes da virada.**
-Corrigidos só no app (§5). Reproduções feitas com o PHP 8.4 num banco
-fictício.
+Corrigidos só no app (§5), menos o PDC7, que a U6 (correções urgentes de
+23/12/2026) corrigiu também no PHP (nota da junção, 24/12/2026, no próprio
+PDC7). Reproduções feitas com o PHP 8.4 num banco fictício.
 
 - **PDC1 — Menção a homônimo.** `ApiController:816-823` escolhe uma pessoa
   qualquer entre os homônimos (`LIMIT 1` sem ordem). Se a escolhida não é
@@ -826,7 +840,15 @@ fictício.
   caracteres: o título "X respondeu sua mensagem em #..." passa de 190, o
   banco em modo estrito recusa a notificação e o envio responde 500 com a
   resposta já gravada; a tela diz que falhou e oferece reenviar, que
-  duplica a mensagem.
+  duplica a mensagem. **Corrigido também no PHP pela U6** (correções
+  urgentes de 23/12/2026,
+  [`correcoes-legado.md`](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026);
+  nota da junção, 24/12/2026): a gravação central do núcleo
+  (`Core\Notifications::add`, por onde o chat grava todo aviso) corta o
+  título em `Notifications::caber()`, e o envio responde 200 com o aviso
+  gravado (passo "canal de nome longo" do `chat-fluxos.test.ts`, que falha
+  com o `add()` sem o `caber()`). O que ainda diverge entre os dois cortes
+  está no XC7.
 - **PDC8 — Retenção nunca cumprida.** A tela de configurações do canal
   oferece "retenção em dias" e nada apaga.
 - **PDC9 — Presença presa em "online".** O status só muda pelo cliente;
@@ -952,7 +974,8 @@ mensagens de sistema contam como não lidas.
 
 - **Regras** (`chat-regras.test.ts`, harness `php/chat.php`): saneamento e
   corte, slug, validação do emoji da reação, tokens de menção, nome do
-  emoji, janela em texto — com um corpus de casos de borda e um gerador com
+  emoji, janela em texto, corte do título do aviso (XC7, contra o
+  `Notifications::caber()` da U6; junção, 24/12/2026) — com um corpus de casos de borda e um gerador com
   semente fixa, contra as funções de verdade do PHP (`Sanitize`, os métodos
   privados do `ApiController` e do `AdminController` por reflexão).
 - **Fluxos** (`chat-fluxos.test.ts`): o PHP de verdade (`php -S` em
@@ -2574,8 +2597,10 @@ sem reescrever:
 
 ### 19.6 Defeitos do PHP achados
 
-Trinta (PDC1–PDC30, §6), todos corrigidos só no app, com teste e
-divergência registrada. **Urgente (LGPD, em produção hoje): PDC20** — o
+Trinta (PDC1–PDC30, §6), todos corrigidos no app, com teste e
+divergência registrada; o PDC7 foi corrigido também no PHP pela U6
+(correções urgentes de 23/12/2026; nota da junção, 24/12/2026), e o que
+sobra de diferença entre os dois cortes do título está no XC7. **Urgente (LGPD, em produção hoje): PDC20** — o
 aviso de resposta na thread chega a quem foi removido de um canal privado
 (ou saiu dele), com o nome do canal e o começo da resposta; decisão do
 orquestrador e do dono sobre corrigir o PHP antes da virada. Os outros
@@ -2583,8 +2608,8 @@ tocam LGPD já coberta pelo item 20 (PDC5, PDC8, PDC22: texto na auditoria e
 nas notificações, anexo que fica, retenção nunca cumprida), segurança de
 baixo impacto (PDC17: conversa direta criada por GET; PDC21: "sair" mostra
 o nome de canal privado alheio), avisos à pessoa errada (PDC1, PDC26), perda
-de mensagens na tela (PDC6, PDC19), erros 500 (PDC3, PDC7, PDC13, PDC18,
-PDC25), carga (PDC23, PDC30) e acessibilidade (PDC24, PDC27–PDC29). Nenhum
+de mensagens na tela (PDC6, PDC19), erros 500 (PDC3, PDC7 — este, no PHP,
+só até a U6 —, PDC13, PDC18, PDC25), carga (PDC23, PDC30) e acessibilidade (PDC24, PDC27–PDC29). Nenhum
 novo nesta conferência.
 
 ### 19.7 Velocidade do porte
@@ -2914,3 +2939,14 @@ O merge em `integra/10` acertou o que a §19.8 listava:
   chat no Início; o caso "sem nenhum módulo" do `aparencia.spec.ts` usa a
   conta nova `semModulo` (sem concessão nenhuma). Os outros arquivos que
   usam a `semAcesso` olham só os próprios módulos.
+- **Correções urgentes U6 a U8** (23/12/2026; ajuste da revisão da
+  junção): a U6 corta o título das notificações na gravação central do PHP
+  (`Notifications::caber()`), por onde o chat grava todo aviso. O PDC7
+  deixou de ser defeito vivo do PHP (o envio com nome de canal longo
+  responde 200 e grava o aviso), e o XC7 registra só o que ainda diverge
+  entre os dois cortes: caractere fora do BMP e `\r`, `\n` ou `\0` no
+  título. Testes, no PHP 8.3 e no 8.4: o `chat-regras.test.ts` compara o
+  `tituloDoAviso` com o `caber()` de verdade (iguais em texto do BMP sem
+  quebra de linha; as diferenças, caso a caso), e o `chat-fluxos.test.ts`
+  ganhou o passo "canal de nome longo", que falha com o `add()` sem o
+  `caber()`. A U7 e a U8 não tocam o chat.

@@ -141,7 +141,8 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/enfermagem\/roteiro\/?$/.test(caminho)) return 'roteiro';
   if (/^\/enfermagem\/importar\/?$/.test(caminho)) return 'importar';
   if (/^\/enfermagem\/listas\/?$/.test(caminho)) return 'config';
-  if (/^\/enfermagem\//.test(caminho)) return ''; // Comunicação (View::activeKey do PHP): canais → 'channels', busca →
+  if (/^\/enfermagem\//.test(caminho)) return '';
+  // Comunicação (View::activeKey do PHP): canais → 'channels', busca →
   // 'search', o resto do módulo → 'chat'.
   if (/^\/chat\/canais(\/|$)/.test(caminho)) return 'channels';
   if (/^\/chat\/busca(\/|$)/.test(caminho)) return 'search';

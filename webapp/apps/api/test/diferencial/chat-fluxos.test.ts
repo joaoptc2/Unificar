@@ -778,6 +778,69 @@ describe('fluxos do chat: o mesmo gesto no PHP e no app', () => {
       () => app('ana', 'PUT', '/status', { status: 'dnd' }),
     );
   });
+
+  it('canal de nome longo: a resposta na thread grava o aviso com o título cortado nos dois (PDC7, U6)', async () => {
+    // Junção da etapa 10 (24/12/2026): antes da U6 (correções urgentes de 23/12/2026) o PHP
+    // respondia 500 aqui, com a resposta já gravada ("Data too long" no título do aviso, PDC7);
+    // desde a U6 a gravação central do núcleo corta o título, e com texto do BMP o corte é o
+    // mesmo do app (XC7).
+    const nome = `${P}${'x'.repeat(180)}`;
+    let canal = 0;
+    let raiz = 0;
+    await passo(
+      'criar canal de nome longo',
+      () =>
+        php.ana.postar('index.php?m=chat&page=channels&action=store', {
+          name: nome,
+          description: 'Canal de nome longo',
+          type: 'public',
+          members: [String(ids.bia)],
+        }),
+      async () => {
+        canal = (
+          await app('ana', 'POST', '/canais', {
+            nome,
+            descricao: 'Canal de nome longo',
+            tipo: 'public',
+            membros: [ids.bia],
+          })
+        ).json().id;
+        await abrirChatNoApp('ana', canal);
+      },
+    );
+    await passo(
+      'raiz no canal de nome longo',
+      () =>
+        phpJson('ana', 'index.php?m=chat&page=api&action=sendMessage', {
+          channel_id: String(canal),
+          content: 'Escala revisada',
+        }),
+      async () => {
+        raiz = (
+          await app('ana', 'POST', `/canais/${canal}/mensagens`, { conteudo: 'Escala revisada' })
+        ).json().mensagem.id;
+      },
+    );
+    let doPhp: Awaited<ReturnType<typeof phpJson>> | undefined;
+    await passo(
+      'resposta no canal de nome longo',
+      async () => {
+        doPhp = await phpJson('bia', 'index.php?m=chat&page=api&action=sendMessage', {
+          channel_id: String(canal),
+          content: 'Confirmado',
+          parent_id: String(raiz),
+        });
+      },
+      () => app('bia', 'POST', `/canais/${canal}/mensagens`, { conteudo: 'Confirmado', respostaA: raiz }),
+    );
+    expect(doPhp).toMatchObject({ status: 200, json: { success: true } });
+    const [aviso] = await linhas<{ title: string }>(
+      bancoPhp.db,
+      sql`SELECT title FROM notifications WHERE user_id = ${ids.ana} AND type = 'thread'
+           AND link LIKE ${`%channel_id=${canal}#msg-${raiz}`}`,
+    );
+    expect(aviso?.title).toBe(`${`Bia Fluxo Chat respondeu sua mensagem em #${nome}`.slice(0, 189)}…`);
+  });
 });
 
 // ---------------------------------------------------------------------------

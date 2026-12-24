@@ -181,7 +181,10 @@ export function janelaDeExclusao(valor: string | undefined): number {
  * XC7: título de notificação que o notificar() aceita — sem quebra de linha
  * nem NUL (o nome de um canal pode ter \n) e até 190 unidades (o Zod conta
  * UTF-16; o VARCHAR, pontos de código: o menor dos dois vale), cortado com
- * reticências sem partir um par substituto.
+ * reticências sem partir um par substituto. O PHP, desde a U6 (23/12/2026),
+ * corta em pontos de código e grava a quebra de linha (Notifications::caber):
+ * os dois só diferem com caractere fora do BMP ou \r, \n e \0 no título
+ * (chat-regras.test.ts).
  */
 export function tituloDoAviso(titulo: string): string {
   const t = titulo.replace(/[\r\n\0]+/g, ' ');

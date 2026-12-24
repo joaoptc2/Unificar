@@ -136,6 +136,16 @@ foreach ($entrada['consultas'] as $c) {
             }, (array) $c['valores']);
             break;
 
+        case 'tituloDoAviso':
+            // O título que o PHP grava desde a U6 (correções urgentes de
+            // 23/12/2026): todo aviso do chat passa por Notification::create
+            // → \Core\Notifications::add → Notifications::caber().
+            $saida[] = array_map(
+                static fn ($v): string => \Core\Notifications::caber((string) $v, null, null, null, 'chat')['title'],
+                (array) $c['valores']
+            );
+            break;
+
         case 'janelaDeExclusao':
             // Message::deleteWindowSeconds com o valor cru de settings
             $saida[] = array_map(static function ($v): int {

@@ -2,7 +2,8 @@
  * Diferencial das regras puras do chat (docs/porte-chat.md §7.1): o
  * saneamento e o corte do conteúdo, o slug, a janela de exclusão (o valor de
  * settings e o texto do erro), a validação do emoji da reação, os tokens de
- * menção e o nome do emoji personalizado — contra o PHP de verdade
+ * menção, o nome do emoji personalizado e o corte do título do aviso (XC7,
+ * contra o `Notifications::caber()` da U6) — contra o PHP de verdade
  * (test/diferencial/php/chat.php), com um corpus de bordas e um sorteio com
  * semente fixa.
  */
@@ -19,6 +20,7 @@ import {
   nomeDoEmoji,
   saneado,
   slugComoOPhp,
+  tituloDoAviso,
   tokensDeMencao,
 } from '../../src/modulos/chat/regras';
 import { BANCO_TESTE, escolher, sorteador } from '../apoio/nucleo';
@@ -240,6 +242,67 @@ describe('chat: regras puras contra o PHP', () => {
     expect(tokensDeMencao('\u0903@ana')).toEqual([{ token: 'ana', chave: 'ana' }]); // Mc, não Mn
     expect(tokensDeMencao('\u200D@ana')).toEqual([{ token: 'ana', chave: 'ana' }]); // Cf
     expect(tokensDeMencao(' @ana')).toEqual([{ token: 'ana', chave: 'ana' }]);
+  });
+
+  it('título do aviso: o corte do app (XC7) e o do PHP desde a U6 (Notifications::caber)', () => {
+    // Junção da etapa 10 (24/12/2026): desde a U6 (correções urgentes de 23/12/2026) o PHP
+    // corta o título longo na gravação central em vez de responder 500 (PDC7). Os dois cortes
+    // coincidem em texto do BMP sem quebra de linha. O app conta em unidades UTF-16 (a régua do
+    // notificar()) e troca \r, \n e \0 por espaço (o notificar() recusa quebra de linha); o PHP
+    // conta pontos de código e grava como veio.
+    const foraDoBmpOuQuebra = /[\r\n\0]|[\u{10000}-\u{10FFFF}]/u;
+    const partesDoBmp = PARTES.filter((p) => !foraDoBmpOuQuebra.test(p));
+    const r2 = sorteador(1024);
+    const sortearDe = (partes: string[], max: number) =>
+      Array.from({ length: Math.floor(r2() * max) }, () => escolher(r2, partes)).join('');
+    const emojiNoLimite = `${'x'.repeat(185)}${'😀'.repeat(5)}`;
+    const soEmoji = '😀'.repeat(200);
+    const emojiNoCorte = `${'x'.repeat(188)}😀😀`;
+    const quebra = 'linha 1\nlinha 2';
+    const quebraENul = 'a\r\nb\0c';
+    const quebraDepoisDoCorte = `${'y'.repeat(200)}\n`;
+    const valores = [
+      '',
+      'x'.repeat(189),
+      'x'.repeat(190),
+      'x'.repeat(191),
+      `Alguém respondeu sua mensagem em #${'c'.repeat(180)}`,
+      `Alguém adicionou você ao canal #${'Plantão da UTI — escala de fim de semana '.repeat(5)}`,
+      'ação'.repeat(60),
+      '中'.repeat(250),
+      `${'a'.repeat(188)}\u0301bc`,
+      emojiNoLimite,
+      soEmoji,
+      emojiNoCorte,
+      quebra,
+      quebraENul,
+      quebraDepoisDoCorte,
+      ...Array.from({ length: 150 }, () => sortearDe(partesDoBmp, 260)),
+      ...Array.from({ length: 150 }, () => sortearDe(PARTES, 260)),
+    ];
+    const [titulosPhp] = php<string[]>([{ tipo: 'tituloDoAviso', valores }]);
+    const app = valores.map(tituloDoAviso);
+    let comparados = 0;
+    valores.forEach((v, i) => {
+      const doPhp = titulosPhp![i]!;
+      // As duas réguas cabem na coluna (190 caracteres) e a do app no notificar() (190 unidades, sem quebra).
+      expect([...doPhp].length).toBeLessThanOrEqual(190);
+      expect(app[i]!.length).toBeLessThanOrEqual(190);
+      expect(app[i]).not.toMatch(/[\r\n\0]/);
+      if (!foraDoBmpOuQuebra.test(v)) {
+        expect(app[i], JSON.stringify(v.slice(0, 40))).toBe(doPhp);
+        comparados++;
+      }
+    });
+    expect(comparados).toBeGreaterThan(150);
+    // O que ainda diverge (XC7), caso a caso.
+    const de = (v: string) => ({ php: titulosPhp![valores.indexOf(v)], app: tituloDoAviso(v) });
+    expect(de(emojiNoLimite)).toEqual({ php: emojiNoLimite, app: `${'x'.repeat(185)}😀😀…` });
+    expect(de(soEmoji)).toEqual({ php: `${'😀'.repeat(189)}…`, app: `${'😀'.repeat(94)}…` });
+    expect(de(emojiNoCorte)).toEqual({ php: emojiNoCorte, app: `${'x'.repeat(188)}…` });
+    expect(de(quebra)).toEqual({ php: quebra, app: 'linha 1 linha 2' });
+    expect(de(quebraENul)).toEqual({ php: quebraENul, app: 'a b c' });
+    expect(de(quebraDepoisDoCorte)).toEqual({ php: `${'y'.repeat(189)}…`, app: `${'y'.repeat(189)}…` });
   });
 
   it('nome do emoji personalizado', () => {
