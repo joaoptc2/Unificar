@@ -4739,3 +4739,222 @@ MAN-31, §18.16.3), a lista de colunas (§18.16.5, conferida contra os
 privilégios de produção em `usuario-do-banco`) e a rotina com diferencial
 contra o cron do PHP (§18.16.2, passos 0 a 5 num banco semeado, com o
 executor trocado).
+
+#### Rodada final em cópia limpa
+
+Clone do worktree no commit das correções acima (`69fa37e`), sem
+`node_modules` nem `dist`, com o `config/config.php` copiado e os bancos
+recriados (143 tabelas):
+
+| Verificação                                             | Resultado                                                                                                   |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile --offline`              | ok                                                                                                          |
+| `pnpm typecheck` e `pnpm lint` (ESLint e Prettier)      | sem erro nem aviso                                                                                          |
+| `pnpm verificar:permkeys`                               | em dia (8 módulos, 248 permissões)                                                                          |
+| `pnpm test`                                             | `shared` 129, `db` 142, `documentos` 82 e `api` 1 616 em 125 arquivos, nenhuma falha (as medições, puladas) |
+| `pnpm e2e --workers=2` (build de produção)              | 244 de 244 (10,4 min)                                                                                       |
+| Diferenciais da Manutenção no PHP 8.4                   | 14 arquivos, 182 casos, nenhuma falha                                                                       |
+| `php tests/caracterizacao/verificar.php` (PHP 8.3)      | os 7 alvos idênticos ao golden (346 divergências aprovadas)                                                 |
+| `php tests/ambiente/testar.php`                         | 199 conferências, nenhuma falha                                                                             |
+| `bash -n` e `shellcheck -x` nos scripts de `deploy/vps` | 12 scripts sem erro nem aviso                                                                               |
+
+**Ensaio do VPS** (por `ensaio.sh`, com roteiro próprio que termina com
+`parar` e `limpar`). A primeira tentativa, com o `ensaio-local.sh` chamado
+direto do worktree, parou no passo `webapp` antes de mexer em qualquer coisa:
+o usuário `deploy` não atravessa a pasta de trabalho (0700), e o
+`conferir_leitura` diz exatamente isso. A segunda rodou de uma cópia do
+worktree em `/srv`, como na junção da 7a, com banco próprio: `subir
+--recriar-banco`, `validar` (`nginx -t`, `php-fpm -t`, `systemd-analyze`,
+`visudo`, o `50-unificar.cnf` do MariaDB, o Redis com senha e `noeviction`, o
+perfil AppArmor do Chromium, `shellcheck`) e `webapp` sem erro; o
+`smoke-test.sh --app --raiz` com **262 de 262** conferências; `tarefas` com o
+4c (a rotina inteira pelo executor `node` e o usuário de banco de produção: 1
+OS, 4 avisos e 4 e-mails, a lida antiga apagada, `cron_run` na auditoria,
+nada de nome ou e-mail no journal, a segunda rodada sem dobrar, duas ao mesmo
+tempo com uma OS só), o ACCOUNT LOCK do usuário do PHP e o
+`smoke-test.sh --tarefas` com **89 de 89**. O e2e da parte (b) contra o Nginx
+do ensaio: 20 passaram, 18 foram pulados de propósito (as revisões b1 a b3
+gravam direto no banco do e2e e se desligam com `E2E_URL`) e 1 falhou —
+MA210–MA216: na janela "Editar" do plano, o "Salvar" ficou desligado os 30 s
+do caso, à espera da descrição do plano (`GET /preventivas/:id`, que a
+revisão 1 tirou da lista, seg1-02), sem aviso de erro na janela. O mesmo
+caso, com a API usando o usuário de banco com os GRANT de produção
+(`E2E_API_DB_USER`) e as specs na mesma ordem, passa (14 de 14).
+
+Uma segunda passada, só com o app e o e2e (o mesmo roteiro, guardando o
+rastro do Playwright de cada falha), passou os 39 casos da parte (b) (21
+passaram e 18 foram pulados de propósito), sem falha. Na mesma passada, as
+preventivas rodadas três vezes seguidas reprovaram da segunda volta em diante
+só porque esses casos não se repetem no mesmo banco (o plano "para excluir"
+já foi excluído, o "para gerar OS" já teve a data avançada), não por defeito.
+A falha da primeira passada fica registrada como **intermitente, sem causa
+achada**: o pedido do detalhe não chegou a dar erro (a janela mostraria o
+aviso), ficou sem resposta, e a tela não tem limite de tempo para ele; se
+acontecer com alguém, o "Salvar" fica desligado até fechar e abrir a janela
+de novo, e nada é gravado errado. Pendência para a próxima etapa: um limite
+de tempo com aviso nos pedidos de detalhe (plano e calibração) e o rastro do
+Playwright guardado também pelo `ensaio-local.sh webapp-testar`.
+
+### 18.21 Velocidade do porte (parte b)
+
+Números da parte (b) inteira, contados no fechamento (24/12/2026), com o
+critério de §17: linhas totais e "de código" (sem linhas em branco nem só de
+comentário). O TypeScript é o diff contra `d636095` (o commit de onde a 7b
+saiu): arquivos novos contados inteiros e, nos alterados, só as linhas
+acrescentadas.
+
+#### 18.21.1 O que foi portado (PHP atual)
+
+| Parte                                                                   | Arquivos |    Linhas | De código |
+| ----------------------------------------------------------------------- | -------: | --------: | --------: |
+| Painel (`dashboard.php`)                                                |        1 |       395 |       338 |
+| Preventivas (`maintenance.php`)                                         |        1 |       390 |       341 |
+| Calibração (`calibration.php`)                                          |        1 |       606 |       545 |
+| Calendário (`calendar.php`)                                             |        1 |       201 |       168 |
+| Estoque (`stock.php`)                                                   |        1 |       485 |       431 |
+| Técnicos (`technicians.php`)                                            |        1 |       242 |       221 |
+| Limpeza (`cleaning.php`)                                                |        1 |       637 |       548 |
+| Inspeções (`inspections.php`)                                           |        1 |       502 |       440 |
+| Indicadores (`indicators.php`)                                          |        1 |       253 |       223 |
+| Mapa de calor (`heatmap.php`)                                           |        1 |       279 |       225 |
+| Relatório ANVISA (`anvisa_report.php`)                                  |        1 |       263 |       234 |
+| Rotina: `cron/run.php` menos os trechos da parte (a) (68–106 e 289–314) |        1 |       279 |       182 |
+| **Total portado**                                                       |   **12** | **4 532** | **3 896** |
+
+Fora da conta, porque entraram na parte (a) (§17.1): `config.php`,
+`export.php` (com as exportações de calibração e limpeza), o JS e o CSS do
+módulo e o SQL das tabelas.
+
+#### 18.21.2 O que foi escrito (TypeScript)
+
+| Código                                                                                                                                                                                                                    |    Arquivos |             Linhas |        De código |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------: | -----------------: | ---------------: |
+| Contratos Zod e funções compartilhadas (`packages/shared/src/manutencao`: calendário, calibração, estoque, gestão, inspeções, largura, limpeza, mensagens, painéis, preventivas, rotina, técnicos; o catálogo e o índice) |      12 + 2 |        1 444 + 141 |       1 071 + 93 |
+| Schema Drizzle (as tabelas novas em `manutencao.ts`)                                                                                                                                                                      |       0 + 1 |              + 107 |             + 91 |
+| API: módulo (`rotasGestao`, `rotina`, `listas`, `proximaData`, `arquivosGestao`; 11 alterados)                                                                                                                            |      5 + 11 |        3 736 + 574 |      3 263 + 383 |
+| API: núcleo (`tarefas/executor.ts`, `tarefas/tipos.ts`, `tradutor.ts`)                                                                                                                                                    |       0 + 3 |               + 24 |              + 9 |
+| Telas do módulo (Painel, Preventivas, Calibração, Calendário, Estoque, Peça, Técnicos, Limpeza, Inspeções, Indicadores, Mapa de calor, ANVISA e o `gestao.tsx` comum)                                                     |      13 + 1 |         6 617 + 12 |        6 151 + 1 |
+| Web: ligações (o `Grafico` com o Chart.js; `api.ts`, `main.tsx`, `menus.ts`, `portal.css`, `telas.css`)                                                                                                                   |       2 + 5 |          282 + 239 |        233 + 219 |
+| **Total**                                                                                                                                                                                                                 | **32 + 23** | **12 079 + 1 097** | **10 718 + 796** |
+
+| Testes                                                                                                                                                         |    Arquivos |            Linhas |         De código |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------: | ----------------: | ----------------: |
+| Unitários dos contratos (`manutencao-gestao.test.ts`) e o `schema-confere`                                                                                     |       1 + 1 |          223 + 14 |          194 + 12 |
+| Diferenciais contra o PHP vivo (7 novos; `manutencao-tradutor`, `-fluxos`, `-rotina`, `-rotina-semeado`, `nucleo-tradutor`, `nucleo-sino-php` e o harness PHP) |       7 + 7 |       3 391 + 402 |       2 902 + 342 |
+| Integração da API (7 novos; `usuario-do-banco` e `nucleo-tarefas`)                                                                                             |       7 + 2 |       3 287 + 334 |       2 831 + 318 |
+| Unitários da API (`implantacao`)                                                                                                                               |       0 + 1 |             + 246 |             + 216 |
+| Apoio dos testes da API (`espiaoDoBanco`, `rotinaManutencao`; o apoio da Manutenção)                                                                           |       2 + 1 |          225 + 27 |          171 + 20 |
+| E2E (8 specs; o apoio da Manutenção e `manutencao-acesso`)                                                                                                     |       8 + 2 |       1 889 + 175 |       1 577 + 159 |
+| Roteiro dos testadores automatizado (`e2e-ambiente/manutencao.roteiro.ts`)                                                                                     |       0 + 1 |             + 587 |             + 529 |
+| **Total**                                                                                                                                                      | **25 + 15** | **9 015 + 1 785** | **7 675 + 1 596** |
+
+Fora das tabelas: o `package.json` da web e o `pnpm-lock.yaml` (+17 linhas,
+o Chart.js 4.4.1), a implantação em `deploy/vps` (+616 linhas em 10
+arquivos: privilégios por coluna das tabelas da parte b, a raiz privada e as
+subpastas, o Nginx das rotas com arquivo, o timer e os tetos da rotina, o
+smoke, o ensaio e o README) e a documentação (esta parte da especificação,
+~2 300 linhas, e +520 no roteiro dos testadores).
+
+**Proporções** (linhas de código, arquivos novos; os acréscimos em arquivos
+existentes somam ~7% no código e ~20% nos testes): **2,8 linhas de TS por
+linha de PHP portada** (parte a: 2,0); **2,0 de testes** (parte a: 1,3);
+**4,7 no total** (parte a: 3,3). O código sai maior porque as 11 páginas do
+PHP são densas — HTML, SQL e lógica no mesmo arquivo, sem JS próprio — e
+viram 13 telas React com gráficos acessíveis (tabela equivalente ao lado de
+cada `<canvas>`), calendário, assinatura e foto, a guarda de "outra pessoa"
+em todos os formulários (web1-03) e os avisos de lista cortada; e porque as
+revisões acrescentaram tetos que o PHP não tem (listas cortadas por linhas e
+bytes com vagas por processo, a rotina em páginas de 500, os tetos das
+colunas numéricas). Os testes saem maiores que na parte (a) porque quase
+todo fluxo da parte (b) grava em várias tabelas, e cada diferencial compara
+o banco inteiro tocado (MD5 por tabela) depois do mesmo gesto no PHP e no
+app, além dos 69 casos novos do tradutor.
+
+#### 18.21.3 Testes, por tipo
+
+Contados na execução do fechamento (JSON do Vitest nos arquivos do módulo e
+lista do Playwright); os laços dentro de um caso contam como um caso:
+
+| Tipo                                 |  Testes | Onde                                                                                                                                                                                                                                                                      |
+| ------------------------------------ | ------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unitários dos contratos              |      28 | `packages/shared/test/manutencao-gestao.test.ts` (as tabelas novas entram no `schema-confere` do `packages/db`)                                                                                                                                                           |
+| Unitários da API                     |       4 | saldo no `implantacao` (Nginx das rotas com arquivo da parte b, raiz privada, timer e tetos da rotina)                                                                                                                                                                    |
+| Integração da API                    |      52 | `manutencao-gestao-rotas` 20, `manutencao-revisao-b1` 5, `-b2` 9, `-b3` 7, `manutencao-rotina-revisao-b1` 5, `-b2` 4; acrescentados ao `nucleo-tarefas` e ao `usuario-do-banco` (1 cada); mais 8 de medição, só com `MEDIR_MANUTENCAO=1`                                  |
+| Diferenciais contra o PHP vivo       |     111 | `manutencao-gestao-validacoes` 10, `-gestao-fluxos` 7, `-gestao-leituras` 7, `-gestao-funcoes` 6, `-proxima-data` 4, `-rotina-gestao` 4, `-rotina-semeado-b` 3; acrescentados ao `manutencao-tradutor` (69) e ao `manutencao-fluxos` (1); os 111 passam também no PHP 8.4 |
+| E2E (Playwright, build de produção)  |      39 | `manutencao-paineis` 5, `-preventivas` 4, `-estoque` 3, `-limpeza` 2, `-revisao-b1` 4, `-revisao-b2` 3, `-revisao-b3` 11, `-listas-cortadas` 7, na faixa própria da Manutenção                                                                                            |
+| Roteiro dos testadores, automatizado |      15 | `e2e-ambiente/manutencao.roteiro.ts` (MAN-01 a MAN-03, MAN-11 a MAN-21 e MAN-31)                                                                                                                                                                                          |
+| **Total da parte (b)**               | **249** |                                                                                                                                                                                                                                                                           |
+
+#### 18.21.4 Tempo de relógio, por etapa
+
+Pelas datas dos commits do branch (`git log --format='%ci %s' 9ec2aea..HEAD`,
+horário UTC). O início da especificação é limitado pelo commit de onde a 7b
+saiu (`d636095`, 21:38 de 23/12); as revisões rodam em paralelo (quatro
+revisores por rodada) e o intervalo inclui a revisão, a verificação e a
+correção.
+
+| Etapa                                                               | Fim (commit)          |      Duração |
+| ------------------------------------------------------------------- | --------------------- | -----------: |
+| Especificar (MA201..MA272, Zod, tabelas novas)                      | 23/12 23:18 `4a33c5a` |     ≤ 1 h 40 |
+| API (servidor, rotina, diferenciais, integração)                    | 24/12 01:23 `ef895af` |       2 h 05 |
+| Web (13 telas, gráficos, e2e)                                       | 24/12 03:10 `02ad3da` |       1 h 47 |
+| Implantação (raiz privada, Nginx, rotina medida, ensaio)            | 24/12 04:30 `d7bb8ea` |       1 h 20 |
+| Integrar (rodada limpa, rotina no banco semeado, roteiro, medições) | 24/12 05:59 `33b5464` |       1 h 28 |
+| Revisão 1 (13 achados) e correções                                  | 24/12 08:56 `d1ca3d3` |       2 h 58 |
+| Revisão 2 (14 achados) e correções                                  | 24/12 11:37 `5fa1036` |       2 h 41 |
+| Verificação independente e correção das correções (7 pontos)        | 24/12 14:04 `7f36ded` |       2 h 26 |
+| Fechamento (crítica, correções, rodada limpa em cópia, ensaio)      | 24/12 ~15:50          |      ~1 h 45 |
+| **Total**                                                           |                       | **~18 h 10** |
+
+**Ritmo:** 4 532 linhas de PHP em ~18 h 10 ≈ **250 linhas por hora de
+relógio** (parte a: ~280), com as duas rodadas de revisão, as sondas de carga
+dos revisores, a verificação independente e esta conferência final.
+
+**O que foi mais caro:** o **ciclo de revisão** (8 h 05 nas três etapas,
+quase o mesmo tempo da construção inteira): 27 achados confirmados nas duas
+rodadas e 7 pontos da verificação independente, cada correção com um teste
+que reprova com o código de antes (o defeito reintroduzido de propósito,
+inclusive com o espião do banco quando a resposta não mudava), e uma rodada
+completa (`pnpm test` de ~13 min e `pnpm e2e` de ~10 min) por etapa, na fila
+das duas vagas de rodada pesada da máquina, que todas as frentes dividem. A
+**construção** foi rápida: especificação, servidor, telas, implantação e
+integração em 8 h 20 (≈ 540 linhas de PHP por hora), contra ~17 h da parte
+(a).
+
+**O que os portes anteriores barataram:** a parte (a) deixou o esqueleto do
+módulo — o contexto e o `comum.ts` das rotas, a raiz privada dos arquivos
+(as fotos e os certificados entraram por ela), o tradutor com o mapa das
+páginas antigas, a tarefa `manutencao-rotina` com unit, timer e trava (a
+parte b só acrescentou os passos 0 a 4), o `ServidorPhp` e o harness com o
+semeador das tabelas `man_*`, o CSV e a impressão em fluxo, os privilégios
+por coluna e o `usuario-do-banco`, a faixa da Manutenção no e2e e o roteiro
+automatizado; o núcleo (notificações com o corte do título, fila de e-mail,
+executor de tarefas) entrou com três mudanças pequenas (a situação `falha`
+da tarefa, a consulta `tem()` do tradutor); e o componente de gráfico de
+Documentos parte 2 (Chart.js empacotado, tabela equivalente, cores do tema)
+foi trazido para cá.
+
+#### 18.21.5 Comparação com a estimativa
+
+O plano (`migracao-total.md` §5) dá ~11 400 linhas para a etapa 7 inteira e,
+em §17.5 acima, ~4 500 para a parte (b): ~16 h no ritmo da parte (a), com a
+faixa do nível 2 (13 a 15 h) como referência. Pela conta de §11.3 (bloco A,
+400 a 464 linhas por hora no nível 1; × 1,32 no nível 2; × 1,5 no nível 3),
+para as 4 532 linhas:
+
+| Nível                                 | Previsto      | Medido      |
+| ------------------------------------- | ------------- | ----------- |
+| 1 (duas rodadas e fechamento)         | 9,8 a 11,3 h  |             |
+| 2 (+ verificação e conferência final) | 12,9 a 15,0 h |             |
+| 3 (+ sondas de carga)                 | 14,7 a 17,0 h | **~18,2 h** |
+
+A parte (b) correu no nível 3 (os revisores de carga mediram ao vivo) e o
+§11.4 ainda desconta dela de 45 min a 1 h 15 de convivência que não houve (é
+uma das cinco unidades "CRUD"), o que põe a faixa em 13,5 a 16,2 h. O medido
+ficou acima do teto, por três razões: a verificação independente pediu uma
+terceira rodada de correção (2 h 26, como na parte a); as rodadas pesadas
+esperaram na fila da máquina compartilhada; e o fechamento repetiu o ensaio
+(a pasta de trabalho fechada para o usuário `deploy` e a investigação do
+caso do e2e). A construção, por outro lado, ficou bem abaixo do previsto
+para ela: o custo que sobra está quase todo na revisão, e é nela que a
+estimativa dos módulos seguintes deve pesar.
