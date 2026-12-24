@@ -4,8 +4,8 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH, da enfermagem ou dos indicadores, que o PHP continua lendo com
-#  o usuário dele. Sem DDL (o código novo nunca altera
+#  as do RH ou dos indicadores, que o PHP continua lendo com o usuário
+#  dele. Sem DDL (o código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/

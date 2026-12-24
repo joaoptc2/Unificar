@@ -258,10 +258,14 @@ E2E_API_DB_USER=unificar_webapp_e2e E2E_API_DB_PASSWORD=... pnpm e2e
 
 **Testes que desligam um módulo no banco.** O teste que desliga um módulo
 inteiro (`modules.active = 0`) derruba, enquanto roda, qualquer teste do mesmo
-módulo no outro worker. Ele leva a marca `@modulo-desligado` no título e roda
-no projeto `modulo-desligado` do `playwright.config.ts`, que só começa depois
-de todos os outros (se algum outro falhar, ele fica sem rodar). Quando der,
-prefira simular o módulo desligado só na aba, como o ENF-31 da Enfermagem.
+módulo no outro worker. Ele leva a marca `@modulo-desligado` em `tag`
+(`test('…', { tag: '@modulo-desligado' }, …)`) e roda no projeto
+`modulo-desligado` do `playwright.config.ts`, que começa depois dos projetos
+`base`, `chromium` e `manutencao` (se um deles falhar, ele fica sem rodar) e
+antes de `exclusivos-marcados` e `exclusivos`; num spec da lista
+`EXCLUSIVOS` (como `intranet-permissoes` e `documentos-permissoes`), o teste
+roda com o spec, no projeto `exclusivos`. Quando der, prefira simular o
+módulo desligado só na aba, como o ENF-31 da Enfermagem.
 
 ### Medição do PDF do servidor
 

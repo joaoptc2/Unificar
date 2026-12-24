@@ -101,7 +101,8 @@ const EXCLUSIVOS = new RegExp(
  * outro worker cai no 404 "Módulo não encontrado ou desativado." (achado da
  * etapa Integrar da Enfermagem, docs/porte-enfermagem.md §15.7: o "colar" da
  * interoperação com o PHP falhava assim com `--workers=2`). Ficam num projeto
- * à parte, que só começa depois que todos os outros terminam.
+ * à parte, que só começa depois das faixas "chromium" e "manutencao" e antes
+ * dos exclusivos; num spec de EXCLUSIVOS, o teste roda com o spec, no fim.
  */
 const MODULO_DESLIGADO = /@modulo-desligado/;
 
