@@ -8,7 +8,10 @@
  * salvar. E o burndown desenha com as cores do tema (coresDoTema, AP23), não
  * com as fixas do PHP, e as relê quando a pessoa troca o tema. Na junção da
  * etapa 3, as telas da Conta e da Administração passam pela mesma medida; na
- * da etapa 5, as da Busca Fonada da CCIH.
+ * da etapa 5, as da Busca Fonada da CCIH; na da etapa 2, as dos Documentos
+ * (parte 2) — Dashboard, indicadores, lançamento, importação e planos de
+ * ação — e os gráficos deles, que desenham com coresDoTema e redesenham
+ * quando a paleta muda, inclusive no modo automático.
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -20,6 +23,7 @@ import { abrirBanco } from './apoio/banco';
 import { abaixoDoMinimo, medirContraste } from './apoio/contraste';
 import type { NomeConta } from './apoio/contas';
 import { idDaCirurgia, PACIENTES } from './apoio/enfermagem';
+import { INDICADORES_SEMEADOS, idDoIndicador } from './apoio/indicadores';
 import { idDaOs, idDoEquipamento, MAN, TOKENS } from './apoio/manutencao';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 
@@ -368,6 +372,54 @@ for (const { modo, aparelho, esquema } of MODOS) {
   });
 }
 
+/**
+ * Documentos parte 2 (junção da etapa 2): o Dashboard, a lista e o
+ * formulário de indicadores, a visualização (na meta e fora dela, com os
+ * gráficos e a Conformidade), os modelos, o lançamento, a importação e os
+ * planos de ação, nos três modos do tema, sem texto abaixo de 4,5:1 (3:1 no
+ * grande). Só lê: os indicadores e planos são os semeados pelo
+ * apoio/indicadores.ts.
+ */
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`Documentos (parte 2) no tema ${modo} (aparelho ${aparelho}): Dashboard, indicadores, lançamento, importação e planos sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const qualidade = await idDoIndicador(banco.pool, INDICADORES_SEMEADOS.qualidade);
+    const ccih = await idDoIndicador(banco.pool, INDICADORES_SEMEADOS.ccih);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'indGestor');
+    const falhas: string[] = [];
+    for (const caminho of [
+      '/app/documentos',
+      '/app/documentos/indicadores',
+      '/app/documentos/indicadores/novo',
+      '/app/documentos/indicadores/modelos',
+      `/app/documentos/indicadores/${qualidade}`,
+      `/app/documentos/indicadores/${ccih}`,
+      `/app/documentos/indicadores/${qualidade}/editar`,
+      `/app/documentos/indicadores/${qualidade}/lancamento`,
+      `/app/documentos/indicadores/${qualidade}/importar`,
+      '/app/documentos/planos-de-acao',
+    ]) {
+      falhas.push(...(await medirTela(page, caminho, 'main')));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    // A tabela equivalente de um gráfico, aberta por "Ver como tabela".
+    await page.goto(`/app/documentos/indicadores/${ccih}`);
+    await page.getByRole('button', { name: 'Ver como tabela' }).first().click();
+    await expect(page.locator('.doc-grafico-tabela').first()).toBeVisible();
+    falhas.push(
+      ...abaixoDoMinimo(await medirContraste(page, 'main')).map(
+        (m) => `tabela do gráfico: ${m.onde} ${m.razao}:1`,
+      ),
+    );
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await contexto.close();
+  });
+}
+
 /** A cor computada de uma variável do tema (normalizada para rgb()). */
 const corDaVariavel = (page: Page, variavel: string) =>
   page.evaluate((v) => {
@@ -421,6 +473,102 @@ test('burndown: a linha real, os pontos, os eixos e a legenda seguem coresDoTema
   await expect.poll(() => esquemaNaTela(page)).toBe('escuro');
   const noEscuro = await conferir('tema escuro');
   expect(noEscuro, 'a primária muda do claro para o escuro').not.toBe(noClaro);
+  vigia.conferir();
+  await contexto.close();
+});
+
+/** Quantos pixels do <canvas> têm a cor dada (rgb(), com folga de 1 por canal). */
+const pixelsDaCor = (page: Page, nome: string, cor: string) =>
+  page.getByRole('img', { name: nome }).evaluate((c, alvo) => {
+    const [r, g, b] = (alvo.match(/\d+/g) ?? []).map(Number);
+    const el = c as HTMLCanvasElement;
+    const ctx = el.getContext('2d');
+    if (!ctx || el.width === 0 || el.height === 0) return 0;
+    const d = ctx.getImageData(0, 0, el.width, el.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (
+        d[i + 3] === 255 &&
+        Math.abs(d[i]! - r!) <= 1 &&
+        Math.abs(d[i + 1]! - g!) <= 1 &&
+        Math.abs(d[i + 2]! - b!) <= 1
+      )
+        n++;
+    }
+    return n;
+  }, cor);
+
+/** A razão de contraste entre duas cores rgb() (WCAG 2.1). */
+function razao(a: string, b: string): number {
+  const lum = (cor: string) => {
+    const [r, g, bl] = (cor.match(/\d+(\.\d+)?/g) ?? []).map(Number).map((v) => {
+      const x = v / 255;
+      return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return Math.round(((x! + 0.05) / (y! + 0.05)) * 100) / 100;
+}
+
+/** O fundo opaco atrás do gráfico (o cartão). */
+const fundoDoGrafico = (page: Page) =>
+  page
+    .locator('.doc-grafico')
+    .first()
+    .evaluate((el) => {
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const bg = getComputedStyle(e).backgroundColor;
+        if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) return bg;
+      }
+      return 'rgb(255, 255, 255)';
+    });
+
+test('gráficos dos Documentos (parte 2): desenham com coresDoTema, em contraste AA nas duas paletas, e redesenham quando o aparelho troca de esquema no modo automático', async ({
+  browser,
+}) => {
+  await marcaPadrao(banco.pool);
+  await gravarChaveDaMarca(banco.pool, 'theme_mode', 'auto');
+  const nome = INDICADORES_SEMEADOS.qualidade;
+  const qualidade = await idDoIndicador(banco.pool, nome);
+  const { contexto, vigia, page } = await abrir(browser, 'light', 'indAnalista');
+  await page.goto(`/app/documentos/indicadores/${qualidade}`);
+  const evolucao = `Evolução de ${nome}`;
+  await expect(page.getByRole('img', { name: evolucao })).toBeVisible();
+
+  const conferir = async (rotulo: string) => {
+    const primaria = await corDaVariavel(page, '--portal-primary');
+    // Os pontos e a linha do resultado na primária do tema em uso.
+    await expect
+      .poll(() => pixelsDaCor(page, evolucao, primaria), `${rotulo}: série na primária`)
+      .toBeGreaterThan(50);
+    const fundo = await fundoDoGrafico(page);
+    // Rótulos dos eixos (texto) em 4,5:1; as séries e a meta (objetos gráficos) em 3:1.
+    expect(
+      razao(await corDaVariavel(page, '--portal-muted'), fundo),
+      `${rotulo}: rótulos`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(razao(primaria, fundo), `${rotulo}: série`).toBeGreaterThanOrEqual(3);
+    expect(
+      razao(await corDaVariavel(page, '--portal-danger'), fundo),
+      `${rotulo}: meta`,
+    ).toBeGreaterThanOrEqual(3);
+    return primaria;
+  };
+
+  expect(await esquemaNaTela(page)).toBe('claro');
+  const noClaro = await conferir('aparelho claro');
+  // O aparelho passa para o escuro: no modo automático a folha troca a paleta
+  // sem atributo no <html> nem o aviso portal:tema — o gráfico tem de perceber.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(() => esquemaNaTela(page)).toBe('escuro');
+  const noEscuro = await conferir('aparelho escuro');
+  expect(noEscuro, 'a primária muda do claro para o escuro').not.toBe(noClaro);
+  await expect.poll(() => pixelsDaCor(page, evolucao, noClaro), 'nada da primária do claro').toBe(0);
+  // A tabela para o leitor de tela continua ao lado do gráfico.
+  await expect(
+    page.getByRole('table', { name: new RegExp(`^Evolução: ${nome.replace(/[()]/g, '\\$&')}`) }),
+  ).toHaveCount(1);
   vigia.conferir();
   await contexto.close();
 });

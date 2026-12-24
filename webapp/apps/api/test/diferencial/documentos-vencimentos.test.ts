@@ -12,9 +12,9 @@
  *    (destinatário, assunto, corpo do mail_template, link absoluto);
  *  - os dois sentidos: o Node depois do PHP e o PHP depois do Node não
  *    avisam de novo (o dedupe de cada um lê as notificações do outro);
- *  - as divergências aprovadas: título longo (XI11: o PHP para a rotina, o
- *    Node corta o título e segue) e o marcador no meio da mensagem ou com
- *    "_" curinga (XI14).
+ *  - o título longo (XI11): desde a U6 (23/12/2026) os dois cortam igual e
+ *    seguem — paridade; e a divergência aprovada do marcador no meio da
+ *    mensagem ou com "_" curinga (XI14).
  * Tudo fictício (pessoas tvenc_*, e-mails @example.com, SMTP só em 127.0.0.1).
  */
 import { spawn } from 'node:child_process';
@@ -489,23 +489,30 @@ describe('segunda-feira: os vencidos (DI102), com o PHP sob a libfaketime', () =
   }, 120_000);
 });
 
-describe('divergências aprovadas', () => {
-  it('XI11: título acima de ~162 caracteres — o PHP para a rotina (PDI4); o Node corta o título e avisa todos', async () => {
+describe('XI11 (paridade desde a U6) e divergências aprovadas', () => {
+  // Até a U6 (correções urgentes de 23/12/2026, docs/correcoes-legado.md) o
+  // PHP parava com "ERRO:" diante do título longo e não avisava ninguém
+  // (PDI4); desde então ele corta o título pela mesma régua do app
+  // (tituloDaNotificacao) e segue: paridade.
+  it('XI11: título acima de ~162 caracteres — PHP e Node cortam igual e avisam todos os gestores', async () => {
     const longo = `${P}${'Procedimento fictício de longa denominação '.repeat(4)}`.slice(0, 171);
     const { bPhp, bNode, ids } = await preparar(L_PHP, L_NODE, [
       ['longo', longo, { validade: dia(5) }],
       ['curto', `${P}Curto`, { validade: dia(6) }],
     ]);
     const php = await rodarCronPhp(L_PHP);
-    expect(php.saida).toContain('ERRO:');
-    expect(await novasNotificacoes(bPhp.db, 0)).toEqual([]);
-    caixa();
+    expect(php.codigo, php.saida).toBe(0);
+    expect(php.saida).not.toContain('ERRO:');
+    await new Promise((ok) => setTimeout(ok, 100));
+    const doPhp = caixa();
     const r = await executarVencimentos(bNode, configDeTeste({ APP_KEY: APP_KEY_TESTE }), {
       simular: false,
       linha: () => {},
     });
     expect(r.contagens.falhas).toBe(0);
+    const nPhp = await novasNotificacoes(bPhp.db, 0);
     const n = await novasNotificacoes(bNode.db, 0);
+    expect(n).toEqual(nPhp);
     const doLongo = n.filter((x) => x.message.endsWith(`[doc_id=${ids.docs.longo}]`));
     const doCurto = n.filter((x) => x.message.endsWith(`[doc_id=${ids.docs.curto}]`));
     expect(doLongo.length).toBe(5);
@@ -518,7 +525,8 @@ describe('divergências aprovadas', () => {
     }
     expect(doCurto[0]!.title).toBe(`Documento vence em 6 dias: ${P}Curto`);
     await processarFila(bNode.db, configDeTeste({ DB_NAME: L_NODE, APP_KEY: APP_KEY_TESTE }), 300);
-    caixa();
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect(caixa()).toEqual(doPhp);
   }, 120_000);
 
   it('XI14: o marcador só vale no fim da mensagem e o "_" não é curinga (PDI15)', async () => {

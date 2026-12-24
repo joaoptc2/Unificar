@@ -317,6 +317,15 @@ export async function usuariosAtivos(db: Db): Promise<{ id: number; nome: string
     .orderBy(asc(users.name));
 }
 
+/** Se o usuário existe e está ativo (o responsável novo de um indicador). */
+export async function usuarioAtivo(db: Db, id: number): Promise<boolean> {
+  const [u] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, id), sql`${users.active} = 1`));
+  return u !== undefined;
+}
+
 /**
  * Os responsáveis do formulário (web1-03): os ativos e, se o indicador tem um
  * responsável inativo gravado, ele também, marcado — sem isso o campo abria em

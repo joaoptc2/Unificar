@@ -2,7 +2,8 @@
  * web1-03 (revisão 1 da parte 2): o responsável gravado que ficou inativo
  * vem no formulário de edição, marcado (como o setor inativo de XI4). Sem
  * isso o campo abria em "— Não definido —" e "Atualizar" sem mexer em nada
- * apagava o responsável do indicador.
+ * apagava o responsável do indicador (PDI24). Junção ao principal
+ * (24/12/2026): um responsável inativo novo não entra.
  */
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -100,5 +101,53 @@ describe('web1-03: responsável inativo no formulário de edição', () => {
     const novo = await pedir('GET', `${DOC}/indicadores/formulario`);
     expect(novo.statusCode, novo.body).toBe(200);
     expect(novo.json<Documentos.DadosFormularioIndicador>().responsaveis.some((x) => x.inativo)).toBe(false);
+    await db().execute(sql`UPDATE users SET active = 1 WHERE id = ${responsavel}`);
+  });
+
+  // Decisão do dono de 23/12/2026 (plano §10, item 5): o gravado continua
+  // mesmo inativo, mas um inativo NOVO não entra — nem no cadastro nem
+  // trocando o responsável na edição (o <select> só lista os ativos; pela
+  // API, o campo fica "Não definido", como o setor de XI4).
+  it('um responsável inativo novo não é gravado, no cadastro nem na edição', async () => {
+    const outro = await criarUsuario(db(), {
+      username: `${P}outro`,
+      hash: await gerarHashSenha(SENHA),
+      nome: 'Outro Fictício',
+      email: `${P}outro@example.com`,
+    });
+    await db().execute(sql`UPDATE users SET active = 0 WHERE id = ${outro}`);
+    const gravadoDe = async (id: number) => {
+      const [r] = (await db().execute(
+        sql`SELECT responsible_user_id AS r FROM doc_indicators WHERE id = ${id}`,
+      )) as unknown as [{ r: number | null }[]];
+      return r[0]!.r === null ? null : Number(r[0]!.r);
+    };
+    const campos: Documentos.CamposIndicador = {
+      nome: `${P}Novo inativo`, periodicidade: 'monthly', unidade: '%', meta: '90', direcao: 'higher_better',
+      tolerancia: '', formula: '', tipoGrafico: 'line', categoria: '', casas: '2', descricao: '',
+      referencia: '', fonteReferencia: '', responsavelId: String(outro), acreditacao: '',
+      setorId: String(setor), variaveis: [],
+    }; // prettier-ignore
+    const c = await pedir('POST', `${DOC}/indicadores`, campos);
+    expect(c.statusCode, c.body).toBe(200);
+    const id = c.json<Documentos.GravacaoIndicadorResposta>().id;
+    expect(await gravadoDe(id)).toBeNull();
+
+    // Com um ativo gravado, trocar por um inativo também não grava; um id que não existe, idem.
+    const comAtivo = await pedir('PUT', `${DOC}/indicadores/${id}`, {
+      ...campos,
+      responsavelId: String(responsavel),
+    });
+    expect(comAtivo.statusCode, comAtivo.body).toBe(200);
+    expect(await gravadoDe(id)).toBe(responsavel);
+    const troca = await pedir('PUT', `${DOC}/indicadores/${id}`, campos);
+    expect(troca.statusCode, troca.body).toBe(200);
+    expect(await gravadoDe(id)).toBeNull();
+    const inexistente = await pedir('PUT', `${DOC}/indicadores/${id}`, {
+      ...campos,
+      responsavelId: '999999999',
+    });
+    expect(inexistente.statusCode, inexistente.body).toBe(200);
+    expect(await gravadoDe(id)).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import type { FastifyRequest } from 'fastify';
 import { Documentos, trimPhp } from '@unificar/shared';
 import { autenticado } from '../../../contextos/autenticado';
 import { acharSetorAtivo, escopoDe, setorPermitido } from '../escopo';
+import { usuarioAtivo } from './consultas';
 import { caracteres } from '../../intranet/regras';
 import { inteiroValidado, limparPhp } from '../regras';
 
@@ -59,6 +60,7 @@ export interface Coletado {
 export interface Gravado {
   setorId: number | null;
   periodicidade: string;
+  responsavelId: number | null;
 }
 
 /** input() do PHP: o texto aparado (trim do PHP), ou o padrão quando o campo não veio. */
@@ -66,7 +68,7 @@ const aparado = (v: string | undefined, padrao: string) => (v === undefined ? pa
 
 /**
  * _indicators_collect_form (DI27–DI29). `gravado` (na edição) mantém o
- * setor inativo que já estava no indicador (XI4).
+ * setor (XI4) e o responsável (PDI24) inativos que já estavam no indicador.
  */
 export async function coletarIndicador(
   req: FastifyRequest,
@@ -105,6 +107,16 @@ export async function coletarIndicador(
       aceitarInativo: manter,
     });
     if (!s || !setorPermitido(await escopoDe(req), dados.setorId)) dados.setorId = null;
+  }
+  // Responsável: um usuário ativo (o <select> do PHP só lista os ativos); na
+  // edição, o que já estava gravado continua mesmo inativo (PDI24, web1-03;
+  // decisão do dono de 23/12/2026 sobre vínculos inativos, plano §10, item
+  // 5). Um inativo novo, ou um id que não existe, fica "Não definido", como
+  // o setor acima.
+  if (dados.responsavelId) {
+    const manter = gravado !== null && gravado.responsavelId === dados.responsavelId;
+    if (!manter && !(await usuarioAtivo(req.server.deps.banco.db, dados.responsavelId)))
+      dados.responsavelId = null;
   }
   const milhar: string[] = [];
   // Meta, tolerância e referência (DI28; XI23 com LEITURA_DA_META).

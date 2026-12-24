@@ -4,11 +4,15 @@
  * mesmo Chart.js 4.4.1, empacotado no build e lido só quando uma tela com
  * gráfico abre (graficoChart.ts).
  *
- * - Cores pelos estados do tema (as variáveis --portal-* que a marca aplica):
- *   o mesmo PortalTheme do assets/core/app.js do PHP — na meta é o verde de
- *   "sucesso", fora da meta o vermelho de "perigo". Quando o tema muda (a
- *   marca reaplica as variáveis, ou a troca claro/escuro avisa com
- *   "portal:tema"), o gráfico é redesenhado com as cores novas.
+ * - Cores pelos estados do tema: as de `coresDoTema()` (src/tema.ts, AP23 da
+ *   Aparência — as variáveis --portal-* que a folha da marca publica em cada
+ *   paleta, com o contraste AA conferido no claro e no escuro), o mesmo
+ *   PortalTheme do assets/core/app.js do PHP — na meta é o verde de
+ *   "sucesso", fora da meta o vermelho de "perigo". Quando o tema muda (o
+ *   alternador avisa com "portal:tema" e grava o atributo do <html>, o
+ *   aparelho troca de esquema no modo automático, a folha da marca chega ou
+ *   é trocada), o gráfico é redesenhado com as cores novas (junção da etapa
+ *   2 com a etapa 4).
  * - Leitor de tela: o <canvas> é uma imagem com nome, e ao lado vai a
  *   **tabela equivalente** com os mesmos números (visualmente oculta; o
  *   botão "Ver como tabela" a mostra a quem preferir ler). Rótulos e valores
@@ -18,55 +22,22 @@
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Chart as ChartJs, ChartConfiguration } from 'chart.js';
+import { Aparencia } from '@unificar/shared';
+import { coresDoTema, type CoresDoTema } from '../tema';
 import type * as ModuloDoGrafico from './graficoChart';
 
-export interface Tema {
-  primary: string;
-  accent: string;
-  success: string;
-  warning: string;
-  danger: string;
-  info: string;
-  muted: string;
-  texto: string;
-  grade: string;
+/**
+ * As cores do tema em uso (coresDoTema: a marca e os estados, `paleta` para
+ * séries sem significado de estado, como as variáveis de um indicador) e a
+ * fonte do corpo.
+ */
+export interface Tema extends CoresDoTema {
   fonte: string;
-  /** Paleta categórica para séries sem significado de estado (as variáveis de um indicador). */
-  paleta: string[];
-}
-
-function variavel(nome: string, padrao: string): string {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
-  return v || padrao;
 }
 
 /** PortalTheme.get() do assets/core/app.js: as cores concretas do tema agora. */
 export function lerTema(): Tema {
-  const t = {
-    primary: variavel('--portal-primary', '#0d5c8f'),
-    accent: variavel('--portal-accent', '#0f9d8f'),
-    success: variavel('--portal-success', '#198754'),
-    warning: variavel('--portal-warning', '#ffc107'),
-    danger: variavel('--portal-danger', '#dc3545'),
-    info: variavel('--portal-info', '#0dcaf0'),
-    muted: variavel('--portal-muted', '#6c757d'),
-    texto: variavel('--portal-text', '#212529'),
-    grade: variavel('--portal-border', 'rgba(0,0,0,.09)'),
-    fonte: getComputedStyle(document.body).fontFamily,
-  };
-  return {
-    ...t,
-    paleta: [
-      t.primary,
-      t.accent,
-      t.success,
-      t.warning,
-      t.danger,
-      t.info,
-      variavel('--portal-primary-light', '#6295b6'),
-      t.muted,
-    ],
-  };
+  return { ...coresDoTema(), fonte: getComputedStyle(document.body).fontFamily };
 }
 
 /** comAlfa() do view.php: a mesma cor, translúcida (faixas de tolerância, preenchimentos). */
@@ -108,17 +79,27 @@ function useVersaoDoTema(): number {
         setVersao((v) => v + 1);
       }
     };
+    const depois = () => setTimeout(conferir, 0);
     const observador = new MutationObserver(conferir);
     observador.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['style', 'class', 'data-bs-theme'],
+      attributeFilter: ['style', 'class', 'data-bs-theme', Aparencia.ATRIBUTOS_HTML.tema],
     });
-    // A troca claro/escuro do PHP avisa assim; o app usa o mesmo nome.
-    const aoTema = () => setTimeout(conferir, 0);
-    window.addEventListener('portal:tema', aoTema);
+    // O alternador "Tema claro/escuro" avisa assim (o mesmo nome do PHP).
+    window.addEventListener('portal:tema', depois);
+    // O modo automático: a paleta segue o aparelho, sem atributo nem aviso.
+    const aparelho = window.matchMedia?.('(prefers-color-scheme: dark)');
+    aparelho?.addEventListener('change', depois);
+    // A folha da marca que chega (ou é trocada) depois do primeiro desenho.
+    const aoCarregar = (e: Event) => {
+      if (e.target instanceof HTMLLinkElement) depois();
+    };
+    document.addEventListener('load', aoCarregar, true);
     return () => {
       observador.disconnect();
-      window.removeEventListener('portal:tema', aoTema);
+      window.removeEventListener('portal:tema', depois);
+      aparelho?.removeEventListener('change', depois);
+      document.removeEventListener('load', aoCarregar, true);
     };
   }, []);
   return versao;
@@ -160,7 +141,7 @@ export function Grafico({
         const tema = lerTema();
         // applyChartDefaults do PortalTheme: rótulos, grade e fonte do tema.
         Chart.defaults.color = tema.muted;
-        Chart.defaults.borderColor = tema.grade;
+        Chart.defaults.borderColor = tema.grid;
         Chart.defaults.font.family = tema.fonte;
         const config = montarAtual.current(tema);
         if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {

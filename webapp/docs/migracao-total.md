@@ -191,6 +191,14 @@ backup externo tem cópias recentes e um ensaio de restauração.
    - Os outros 11 são defeito puro (filtro ignorado, perda silenciosa,
      duplicação, escopo, fórmula no CSV, teto ausente, dado preservado) e
      entram direto como correção.
+   - Os da parte 2 dos Documentos
+     ([`porte-documentos-parte2.md`](porte-documentos-parte2.md#6-defeitos-do-php-achados), §6)
+     seguem a mesma regra e ficam no PHP até a virada, com os da parte 1:
+     entre eles **PDI1** (remover indicador ignora o escopo de setor; XI1),
+     **PDI21** (edição, lançamento, importação e planos sem trava; XI20) e
+     **PDI25** (CSV com `\"` que abre um campo novo; XI22). O app já os
+     corrige, cada um com teste. O **PDI4** (a rotina de vencimento parava
+     com título longo) foi corrigido no PHP pela U6 (urgente, 23/12/2026).
 4. **Nenhuma mudança nova no PHP enquanto ele estiver em produção**, além de
    segurança, LGPD ou perda de dado urgentes, sempre com teste e repetidas no
    TypeScript. Isso congela o alvo do porte. Os candidatos achados no
@@ -1156,12 +1164,13 @@ Para documentos controlados com validade entre hoje e hoje +
   o título pela mesma régua do app (`tituloDaNotificacao`, XI11) e segue
   depois de uma falha, avisando o `cron.php`; o app segue e termina a tarefa
   como `ok` com "Falhas: N" (decidir se o registro da tarefa marca falha).
-  **Fica para a etapa 2:** o caso XI11 de `documentos-vencimentos.test.ts`
-  (branch da etapa 2), que espera o PHP parar, tem de passar a comparar PHP e
-  Node, que agora gravam o mesmo título.
+  **Feito na junção da etapa 2 (24/12/2026):** o caso XI11 de
+  `documentos-vencimentos.test.ts` passou a comparar PHP e Node, que gravam o
+  mesmo título e avisam todos os gestores; os dois diferenciais da rotina
+  rodaram de novo em PHP 8.3 e 8.4.
 
 > **Etapa 2 (23/12/2026).** DOC2 a DOC9 portados no branch
-> `migracao/etapa2-documentos-parte2` (a juntar ao principal): o módulo
+> `migracao/etapa2-documentos-parte2` (juntado ao principal em 24/12/2026): o módulo
 > Documentos está inteiro no app, com o Dashboard e a Conformidade como
 > entrada `/documentos`, os itens do menu como rotas internas (o que faltava
 > do DOC1, fora o mapa 301 da virada), o motor de fórmulas único em
@@ -1602,6 +1611,20 @@ módulo lê e grava (para o levantamento único de privilégios); as rotinas do
 módulo no agendador, com diferencial contra o cron do PHP. As frentes que
 começam depois de 23/12/2026 seguem o §2, item 1 novo (nota na §2).
 
+**Etapa 11: Documentos parte 2 (junção da etapa 2, 24/12/2026).** Dois
+passos da preparação e do dia da virada:
+
+- antes do dia da troca, rodar a consulta somente leitura das fórmulas
+  gravadas que a validação nova recusa
+  (`sql/consultas/formulas-planejamento-producao.sql`) e revisar o
+  resultado com os gestores dos indicadores (o app só valida ao salvar, como
+  o PHP: uma fórmula gravada continua calculando, mas a próxima edição pede
+  a correção; `porte-documentos-parte2.md` §12);
+- no mesmo passo da virada, ligar o timer
+  `unificar-tarefa@documentos-vencimentos` e tirar o `check_expiring` do
+  cron do PHP, para os avisos de vencimento nunca rodarem nos dois lados nem
+  ficarem sem nenhum (§2, item 5; executor único, §8.5).
+
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
 ainda serve ao R2 fica até D+1 e sai na limpeza (§8.13).
@@ -1665,8 +1688,8 @@ válido e não há obrigação de mudar o que funciona:
   ele restaura o retrato. Sai se nada do app ler a tabela.
 - Testes que provam só o R1, nos diferenciais semeados das rotinas: o passo
   "6. o retorno ao PHP (R1)" de `chat-retencao-semeado.test.ts` (etapa 10),
-  o bloco "Retorno R1" de `documentos-vencimentos-semeado.test.ts` (etapa 2)
-  e o passo "6. O retorno (R1...)" de `manutencao-rotina-semeado.test.ts`
+  o bloco "Retorno R1" de `documentos-vencimentos-semeado.test.ts` (etapa 2;
+  saiu na junção da 2) e o passo "6. O retorno (R1...)" de `manutencao-rotina-semeado.test.ts`
   (etapa 7; saiu na junção da 7a). Saem; o resto de cada teste fica.
 - Etapa 3: `admin/configuracoes.ts` (`CHAVES_HTTPS_INTOCADAS`, as chaves
   `security.*` intocadas "para o PHP de retorno") e `nucleo/recuperacao.ts`

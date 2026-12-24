@@ -22,9 +22,11 @@
  *    o Node também não enfileira (nada fica retido para sair velho depois);
  *  - a segunda-feira (os vencidos), com o PHP sob a libfaketime;
  *  - o executor trocado no meio, sem envio em dobro: o PHP roda e o Node,
- *    depois da troca, não repete; o Node enfileira, volta-se ao PHP (retorno
- *    R1) antes de a fila do Node sair, o PHP entrega a fila uma vez só e não
- *    avisa de novo, e a fila do Node, de novo no comando, não reenvia.
+ *    depois da troca, não repete (o "dia comum" de documentos-vencimentos.test.ts).
+ *    O passo "de volta ao PHP" (o retorno R1: o Node enfileira, o executor
+ *    volta ao PHP antes de a fila sair) saiu em 23/12/2026, com a decisão sem
+ *    prazo de retorno: na contingência R2 o PHP volta sobre o retrato da
+ *    virada, até a manhã de D+1, sem nada do que o Node gravou depois.
  * Tudo fictício: o banco do ambiente e um SMTP só em 127.0.0.1.
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -42,7 +44,6 @@ import {
   APP_KEY_TESTE,
   apagarBanco,
   bancoDaCopia,
-  consultarNucleoPhpAssincrono,
   copiarBanco,
   definirSettings,
   nomeDaCopia,
@@ -62,7 +63,6 @@ const C = {
   offNode: nomeDaCopia('vsem_offnode'),
   segPhp: nomeDaCopia('vsem_segphp'),
   segNode: nomeDaCopia('vsem_segnode'),
-  retorno: nomeDaCopia('vsem_retorno'),
 };
 const BANCOS = [SEMEADO, ...Object.values(C)];
 const TAREFA = 'documentos-vencimentos';
@@ -396,7 +396,7 @@ return $c;
   // As cópias com o envio ligado (o SMTP de teste) e a do envio desligado, como o ambiente vem.
   for (const nome of [C.offPhp, C.offNode]) copiarBanco(nome, SEMEADO);
   await ligarEmail(semeado.db);
-  for (const nome of [C.php, C.node, C.segPhp, C.segNode, C.retorno]) copiarBanco(nome, SEMEADO);
+  for (const nome of [C.php, C.node, C.segPhp, C.segNode]) copiarBanco(nome, SEMEADO);
 }, 240_000);
 
 afterAll(async () => {
@@ -568,58 +568,4 @@ describe('vencimentos num banco do ambiente de testes: cron do PHP × comando do
     expect(fila.map(({ para, assunto, html }) => ({ para, assunto, html }))).toEqual(doPhp.emails);
     expect(fila.some((f) => f.ref.startsWith('documentos/documento_vencido/'))).toBe(true);
   }, 120_000);
-});
-
-describe('executor trocado no meio, sem envio em dobro (plano §8.5)', () => {
-  it('o Node enfileira, volta-se ao PHP antes de a fila sair: o PHP entrega uma vez, não avisa de novo, e a fila do Node não reenvia', async () => {
-    const b = abrir(C.retorno);
-    const marco = await ultimoId(b, 'notifications');
-    await definirSettings(b.db, { 'cron.executor': 'node' });
-    const node = await rodarComandoDasTarefas([TAREFA], C.retorno);
-    expect(node.codigo, node.saida).toBe(0);
-    const enfileirados = await filaDepois(b, 0);
-    expect(enfileirados.length).toBeGreaterThan(0);
-    const avisos = (await notificacoesDepois(b, marco)).length;
-    expect(caixa().emails).toEqual([]);
-
-    // Retorno R1: o executor volta ao PHP antes de a fila do Node rodar.
-    await definirSettings(b.db, { 'cron.executor': 'php' });
-    const naoRoda = await rodarComandoDasTarefas([TAREFA], C.retorno);
-    expect(naoRoda.codigo, naoRoda.saida).toBe(0);
-    expect(naoRoda.saida).toContain('nada a fazer');
-    const naoEntrega = await rodarComandoDasTarefas(['fila-email'], C.retorno);
-    expect(naoEntrega.codigo, naoEntrega.saida).toBe(0);
-    expect(caixa().emails).toEqual([]);
-
-    // O cron do PHP: a fila (MailQueue::process, o bloco core do cron.php) entrega o que o Node deixou…
-    const [fila] = await consultarNucleoPhpAssincrono<{ sent: number; failed: number }>(
-      [{ tipo: 'processarFila', limite: 300 }],
-      { banco: C.retorno, config: configPhp },
-    );
-    expect(fila).toMatchObject({ sent: enfileirados.length, failed: 0 });
-    await new Promise((ok) => setTimeout(ok, 100));
-    const entregues = caixa().emails;
-    expect(entregues).toEqual(enfileirados.map(({ para, assunto, html }) => ({ para, assunto, html })));
-    // …e o módulo não avisa de novo (o dedupe lê as notificações do Node).
-    const php = await rodarCronPhp(C.retorno);
-    expect(php.codigo, php.saida).toBe(0);
-    expect(php.saida).toContain('Notificações criadas: 0');
-    expect(php.saida).toContain('E-mails enviados: 0');
-    expect((await notificacoesDepois(b, marco)).length).toBe(avisos);
-
-    // De novo no Node: a fila não tem o que reenviar e a rotina não repete.
-    await definirSettings(b.db, { 'cron.executor': 'node' });
-    const fila2 = await rodarComandoDasTarefas(['fila-email'], C.retorno);
-    expect(fila2.codigo, fila2.saida).toBe(0);
-    const node2 = await rodarComandoDasTarefas([TAREFA], C.retorno);
-    expect(node2.codigo, node2.saida).toBe(0);
-    expect(node2.saida).toContain('Notificações criadas: 0');
-    await new Promise((ok) => setTimeout(ok, 100));
-    expect(caixa().emails).toEqual([]);
-    expect((await notificacoesDepois(b, marco)).length).toBe(avisos);
-    const status = linhas<{ s: string; n: number }>(
-      await b.db.execute(sql`SELECT status AS s, COUNT(*) AS n FROM mail_queue GROUP BY status`),
-    );
-    expect(status.map((l) => [l.s, Number(l.n)])).toEqual([['sent', enfileirados.length]]);
-  }, 180_000);
 });

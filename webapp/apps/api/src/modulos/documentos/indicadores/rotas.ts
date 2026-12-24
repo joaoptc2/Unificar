@@ -510,7 +510,11 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
       const id = req.params.id;
       const antes = await acharIndicador(req, id);
       if (!antes) return naoEncontrado(reply);
-      const gravado: Gravado = { setorId: antes.setorId, periodicidade: antes.periodicidade };
+      const gravado: Gravado = {
+        setorId: antes.setorId,
+        periodicidade: antes.periodicidade,
+        responsavelId: antes.responsavelId,
+      };
       const col = await coletarIndicador(req, req.body, gravado);
       const lista = validarIndicador(col, gravado);
       if (lista.length > 0) return invalido(reply, lista);
