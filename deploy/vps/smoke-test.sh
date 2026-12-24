@@ -30,8 +30,10 @@
 #                       da API, a negação de caminhos que escapam de /app/,
 #                       os Documentos (telas, API só com sessão, limites de
 #                       corpo do Nginx iguais aos da API e, com --raiz, a
-#                       pasta uploads/documentos dividida com o PHP) e, com
-#                       --log-acesso, o canal sem rastro fora do log.
+#                       pasta uploads/documentos dividida com o PHP), a
+#                       Manutenção e o RH (telas, API só com sessão e os
+#                       limites de corpo de cada um) e, com --log-acesso, o
+#                       canal sem rastro fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
@@ -41,9 +43,9 @@
 #                       e um timer por tarefa do Node instalados e válidos, e
 #                       — com cron.executor = node — o registro da última
 #                       execução de cada tarefa sem falha E recente (fila-email
-#                       há até 15 min, manutencao-rotina há até 3 h, limpeza
-#                       há até 26 h) e o comprovante do backup do dia. Só
-#                       nomes, estados e contagens na saída.
+#                       há até 15 min, manutencao-rotina e rh-rotina há até
+#                       3 h, limpeza há até 26 h) e o comprovante do backup
+#                       do dia. Só nomes, estados e contagens na saída.
 #                       Sem url-base ("smoke-test.sh --tarefas"), só isso.
 #
 #  Com --raiz (root), o resultado da rodada vai para SMOKE_ESTADO (variável
@@ -201,12 +203,12 @@ negado() {
 # prazo_da_tarefa NOME — minutos sem uma execução "ok" que ainda contam como
 # em dia (carga1-05): mais ou menos o dobro do intervalo da agenda, com a
 # folga do RandomizedDelaySec e de uma rodada longa. fila-email (a cada 5
-# min): 15; manutencao-rotina (de hora em hora, aos :05): 3 h; limpeza
-# (diária, 04:20): 26 h. Tarefa nova sem prazo aqui: a diária.
+# min): 15; manutencao-rotina e rh-rotina (de hora em hora, aos :05): 3 h;
+# limpeza (diária, 04:20): 26 h. Tarefa nova sem prazo aqui: a diária.
 prazo_da_tarefa() {
     case $1 in
         fila-email) printf '15' ;;
-        manutencao-rotina) printf '180' ;;
+        manutencao-rotina | rh-rotina) printf '180' ;;
         *) printf '1560' ;;
     esac
 }
@@ -252,7 +254,7 @@ conferir_tarefas() {
     # modelo) e, no mínimo, as desta versão — um timer que faltou na
     # instalação (a rotina da Manutenção parada, sem aviso) reprova aqui.
     USUARIO_WEBAPP_T=${USUARIO_WEBAPP:-unificar-webapp}
-    esperadas_t=(fila-email limpeza manutencao-rotina)
+    esperadas_t=(fila-email limpeza manutencao-rotina rh-rotina)
     exec_t=$(sed -n 's/^ExecStart=//p' "$UNITS/unificar-tarefa@.service" 2>/dev/null | head -1)
     node_t=${exec_t%% *}
     js_t=$(grep -o '[^ ]*/dist/tarefas\.js' <<<"$exec_t" | head -1)
@@ -482,6 +484,8 @@ for caminho in \
     /index.php/x.php /assets/core/app.css/x.php \
     /uploads/.htaccess /uploads/chat/ /uploads/chat/attachments/ /uploads/chat/attachments/x.pdf \
     /uploads/documentos/ /uploads/rh/announcement_files/x.pdf /uploads/rh/documents/x.pdf \
+    /uploads/rh/certificates/x.pdf /uploads/rh/resumes/x.pdf /uploads/rh/complaints/x.pdf \
+    /storage/uploads/rh/ /storage/uploads/rh/documents/x.pdf /storage/uploads/rh/certificates/x.pdf \
     /deploy/vps/README.md /webapp/ /tests/ \
     "/uploads/../config/config.php" "/assets/..%2fconfig/config.example.php" "/%63ore/bootstrap.php"; do
     negado "$caminho"
@@ -533,7 +537,8 @@ if [[ -n $RAIZ ]]; then
     for rel in storage storage/backups storage/logs storage/uploads config core sql scripts docs \
                modules modules/rh modules/documentos/logs \
                uploads/chat uploads/chat/attachments uploads/documentos uploads/rh \
-               uploads/rh/announcement_files uploads/rh/documents; do
+               uploads/rh/announcement_files uploads/rh/documents uploads/rh/certificates uploads/rh/resumes \
+               storage/uploads/rh storage/uploads/rh/documents storage/uploads/rh/certificates; do
         seg=$(rnd); nome="isca-${seg:0:12}.css"
         plantar "$RAIZ/$rel/$nome" "$seg"
         if [[ $CONTROLE_OK -eq 1 ]]; then
@@ -637,7 +642,8 @@ if [[ -n $RAIZ ]]; then
     else
         falha "/uploads/branding/<svg> → HTTP $COD, CSP '${csp:0:100}' ($(quantos Content-Security-Policy)), nosniff '$(cabecalho X-Content-Type-Options)'"
     fi
-    for rel in uploads/chat/attachments uploads/rh/documents uploads/rh/announcement_files uploads/documentos; do
+    for rel in uploads/chat/attachments uploads/rh/documents uploads/rh/announcement_files uploads/rh/certificates \
+               uploads/rh/resumes uploads/documentos storage/uploads/rh/documents; do
         plantar_png "$RAIZ/$rel/smoke-$s8.png"
         negado "/$rel/smoke-$s8.png"
     done
@@ -938,6 +944,56 @@ if [[ $APP -eq 1 ]]; then
     done
     rm -f "$TMP/2mb.bin"
     negado "/uploads/manutencao/"
+
+    # ---- RH (porte da parte a) --------------------------------------------
+    # As telas são do shell; a API exige sessão (401 em JSON, no-store),
+    # inclusive o download dos arquivos privados e a exportação; e os limites
+    # de corpo do Nginx são os do Node (unificar-app.conf): 10 MB só no
+    # cadastro/edição do funcionário e nos envios da ficha (documentos,
+    # atestados, treinamentos, advertências), com o mesmo 413 em JSON da API,
+    # e 1 MB para o resto. A pasta privada do RH (storage/uploads/rh) não sai
+    # pelo Nginx — está na lista de negação da seção 4.
+    for caminho in /app/rh/funcionarios /app/rh/treinamentos /app/admin/rh/departamentos; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/rh/funcionarios /app/api/rh/funcionarios/1 /app/api/rh/funcionarios/1/resumo \
+                   /app/api/rh/funcionarios/exportar.csv /app/api/rh/funcionarios/1/impressao \
+                   /app/api/rh/arquivos/documento/1 /app/api/rh/funcionarios/1/foto /app/api/rh/treinamentos \
+                   /app/api/rh/config/departamentos /app/api/rh/config/acessos /app/api/rh/config/acessos/reenvio; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    # Acima de 10 MB (10m = 10485760 bytes): o Nginx recusa pelo
+    # Content-Length, antes de ler o corpo.
+    for alvo in "POST /app/api/rh/funcionarios" "PUT /app/api/rh/funcionarios/1" "POST /app/api/rh/funcionarios/1/documentos"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 10485761' -H 'Expect:' --data-binary ''
+        if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q '(10 MB)' "$TMP/corpo"; then
+            ok "$alvo com mais de 10 MB → 413 em JSON, com a mensagem da API"
+        else
+            falha "$alvo com mais de 10 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    # 2 MB: passa no Nginx do envio da ficha (chega ao Node, que pede a
+    # sessão) e é recusado no resto da API do RH (1 MB).
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    buscar "$BASE/app/api/rh/funcionarios/1/atestados" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+        ok "atestado com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+    else
+        falha "atestado com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+    fi
+    for caminho in /app/api/rh/config/departamentos /app/api/rh/funcionarios/1/dependentes /app/api/rh/config/acessos/reenvio; do
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
+    done
+    rm -f "$TMP/2mb.bin"
 
     if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
         m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')

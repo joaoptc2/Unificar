@@ -73,30 +73,10 @@ export function tabelasDoSchema(): string[] {
  * privilégio, então o checkup não as procura — senão acusaria "Faltam ...
  * tabela(s)" e mandaria aplicar migrações que não faltam (revisão da junção
  * da etapa 3, rev3-02). brand_themes: os privilégios entram com a Aparência do
- * app na etapa 11 (porte-aparencia.md §3.8); rh_*: com a etapa Publicar do RH.
+ * app na etapa 11 (porte-aparencia.md §3.8). As rh_* da parte (a) ganharam os
+ * privilégios na etapa Publicar do RH (porte-rh.md §16) e voltaram à conta.
  */
-export const TABELAS_FORA_DO_NODE: readonly string[] = [
-  'brand_themes',
-  // RH, parte (a): o schema entra na especificação (porte-rh.md §10) e os
-  // privilégios, na etapa Publicar da parte (porte-rh.md §8).
-  'rh_departments',
-  'rh_digital_signatures',
-  'rh_employee_compliments',
-  'rh_employee_dependents',
-  'rh_employee_documents',
-  'rh_employee_records',
-  'rh_employee_scores',
-  'rh_employees',
-  'rh_expirations',
-  'rh_job_positions',
-  'rh_medical_certificates',
-  'rh_salary_history',
-  'rh_schedules',
-  'rh_training_catalog',
-  'rh_training_records',
-  'rh_user_profile',
-  'rh_warnings',
-];
+export const TABELAS_FORA_DO_NODE: readonly string[] = ['brand_themes'];
 
 /** As tabelas que o checkup procura: as do schema, menos as que o Node não enxerga. */
 export function tabelasEsperadas(): string[] {

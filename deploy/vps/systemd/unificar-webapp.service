@@ -121,8 +121,18 @@ CPUWeight=50
 # O resto do que ele lê (o código em @@WEBAPP_ATUAL@@, o Node, o Chromium em
 # /opt/unificar) é do root ou do deploy e não é gravável por ele de qualquer
 # jeito. As duas pastas precisam existir na partida (o permissoes.sh cria).
+#
+# A linha seguinte é a do RH (do STORAGE_DIR e do UPLOADS_DIR do webapp.env;
+# webapp_rh_escrita em lib/webapp.sh): as duas raízes do RH,
+# <STORAGE_DIR>/uploads/rh (a privada) e <UPLOADS_DIR>/rh (a foto do
+# funcionário e os arquivos antigos), com "-" (a unit sobe sem elas). Até o
+# modo "sem PHP" do permissoes.sh (etapa 11, plano §8.3) essas pastas são do
+# usuário do PHP, sem grupo dividido (plano §4.5): o systemd as deixa
+# graváveis na caixa, mas o disco recusa — o envio com arquivo do RH pelo
+# /app é recusado e o download dos arquivos privados dá 404 até lá.
 ProtectSystem=strict
 ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@
+@@RH_ESCRITA@@
 ProtectHome=yes
 # /tmp e /var/tmp próprios: o perfil temporário do Chromium (um por
 # navegador, apagado ao fechar) não fica à vista de nenhum outro processo.

@@ -407,6 +407,9 @@ validar_producao() {
             BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho \
             RESTIC_CACHE=/var/cache/unificar-restic BACKUP_COMPROVANTE_DIR=/var/lib/unificar/backup-comprovante || true
     done
+    # As duas raízes do RH com os caminhos de produção (webapp_rh_escrita lê
+    # do webapp.env; aqui, um arquivo só com as duas chaves).
+    printf 'STORAGE_DIR=/srv/unificar/portal/storage\nUPLOADS_DIR=/srv/unificar/portal/uploads\n' >"$P/rh-pastas.env"
     # As tarefas agendadas do Node com os valores de produção: a unit modelo,
     # o aviso de falha, um timer por tarefa e os complementos (a rede da
     # fila-email com um SMTP de exemplo; a limpeza com as pastas do modo sem
@@ -416,6 +419,7 @@ validar_producao() {
         USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
         NODE_BIN="$(command -v node)" SMTP_REDE=$'# smtp.exemplo.com.br (exemplo)\nIPAddressAllow=192.0.2.25 2001:db8::25' \
         LIMPEZA_ESCRITA='ReadWritePaths=-/srv/unificar/portal/storage/logs -/srv/unificar/backups/tmp' \
+        RH_ESCRITA="$(webapp_rh_escrita "$P/rh-pastas.env" rotina)" \
         TAREFA_FALHOU_BIN="$EB/sbin/unificar-tarefa-falhou"
     install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     # A unit do app novo com os valores de produção. NODE_BIN: um node que
@@ -424,6 +428,7 @@ validar_producao() {
         USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
         NODE_BIN="$(command -v node)" UPLOADS_LAYOUTS=/srv/unificar/portal/uploads/layouts \
         UPLOADS_DOCUMENTOS=/srv/unificar/portal/uploads/documentos WEBAPP_PORTA=3000 \
+        RH_ESCRITA="$(webapp_rh_escrita "$P/rh-pastas.env" api)" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
         WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$P/systemd:" systemd-analyze verify "$P"/systemd/*.service "$P"/systemd/*.timer; then
@@ -445,7 +450,8 @@ validar_producao() {
         WEBAPP_PORTA=3000 APP_URL=https://portal.exemplo.com.br DB_USUARIO_WEBAPP=unificar_webapp \
         DB_SENHA_WEBAPP=x DB_NOME=portal_unificado REDIS_URL=redis://:x@127.0.0.1:6379 REDIS_PREFIXO=unificar: \
         SESSION_SECRET=x RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 WEBAPP_ATUAL=/srv/unificar/webapp/atual \
-        UPLOADS_DIR=/srv/unificar/portal/uploads PW_BROWSERS=/opt/unificar/pw-browsers \
+        UPLOADS_DIR=/srv/unificar/portal/uploads STORAGE_DIR=/srv/unificar/portal/storage \
+        PW_BROWSERS=/opt/unificar/pw-browsers \
         BACKUP_COMPROVANTE=/var/lib/unificar/backup-comprovante/ultimo.json \
         BACKUP_ESTADO=/var/lib/unificar/backup-comprovante/estado.json \
         SMOKE_ESTADO=/var/lib/unificar/smoke/ultimo.json APP_KEY="" || true
@@ -1037,7 +1043,8 @@ SQL
             DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$(<"$senha_db")" DB_NOME="$DB" \
             REDIS_URL="redis://127.0.0.1:6379" REDIS_PREFIXO="unificar-ensaio-$(openssl rand -hex 3):" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=300 RATE_LIMIT_PUBLICO=600 \
-            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
+            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" STORAGE_DIR="$RAIZ/storage" \
+            PW_BROWSERS="$PW_BROWSERS" \
             BACKUP_COMPROVANTE="$EB/backup-comprovante/ultimo.json" \
             BACKUP_ESTADO="$EB/backup-comprovante/estado.json" SMOKE_ESTADO="$EB/smoke/ultimo.json" \
             APP_KEY=""
@@ -1075,6 +1082,7 @@ SQL
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
         UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        RH_ESCRITA="$(webapp_rh_escrita "$ETC/webapp.env" api)" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
         WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC/systemd/unificar-webapp.service"; then
@@ -1550,18 +1558,154 @@ exec setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs 
 CAIXA
 }
 
+# tarefas_rh — a rotina do RH (rh-rotina; webapp/docs/porte-rh.md §3.3 e
+# §16) pela unit, na caixa imitada, com o usuário de banco de produção.
+# Chamada de dentro de tarefas() (usa ex, rodar, registro, codigo e saida de
+# lá), com o executor já em "node". Dados fictícios (nenhum dado de pessoa
+# real): uma notificação lida e velha do módulo rh, um vencimento renovado
+# ainda marcado como avisado (de um funcionário fictício), um envio velho do
+# formulário público e, gravados pelo usuário do PHP como o Upload do PHP
+# grava, dois órfãos velhos (um na raiz privada storage/uploads/rh/documents,
+# outro na pública legada uploads/rh/certificates), um órfão de hoje (menos
+# de 24 h) e um arquivo velho com nome que o upload do RH não gera.
+#   a. executor php: a unit roda e não faz nada;
+#   b. executor node, pastas como o permissoes.sh as deixa hoje (do PHP): as
+#      linhas do banco são tratadas, a varredura de órfãos não lê as pastas
+#      (EACCES), nada é apagado do disco e a tarefa sai com 1
+#      (LimpezaRh PASTA_SEM_ACESSO; a unit ficaria em failed);
+#   c. as pastas com o dono do modo "sem PHP" (etapa 11, plano §8.3; imitado
+#      aqui com chown e o grupo do Node na travessia de storage/) mas a unit
+#      SEM o complemento rh.conf: o disco é somente leitura para ela (EROFS),
+#      nada sai e a tarefa sai com 1 (ORFAOS_NAO_APAGADOS);
+#   d. com o complemento: os dois órfãos velhos saem, o de hoje e o de nome
+#      estranho ficam (este contado "na dúvida"); registro "ok";
+#   e. o permissoes.sh devolve as pastas ao PHP.
+tarefas_rh() {
+    local rc=0 uid fid conf criou_legada=0
+    local privada=$RAIZ/storage/uploads/rh legada=$RAIZ/uploads/rh
+    local f_priv f_leg f_hoje f_duvida
+    conf=$ETC/systemd/unificar-tarefa@rh-rotina.service.d/rh.conf
+    msg "5. Rotina do RH (rh-rotina): só com o executor node e só apagando nas pastas de órfãos"
+    local esperado="ReadWritePaths=-$privada/documents -$privada/certificates -$privada/resumes -$legada/documents -$legada/certificates -$legada/resumes"
+    if [[ -f $conf ]] && [[ $(grep -c '^ReadWritePaths=' "$conf") -eq 1 ]] && grep -qxF "$esperado" "$conf"; then
+        ok "complemento da unit: ReadWritePaths só nas três pastas de órfãos das duas raízes (nem complaints/ nem as públicas)"
+    else
+        aviso "complemento rh.conf ausente ou com outra gravação: $(grep '^ReadWritePaths' "$conf" 2>/dev/null)"; rc=1
+    fi
+    if [[ ! -d $legada/certificates ]]; then
+        criou_legada=1
+        setpriv --reuid="$USUARIO_APP" --regid="$USUARIO_APP" --init-groups -- mkdir -m 0750 "$legada/certificates"
+    fi
+    hex() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+    f_priv=$privada/documents/$(hex)_1.pdf
+    f_leg=$legada/certificates/$(hex)_2.pdf
+    f_hoje=$privada/documents/$(hex)_3.pdf
+    f_duvida=$privada/documents/ensaio-duvida.txt
+    # shellcheck disable=SC2016  # os "$1".."$4" são do sh -c
+    setpriv --reuid="$USUARIO_APP" --regid="$USUARIO_APP" --init-groups -- sh -c '
+        for f in "$1" "$2" "$3" "$4"; do head -c 64 /dev/urandom >"$f"; done
+        touch -d "3 days ago" "$1" "$2" "$4"' sh "$f_priv" "$f_leg" "$f_hoje" "$f_duvida"
+    uid=$(mariadb -N -B "$DB" -e "SELECT MIN(id) FROM users")
+    mariadb "$DB" -e "DELETE FROM notifications WHERE type = 'ensaio.rh';
+        DELETE FROM rh_employees WHERE cpf = '000.000.091-91';
+        DELETE FROM rh_public_submissions WHERE ip_address = '192.0.2.91'"
+    fid=$(mariadb -N -B "$DB" -e "INSERT INTO rh_employees (full_name, cpf, birth_date, gender, admission_date)
+        VALUES ('Funcionário fictício do ensaio', '000.000.091-91', '1990-01-01', 'O', CURDATE()); SELECT LAST_INSERT_ID()")
+    mariadb "$DB" <<SQL
+INSERT INTO notifications (user_id, module, type, title, read_at, created_at)
+    VALUES ($uid, 'rh', 'ensaio.rh', 'Ensaio da rotina do RH', NOW() - INTERVAL 91 DAY, NOW() - INTERVAL 91 DAY);
+INSERT INTO rh_expirations (employee_id, type, title, expiry_date, notified_expired_at)
+    VALUES ($fid, 'outro', 'Ensaio da rotina', CURDATE() + INTERVAL 60 DAY, NOW() - INTERVAL 1 DAY);
+INSERT INTO rh_public_submissions (ip_address, submitted_at) VALUES ('192.0.2.91', NOW() - INTERVAL 31 DAY);
+SQL
+    estado_rh() {
+        # "notificação/marca/envio ARQUIVOS" numa linha só.
+        local n
+        n=$(mariadb -N -B "$DB" -e "SELECT CONCAT_WS('/',
+              (SELECT COUNT(*) FROM notifications WHERE type = 'ensaio.rh'),
+              (SELECT COUNT(*) FROM rh_expirations WHERE employee_id = $fid AND notified_expired_at IS NOT NULL),
+              (SELECT COUNT(*) FROM rh_public_submissions WHERE ip_address = '192.0.2.91'))")
+        printf '%s %s%s%s%s' "$n" "$([[ -f $f_priv ]] && echo P || echo -)" "$([[ -f $f_leg ]] && echo L || echo -)" \
+            "$([[ -f $f_hoje ]] && echo H || echo -)" "$([[ -f $f_duvida ]] && echo D || echo -)"
+    }
+    local intacto="1/1/1 PLHD"
+    [[ $(estado_rh) == "$intacto" ]] || { aviso "dados fictícios do RH não ficaram como esperado: $(estado_rh)"; rc=1; }
+
+    ex php --confirmar >/dev/null || rc=1
+    rodar rh-rotina
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(estado_rh) == "$intacto" ]]; then
+        ok "a. executor php: saiu com 0, 'executor é o PHP', nada apagado (linhas e arquivos intactos)"
+    else
+        aviso "a. executor php: código $codigo, estado $(estado_rh)"; rc=1
+    fi
+    ex node --confirmar >/dev/null || rc=1
+
+    rodar rh-rotina
+    if [[ $codigo -eq 1 && $saida == *'erro=LimpezaRh codigo=PASTA_SEM_ACESSO'* && $(estado_rh) == "0/0/0 PLHD" \
+        && $(registro rh-rotina) == *'"situacao":"falha"'* ]]; then
+        ok "b. pastas do PHP: as 3 linhas do banco tratadas, a varredura não leu as pastas (EACCES), nenhum arquivo apagado, saiu com 1 (PASTA_SEM_ACESSO; a unit ficaria em failed)"
+    else
+        aviso "b. pastas do PHP: código $codigo, estado $(estado_rh), registro $(registro rh-rotina | head -c 160)"; rc=1
+    fi
+
+    # O modo "sem PHP" imitado: as pastas do RH do Node e storage/ (do PHP,
+    # 0770) atravessável pelo grupo do Node — o permissoes.sh desfaz no e.
+    chown -R -h "$USUARIO_WEBAPP:$USUARIO_WEBAPP" -- "$privada" "$legada/certificates"
+    chgrp -h "$USUARIO_WEBAPP" -- "$RAIZ/storage" "$RAIZ/storage/uploads"
+    mv -f -- "$conf" "$conf.fora"
+    rodar rh-rotina
+    mv -f -- "$conf.fora" "$conf"
+    if [[ $codigo -eq 1 && $saida == *'erro=LimpezaRh codigo=ORFAOS_NAO_APAGADOS'* && $(estado_rh) == "0/0/0 PLHD" ]]; then
+        ok "c. pastas do Node, unit SEM o complemento: disco somente leitura (EROFS), saiu com 1 (ORFAOS_NAO_APAGADOS) sem apagar nada"
+    else
+        aviso "c. sem o complemento: código $codigo, estado $(estado_rh)"; rc=1
+    fi
+
+    rodar rh-rotina
+    if [[ $codigo -eq 0 && $(estado_rh) == "0/0/0 --HD" && $(registro rh-rotina) == *'"situacao":"ok"'* \
+        && $(registro rh-rotina) == *'"orfaosRemovidos":2'* && $(registro rh-rotina) == *'"orfaosNaDuvida":1'* \
+        && $(registro rh-rotina) != *comErro* ]]; then
+        ok "d. com o complemento: os 2 órfãos velhos (raiz privada e pública legada) apagados, o de hoje e o de nome estranho intactos (1 na dúvida), as 11 colunas de arquivo lidas pelo usuário de produção; registro ok"
+    else
+        aviso "d. com o complemento: código $codigo, estado $(estado_rh), registro $(registro rh-rotina | head -c 240)"; rc=1
+    fi
+    # (O nome fixo da contagem, orfaosNaDuvida, pode aparecer; o arquivo
+    # "ensaio-duvida.txt", a pasta e o texto fictício, nunca.)
+    if grep -qiE 'fictíci|ensaio|\.pdf|\.txt|uploads/|storage/' <<<"$saida"; then
+        aviso "o journal da rotina do RH tem nome de arquivo, pasta ou texto"; rc=1
+    else
+        ok "o journal da rotina do RH só com contagens: $(grep -o 'situacao=[a-z]*.*' <<<"$saida" | head -c 160)"
+    fi
+
+    permissoes_com_webapp >/dev/null
+    local donos
+    donos="$(stat -c '%U:%G %a' "$RAIZ/storage") | $(stat -c '%U:%G %a' "$privada") | $(stat -c '%U:%G %a' "$privada/documents") | $(stat -c '%U:%G %a' "$legada/certificates")"
+    if [[ $donos == "$USUARIO_APP:$USUARIO_APP 770 | $USUARIO_APP:$USUARIO_APP 770 | $USUARIO_APP:$USUARIO_APP 770 | $USUARIO_APP:$USUARIO_APP 750" ]]; then
+        ok "e. o permissoes.sh devolveu storage/, a raiz privada do RH e a pasta legada ao PHP ($donos)"
+    else
+        aviso "e. depois do permissoes.sh: $donos"; rc=1
+    fi
+    rm -f -- "$f_priv" "$f_leg" "$f_hoje" "$f_duvida"
+    if [[ $criou_legada -eq 1 ]]; then rmdir -- "$legada/certificates" 2>/dev/null || true; fi
+    mariadb "$DB" -e "DELETE FROM notifications WHERE type = 'ensaio.rh';
+        DELETE FROM rh_employees WHERE id = $fid;
+        DELETE FROM rh_public_submissions WHERE ip_address = '192.0.2.91'"
+    return $rc
+}
+
 tarefas() {
     local rc=0 envx=$ETC/unificar-tarefas.env comp=$EB/backup-comprovante/ultimo.json
     [[ -f $WEBAPP_BASE/atual/api/dist/tarefas.js && -f $ETC/webapp.env ]] || erro "rode '$0 webapp' antes (falta a versão construída ou o webapp.env)"
     msg "Tarefas agendadas do Node: as units de produção preenchidas para o ensaio (webapp_renderizar_tarefas)"
     install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     install -m 0755 "$VPS/executor.sh" "$EB/sbin/unificar-executor"
-    local smtp escrita
+    local smtp escrita escrita_rh
     smtp=$(webapp_smtp_rede "$ETC/webapp.env" "$DB")
     escrita=$(webapp_limpeza_escrita "$ETC/webapp.env")
+    escrita_rh=$(webapp_rh_escrita "$ETC/webapp.env" rotina)
     webapp_renderizar_tarefas "$VPS/systemd" "$ETC/systemd" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
-        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" \
+        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" RH_ESCRITA="$escrita_rh" \
         TAREFA_FALHOU_BIN="$EB/sbin/unificar-tarefa-falhou"
     if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC"/systemd/unificar-tarefa@*.timer; then
         ok "systemd-analyze verify: unit modelo, timers, complementos e o aviso de falha sem erro"
@@ -1728,11 +1872,13 @@ SQL
     fi
     mariadb "$DB" -e "DELETE FROM man_equipment WHERE id = $eid_m; DELETE FROM man_hospitals WHERE id = $hid_m"
 
+    tarefas_rh || rc=1
+
     msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
     UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor UNIFICAR_SYSTEMD_DIR=$ETC/systemd \
         bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base nao --tarefas "$URL" 2>&1 | sed -n '/^8\. \|8\. Rotinas/,$p' || rc=1
 
-    msg "5. ACCOUNT LOCK no usuário do PHP (unificar-executor travar-php): o cron.php não conecta"
+    msg "6. ACCOUNT LOCK no usuário do PHP (unificar-executor travar-php): o cron.php não conecta"
     local antes depois cod_cron=0 saida_cron cmd
     ex travar-php --confirmar || rc=1
     antes=$(mariadb -N -B -e "SELECT setting_value FROM settings WHERE setting_key='cron.last_run_at'" "$DB")
@@ -1751,7 +1897,7 @@ SQL
     fi
     ex destravar-php --confirmar || rc=1
 
-    msg "6. Retorno (unificar-executor php): a tarefa volta a não fazer nada"
+    msg "7. Retorno (unificar-executor php): a tarefa volta a não fazer nada"
     local reg_antes
     reg_antes=$(registro fila-email)
     ex php --confirmar || rc=1
@@ -1961,12 +2107,17 @@ administracao() {
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
         UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        RH_ESCRITA="$(webapp_rh_escrita "$ETC/webapp.env" api)" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M WEBAPP_REDE="$rede" || true
     install -d -m 0755 "$RUN/units-rede"; mv -f "$RUN/unificar-webapp-rede.service" "$RUN/units-rede/unificar-webapp.service"
     if SYSTEMD_UNIT_PATH="$RUN/units-rede:" systemd-analyze verify "$RUN/units-rede/unificar-webapp.service"; then ok "systemd-analyze verify da unit com essa rede"; else aviso "systemd-analyze verify reclamou"; rc=1; fi
+    # A primeira linha é a das duas pastas compartilhadas; a segunda, a das
+    # raízes do RH (etapa 6a, docs/porte-rh.md §16).
     if grep -q '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" \
-        && [[ $(grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service") == "ReadWritePaths=$RAIZ/uploads/layouts $RAIZ/uploads/documentos" ]]; then
-        ok "ReadWritePaths da API sem mudança (só uploads/layouts e uploads/documentos): a etapa só LÊ o estado do backup e do smoke"
+        && [[ $(grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" | head -1) == "ReadWritePaths=$RAIZ/uploads/layouts $RAIZ/uploads/documentos" ]] \
+        && [[ $(grep -c '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service") -le 2 ]] \
+        && ! grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" | tail -n +2 | grep -vq "^ReadWritePaths=-$RAIZ/storage/uploads/rh -$RAIZ/uploads/rh\$"; then
+        ok "ReadWritePaths da API sem mudança (uploads/layouts, uploads/documentos e as raízes do RH): a etapa só LÊ o estado do backup e do smoke"
     else
         aviso "ReadWritePaths da API mudou"; rc=1
     fi

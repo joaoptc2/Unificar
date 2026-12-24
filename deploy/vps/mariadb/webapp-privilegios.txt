@@ -4,8 +4,9 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH, da enfermagem ou dos indicadores, que o PHP continua lendo com
-#  o usuário dele. Sem DDL (o código novo nunca altera
+#  as do RH que a parte (a) não usa (o canal de denúncias, férias, escalas,
+#  recrutamento...), da enfermagem ou dos indicadores, que o PHP continua
+#  lendo com o usuário dele. Sem DDL (o código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
@@ -268,28 +269,76 @@ plan_diagram_versions     SELECT(id,diagram_id,version,title,data,note,created_b
 # um usuário de banco só com esse GRANT (integracao/aparencia-revisao1.test.ts).
 brand_themes              -                              drizzle
 
-# ---- RH, parte (a) (etapa 6, webapp/docs/porte-rh.md) --------------------
-# O schema Drizzle das tabelas que a parte (a) lê e grava entra na
-# especificação; os privilégios entram na etapa Publicar da parte, por
-# coluna onde houver coluna sensível (porte-rh.md §8). Até lá o usuário do
-# Node não enxerga nenhuma tabela do RH (o PHP continua com o usuário dele).
-# A criação e a redefinição do acesso ao portal usam o que a etapa 3 já
-# concedeu em users, na visão unificar_webapp_contas (que não enxerga
-# administradores) e em permission_grants.
-rh_departments            -                              drizzle
-rh_job_positions          -                              drizzle
-rh_employees              -                              drizzle
-rh_user_profile           -                              drizzle
-rh_employee_documents     -                              drizzle
-rh_employee_records       -                              drizzle
-rh_medical_certificates   -                              drizzle
-rh_expirations            -                              drizzle
-rh_schedules              -                              drizzle
-rh_employee_scores        -                              drizzle
-rh_employee_compliments   -                              drizzle
-rh_training_catalog       -                              drizzle
-rh_training_records       -                              drizzle
-rh_salary_history         -                              drizzle
-rh_digital_signatures     -                              drizzle
-rh_employee_dependents    -                              drizzle
-rh_warnings               -                              drizzle
+# ---- RH, parte (a) (etapa 6, webapp/docs/porte-rh.md §8 e §16) -----------
+# Por COLUNA, levantado pelo próprio MariaDB: o percurso inteiro da parte (a)
+# pela API (test/apoio/rh-banco.ts: configuração, cadastro e edição com foto,
+# conselho e ASO, lista, CSV, ficha, impressão, acesso ao portal, aba de
+# acessos e reenvio, documentos, atestados, salário, pontos, elogios,
+# treinamentos, advertências, dependentes, assinaturas, downloads,
+# anonimização, exclusão e a rotina rh-rotina) rodou com um usuário de
+# privilégio total; cada forma de comando foi repetida por um usuário-sonda
+# que começava com a lista sem o RH e ganhava só a coluna que o banco
+# recusava; no fim, cada coluna ganha foi tirada de novo para ver se fazia
+# falta. O usuario-do-banco.test.ts roda o mesmo percurso com SÓ estes GRANT.
+# A criação, a redefinição, a renomeação e a anonimização da conta do
+# funcionário usam o que a etapa 3 já concedeu (users, a visão
+# unificar_webapp_contas — que não enxerga administradores: XR10/DR12 — e
+# permission_grants); o percurso não precisou de nenhuma coluna nova nelas.
+# O INSERT do Drizzle cita todas as colunas que o código passa; id,
+# created_at e updated_at ficam com o padrão do banco. A exclusão do
+# funcionário leva a ficha pelas chaves estrangeiras (ON DELETE CASCADE), que
+# não pedem privilégio nas tabelas filhas.
+# Fica de fora, de propósito: ler o IP e o navegador de quem assinou
+# (rh_digital_signatures: só gravados, como o PHP; a verificação não os
+# mostra); reescrever o autor (created_by) de qualquer linha; UPDATE onde o
+# PHP não reescreve (salário, advertência, dependente, documento: trocar é
+# apagar e lançar de novo); DELETE de histórico, atestado, vencimento e
+# agenda (só a anonimização os reescreve, sem o dado pessoal). O canal de
+# denúncias (rh_complaints e o que é dele) fica fora da lista inteira: o
+# usuário do Node não lê nada dele até a parte (c), que tem revisão própria.
+rh_departments            SELECT(id,name,description,active),INSERT(name,description,active),UPDATE(name,description,active),DELETE drizzle
+rh_job_positions          SELECT(id,department_id,title,description,active),INSERT(title,department_id,description,active),UPDATE(title,department_id,description,active),DELETE drizzle
+rh_employees              SELECT(id,department_id,status,job_position_id,cpf,full_name,birth_date,gender,phone,email,address_street,address_number,address_complement,address_neighborhood,address_city,address_state,address_zip,admission_date,contract_type,termination_date,leave_date,return_date,regional_council,council_number,council_expiry,aso_admissional_date,aso_next_date,photo,notes,anonymized_at),INSERT(full_name,cpf,birth_date,gender,phone,email,address_street,address_number,address_complement,address_neighborhood,address_city,address_state,address_zip,job_position_id,department_id,admission_date,contract_type,status,termination_date,leave_date,return_date,regional_council,council_number,council_expiry,aso_admissional_date,aso_next_date,photo,notes,created_by),UPDATE(full_name,cpf,birth_date,gender,phone,email,address_street,address_number,address_complement,address_neighborhood,address_city,address_state,address_zip,job_position_id,department_id,admission_date,contract_type,status,termination_date,leave_date,return_date,regional_council,council_number,council_expiry,aso_admissional_date,aso_next_date,photo,notes,anonymized_at),DELETE drizzle
+# O vínculo conta ↔ funcionário: o INSERT ... ON DUPLICATE KEY UPDATE pede
+# UPDATE nas colunas do INSERT (regra do MariaDB); sem DELETE (a exclusão
+# do funcionário leva a linha pela chave estrangeira).
+rh_user_profile           SELECT(user_id,employee_id,department_id),INSERT(user_id,employee_id,department_id),UPDATE(user_id,employee_id,department_id) drizzle
+rh_employee_documents     SELECT(id,doc_type,title,created_at,file_path,employee_id,file_original_name),INSERT(employee_id,doc_type,title,file_path,file_original_name,file_size,notes,uploaded_by),DELETE drizzle
+# Histórico da ficha: só acrescenta; o UPDATE é o da anonimização (tira o
+# dado pessoal do texto e dos valores antigo/novo).
+rh_employee_records       SELECT(id,record_type,description,record_date,employee_id,created_by,created_at),INSERT(employee_id,record_type,description,record_date,created_by),UPDATE(description,old_value,new_value) drizzle
+# Atestados: o CID, o médico e o arquivo são lidos para quem tem
+# certificates.view (XR4); o UPDATE é o da anonimização.
+rh_medical_certificates   SELECT(id,issue_date,days,cid,doctor_name,doctor_crm,file_path,employee_id),INSERT(employee_id,issue_date,days,cid,doctor_name,doctor_crm,notes,file_path,created_by),UPDATE(cid,doctor_name,doctor_crm,notes,file_path) drizzle
+# Vencimentos: os automáticos (ASO e conselho) nascem no cadastro; a rotina
+# zera as marcas de aviso dos renovados; a anonimização tira o conselho e o
+# número do título (U2).
+rh_expirations            SELECT(id,type,title,issue_date,expiry_date,alert_days,employee_id,description,file_path,notified_expired_at,notified_at),INSERT(employee_id,type,title,description,issue_date,expiry_date,alert_days,created_by),UPDATE(title,description,file_path,notified_at,notified_expired_at) drizzle
+# Agenda: o "Retorno de afastamento" do atestado (sem o CID, XR2) e os
+# vencimentos automáticos; a tela da agenda é da parte (b).
+rh_schedules              SELECT(id,expiration_id,employee_id,title,description),INSERT(employee_id,title,description,event_date,event_type,expiration_id,color,created_by),UPDATE(title,description) drizzle
+rh_employee_scores        SELECT(id,points,category,reason,created_at,employee_id,created_by),INSERT(employee_id,points,reason,category,created_by),UPDATE(reason,category),DELETE drizzle
+rh_employee_compliments   SELECT(id,message,compliment_from,created_at,employee_id,created_by),INSERT(employee_id,message,compliment_from,created_by),UPDATE(message,compliment_from),DELETE drizzle
+rh_training_catalog       SELECT(id,title,description,category,hours,mandatory,validity_months,active,department_id),INSERT(title,description,category,hours,mandatory,validity_months,department_id) drizzle
+rh_training_records       SELECT(id,employee_id,title,expires_at,certificate_path),INSERT(employee_id,catalog_id,title,completed_at,expires_at,hours,certificate_path,notes,created_by),UPDATE(notes,certificate_path),DELETE drizzle
+rh_salary_history         SELECT(id,salary,effective_date,reason,employee_id,created_by),INSERT(employee_id,salary,reason,effective_date,created_by),DELETE drizzle
+# Assinaturas: o IP e o navegador só são gravados (nunca lidos pelo Node).
+rh_digital_signatures     SELECT(id,employee_id,document_type,document_id,document_title,content_hash,signed_at),INSERT(employee_id,document_type,document_id,document_title,content_hash,signer_ip,signer_user_agent),DELETE drizzle
+rh_employee_dependents    SELECT(id,employee_id),INSERT(employee_id,full_name,cpf,birth_date,relationship,for_health_plan,for_ir,notes),DELETE drizzle
+rh_warnings               SELECT(id,file_path,employee_id),INSERT(employee_id,type,reason,incident_date,witnesses,file_path,created_by),DELETE drizzle
+# Tabelas das partes (b) e (c) que a parte (a) já toca, por SQL à mão (fora
+# do schema Drizzle até as partes delas; "sql-opcional": numa instalação sem
+# a tabela, o provisionar.sh pula e avisa):
+#  - a anonimização estendida (DR10) tira o dado pessoal das vacinas, dos
+#    pedidos de vacina e das solicitações ao RH do desligado;
+#  - a rotina rh-rotina apaga o rate-limit do formulário público com mais de
+#    30 dias e lê, como referência dos órfãos (U3), as colunas de arquivo
+#    das 11 de Upload::COLUNAS_DE_ARQUIVO que moram nessas tabelas —
+#    referência ilegível suspende a varredura (nada é apagado).
+rh_employee_vaccines      SELECT(file_path,employee_id),UPDATE(file_path,file_original_name,batch,manufacturer,notes,reason) sql-opcional
+rh_vaccine_requests       SELECT(employee_id,status,closed_at),UPDATE(message,employee_note,status,closed_at) sql-opcional
+rh_requests               SELECT(employee_id),UPDATE(subject,body,response) sql-opcional
+rh_public_submissions     SELECT(submitted_at),DELETE sql-opcional
+rh_candidates             SELECT(resume_path) sql-opcional
+rh_announcements          SELECT(attachment_path,image_path) sql-opcional
+rh_rewards                SELECT(image_path) sql-opcional

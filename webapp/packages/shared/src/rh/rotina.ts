@@ -13,8 +13,14 @@ export type PassoRotinaRh = (typeof PASSOS_ROTINA_RH)[number];
 
 /**
  * Resultado do passo de limpeza: só números e o motivo da suspensão dos
- * órfãos (sem nome de arquivo). Pasta que não se lê é pulada como no glob do
+ * órfãos (sem nome de arquivo). Pasta que não EXISTE é pulada como no glob do
  * PHP (nada apagado nela); só a falha ao ler as referências suspende.
+ *
+ * Etapa 6a (Deploy): pasta que existe mas não se lê (EACCES: ainda é do
+ * usuário do PHP, antes do modo "sem PHP" do permissoes.sh) e arquivo que
+ * não sai (EACCES, EPERM, EROFS: sem o complemento da unit) deixam de ser
+ * silêncio — o PHP calava (`glob` vazio, `@unlink`), e a rotina diria "0
+ * removidos" sem ter limpado nada. Contados aqui; a tarefa sai com erro.
  */
 export const RelatorioLimpezaRh = z.object({
   notificacoesApagadas: z.number().int().nonnegative(),
@@ -23,6 +29,10 @@ export const RelatorioLimpezaRh = z.object({
   orfaosRemovidos: z.number().int().nonnegative(),
   orfaosNaDuvida: z.number().int().nonnegative(),
   orfaosSuspensa: z.enum(['leitura_do_banco']).nullable(),
+  /** Pastas de órfãos que existem mas não se leram (dono ou permissão). */
+  orfaosPastasSemAcesso: z.number().int().nonnegative(),
+  /** Órfãos que deviam sair e não saíram (dono da pasta ou disco somente leitura). */
+  orfaosNaoApagados: z.number().int().nonnegative(),
   cacheExpiradoApagado: z.number().int().nonnegative(),
 });
 export type RelatorioLimpezaRh = z.infer<typeof RelatorioLimpezaRh>;

@@ -14,9 +14,24 @@
  *
  * O registro e a saída levam só contagens; o motivo de uma suspensão é um
  * nome fixo (`comErro: ['orfaos']`).
+ *
+ * Pasta de órfãos que existe mas não se lê, ou órfão que não sai (etapa 6a,
+ * Deploy): o resto do passo roda, a saída leva as contagens e a tarefa sai
+ * com erro (FalhaDaLimpezaRh: código 1, a unit em "failed", o aviso de falha
+ * e o "FALHOU" do smoke-test --tarefas). Antes do modo "sem PHP" do
+ * permissoes.sh (etapa 11) as pastas do RH são do usuário do PHP; ligar o
+ * executor node antes disso dá esse erro de hora em hora, sem apagar arquivo.
  */
 import type { DeclaracaoTarefa, ResultadoTarefa } from '../../nucleo/tarefas/tipos';
 import { limpezaRh } from './limpeza';
+
+/** A limpeza de órfãos não conseguiu ler uma pasta ou apagar um arquivo (só o código, nunca o caminho). */
+export class FalhaDaLimpezaRh extends Error {
+  override readonly name = 'LimpezaRh';
+  constructor(readonly code: 'PASTA_SEM_ACESSO' | 'ORFAOS_NAO_APAGADOS') {
+    super(code);
+  }
+}
 
 /** De hora em hora, aos 5 minutos (o cron.php do PHP roda aos :05). */
 export const AGENDA_ROTINA_RH = '*-*-* *:05:00';
@@ -45,6 +60,10 @@ export const tarefaRhRotina: DeclaracaoTarefa = {
       cacheExpiradoApagado: relatorio.cacheExpiradoApagado,
     };
     if (comErro.length) contagens.comErro = comErro;
+    // Depois do passo inteiro (as linhas do banco já foram tratadas e a saída
+    // leva as contagens): a falha de pasta não fica em silêncio.
+    if (relatorio.orfaosPastasSemAcesso > 0) throw new FalhaDaLimpezaRh('PASTA_SEM_ACESSO');
+    if (relatorio.orfaosNaoApagados > 0) throw new FalhaDaLimpezaRh('ORFAOS_NAO_APAGADOS');
     return { situacao: 'ok', motivo: erro ? 'erro' : null, contagens };
   },
 };

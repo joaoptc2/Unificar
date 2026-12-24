@@ -43,9 +43,18 @@
  * administrador pelo Node, gravar o SMTP com a trava MAIL_LOCK, apagar
  * chave de settings fora da visão, reescrever um pedido de senha) é
  * recusado.
+ *
+ * RH, parte (a) (porte-rh.md §16): as colunas das rh_* foram levantadas pelo
+ * próprio MariaDB (o percurso de test/apoio/rh-banco.ts com um usuário de
+ * privilégio total, cada forma de comando repetida por um usuário-sonda que
+ * só ganhava o que o banco recusava, depois minimizado); aqui o mesmo
+ * percurso e a rotina rh-rotina rodam com esses GRANT, e o que fica de fora
+ * (ler o IP de quem assinou, o canal de denúncias, as tabelas das partes b e
+ * c fora da anonimização, reescrever o autor ou apagar a história da ficha)
+ * é recusado.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +92,7 @@ import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
 import { PNG_1PX, limparManutencao, pastasDeTeste } from '../apoio/manutencao';
 import { definirSettings } from '../apoio/nucleo';
+import { limparPercursoRh, percorrerRh } from '../apoio/rh-banco';
 import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
@@ -341,6 +351,43 @@ describe('a lista de privilégios do Node', () => {
       expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined();
     for (const t of ['plan_diagram_versions', 'plan_card_comments', 'plan_board_members'])
       expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined();
+  });
+
+  it('RH (parte a): por coluna, sem ler o IP de quem assinou, sem reescrever a história nem o autor, sem o canal de denúncias', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const rh = lista.filter((l) => l.tabela.startsWith('rh_'));
+    for (const l of rh) {
+      expect(l.privilegios, `${l.tabela} com privilégios (não "-")`).not.toBe('-');
+      for (const [op, cols] of Object.entries(daLista.get(l.tabela)!))
+        if (op !== 'DELETE') expect(cols, `${l.tabela} ${op} por coluna`).not.toBe('tabela');
+      const upd = daLista.get(l.tabela)!.UPDATE;
+      if (Array.isArray(upd))
+        for (const c of ['id', 'created_by', 'created_at', 'uploaded_by'])
+          expect(upd, `${l.tabela} UPDATE ${c}`).not.toContain(c);
+      // a ficha não muda de dono (o vínculo conta ↔ funcionário é o único que troca de funcionário)
+      if (Array.isArray(upd) && l.tabela !== 'rh_user_profile')
+        expect(upd, `${l.tabela} UPDATE employee_id`).not.toContain('employee_id');
+    }
+    // o IP e o navegador de quem assinou: só gravados
+    const ass = daLista.get('rh_digital_signatures')!;
+    expect(ass.SELECT).not.toContain('signer_ip');
+    expect(ass.SELECT).not.toContain('signer_user_agent');
+    expect(ass.INSERT).toContain('signer_ip');
+    // a história da ficha, os atestados, os vencimentos e a agenda não se apagam pelo Node
+    for (const t of ['rh_employee_records', 'rh_medical_certificates', 'rh_expirations', 'rh_schedules', 'rh_user_profile'])
+      expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined(); // prettier-ignore
+    // trocar salário, advertência, dependente e documento é apagar e lançar de novo (como o PHP)
+    for (const t of ['rh_salary_history', 'rh_warnings', 'rh_employee_dependents', 'rh_employee_documents', 'rh_digital_signatures'])
+      expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined(); // prettier-ignore
+    // o canal de denúncias fica fora da lista inteira (parte c, revisão própria)
+    for (const t of lista.map((l) => l.tabela)) expect(t).not.toMatch(/complaint/);
+    // as tabelas das partes (b) e (c) que a parte (a) toca: só SQL à mão, opcionais
+    for (const t of ['rh_employee_vaccines', 'rh_vaccine_requests', 'rh_requests', 'rh_public_submissions', 'rh_candidates', 'rh_announcements', 'rh_rewards'])
+      expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('sql-opcional'); // prettier-ignore
+    // a rotina só LÊ as colunas de arquivo dessas tabelas (referência dos órfãos, U3)
+    expect(daLista.get('rh_candidates')).toEqual({ SELECT: ['resume_path'] });
+    expect(daLista.get('rh_announcements')).toEqual({ SELECT: ['attachment_path', 'image_path'] });
+    expect(daLista.get('rh_rewards')).toEqual({ SELECT: ['image_path'] });
   });
 });
 
@@ -1564,6 +1611,98 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         sql`DELETE FROM audit_log WHERE module = 'manutencao' AND user_id IN (SELECT id FROM users WHERE username = ${`${P}manadm`})`,
       );
       if (estavaAtivo === false) await definirModuloAtivo(db, 'manutencao', false);
+    }
+  });
+
+  it('RH (parte a) com esse usuário: o percurso inteiro, a rotina rh-rotina e as recusas', async () => {
+    const db = raiz.deps.banco.db;
+    const PRH = `${P}rh_`;
+    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'rh'`)) as unknown as [
+      { active: number }[],
+    ];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'rh', true);
+    try {
+      await limparPercursoRh(db, PRH);
+      const hash = await gerarHashSenha('Senha@Forte1');
+      await criarUsuario(db, { username: `${P}rhadm`, hash, admin: true, email: `${P}rhadm@example.com` });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}rhadm`, 'Senha@Forte1')).sessao as Sessao;
+      const { anonimizado } = await percorrerRh({
+        app: restrito.app,
+        raiz: db,
+        sessao,
+        prefixo: PRH,
+        cpfBase: 70,
+      });
+      const [anon] = (await db.execute(
+        sql`SELECT anonymized_at AS a FROM rh_employees WHERE id = ${anonimizado}`,
+      )) as unknown as [{ a: string | null }[]];
+      expect(anon[0]?.a).toBeTruthy();
+      // a rotina com esse usuário: notificação lida antiga, rate-limit antigo e um órfão
+      await definirSettings(db, {
+        'cron.executor': 'node',
+        'cleanup.enabled': '1',
+        'cleanup.notifications_days': '30',
+      });
+      await db.execute(
+        sql`INSERT INTO notifications (user_id, module, type, title, message, read_at, created_at)
+            SELECT id, 'rh', 'info', 't', 'm', NOW(), NOW() - INTERVAL 400 DAY FROM users WHERE username = ${`${P}rhadm`}`,
+      );
+      await db.execute(
+        sql`INSERT INTO rh_public_submissions (ip_address, submitted_at) VALUES ('192.0.2.70', NOW() - INTERVAL 40 DAY)`,
+      );
+      const orfao = join(pastasMan.storage, 'uploads', 'rh', 'documents', `${'b'.repeat(32)}_1700000000.pdf`);
+      mkdirSync(join(orfao, '..'), { recursive: true });
+      writeFileSync(orfao, 'x');
+      utimesSync(orfao, new Date(2020, 1, 1), new Date(2020, 1, 1));
+      const linhas: string[] = [];
+      const codigo = await executarTarefa('rh-rotina', {
+        banco: restrito.deps.banco,
+        config: restrito.deps.config,
+        modulos: MODULOS,
+        saida: (l) => linhas.push(l),
+      });
+      const saida = linhas.join('\n');
+      expect(codigo, saida).toBe(Nucleo.SAIDA_TAREFA.ok);
+      expect(saida).toMatch(/Notificações antigas removidas: [1-9]/);
+      expect(saida).toMatch(/Registros de rate-limit removidos: [1-9]/);
+      expect(saida).toMatch(/Arquivos órfãos removidos: [1-9]/);
+      expect(saida).not.toMatch(/suspensa|\[ERRO\]/);
+      expect(existsSync(orfao)).toBe(false);
+      // fora da lista: o IP de quem assinou, o canal de denúncias, reescrever o autor ou a história
+      await expect(conexao.query('SELECT signer_ip FROM rh_digital_signatures LIMIT 1')).rejects.toThrow(
+        /denied/,
+      );
+      await expect(conexao.query('SELECT 1 FROM rh_complaints LIMIT 1')).rejects.toThrow(/denied/);
+      await expect(conexao.query('SELECT 1 FROM rh_complaint_messages LIMIT 1')).rejects.toThrow(/denied/);
+      await expect(
+        conexao.query('UPDATE rh_employee_documents SET uploaded_by = NULL WHERE id = 0'),
+      ).rejects.toThrow(/denied/);
+      await expect(conexao.query('DELETE FROM rh_employee_records WHERE id = 0')).rejects.toThrow(/denied/);
+      await expect(conexao.query('DELETE FROM rh_medical_certificates WHERE id = 0')).rejects.toThrow(
+        /denied/,
+      );
+      await expect(conexao.query('UPDATE rh_salary_history SET salary = 0 WHERE id = 0')).rejects.toThrow(
+        /denied/,
+      );
+      await expect(conexao.query('SELECT 1 FROM rh_vacations LIMIT 1')).rejects.toThrow(/denied/);
+      // conta de administrador continua fora do alcance (a visão não a enxerga; XR10/DR12)
+      await expect(conexao.query("UPDATE users SET password_hash = 'x' WHERE id = 0")).rejects.toThrow(
+        /denied/,
+      );
+    } finally {
+      await definirSettings(db, {
+        'cron.executor': null,
+        'cleanup.enabled': null,
+        'cleanup.notifications_days': null,
+      });
+      await limparPercursoRh(db, PRH);
+      await db.execute(sql`DELETE FROM rh_public_submissions WHERE ip_address = '192.0.2.70'`);
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'rh' AND user_id IN (SELECT id FROM users WHERE username = ${`${P}rhadm`})`,
+      );
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'rh', false);
     }
   });
 

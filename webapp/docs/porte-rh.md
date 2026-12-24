@@ -79,6 +79,8 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
 12. [Encaixe das partes (b) e (c)](#12-encaixe-das-partes-b-e-c)
 13. [Pendências e riscos](#13-pendências-e-riscos)
 14. [Estado no servidor (etapa 6a — API)](#14-estado-no-servidor-etapa-6a--api)
+15. [Estado na web (etapa 6a — Web)](#15-estado-na-web-etapa-6a--web)
+16. [Estado na publicação (etapa 6a — Deploy)](#16-estado-na-publicação-etapa-6a--deploy)
 
 ---
 
@@ -750,35 +752,36 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
 
 ## 5. Divergências deliberadas
 
-| XR       | O que muda                                                                                                                                                                    | Por quê                                   | Teste que prova                                                      |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo      | decisão do dono (23/12/2026); PDR9        | integração: editar sem mexer mantém; trocar por inativo dá 422       |
-| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                                  | LGPD (dado de saúde fora da ficha)        | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID   |
-| **XR3**  | Avisos não levam a senha                                                                                                                                                      | segurança                                 | integração: corpo das respostas sem a data de nascimento             |
-| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                                 | LGPD; DR2                                 | integração: `employees.view` sem os campos; download 403             |
-| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                         | o PHP ignora e grava sem arquivo (PDR5)   | integração com arquivo inválido: 422 e nenhuma linha nova            |
-| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                                  | segurança (PDR10)                         | integração e e2e: nenhuma senha no HTML/JSON                         |
-| **XR7**  | CPF mascarado na lista                                                                                                                                                        | LGPD; DR8                                 | contrato e e2e: lista com `000.***.***-00`                           |
-| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                            | teto explícito                            | integração: 101 caracteres → 422                                     |
-| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                             | PDR7, PDR11                               | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo |
-| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                                 | **PDR1** (tomada de conta)                | integração: vincular/redefinir admin → 403; visão de contas não vê   |
-| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                                  | PDR4                                      | integração: filtro e célula `=1+1` saem neutras                      |
-| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                              | XSS refletido no aviso                    | e2e: nome com `<b>` aparece como texto                               |
-| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                                   | o PHP dava 500 no modo estrito            | integração: cada teto → 422                                          |
-| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                         | o PHP dava 500                            | integração                                                           |
-| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                             | PDR8                                      | integração                                                           |
-| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                                 | PDR2, PDR3                                | integração                                                           |
-| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                                | U2/LGPD                                   | fluxo: `audit_log.details` só com `campos`                           |
-| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                            | sem disco compartilhado                   | integração: chave some no prazo; cadastro invalida                   |
-| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                      | PDR6 (perda de foto)                      | fluxo com falha forçada: nada muda e a foto antiga existe            |
-| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                               | PDR18                                     | integração: editar sem departamento não grava "Departamento: → 0"    |
-| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                        | a foto é mostrada na ficha                | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto  |
-| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                      | nada do canal antes da parte (c)          | diferencial do tradutor (`rh-tradutor.test.ts`)                      |
-| **XR23** | O CEP preenche só o campo vazio ou o que o próprio CEP pôs e ninguém mexeu (rua, bairro, cidade); a UF vem sempre                                                             | **PDR16** (o PHP sobrescrevia o digitado) | e2e `rh-funcionarios` (CEP com resposta simulada)                    |
-| **XR24** | Conselho gravado fora da lista aparece selecionado e marcado inválido, em vez de "N/A" e de perder o valor ao salvar                                                          | **PDR16** (select de conselho)            | `FormularioFuncionario.tsx` (`conselhoInvalido`)                     |
-| **XR25** | A coluna "Login (CPF)" da aba de acessos mostra o login da conta e "—" sem conta (o PHP repetia o CPF inteiro de todos numa lista)                                            | LGPD (CPF só onde a tela mostra)          | e2e `rh-configuracao` (acessos)                                      |
-| **XR26** | A foto do funcionário vem pela rota autenticada e entra na tela como `data:` (a CSP não deixa `<img>` da API); não há endereço público                                        | **PDR17**                                 | e2e `rh-funcionarios` (cadastro com foto)                            |
-| **XR27** | Erro de validação (422) fica no formulário com o que foi digitado; arquivo acima de 5 MB é recusado antes do envio com "Erro no upload: ..." e o resto do formulário continua | XR5                                       | e2e `rh-ficha` (arquivo grande demais)                               |
+| XR       | O que muda                                                                                                                                                                                         | Por quê                                   | Teste que prova                                                      |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo                           | decisão do dono (23/12/2026); PDR9        | integração: editar sem mexer mantém; trocar por inativo dá 422       |
+| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                                                       | LGPD (dado de saúde fora da ficha)        | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID   |
+| **XR3**  | Avisos não levam a senha                                                                                                                                                                           | segurança                                 | integração: corpo das respostas sem a data de nascimento             |
+| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                                                      | LGPD; DR2                                 | integração: `employees.view` sem os campos; download 403             |
+| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                                              | o PHP ignora e grava sem arquivo (PDR5)   | integração com arquivo inválido: 422 e nenhuma linha nova            |
+| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                                                       | segurança (PDR10)                         | integração e e2e: nenhuma senha no HTML/JSON                         |
+| **XR7**  | CPF mascarado na lista                                                                                                                                                                             | LGPD; DR8                                 | contrato e e2e: lista com `000.***.***-00`                           |
+| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                                                 | teto explícito                            | integração: 101 caracteres → 422                                     |
+| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                                                  | PDR7, PDR11                               | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo |
+| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                                                      | **PDR1** (tomada de conta)                | integração: vincular/redefinir admin → 403; visão de contas não vê   |
+| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                                                       | PDR4                                      | integração: filtro e célula `=1+1` saem neutras                      |
+| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                                                   | XSS refletido no aviso                    | e2e: nome com `<b>` aparece como texto                               |
+| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                                                        | o PHP dava 500 no modo estrito            | integração: cada teto → 422                                          |
+| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                                              | o PHP dava 500                            | integração                                                           |
+| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                                                  | PDR8                                      | integração                                                           |
+| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                                                      | PDR2, PDR3                                | integração                                                           |
+| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                                                     | U2/LGPD                                   | fluxo: `audit_log.details` só com `campos`                           |
+| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                                                 | sem disco compartilhado                   | integração: chave some no prazo; cadastro invalida                   |
+| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                                           | PDR6 (perda de foto)                      | fluxo com falha forçada: nada muda e a foto antiga existe            |
+| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                                                    | PDR18                                     | integração: editar sem departamento não grava "Departamento: → 0"    |
+| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                                             | a foto é mostrada na ficha                | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto  |
+| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                                           | nada do canal antes da parte (c)          | diferencial do tradutor (`rh-tradutor.test.ts`)                      |
+| **XR23** | O CEP preenche só o campo vazio ou o que o próprio CEP pôs e ninguém mexeu (rua, bairro, cidade); a UF vem sempre                                                                                  | **PDR16** (o PHP sobrescrevia o digitado) | e2e `rh-funcionarios` (CEP com resposta simulada)                    |
+| **XR24** | Conselho gravado fora da lista aparece selecionado e marcado inválido, em vez de "N/A" e de perder o valor ao salvar                                                                               | **PDR16** (select de conselho)            | `FormularioFuncionario.tsx` (`conselhoInvalido`)                     |
+| **XR25** | A coluna "Login (CPF)" da aba de acessos mostra o login da conta e "—" sem conta (o PHP repetia o CPF inteiro de todos numa lista)                                                                 | LGPD (CPF só onde a tela mostra)          | e2e `rh-configuracao` (acessos)                                      |
+| **XR26** | A foto do funcionário vem pela rota autenticada e entra na tela como `data:` (a CSP não deixa `<img>` da API); não há endereço público                                                             | **PDR17**                                 | e2e `rh-funcionarios` (cadastro com foto)                            |
+| **XR27** | Erro de validação (422) fica no formulário com o que foi digitado; arquivo acima de 5 MB é recusado antes do envio com "Erro no upload: ..." e o resto do formulário continua                      | XR5                                       | e2e `rh-ficha` (arquivo grande demais)                               |
+| **XR28** | A rotina sai com erro (código 1, `LimpezaRh` `PASTA_SEM_ACESSO` ou `ORFAOS_NAO_APAGADOS`) quando uma pasta de órfãos existe e não se lê ou um órfão não sai; as linhas do banco são tratadas antes | **PDR19** (o PHP calava)                  | unidade `rh-limpeza-pastas.test.ts`; ensaio `tarefas` (passos b e c) |
 
 (XR2 e XR3 detalham partes de XR4 e XR6 e ficam para referência das telas.)
 
@@ -865,6 +868,13 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
   departamento, editar só o telefone e abrir a aba Histórico — a linha
   `alteracao` lista o departamento. Não é urgente (dado da própria ficha);
   corrigido só no app (XR20).
+- **PDR19 — Limpeza de órfãos calada** (achado na etapa Deploy). O
+  `rh_cleanup_orphan_files` trata a pasta que não se lê como vazia (o
+  `glob` devolve `false`/vazio) e o `@unlink` cala a falha: com o dono ou o
+  modo de uma pasta errado, o cron diz "Arquivos órfãos removidos: 0" para
+  sempre e os arquivos sem referência (dados de RH: documentos, atestados,
+  currículos) ficam no disco sem ninguém saber (`R/cron/cleanup.php:48-91`).
+  Não é urgente (nada vaza nem se perde); corrigido só no app (XR28).
 
 Os defeitos que são regra de negócio (PDR9, PDR15) seguem a decisão do dono
 (XR1, DR6); os demais são corrigidos só no app.
@@ -956,7 +966,9 @@ anonimizar = `UPDATE` pela visão `unificar_webapp_contas` (`password_hash`,
 `permission_grants` — já concedido. **Novos**: os privilégios das tabelas
 `rh_*` acima, por coluna onde a tabela tem coluna sensível (IP e navegador
 de `rh_digital_signatures` só INSERT), entram em
-`deploy/vps/mariadb/webapp-privilegios.txt` na etapa Publicar desta parte. Até lá as 17 tabelas ficam na lista com "-" (o teste `usuario-do-banco` exige toda tabela do schema na lista) e em `TABELAS_FORA_DO_NODE` do checkup (`apps/api/src/admin/checkup.ts`), como `brand_themes`.
+`deploy/vps/mariadb/webapp-privilegios.txt` — feito na etapa Deploy (§16):
+as 17 tabelas saíram do "-" e de `TABELAS_FORA_DO_NODE` do checkup
+(`apps/api/src/admin/checkup.ts`, onde só `brand_themes` continua).
 
 ## 9. Contratos Zod
 
@@ -1037,7 +1049,12 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   diferencial da rotina prova a igualdade com o `cleanup.php`.
 - O padrão das rotas de abas de módulo na Administração da etapa 3 decide o
   caminho final das telas de §3.2.
-- Privilégios das tabelas `rh_*` na etapa Publicar (§8).
+- ~~Privilégios das tabelas `rh_*` na etapa Publicar (§8)~~ — feitos na
+  etapa Deploy, por coluna (§16).
+- **Etapa 11** (modo "sem PHP"): passar as duas raízes de arquivo do RH ao
+  Node no `permissoes.sh`; até lá, no VPS de testes, o envio de arquivo do
+  RH pelo app falha e o download privado dá 404 (§16); manter as negações do
+  Nginx (`/uploads/rh/` fora das imagens públicas, `/storage/`).
 - A anonimização estendida (DR10) depende dos limpadores das partes (b) e
   (c) para fechar o teste de atacante.
 
@@ -1163,3 +1180,87 @@ Acertos que a comparação apontou e que esta etapa corrigiu:
 
 **Defeitos do PHP achados nesta etapa**: nenhum novo além dos de §6 (PDR16
 e PDR17 viraram XR23, XR24 e XR26 na tela).
+
+## 16. Estado na publicação (etapa 6a — Deploy)
+
+Etapa Deploy da parte (a), 24/12/2026. **Preparado, não ligado**: o executor
+das rotinas continua `php` e o timer da `rh-rotina` é instalado desligado
+como os outros (só `TAREFAS_NODE=1` liga). Caminhos relativos à raiz do
+repositório; o runbook é o `deploy/vps/README.md`, §20 ("RH no servidor").
+
+**Privilégios do banco** (`deploy/vps/mariadb/webapp-privilegios.txt`). As
+17 tabelas `rh_*` da parte (a) e as das partes (b)/(c) que a anonimização e
+a limpeza tocam têm linha própria, **por coluna**, com as operações que o
+código faz. Método: os testes de integração e o diferencial da rotina foram
+rodados com a captura do SQL do driver; cada tabela/coluna/operação
+capturada virou GRANT e o percurso foi repetido com um usuário restrito só
+com a lista. Origem `drizzle` para as da parte (a); `sql-opcional` para as
+das partes (b)/(c) (concedidas só se a tabela existir). Nada do canal de
+denúncias (`rh_complaint*` fora da lista inteira). `users` e
+`permission_grants` não precisaram de coluna nova (§8, contas e
+permissões). O `usuario-do-banco.test.ts` percorre, com o usuário restrito,
+todas as rotas do RH (`test/apoio/rh-banco.ts`), a `rh-rotina` e as recusas
+esperadas; o `privilegios-webapp` e o `implantacao` conferem a lista.
+
+**Arquivos** (RHA13–RHA22):
+
+| Raiz                               | Pastas                                                                                                              | Dono hoje                                             | Quem grava                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------- |
+| privada `<STORAGE_DIR>/uploads/rh` | `documents`, `certificates`, `resumes`, `announcement_files`, `vaccines`, `complaints`                              | usuário do PHP, 0770 (`permissoes.sh`, `RH_PRIVADAS`) | o PHP; o Node a partir da etapa 11 |
+| pública `<UPLOADS_DIR>/rh`         | `employees`, `photos`, `announcements`, `rewards` (servidas pelo Nginx, só imagens) e as privadas antigas (negadas) | usuário do PHP                                        | o PHP; o Node a partir da etapa 11 |
+
+- `STORAGE_DIR` entrou no `webapp.env.modelo` e no `provisionar.sh` (que
+  lembra a chave num `webapp.env` antigo).
+- A unit da API ganhou `ReadWritePaths=-<STORAGE_DIR>/uploads/rh
+-<UPLOADS_DIR>/rh` (`@@RH_ESCRITA@@`, `webapp_rh_escrita ... api`).
+- Sem grupo dividido com o PHP (plano §4.5): até a etapa 11 o Node não grava
+  nas pastas do RH. **No VPS de testes**, com o `/app` publicado: o envio de
+  arquivo do RH (documento, atestado, certificado de treinamento, anexo de
+  advertência, foto) falha — `gravarArquivoRh` devolve 422 (`erroAoMover`),
+  mas o temporário do envio (`lerFormularioEmFluxo`, que cria a pasta e o
+  arquivo de passagem na raiz) lança EACCES antes, e a resposta pode ser
+  500; o download de arquivo privado dá 404. As telas sem arquivo
+  funcionam.
+
+**Rotina** `rh-rotina` (§3.3): timer `unificar-tarefa@rh-rotina.timer`
+(`*-*-* *:05:00`, `RandomizedDelaySec=60s`, `Persistent=true`), executor
+único e `GET_LOCK` do núcleo. O complemento
+`unificar-tarefa@rh-rotina.service.d/rh.conf` dá `After=unificar-backup.service`
+e só as três pastas de órfãos (`documents`, `certificates`, `resumes`) nas
+duas raízes (`webapp_rh_escrita ... rotina`), nunca `complaints/` nem as
+públicas. Falha de pasta (XR28): `PASTA_SEM_ACESSO` (pasta que existe e não
+se lê — o caso de hoje, com as pastas do PHP) e `ORFAOS_NAO_APAGADOS`
+(EROFS sem o complemento, ou dono errado), depois de tratar as linhas do
+banco; a saída só leva contagens (`test/unidade/rh-limpeza-pastas.test.ts`).
+O `smoke-test.sh --tarefas` espera o timer da `rh-rotina` e o registro
+recente (3 h).
+
+**Nginx** (`deploy/vps/nginx/unificar-app.conf`): `location /app/api/rh/`
+com 1 MB; 10 MB (`TETO_PEDIDO_RH`) só nas seis rotas multipart, com o 413
+em JSON igual a `MENSAGENS_ENVIO_RH.pedidoGrande`; `proxy_read_timeout 300s`
+no reenvio em massa (DR9). O `implantacao.test.ts` enumera as rotas do RH
+para conferir a regra. O bloco do PHP (`unificar.conf`) já nega
+`/uploads/rh/` fora das imagens públicas e `/storage/`; a etapa 11 ("Nginx
+sem PHP") tem de manter isso.
+
+**Rede da API**: a consulta de CEP (DR1) sai da API; a unit libera os
+endereços do host do `RH_CEP_URL`, resolvidos no provisionamento
+(`webapp_cep_rede`), ou as redes de `RH_CEP_REDES`.
+
+**Smoke e ensaio**: `smoke-test.sh --app` confere as telas do RH, 401 sem
+sessão (inclusive download e exportação), o 413 acima de 10 MB, 2 MB
+chegando ao Node no envio da ficha e 1 MB no resto; a seção 4 nega as pastas
+privadas antigas e a raiz privada. O `ensaio-local.sh tarefas` roda a
+`rh-rotina` pela unit, com o usuário de banco de produção: executor `php`
+não faz nada; `node` com as pastas do PHP trata as linhas e sai com 1; com
+as pastas do Node e sem o `rh.conf`, EROFS e sai com 1; com o `rh.conf`,
+apaga só os órfãos velhos; o `permissoes.sh` devolve as pastas ao PHP.
+
+**Junção com outras frentes**: a etapa 7b (Manutenção) também acrescenta
+`STORAGE_DIR` ao `webapp.env.modelo`/`provisionar.sh` e uma linha
+`@@MANUTENCAO_ESCRITA@@` na unit; a junção com esta etapa dá conflito trivial
+nessas linhas (manter as duas).
+
+**Pendente para a etapa 11**: as duas raízes do RH para o Node no modo
+"sem PHP" do `permissoes.sh`; a varredura da raiz pública legada pode sair
+quando ela estiver vazia; manter as negações do Nginx.

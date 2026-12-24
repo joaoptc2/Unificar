@@ -13,6 +13,9 @@
 #                                            regra do Nginx falhe, o disco recusa.
 #                                            É a segunda tranca que o .htaccess
 #                                            fazia na hospedagem.
+#      uploads/rh/<privadas>  unificar 0770  a raiz privada do RH (as seis de
+#                                            RH_PRIVADAS), criada aqui; do PHP
+#                                            até o modo "sem PHP" (etapa 11)
 #    uploads/                 unificar 0755  o Nginx lê o que é público
 #      chat/attachments, documentos, rh/<privadas>
 #                             unificar 0750  só saem pelo PHP; o www-data não
@@ -89,6 +92,11 @@ GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
 
 # Subpastas do RH que o código declara públicas (Upload::$publicSubdirs).
 RH_PUBLICAS=(employees photos announcements rewards)
+# Subpastas da raiz PRIVADA do RH, <RAIZ>/storage/uploads/rh (o
+# Upload::privateDir do PHP e a STORAGE_DIR do app novo; webapp/docs/porte-rh.md
+# §16): documentos, atestados e certificados, currículos, anexos de
+# comunicados, comprovantes de vacina e anexos do canal de denúncias.
+RH_PRIVADAS=(documents certificates resumes announcement_files vaccines complaints)
 
 recusar() {
     echo "unificar-permissoes: $*" >&2
@@ -175,6 +183,18 @@ if [[ -d "$RAIZ/storage/uploads/manutencao" ]]; then
 fi
 for sub in logs cache backups uploads; do
     pasta_app "$RAIZ/storage/$sub" 0770
+done
+# Raiz privada do RH: storage/uploads/rh e as seis subpastas, do usuário do
+# site como o resto de storage/ (o Upload do PHP grava aqui; a mãe é do site,
+# então quem cria é o site — pasta_app). O app novo tem estas pastas no
+# ReadWritePaths da unit (lib/webapp.sh, webapp_rh_escrita), mas NADA de grupo
+# dividido com o PHP (plano §4.5 de webapp/docs/migracao-total.md): o Node só
+# grava aqui depois do modo "sem PHP" deste script (etapa 11, plano §8.3), que
+# passa a raiz privada inteira ao usuário do Node. Até lá, o envio com arquivo
+# do RH pelo /app é recusado e a rotina rh-rotina sai com erro sem apagar.
+pasta_app "$RAIZ/storage/uploads/rh" 0770
+for sub in "${RH_PRIVADAS[@]}"; do
+    pasta_app "$RAIZ/storage/uploads/rh/$sub" 0770
 done
 arvore "$RAIZ/storage" 0770 0660
 

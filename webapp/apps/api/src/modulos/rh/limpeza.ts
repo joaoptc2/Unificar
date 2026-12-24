@@ -10,7 +10,9 @@
  *     documents/certificates/resumes, referenciados = o nome final das 11
  *     colunas de arquivo; falha ao ler qualquer coluna suspende a varredura
  *     inteira; poupa arquivos com menos de 24 h; nome que o Upload não gera
- *     fica "na dúvida" e só é contado;
+ *     fica "na dúvida" e só é contado; pasta que existe e não se lê e
+ *     arquivo que não sai são contados (o PHP calava) e a tarefa sai com
+ *     erro (FalhaDaLimpezaRh, em tarefas.ts);
  *  5. cache expirado — no app o Redis expira as chaves sozinho (XR18), a
  *     linha sai com 0.
  *
@@ -57,6 +59,16 @@ interface Orfaos {
   removidos: number;
   duvida: number;
   suspensa: string | null;
+  /** Pastas que existem mas não se leram (EACCES, EIO...): a varredura não aconteceu nelas. */
+  semAcesso: number;
+  /** Órfãos que não saíram (EACCES, EPERM, EROFS). */
+  naoApagados: number;
+}
+
+/** O caminho não existe (ou não é pasta): o `is_dir` falso / o arquivo que já sumiu. */
+function ausente(e: unknown): boolean {
+  const codigo = (e as { code?: string }).code;
+  return codigo === 'ENOENT' || codigo === 'ENOTDIR';
 }
 
 /** rh_cleanup_orphan_files (R/cron/cleanup.php:48-91). */
@@ -66,7 +78,7 @@ export async function limparOrfaosRh(
   simular: boolean,
   agoraSegundos = Math.floor(Date.now() / 1000),
 ): Promise<Orfaos> {
-  const r: Orfaos = { removidos: 0, duvida: 0, suspensa: null };
+  const r: Orfaos = { removidos: 0, duvida: 0, suspensa: null, semAcesso: 0, naoApagados: 0 };
   const referenciados = new Set<string>();
   for (const [tabela, coluna] of RH.COLUNAS_DE_ARQUIVO_RH) {
     try {
@@ -90,8 +102,12 @@ export async function limparOrfaosRh(
       try {
         // glob('*') do PHP: sem os ocultos, em ordem.
         nomes = (await readdir(pasta)).filter((n) => !n.startsWith('.')).sort();
-      } catch {
-        continue; // is_dir falso ou glob vazio: nada a fazer nesta pasta.
+      } catch (e) {
+        // is_dir falso: nada a fazer nesta pasta. Outro erro (a pasta é do
+        // usuário do PHP até o modo "sem PHP" do permissoes.sh) não é "pasta
+        // vazia": conta, e a tarefa sai com erro em vez de dizer 0 removidos.
+        if (!ausente(e)) r.semAcesso++;
+        continue;
       }
       for (const nome of nomes) {
         const caminho = join(pasta, nome);
@@ -115,8 +131,11 @@ export async function limparOrfaosRh(
         try {
           await unlink(caminho);
           r.removidos++;
-        } catch {
-          // @unlink do PHP: a falha não conta nem interrompe.
+        } catch (e) {
+          // O @unlink do PHP calava qualquer falha. O arquivo que sumiu entre a
+          // listagem e o unlink segue calado; o que ficou (EACCES, EPERM, EROFS
+          // sem o complemento da unit) conta e não interrompe a varredura.
+          if (!ausente(e)) r.naoApagados++;
         }
       }
     }
@@ -140,6 +159,8 @@ export async function limpezaRh(o: OpcoesLimpezaRh): Promise<ResultadoLimpezaRh>
     orfaosRemovidos: 0,
     orfaosNaDuvida: 0,
     orfaosSuspensa: null,
+    orfaosPastasSemAcesso: 0,
+    orfaosNaoApagados: 0,
     cacheExpiradoApagado: 0,
   };
   const sim = o.simular ? ' (simulação)' : '';
@@ -201,10 +222,18 @@ export async function limpezaRh(o: OpcoesLimpezaRh): Promise<ResultadoLimpezaRh>
     } else {
       rel.orfaosRemovidos = orfaos.removidos;
       rel.orfaosNaDuvida = orfaos.duvida;
+      rel.orfaosPastasSemAcesso = orfaos.semAcesso;
+      rel.orfaosNaoApagados = orfaos.naoApagados;
       o.linha(`  Arquivos órfãos removidos: ${orfaos.removidos}`);
       if (orfaos.duvida > 0) {
         o.linha(
           `  Sem referência, mantido(s) na dúvida (nome que o upload do RH não gera): ${orfaos.duvida}`,
+        );
+      }
+      if (orfaos.semAcesso > 0 || orfaos.naoApagados > 0) {
+        // Só contagens: nem a pasta nem o nome do arquivo vão para o journal.
+        o.linha(
+          `  Arquivos órfãos: ${orfaos.semAcesso} pasta(s) sem acesso e ${orfaos.naoApagados} arquivo(s) que não saíram — confira o dono das pastas do RH e o complemento da unit`,
         );
       }
     }
