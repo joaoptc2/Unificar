@@ -1307,6 +1307,27 @@ um cartão — escolhê-lo seria escolher um inativo novo, que a API anula. O
 filtro de responsável da tela do quadro lista os membros e marca o inativo
 "(inativo)" (`membros[].inativo`); o PHP o lista sem marca.
 
+**XPL39 — tema da marca (junção da etapa 4, 24/12/2026):** com a Aparência
+no app, o módulo segue o tema claro, escuro ou automático da marca, inclusive
+a camada de contraste. O burndown (PL84) desenha com as cores do tema
+(`useCoresDoTema`, em `apps/web/src/tema.ts`, sobre o `coresDoTema` da AP23):
+a linha real e os pontos na primária, a ideal, os eixos e os rótulos no
+texto suave, a grade na borda, e ganha uma legenda; o PHP desenha com
+`#0d6efd`, `#adb5bd`, `#6c757d` e `#f1f3f5` fixos. As cores de interface
+fixas do `planejamento.css` passam aos tokens: o botão "Salvar" com
+alterações por salvar é o aviso do tema com o texto escuro (o laranja fixo
+com texto branco ficava em 2,6:1), o texto sobre a primária, o acento e as
+cores de estado vai pela luminância do fundo, o link e o rótulo do cartão
+puxam para o texto do tema, o "+ Cartão" do pé da coluna sai do `btn-light`
+claro fixo para a segunda superfície do tema e a aba ativa das listas toma o
+texto pela luminância da primária. Continuam fixas, por serem dados ou papel:
+a cor escolhida pelo usuário (coluna do quadro, forma do diagrama), as cores
+de categoria de ação e tarefa, a página e a grade do editor de diagramas e a
+página impressa. Prova: `e2e/aparencia-juncao.spec.ts` (painel, listas,
+plano com Gantt, quadro com burndown, editor limpo e com alteração, em
+claro, escuro e automático, e as cores do burndown iguais às do tema antes e
+depois de "Tema claro/escuro").
+
 Texto com UTF-8 inválido dentro de um corpo JSON comum (itens, cartões,
 formulários) chega ao módulo com o caractere trocado por U+FFFD (é o leitor
 JSON do app); o PHP gravaria os bytes como vieram. A tela sempre manda UTF-8

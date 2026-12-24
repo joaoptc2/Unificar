@@ -19,6 +19,7 @@ import { Planejamento } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar, PaginaDeErro } from '../../componentes/Estados';
+import { useCoresDoTema } from '../../tema';
 import { useTituloDaTela } from '../../titulo';
 import {
   AvisoDeCanto,
@@ -507,24 +508,7 @@ function Quadro({ d }: { d: Detalhe }) {
                 <strong>Burndown</strong> — pontos restantes por dia da sprint
               </span>
               <span>
-                <span
-                  style={{
-                    borderTop: '2px dashed #6c757d',
-                    display: 'inline-block',
-                    width: '24px',
-                    verticalAlign: 'middle',
-                  }}
-                />{' '}
-                ideal &nbsp;{' '}
-                <span
-                  style={{
-                    borderTop: '3px solid #0d6efd',
-                    display: 'inline-block',
-                    width: '24px',
-                    verticalAlign: 'middle',
-                  }}
-                />{' '}
-                real
+                <LegendaBurndown tipo="ideal" /> ideal &nbsp; <LegendaBurndown tipo="real" /> real
               </span>
             </div>
             <GraficoBurndown b={d.burndown} />
@@ -785,8 +769,33 @@ function Quadro({ d }: { d: Detalhe }) {
   );
 }
 
-/** O SVG do burndown (boards.php:290-337): 640 × 200, ideal tracejado e real em azul. */
+/**
+ * A amostra da linha na legenda do burndown: as mesmas cores do gráfico
+ * (coresDoTema, AP23 da Aparência), não as fixas do PHP.
+ */
+function LegendaBurndown({ tipo }: { tipo: 'ideal' | 'real' }) {
+  const cor = useCoresDoTema();
+  return (
+    <span
+      data-teste={`legenda-burndown-${tipo}`}
+      style={{
+        borderTop: tipo === 'ideal' ? `2px dashed ${cor.muted}` : `3px solid ${cor.primary}`,
+        display: 'inline-block',
+        width: '24px',
+        verticalAlign: 'middle',
+      }}
+    />
+  );
+}
+
+/**
+ * O SVG do burndown (boards.php:290-337): 640 × 200, ideal tracejado e real
+ * na primária. As cores vêm do tema (coresDoTema, AP23; junção da etapa 4):
+ * o PHP fixava #adb5bd, #6c757d, #f1f3f5 e #0d6efd, que no tema escuro
+ * deixavam a grade clara e os rótulos apagados sobre o cartão escuro.
+ */
 function GraficoBurndown({ b }: { b: NonNullable<Planejamento.Burndown> }) {
+  const cor = useCoresDoTema();
   const W = 640;
   const H = 200;
   const pl = 36;
@@ -812,23 +821,23 @@ function GraficoBurndown({ b }: { b: NonNullable<Planejamento.Burndown> }) {
       role="img"
       aria-label="Burndown da sprint"
     >
-      <line x1={pl} y1={pt + ih} x2={W - pr} y2={pt + ih} stroke="#adb5bd" />
-      <line x1={pl} y1={pt} x2={pl} y2={pt + ih} stroke="#adb5bd" />
+      <line x1={pl} y1={pt + ih} x2={W - pr} y2={pt + ih} stroke={cor.muted} />
+      <line x1={pl} y1={pt} x2={pl} y2={pt + ih} stroke={cor.muted} />
       {[0, 1, 2, 3, 4].map((g) => {
         const v = (maxY * g) / 4;
         return (
           <g key={g}>
-            <text x={pl - 4} y={y(v) + 4} fontSize="10" textAnchor="end" fill="#6c757d">
+            <text x={pl - 4} y={y(v) + 4} fontSize="10" textAnchor="end" fill={cor.muted}>
               {Math.round(v)}
             </text>
-            <line x1={pl} y1={y(v)} x2={W - pr} y2={y(v)} stroke="#f1f3f5" />
+            <line x1={pl} y1={y(v)} x2={W - pr} y2={y(v)} stroke={cor.grid} />
           </g>
         );
       })}
       {marcas.map((dia) => {
         const data = new Date(inicio + dia * 86_400_000).toISOString();
         return (
-          <text key={dia} x={x(dia)} y={H - 8} fontSize="10" textAnchor="middle" fill="#6c757d">
+          <text key={dia} x={x(dia)} y={H - 8} fontSize="10" textAnchor="middle" fill={cor.muted}>
             {`${data.slice(8, 10)}/${data.slice(5, 7)}`}
           </text>
         );
@@ -838,14 +847,16 @@ function GraficoBurndown({ b }: { b: NonNullable<Planejamento.Burndown> }) {
         y1={y(b.totalPontos)}
         x2={x(dias)}
         y2={y(0)}
-        stroke="#6c757d"
+        stroke={cor.muted}
         strokeDasharray="5,4"
         strokeWidth="1.5"
       />
-      {real.length > 1 && <polyline points={real.join(' ')} fill="none" stroke="#0d6efd" strokeWidth="2.5" />}
+      {real.length > 1 && (
+        <polyline points={real.join(' ')} fill="none" stroke={cor.primary} strokeWidth="2.5" />
+      )}
       {real.map((p, i) => {
         const [px, py] = p.split(',');
-        return <circle key={i} cx={px} cy={py} r="3" fill="#0d6efd" />;
+        return <circle key={i} cx={px} cy={py} r="3" fill={cor.primary} />;
       })}
     </svg>
   );

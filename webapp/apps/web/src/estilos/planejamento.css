@@ -378,7 +378,9 @@
 }
 .plan-col-points {
   font-size: 0.75rem;
-  color: var(--portal-muted, #6c757d);
+  /* A mistura do .text-muted da camada de contraste (portal.css): o
+     --portal-muted puro sobre a coluna ficava em 4,33:1 (junção da etapa 4). */
+  color: color-mix(in srgb, var(--portal-muted, #6c757d) 72%, var(--portal-text, #212529));
   font-weight: 500;
   white-space: nowrap;
 }
@@ -605,15 +607,18 @@
 .pde-btn-primary:hover {
   background: var(--portal-primary-dark, #0b5ed7);
 }
-/* "Há alterações por salvar": laranja fixo de propósito. O âmbar da
-   identidade (#ffc107 de fábrica) como texto do .pde-status.is-dirty, sobre
-   a barra clara, ficaria ilegível — e este aviso é o mais importante do
-   editor. Fundo e texto do botão continuam com contraste nos dois temas. */
+/* "Há alterações por salvar" (o aviso mais importante do editor) na cor de
+   alerta da marca. O laranja fixo do PHP (#fd7e14) com o texto branco do
+   botão ficava em 2,6:1, e como texto do .pde-status sobre a barra clara
+   também (junção da etapa 4, e2e/aparencia-juncao.spec.ts): o botão leva o
+   texto pela luminância do fundo (abaixo, com a cor relativa) e o estado,
+   o --portal-warning-text (a cor de alerta escurecida até 4,5:1). */
 .pde-btn-primary.pde-dirty {
-  background: #fd7e14;
+  background: var(--portal-warning, #ffc107);
+  color: var(--portal-on-warning, #212529);
 }
 .pde-btn-primary.pde-dirty:hover {
-  background: #e8590c;
+  background: color-mix(in srgb, var(--portal-warning, #ffc107) 85%, #000);
 }
 .pde-btn-label {
   font-size: 13px;
@@ -652,7 +657,7 @@
   color: var(--portal-success, #198754);
 }
 .pde-status.is-dirty {
-  color: #fd7e14;
+  color: var(--portal-warning-text, #997404);
   font-weight: 600;
 }
 .pde-status.is-saving {
@@ -1331,4 +1336,76 @@ body.pde-focus.plan-tela-cheia #portal-conteudo {
    fica preso à caixa que rola, sem empurrar a página de lado no celular. */
 .plan-modulo .table-responsive {
   position: relative;
+}
+
+/* Junção da etapa 4, tema escuro da marca (e2e/aparencia-juncao.spec.ts):
+   - o link do tema escuro sobre o cartão (--portal-surface) ficava em 3,9 a
+     4,2:1 ("ver todos", "Meus diagramas", "Adicionar"); puxa para o texto do
+     fundo de verdade, como o link-botão da camada de contraste (portal.css);
+   - o rótulo do cartão (primária escura sobre o fundo suave) em 3,9:1;
+   - o "+ Cartão" do pé da coluna era o btn-light do Bootstrap, claro fixo
+     (o app não usa data-bs-theme), sob o text-muted claro do tema (1,9:1):
+     passa à segunda superfície do tema, que no claro é o mesmo cinza-claro;
+   - o "Salvo (vN)" do editor, verde do tema sobre a barra, em 3,4:1. */
+.plan-modulo a:not(.btn, .dropdown-item, .list-group-item-action, .nav-link.active) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 60%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+.plan-card-label {
+  color: color-mix(in srgb, var(--portal-primary-dark, #0a58ca) 55%, var(--portal-text, #212529));
+}
+.plan-modulo .btn-light {
+  --bs-btn-bg: var(--portal-surface-2, #f8f9fa);
+  --bs-btn-border-color: var(--portal-surface-2, #f8f9fa);
+  --bs-btn-color: var(--portal-text, #212529);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--portal-surface-2, #f8f9fa) 88%, var(--portal-text, #212529));
+  --bs-btn-hover-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-hover-color: var(--portal-text, #212529);
+  --bs-btn-active-bg: var(--bs-btn-hover-bg);
+  --bs-btn-active-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-active-color: var(--portal-text, #212529);
+}
+.pde-status.is-saved {
+  color: color-mix(in srgb, var(--portal-success, #198754) 55%, var(--portal-text, #212529));
+}
+
+/* Junção da etapa 4: o texto sobre as cores da marca pela luminância do fundo
+   de verdade, como os selos e botões da camada de contraste (portal.css,
+   web2-03). O --portal-on-* da paleta deixava o acento padrão em 4,36:1 (o
+   selo "Objetivo" e os pontos do cartão) e, no tema escuro, a primária e os
+   estados clareados abaixo de 4,5:1 (e2e/aparencia-juncao.spec.ts). Sem
+   suporte à cor relativa, vale o --portal-on-* de cada regra. No fim da
+   folha para vencer as regras de cada peça. */
+@supports (color: oklch(from red l c h)) {
+  .plan-kind-objective,
+  .plan-card-points {
+    color: oklch(from var(--portal-accent) calc((0.564 - l) * 1000) 0 0);
+  }
+  .plan-kind-goal,
+  .plan-card-avatar,
+  .pde-btn-primary,
+  .pde-ghost {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  .plan-toast,
+  .pdg-toast {
+    color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0);
+  }
+  .plan-toast.error,
+  .pdg-toast.error,
+  .plan-col.over-wip .plan-col-count {
+    color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0);
+  }
+  .plan-toast.warning,
+  .pde-btn-primary.pde-dirty {
+    color: oklch(from var(--portal-warning) calc((0.564 - l) * 1000) 0 0);
+  }
+  /* A aba ativa (nav-pills) das listas: a primária clareada do tema escuro
+     com o --portal-on-primary ficava em 3,9:1. */
+  .plan-modulo .nav-pills {
+    --bs-nav-pills-link-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
 }

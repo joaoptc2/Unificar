@@ -9,7 +9,7 @@
  * os atributos no <html> antes da primeira pintura; aqui ficam o clique e a
  * leitura.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Aparencia } from '@unificar/shared';
 
 const A = Aparencia;
@@ -152,4 +152,25 @@ export function coresDoTema(doc: Document = document): CoresDoTema {
       t.muted,
     ],
   };
+}
+
+/**
+ * As cores do tema para um gráfico desenhado pelo React (o burndown do
+ * Planejamento): lidas ao montar e de novo a cada `portal:tema` (o alternador)
+ * e a cada troca do esquema do aparelho (o modo automático) — o contrato do
+ * AP23, que o PortalTheme do PHP cumpria para o Chart.js.
+ */
+export function useCoresDoTema(): CoresDoTema {
+  const [cores, setCores] = useState(() => coresDoTema());
+  useEffect(() => {
+    const reler = () => setCores(coresDoTema());
+    const aparelho = window.matchMedia('(prefers-color-scheme: dark)');
+    window.addEventListener('portal:tema', reler);
+    aparelho.addEventListener('change', reler);
+    return () => {
+      window.removeEventListener('portal:tema', reler);
+      aparelho.removeEventListener('change', reler);
+    };
+  }, []);
+  return cores;
 }

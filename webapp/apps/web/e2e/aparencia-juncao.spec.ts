@@ -1,0 +1,284 @@
+/**
+ * Junção da etapa 4 (Aparência) no branch principal: as telas da Manutenção
+ * (parte a) e do Planejamento chegaram ao principal antes do tema da marca
+ * existir no app. Aqui elas passam pelo tema que a Aparência publica — modo
+ * claro, escuro e "seguir o aparelho" com o aparelho escuro — sem texto abaixo
+ * de 4,5:1 (3:1 no texto grande), inclusive a página pública do QR, o Gantt, o
+ * quadro scrum com o burndown aberto e o editor de diagramas com alterações por
+ * salvar. E o burndown desenha com as cores do tema (coresDoTema, AP23), não
+ * com as fixas do PHP, e as relê quando a pessoa troca o tema.
+ *
+ * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
+ * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
+ * devolve no fim (apoio/aparencia.ts).
+ */
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devolverAparencia, gravarChaveDaMarca, guardarAparencia, marcaPadrao } from './apoio/aparencia';
+import { abrirBanco } from './apoio/banco';
+import { abaixoDoMinimo, medirContraste } from './apoio/contraste';
+import type { NomeConta } from './apoio/contas';
+import { idDaOs, idDoEquipamento, MAN, TOKENS } from './apoio/manutencao';
+import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
+
+test.describe.configure({ mode: 'serial' });
+
+const banco = abrirBanco();
+const TELA = { width: 1400, height: 1000 };
+
+test.beforeAll(async () => {
+  await guardarAparencia(banco.pool);
+  await marcaPadrao(banco.pool);
+});
+
+test.afterAll(async () => {
+  try {
+    await devolverAparencia(banco.pool);
+  } finally {
+    await banco.encerrar();
+  }
+});
+
+async function criar(page: Page, caminho: string, corpo: unknown): Promise<number> {
+  const r = await chamarApi(page, 'POST', caminho, corpo);
+  expect(r.status, JSON.stringify(r.json)).toBe(200);
+  return (r.json as { id: number }).id;
+}
+
+/** 'AAAA-MM-DD' de n dias atrás, em São Paulo (o "hoje" do servidor). */
+function diasAtras(n: number): string {
+  const d = new Date(Date.now() - n * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
+}
+
+interface Dados {
+  quadro: number;
+  plano: number;
+  diagrama: number;
+}
+
+/** Um quadro scrum com sprint e pontos (um cartão concluído), um plano com datas e um diagrama. */
+async function prepararPlanejamento(page: Page): Promise<Dados> {
+  const quadro = await criar(page, '/planejamento/quadros', {
+    nome: unico('Quadro junção'),
+    tipo: 'scrum',
+    usaPontos: true,
+    sprintDias: 10,
+    sprintInicio: diasAtras(3),
+  });
+  const q = (await chamarApi(page, 'GET', `/planejamento/quadros/${quadro}`)).json as {
+    colunas: { id: number; concluida: boolean }[];
+  };
+  const inicial = q.colunas[0]!.id;
+  const feita = q.colunas.find((c) => c.concluida)?.id ?? q.colunas[q.colunas.length - 1]!.id;
+  for (const [titulo, pontos] of [
+    ['Cartão aberto', 5],
+    ['Cartão feito', 3],
+  ] as const) {
+    const r = await chamarApi(page, 'POST', `/planejamento/quadros/${quadro}/cartoes`, {
+      titulo,
+      colunaId: titulo === 'Cartão feito' ? feita : inicial,
+      pontos,
+      prioridade: 'high',
+      etiquetas: 'junção',
+      prazo: diasAtras(-5),
+    });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const plano = await criar(page, '/planejamento/planos', {
+    titulo: unico('Plano junção'),
+    inicio: diasAtras(30),
+    fim: diasAtras(-60),
+  });
+  for (const [titulo, tipo, ini, fim] of [
+    ['Objetivo da junção', 'objective', 30, -60],
+    ['Ação da junção', 'action', 10, -20],
+  ] as const) {
+    const item = await criar(page, `/planejamento/planos/${plano}/itens`, { titulo, tipo });
+    const r = await chamarApi(page, 'PUT', `/planejamento/itens/${item}`, {
+      titulo,
+      inicio: diasAtras(ini),
+      prazo: diasAtras(fim),
+      progresso: 40,
+    });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const diagrama = await criar(page, '/planejamento/diagramas', { titulo: unico('Diagrama junção') });
+  return { quadro, plano, diagrama };
+}
+
+let dados: Dados | null = null;
+
+/** As telas da Manutenção (parte a) medidas, com o gestor do módulo. */
+async function telasDaManutencao(): Promise<string[]> {
+  const os = await idDaOs(banco.pool, MAN.os.emAndamento);
+  const equipamento = await idDoEquipamento(banco.pool, MAN.equipamentos.monitor);
+  return [
+    '/app/manutencao/equipamentos',
+    `/app/manutencao/equipamentos/${equipamento}`,
+    `/app/manutencao/equipamentos/${equipamento}/editar`,
+    '/app/manutencao/os',
+    `/app/manutencao/os/${os}`,
+    '/app/manutencao/locais-qr',
+    '/app/manutencao/notificacoes',
+    '/app/admin/manutencao/setores',
+  ];
+}
+
+const MODOS = [
+  { modo: 'claro', aparelho: 'light', esquema: 'claro' },
+  { modo: 'escuro', aparelho: 'light', esquema: 'escuro' },
+  { modo: 'auto', aparelho: 'dark', esquema: 'escuro' },
+] as const;
+
+/** A paleta que a folha da marca aplicou (--portal-esquema). */
+const esquemaNaTela = (page: Page) =>
+  page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--portal-esquema').trim());
+
+async function medirTela(page: Page, caminho: string, escopo: string): Promise<string[]> {
+  await page.goto(caminho);
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator(escopo).first()).toBeVisible();
+  return abaixoDoMinimo(await medirContraste(page, escopo)).map((m) => `${caminho}: ${m.onde} ${m.razao}:1`);
+}
+
+async function abrir(browser: Browser, aparelho: 'light' | 'dark', conta: NomeConta) {
+  const contexto = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
+  const vigia = vigiar(contexto);
+  const page = await contexto.newPage();
+  await entrar(page, conta);
+  return { contexto, vigia, page };
+}
+
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`Manutenção no tema ${modo} (aparelho ${aparelho}): nenhum texto abaixo de 4,5:1, inclusive a página pública`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'manGestor');
+    const falhas: string[] = [];
+    for (const caminho of await telasDaManutencao()) {
+      falhas.push(...(await medirTela(page, caminho, 'main')));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    // A página pública do QR (sem sessão, corpo man-publico).
+    const publico = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
+    const anonima = await publico.newPage();
+    falhas.push(
+      ...(await medirTela(anonima, `/app/publico/manutencao/local?token=${TOKENS.local}`, 'body')),
+      ...(await medirTela(
+        anonima,
+        `/app/publico/manutencao/local?token=${TOKENS.local}&v=manutencao`,
+        'body',
+      )),
+      ...(await medirTela(anonima, `/app/publico/manutencao/rastrear?token=${TOKENS.rastreio}`, 'body')),
+    );
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await publico.close();
+    await contexto.close();
+  });
+
+  test(`Planejamento no tema ${modo} (aparelho ${aparelho}): painel, plano com Gantt, quadro com burndown e editor sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'plaGestor');
+    dados ??= await prepararPlanejamento(page);
+    const falhas: string[] = [];
+    for (const caminho of [
+      '/app/planejamento',
+      '/app/planejamento/planos',
+      '/app/planejamento/quadros',
+      '/app/planejamento/diagramas',
+      '/app/planejamento/modelos',
+      `/app/planejamento/planos/${dados.plano}`,
+    ]) {
+      falhas.push(...(await medirTela(page, caminho, 'main')));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    // O Gantt do plano.
+    await page.getByRole('tab', { name: 'Gantt' }).click();
+    await expect(page.locator('.plan-gantt-bar').first()).toBeVisible();
+    falhas.push(
+      ...abaixoDoMinimo(await medirContraste(page, 'main')).map((m) => `Gantt: ${m.onde} ${m.razao}:1`),
+    );
+    // O quadro scrum com o burndown aberto.
+    falhas.push(...(await medirTela(page, `/app/planejamento/quadros/${dados.quadro}`, 'main')));
+    await page.getByRole('button', { name: 'Burndown' }).click();
+    await expect(page.locator('#burndownCard svg polyline')).toBeVisible();
+    falhas.push(
+      ...abaixoDoMinimo(await medirContraste(page, 'main')).map((m) => `burndown: ${m.onde} ${m.razao}:1`),
+    );
+    // O editor de diagramas, salvo e com alterações por salvar (botão e estado em laranja no PHP).
+    falhas.push(...(await medirTela(page, `/app/planejamento/diagramas/${dados.diagrama}/editar`, 'main')));
+    const estado = page.locator('[data-teste="estado-do-editor"]');
+    await expect(estado).toHaveText('Salvo (v1)');
+    await page.getByRole('button', { name: 'Inserir Processo' }).click();
+    await expect(estado).toHaveText('Alterações não salvas');
+    falhas.push(
+      ...abaixoDoMinimo(await medirContraste(page, 'main')).map((m) => `editor sujo: ${m.onde} ${m.razao}:1`),
+    );
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await contexto.close();
+  });
+}
+
+/** A cor computada de uma variável do tema (normalizada para rgb()). */
+const corDaVariavel = (page: Page, variavel: string) =>
+  page.evaluate((v) => {
+    const el = document.createElement('span');
+    el.style.color = `var(${v})`;
+    document.body.appendChild(el);
+    const cor = getComputedStyle(el).color;
+    el.remove();
+    return cor;
+  }, variavel);
+
+const corDe = (page: Page, seletor: string, propriedade: string) =>
+  page
+    .locator(seletor)
+    .first()
+    .evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), propriedade);
+
+test('burndown: a linha real, os pontos, os eixos e a legenda seguem coresDoTema e mudam com "Tema claro/escuro"', async ({
+  browser,
+}) => {
+  await marcaPadrao(banco.pool);
+  await gravarChaveDaMarca(banco.pool, 'theme_toggle', '1');
+  const { contexto, vigia, page } = await abrir(browser, 'light', 'plaGestor');
+  dados ??= await prepararPlanejamento(page);
+  await page.goto(`/app/planejamento/quadros/${dados.quadro}`);
+  await page.getByRole('button', { name: 'Burndown' }).click();
+  const real = '#burndownCard svg polyline';
+  await expect(page.locator(real)).toBeVisible();
+
+  const conferir = async (rotulo: string) => {
+    const primaria = await corDaVariavel(page, '--portal-primary');
+    const apagada = await corDaVariavel(page, '--portal-muted');
+    await expect.poll(() => corDe(page, real, 'stroke'), `${rotulo}: linha real`).toBe(primaria);
+    expect(await corDe(page, '#burndownCard svg circle', 'fill'), `${rotulo}: pontos`).toBe(primaria);
+    expect(await corDe(page, '#burndownCard svg line', 'stroke'), `${rotulo}: eixo`).toBe(apagada);
+    expect(await corDe(page, '#burndownCard svg text', 'fill'), `${rotulo}: rótulos`).toBe(apagada);
+    expect(
+      await corDe(page, '[data-teste="legenda-burndown-real"]', 'border-top-color'),
+      `${rotulo}: legenda`,
+    ).toBe(primaria);
+    // Nada das cores fixas do PHP (#0d6efd, #adb5bd, #6c757d).
+    expect(primaria).not.toBe('rgb(13, 110, 253)');
+    return primaria;
+  };
+
+  expect(await esquemaNaTela(page)).toBe('claro');
+  const noClaro = await conferir('tema claro');
+  // O gesto da pessoa: "Tema claro/escuro" no menu do usuário (dispara portal:tema).
+  await page.locator('.portal-topbar .dropdown-toggle').click();
+  await page.locator('.portal-topbar .dropdown-menu').getByRole('button', { name: /tema/i }).click();
+  await expect.poll(() => esquemaNaTela(page)).toBe('escuro');
+  const noEscuro = await conferir('tema escuro');
+  expect(noEscuro, 'a primária muda do claro para o escuro').not.toBe(noClaro);
+  vigia.conferir();
+  await contexto.close();
+});

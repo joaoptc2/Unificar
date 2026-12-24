@@ -415,7 +415,10 @@ body.papel-corpo {
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--portal-muted, #64748b);
+  /* Junção da etapa 4: a mistura do .doc-modulo .table th (web2-03 da
+     Aparência). O --portal-muted puro sobre o --portal-surface-2 ficava em
+     4,48:1 com a marca padrão (e2e/aparencia-juncao.spec.ts). */
+  color: color-mix(in srgb, var(--portal-muted, #64748b) 72%, var(--portal-text, #212529));
   font-weight: 600;
   border-bottom-width: 2px;
   white-space: nowrap;
@@ -495,6 +498,57 @@ body.man-publico .card {
 :is(.man-modulo, body.man-publico) .badge-off {
   background-color: #64748b !important;
   color: #fff;
+}
+
+/* Junção da etapa 4 (e2e/aparencia-juncao.spec.ts): no tema escuro da marca
+   as cores de estado clareiam e o --portal-on-* deixava os selos em 3,9 a
+   4,1:1. O texto vai pela luminância do fundo de verdade (cor relativa), como
+   os selos da camada de contraste (portal.css, web2-03); sem suporte a ela,
+   vale o --portal-on-* de cada regra acima. */
+@supports (color: oklch(from red l c h)) {
+  :is(.man-modulo, body.man-publico)
+    :is(.badge-ok, .badge-completed, .badge-low, .badge-active, .badge-available) {
+    color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0);
+  }
+  :is(.man-modulo, body.man-publico) :is(.badge-in_progress, .badge-high, .badge-maintenance, .badge-busy) {
+    color: oklch(from var(--portal-warning) calc((0.564 - l) * 1000) 0 0);
+  }
+  :is(.man-modulo, body.man-publico) :is(.badge-critical, .badge-broken) {
+    color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0);
+  }
+  :is(.man-modulo, body.man-publico) :is(.badge-open, .badge-medium) {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  /* O botão "Enviar chamado" das páginas públicas: a camada do portal.css só
+     vale em .portal-body e .portal-bare (no escuro, 3,9:1). */
+  body.man-publico .btn-primary {
+    --bs-btn-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-hover-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  body.man-publico .btn-outline-primary {
+    --bs-btn-hover-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+}
+/* Junção da etapa 4: a notificação não lida (list-group-item-primary) e o
+   histórico do equipamento no tema escuro. O azul claro do Bootstrap continua
+   claro no tema escuro (o app não usa data-bs-theme), com o texto e o link
+   claros do tema por cima (1,5:1 e 2,4:1); e o link do tema escuro sobre a
+   caixa do histórico (--portal-surface-2) ficava em 3,2:1. A notificação não
+   lida vai para o fundo suave da primária e o texto do tema; o link puxa para
+   o texto do tema, como o link-botão da camada de contraste (portal.css). */
+.man-modulo .list-group-item-primary {
+  --bs-list-group-color: var(--portal-text);
+  --bs-list-group-bg: var(--portal-primary-soft);
+  --bs-list-group-border-color: var(--portal-border);
+}
+.man-modulo :is(.man-timeline-body, .list-group-item) a:not(.btn) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 60%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
 }
 
 /* Paginação (paginationLinks: a primeira, a última e ±2, com "…"). */
@@ -630,14 +684,27 @@ body.man-publico .card {
 }
 
 /* Páginas públicas (qr_scan.php, anonymous_os.php, track_os.php). */
+/* As cores fixas das páginas públicas (style.css do PHP) passam a seguir o
+   tema da marca, como o resto do app: com o tema escuro, o fundo claro fixo
+   ficava sob o texto claro do tema (1,1:1) e os cartões escuros do portal sob
+   o texto escuro fixo (junção da etapa 4, e2e/aparencia-juncao.spec.ts). O
+   valor do PHP fica como reserva. */
 body.man-publico {
-  background-color: #f8f9fa;
-  color: #1e293b;
+  background-color: var(--portal-body-bg, #f8f9fa);
+  color: var(--portal-text, #1e293b);
   font-family:
     'Segoe UI',
     system-ui,
     -apple-system,
     sans-serif;
+}
+body.man-publico a:not(.btn) {
+  color: color-mix(in srgb, var(--bs-link-color, #0d6efd) 70%, var(--portal-text, #212529));
+}
+/* O portal.css só leva o cabeçalho branco do Bootstrap à superfície do tema
+   dentro de .portal-body; as páginas públicas não são .portal-body. */
+body.man-publico .card-header.bg-white {
+  background-color: var(--portal-surface, #fff) !important;
 }
 body.man-publico .login-icon {
   width: 70px;
@@ -660,10 +727,10 @@ body.man-publico .login-icon i {
   font-size: 2.5rem;
 }
 body.man-publico .man-cartao-limpeza {
-  background: #f0fdf4;
+  background: var(--portal-success-soft, #f0fdf4);
 }
 body.man-publico .man-cartao-manutencao {
-  background: #eff6ff;
+  background: var(--portal-primary-soft, #eff6ff);
 }
 .man-rastreio {
   position: relative;
@@ -676,7 +743,7 @@ body.man-publico .man-cartao-manutencao {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: #dee2e6;
+  background: var(--portal-border, #dee2e6);
 }
 .man-rastreio-ponto {
   position: absolute;
@@ -687,7 +754,7 @@ body.man-publico .man-cartao-manutencao {
   margin-left: 1px;
   border-radius: 50%;
   background: var(--bs-primary, #0d6efd);
-  border: 2px solid #fff;
+  border: 2px solid var(--portal-surface, #fff);
 }
 /* A foto da OS na janela (lida com a sessão, DM4). */
 .man-modulo .man-foto-os {
