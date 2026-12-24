@@ -46,14 +46,23 @@ const linhas = <T>(r: unknown): T[] => (r as [T[]])[0];
 /**
  * man_cron_push_notification (MA222): grava, para cada gestor que ainda não
  * tem o mesmo aviso hoje, a notificação e o e-mail. Devolve se criou alguma.
+ *
+ * `mesmoTextoBasta` (só o passo 0): o aviso de hoje com o mesmo tipo, título
+ * e MENSAGEM também conta como já dado, qualquer que seja o link — é a
+ * conferência do GET de notifications.php do PHP, que gravava o mesmo aviso
+ * com o link das Preventivas sem o plano. Sem isso, no dia da troca, quem
+ * abriu a página no PHP receberia o atraso de novo (§18.16.2, DM101).
  */
 export async function enviarAvisoDaRotina(
   db: Db,
   avisoInteiro: AvisoDoModulo,
   chave: string,
   comEmail = true,
+  mesmoTextoBasta = false,
 ): Promise<boolean> {
   const aviso = caberNoAviso(avisoInteiro);
+  const mesmoLink = sql`(link <=> ${aviso.link})`;
+  const jaDado = mesmoTextoBasta ? sql`(${mesmoLink} OR message = ${aviso.mensagem})` : mesmoLink;
   let criou = false;
   for (const g of await gestoresDoAviso(db, chave, { comEmail: true })) {
     try {
@@ -61,7 +70,7 @@ export async function enviarAvisoDaRotina(
         await db.execute(sql`
           SELECT 1 AS x FROM notifications
           WHERE user_id = ${g.id} AND module = ${SLUG} AND type = ${aviso.tipo}
-            AND (link <=> ${aviso.link}) AND title = ${aviso.titulo}
+            AND ${jaDado} AND title = ${aviso.titulo}
             AND DATE(created_at) = CURDATE()
           LIMIT 1`),
       );
@@ -106,6 +115,7 @@ async function passoAtrasos(db: Db, comEmail: boolean, c: ContagensDosPassos): P
       },
       TX.atraso.permissao,
       comEmail,
+      true,
     );
     if (criou) c.atrasos++;
   }

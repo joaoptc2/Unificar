@@ -4090,3 +4090,272 @@ MAN-07, que confere a foto na pasta local do e2e) passando, com os arquivos
 gravados pelo Node do ensaio na raiz privada (`unificar-webapp`, 0750/0640, nas
 quatro subpastas); o 4c e o passo 6 certos, e o `smoke-test.sh --tarefas` com
 89 conferências certas.
+
+### 18.16 Integração da parte (b) (etapa Integrar, 7b)
+
+Fechamento da parte (b) no mesmo branch (`migracao/etapa7-manutencao`),
+depois da etapa de implantação (§18.15): rodada limpa, a rotina inteira
+contra o cron do PHP no banco do ambiente de testes (com o executor trocado
+no meio do dia), o roteiro dos testadores das duas partes no app, o
+tradutor, as colunas, as medições em volume realista e as correções do que
+apareceu.
+
+**Urgente (perda de dado, no PHP; não corrigido — o PHP é só leitura nesta
+frente): PDM121.** O passo 1 do cron do PHP (`M/cron/run.php:126-190`)
+reivindica o plano vencido (avança o `next_date`) **antes** de gravar a OS,
+fora de transação, e sorteia o número com `generateOsNumber()`
+(`M/config.php:271-277`: `OS-AAAAMMDD-XXXX`, 4 dígitos hexadecimais, 65 536
+por dia, sem novo sorteio). Na primeira colisão com a chave única
+`uk_man_os_number`, a exceção sai do laço inteiro: o plano já avançado fica
+**sem a OS preventiva daquele período** (só uma linha no log do cron) e os
+planos seguintes esperam a próxima rodada. Medido (§18.16.6): com 1 672
+planos vencidos, o PHP criou 470 OS, deixou 1 plano avançado sem OS e 1 201
+ainda vencidos; o app criou as 1 672 (repete o sorteio até 5 vezes, XM9, e
+reivindica o plano e grava a OS na mesma transação). Na operação normal
+(poucas OS por dia) a chance por dia é pequena; com atraso acumulado (o
+cron parado alguns dias) ou muitos planos, a colisão é quase certa. Para o
+dono: corrigir o PHP antes da virada (um novo sorteio na colisão e a
+reivindicação na mesma transação da OS, como o botão "Gerar OS" já faz em
+`M/pages/maintenance.php`) ou contar com a troca para o executor do Node; e
+conferir na produção os planos com `last_executed` sem OS preventiva
+correspondente (consulta somente leitura, para a etapa 11).
+
+#### 18.16.1 Rodada limpa
+
+`node_modules` e `dist` apagados, banco recriado, pelo `pesado.sh` da
+frente: `pnpm install --frozen-lockfile --offline`, `pnpm typecheck`,
+`pnpm lint`, `pnpm test` (API: 117 arquivos e 1 535 testes certos, 2
+arquivos e 13 testes pulados de propósito — as medições só com
+`MEDIR_MANUTENCAO=1`; `shared` 129, `db` 142, `documentos` 82), `pnpm e2e
+--workers=2` (219 certos, 10,1 min) e `verificar:permkeys` ("catálogo em
+dia, 8 módulos, 248 permissões"). A rodada final, depois das correções
+desta etapa, está no fim da seção (§18.16.9).
+
+#### 18.16.2 Rotina: diferencial contra o cron do PHP no banco do ambiente de testes
+
+`apps/api/test/diferencial/manutencao-rotina-semeado-b.test.ts`, com o
+apoio `test/apoio/rotinaManutencao.ts` (retrato por id das tabelas que a
+rotina mexe, cron de teste com o `mail()` capturado por um sendmail local,
+nunca enviado). O banco nasce do `scripts/ambiente-testes.php`; por cima,
+com os próprios equipamentos e contas do ambiente, um dia com trabalho para
+a rotina (planos vencidos, vencendo hoje, novos, desativado; calibrações nas
+três faixas, fora da janela e empatadas na maior data; peças no mínimo e
+desativada; notificações lidas antigas). Dados fictícios.
+
+1. **Três cópias do mesmo banco**: `php cron.php --module=manutencao` numa,
+   a tarefa `manutencao-rotina` do Node noutra (e-mail desligado, como o
+   ambiente) e numa terceira com o e-mail ligado. Por id: as mesmas tabelas
+   mudam; as mesmas 5 OS (o mesmo conjunto de ids, cada uma com as colunas
+   do plano); os mesmos planos avançados para a mesma data; as mesmas
+   notificações lidas apagadas; as mesmas linhas de código; a mesma
+   auditoria `cron_run` (`os=5 calib=6 stock=2 codes=7`). As notificações
+   (PHP 26, Node 34) e os e-mails (PHP 26 pelo `mail()`, Node 34 na fila,
+   corpo decodificado) são os do PHP mais os 8 do passo 0 (DM101, dois
+   gestores com e-mail), e só eles.
+2. **Executor trocado no meio do dia** (plano §8.5): o cron do PHP às H, a
+   troca, o Node às H+1 — nenhuma OS, aviso ou e-mail em dobro, e a rodada
+   seguinte também não.
+3. **O aviso de atraso que o GET de `notifications.php` do PHP gravou no dia
+   da troca** (o cron do PHP parado, os planos vencidos, alguém abriu a
+   página): o passo 0 não o repete para quem já o recebeu. **Achado e
+   corrigido aqui** (§18.16.7, item 1).
+
+Certos no PHP 8.3 e no 8.4 (`PHP_BIN`), 3 de 3 em cada.
+
+**Agendador** (MA104/MA218): o timer `unificar-tarefa@manutencao-rotina`
+(`*-*-* *:05:00`), a trava `GET_LOCK` e o executor único seguem os da
+§18.15, conferidos no ensaio local daquela etapa (o passo 4c e o passo 6);
+o diferencial acima prova a troca do executor no meio do dia.
+
+#### 18.16.3 Roteiro dos testadores no ambiente de testes
+
+[`docs/roteiro-manutencao.md`](roteiro-manutencao.md) agora cobre as duas
+partes: os casos MAN-01 a MAN-03 e MAN-11 a MAN-21 de
+`docs/roteiro-de-testes/manutencao.md` reescritos para as telas do app, com
+os mesmos códigos, e o caso novo MAN-31 (a rotina disparada à mão gera a
+preventiva vencida, avisa o atraso uma vez e não repete: DM101 e DM102).
+Marcados com ◆ os que mudam de propósito: o MAN-02 (meses em português,
+XM101) e o MAN-31. O MAN-08 (o status pelo "Aplicar", com o Dashboard), o
+MAN-09 (com a tela Estoque), o MAN-24 (com o Mapa de Calor e a ANVISA) e o
+MAN-27 (com o Dashboard no celular) ganharam o que esperava a parte (b).
+
+Executado passo a passo por `apps/web/e2e-ambiente/manutencao.roteiro.ts`
+contra o build de produção na porta da etapa, no banco do ambiente de
+testes recém-zerado, com o executor do Node e a rotina disparada pelo
+comando de verdade (`AMBIENTE_COMANDO_ROTINA`): **31 de 31**; nenhum erro de
+console, nenhuma recusa de CSP, e o log da API (nível `warn`) vazio nas seis
+execuções. O que falhou no caminho era do próprio arquivo de teste, que
+ainda descrevia a tela de antes das revisões da parte (a) (§18.16.7, item
+3); nenhuma tela mudou.
+
+#### 18.16.4 Endereços antigos (tradutor)
+
+Os destinos da parte (b) (§18.3.4, MA267) estão no mapa
+`enderecosAntigos.ts` desde a etapa API e não mudaram: painel, preventivas
+(com `id`, `action=add` e `equipment_id`), calibração (com `status`,
+`equipment_id` e `action=execute`), calendário (`month`), estoque
+(`filter`, `filter_stock`, `pg`, `action=edit&id`), técnicos, limpeza
+(filtros, `action=plans|record`, `schedule_id`), inspeções
+(`action=routes|execute`, `route_id`), indicadores, mapa de calor
+(`period`), `anvisa-report` e as exportações de calibração e limpeza (CSV e
+impressão); a página desconhecida (inclusive `anvisa_report`, que o PHP
+também manda para o painel) cai na entrada com `exato: false`. Testes:
+`test/diferencial/manutencao-tradutor.test.ts` (88 casos: cada padrão
+antigo das duas partes, os links que a rotina do PHP grava, 3 000 entradas
+sorteadas sem sair do domínio, o menu contra o `module.php`) e, no ambiente
+de testes, o MAN-29 e o MAN-31 (a notificação gravada pela rotina abre a
+OS).
+
+#### 18.16.5 Colunas lidas e gravadas
+
+A §18.8 foi conferida contra o código no fim desta etapa: nada mudou. A
+correção do passo 0 (§18.16.7, item 1) passa a ler também
+`notifications.message`, que o GRANT por coluna de
+`deploy/vps/mariadb/webapp-privilegios.txt` já dá (`SELECT(...,message,...)`);
+a do MTBF (item 2) lê as mesmas colunas de `man_service_orders`. O
+`usuario-do-banco.test.ts` roda as duas partes, a rotina inteira inclusive,
+com esses privilégios.
+
+#### 18.16.6 Medições
+
+`apps/api/test/integracao/manutencao-medicoes-b.test.ts` (só com
+`MEDIR_MANUTENCAO=1`; uma cópia própria do banco de testes, apagada no
+fim). Volume: 5 000 equipamentos em 30 setores; 100 001 OS em 3 anos; 3 000
+planos (1 643 vencidos, 10% inativos); 20 000 calibrações (2 111 eventos no
+mês do calendário); 20 000 peças (2 000 no mínimo) e 50 000 movimentações;
+200 técnicos; 50 000 execuções de limpeza (4 320 nos últimos 30 dias); 20
+rotas e 20 000 inspeções. App: pedidos pelo `inject` da API compilada, com
+p50/p95, consultas ao banco por pedido, pico de memória do processo (RSS e
+heap) e tamanho da resposta. PHP: as mesmas páginas pelo `php -S` com
+`memory_limit` 256M e um medidor de memória por pedido, no mesmo banco.
+Máquina de 4 núcleos dividida com as outras frentes: os números valem pela
+ordem de grandeza.
+
+| Tela ou operação                                  | App: p50 / p95                    | Consultas | Memória (pico do pedido) | Resposta     | PHP: p50 · memória · resposta                      |
+| ------------------------------------------------- | --------------------------------- | --------- | ------------------------ | ------------ | -------------------------------------------------- |
+| Painel                                            | 276 / 286 ms                      | 16        | heap +0,8 MB             | 1,7 KB       | 377 ms · 0,7 MB · 35 KB                            |
+| Indicadores (MTBF sobre 100 mil OS)               | 536 / 575 ms (era 840 ms, item 2) | 11        | heap +10,9 MB            | 1,3 KB       | 243 ms · 10,4 MB · 35 KB                           |
+| Mapa de calor, 30 / 365 dias                      | 133 / 152 ms                      | 4         | < 1 MB                   | 2,9 KB       | 133 / 156 ms · 0,6 MB · 48 KB                      |
+| Relatório ANVISA                                  | 91 / 110 ms                       | 5         | heap +12,1 MB            | 1,3 MB       | 110 ms · 14,4 MB · 4,3 MB                          |
+| Calendário (2 111 eventos)                        | 18 / 29 ms                        | 4         | heap +6,7 MB             | 176 KB       | 20 ms · 3,4 MB · 603 KB                            |
+| Preventivas (3 000 planos)                        | 28 / 36 ms                        | 3         | heap +8,4 MB             | 761 KB       | 644 ms · 54 MB · 25 MB                             |
+| Calibração, lista sem filtro (20 000)             | 220 / 278 ms                      | 4         | RSS +13,6 MB             | 6,8 MB       | **500: memória esgotada** (228 MB, 1,8 s) — PDM122 |
+| Calibração, só vencidas                           | 116 / 117 ms                      | 4         | heap +26 MB              | 3,4 MB       | —                                                  |
+| CSV de 20 000 calibrações / impressão             | 204 / 254 ms                      | 5         | RSS +6,8 / +9,4 MB       | 3,2 / 4,7 MB | CSV 153 ms · 46 MB · 3,2 MB                        |
+| CSV acima do teto (20 001)                        | 413 em 5 ms                       | 3         | —                        | —            | exporta tudo (158 ms · 46 MB)                      |
+| Estoque: 1ª página / última / busca / saldo baixo | 25 / 33 / 34 / 23 ms              | 4         | < 1 MB                   | 2,8 KB       | 25 / 37 / — / 26 ms · 0,6 MB · 61 KB               |
+| Estoque: detalhe da peça                          | 4 ms                              | 4         | < 1 MB                   | 0,5 KB       | 4 ms                                               |
+| Técnicos (200)                                    | 4,5 ms                            | 3         | heap +1,3 MB             | 31 KB        | 8 ms · 2,5 MB · 992 KB                             |
+| Limpeza / inspeções                               | 10 / 24 ms                        | 5 / 4     | heap +2 MB               | 44 / 29 KB   | 12 / 26 ms                                         |
+| CSV de limpeza com 50 000 execuções               | 413 (teto de 20 000, MA96)        | 3         | —                        | —            | 223 ms · 62 MB · 4,7 MB                            |
+
+**Rotina** (o comando compilado, do mesmo estado, no mesmo banco): com
+1 672 planos vencidos, o Node levou 49,7 s e pico de 168 MB de RSS (1 672
+OS, 10 784 avisos, e-mail desligado); a rodada seguinte, 21,6 s e 165 MB,
+nenhuma OS nova; o `--simular`, 0,5 s. O cron do PHP, 27,1 s, mas só 470
+OS, 5 094 avisos e 1 201 planos ainda vencidos (PDM121). Cabe nos tetos da
+unit (55 min, 512 MB, DM113). A segunda rodada custa pela conferência de
+repetição dos avisos (milhares de calibrações e peças por gestor): o
+índice `(user_id, module, type, created_at)` em `notifications` da §18.15
+continua na lista da etapa 11.
+
+#### 18.16.7 Achados e correções
+
+1. **Rotina, passo 0 (DM101), no dia da troca do executor:** o PHP grava o
+   aviso "Manutenção Atrasada" no GET de `notifications.php` com o link da
+   lista de Preventivas, sem o plano; o passo 0 grava o mesmo aviso com o
+   link do plano. A conferência de repetição (usuário, tipo, título, link e
+   dia) não reconhecia o aviso do GET, e quem tinha aberto a página no PHP
+   naquele dia recebia o atraso de novo, com e-mail. Agora, só no passo 0,
+   o aviso de hoje com o mesmo tipo, título e mensagem também conta como já
+   dado (`enviarAvisoDaRotina(..., mesmoTextoBasta)` em `rotina.ts`); os
+   outros passos continuam pela regra do PHP. Regressão: o caso 3 do
+   diferencial (§18.16.2), que falhava antes ("usuário 4: 2 avisos em vez
+   de 1").
+2. **Indicadores com 100 mil OS:** o MTBF lia as corretivas em páginas de
+   5 000, e cada página relê e ordena as OS da unidade (não há índice por
+   tipo e equipamento): 840 ms e 14 consultas. Páginas de 20 000
+   (`MTBF_LINHAS`; o teto segura um pedido em ~3 MB): 536 ms e 11
+   consultas. O cálculo saiu para `mtbfDias()` (`rotasGestao.ts`).
+   Regressão: `manutencao-gestao-rotas.test.ts` ("MTBF em páginas"): o
+   resultado com páginas de 1, 2, 3 e 7 linhas é o mesmo do tamanho padrão
+   (intervalos entre páginas, duas OS no mesmo segundo, a troca de horário
+   de 2018, a preventiva fora da conta) e a rota devolve o mesmo número;
+   `MTBF_LINHAS` não volta abaixo de 20 000.
+3. **Roteiro do ambiente (só o arquivo de teste):** o
+   `manutencao.roteiro.ts` da parte (a) ainda descrevia a tela de antes das
+   revisões dela (web2-02, web2-04, web1-07): o status da lista agora grava
+   pelo "Aplicar", e o resultado da peça, do link anônimo e do status
+   aparece junto da ação, não no topo; a página pública repete o resultado
+   numa região oculta para o leitor de tela. Também: o cabeçalho dos meses
+   do gráfico sai em maiúsculas só pelo CSS (o teste lê o texto, não o que
+   aparece), e o nome do plano com parênteses virava grupo na expressão
+   regular do teste. Os passos do `roteiro-manutencao.md` foram alinhados
+   ao que a tela faz (MAN-08, MAN-09, MAN-27).
+4. **PDM122 (PHP, sem correção):** a página Calibração do PHP lista todas as
+   calibrações da unidade sem paginação e esgota o `memory_limit` de 256 MB
+   com 20 000 (erro 500 em 1,8 s). O app responde a mesma lista em 220 ms
+   (6,8 MB de resposta).
+5. **Observações sem mudança:** o CSV de limpeza do app para em 20 000
+   linhas (413, MA96) onde o PHP exporta tudo (62 MB de memória para 50 000
+   linhas); a lista de Preventivas do PHP respondeu 25 MB com 3 000 planos
+   (o app, 761 KB). Durante uma das execuções apareceram conexões recusadas
+   pelo proxy a `cdn.jsdelivr.net`: o app não referencia CDN nenhuma (o
+   Chart.js vai no pacote, sob a CSP, e o vigia de console e CSP do roteiro
+   passou em todos os casos); a referência a essa CDN existe só no PHP
+   (painel e mapa de calor, MA209).
+
+| #      | Defeito (PHP)                                                                                                   | Reprodução                                                                                                 | No app                                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| PDM121 | **Urgente (perda de dado):** colisão do número da OS no cron aborta o passo 1; o plano reivindicado fica sem OS | 1 672 planos vencidos, `php cron.php --module=manutencao`: 470 OS, 1 plano avançado sem OS, 1 201 vencidos | novo sorteio (até 5) e plano + OS numa transação (XM9) |
+| PDM122 | Calibração sem paginação esgota a memória                                                                       | 20 000 calibrações, `page=calibration`: 500 por `memory_limit`                                             | 220 ms, 6,8 MB                                         |
+
+#### 18.16.8 Estado final de cada requisito (parte b)
+
+| Requisitos  | Estado                                                                                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| MA201–MA209 | feitos (servidor §18.13, telas §18.14); painel medido com 100 mil OS (§18.16.6); MAN-01 e MAN-02 no ambiente                                                                                     |
+| MA210–MA217 | feitos; "Gerar OS" e as duas regras da próxima data (DM102) no MAN-11 a MAN-15 e no MAN-31                                                                                                       |
+| MA218–MA225 | feitos; a rotina inteira no diferencial do banco semeado, com a troca do executor e o aviso do GET do PHP (§18.16.2); o passo 0 corrigido (§18.16.7, item 1); 1 672 planos de uma vez (§18.16.6) |
+| MA226–MA234 | feitos; MAN-16; lista, CSV e impressão de 20 000 calibrações medidos                                                                                                                             |
+| MA235–MA236 | feitos; MAN-20; 2 111 eventos no mês em 18 ms                                                                                                                                                    |
+| MA237–MA242 | feitos; MAN-09, MAN-17 e MAN-18; 20 000 peças e 50 000 movimentações medidas                                                                                                                     |
+| MA243–MA245 | feitos; MAN-19                                                                                                                                                                                   |
+| MA246–MA252 | feitos; MAN-21; 50 000 execuções medidas                                                                                                                                                         |
+| MA253–MA257 | feitos; MAN-21; 20 000 inspeções medidas                                                                                                                                                         |
+| MA258–MA262 | feitos; MAN-03 e MAN-24; o MTBF em páginas de 20 000 (§18.16.7, item 2)                                                                                                                          |
+| MA263–MA264 | feitos; o teto do CSV (413) medido                                                                                                                                                               |
+| MA265–MA268 | feitos; o tradutor com os destinos das duas partes (§18.16.4) e o menu inteiro no MAN-01                                                                                                         |
+| MA269–MA270 | feitos; o registro da rotina só com contagens (o MAN-30 e o MAN-31 conferem a saída do comando)                                                                                                  |
+| MA271–MA272 | feitos                                                                                                                                                                                           |
+
+Decisões DM101–DM113: as mesmas das §18.4, §18.14 e §18.15, todas
+**padrão a confirmar pelo dono**; nenhuma decisão nova nesta etapa (a
+correção do passo 0 é da implementação da DM101, não muda a regra).
+
+#### 18.16.9 O que fica e rodada final
+
+- **PDM121** antes da virada (acima): corrigir o PHP ou contar com o
+  executor do Node, e conferir os planos que já perderam a OS.
+- **Lista de calibrações sem paginação**, como no PHP (MA226): 6,8 MB de
+  resposta com 20 000; paginar é mudança de tela, para o dono (o PHP nem
+  abre com esse volume, PDM122).
+- **Indicadores** ainda 2 vezes o tempo do PHP com 100 mil OS (536 ms contra
+  243 ms): o PHP lê todas as corretivas de uma vez, sem teto de memória. Um
+  índice `(hospital_id, type, equipment_id, created_at)` em
+  `man_service_orders` resolveria; índice novo é migração, para a lista da
+  etapa 11.
+- **Índice de `notifications`** para a conferência de repetição da rotina
+  (§18.15, etapa 11).
+- **Etapa 11** (sem mudança): o Nginx da virada negando as pastas públicas
+  antigas da Manutenção, a rota pública `/index.php` do tradutor e o
+  `permissoes.sh` do modo "sem PHP" (§18.15).
+
+**Rodada final** (depois das correções e dos docs, pelo `pesado.sh`, com
+`node_modules` e `dist` apagados e os bancos recriados): install, typecheck
+e lint certos; `pnpm test` com a API em 118 arquivos e 1 539 testes certos (3
+arquivos e 20 testes pulados de propósito: as medições, inclusive as desta
+etapa, só com `MEDIR_MANUTENCAO=1`), `shared` 129, `db` 142, `documentos`
+82; `pnpm e2e --workers=2` com 219 certos (10,3 min); `verificar:permkeys`
+em dia (8 módulos, 248 permissões). O diferencial da rotina (§18.16.2)
+também passou à parte, no PHP 8.3 e no 8.4.

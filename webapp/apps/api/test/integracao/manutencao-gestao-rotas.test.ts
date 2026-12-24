@@ -22,6 +22,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog } from '@unificar/db';
 import { Manutencao } from '@unificar/shared';
+import { MTBF_LINHAS, mtbfDias } from '../../src/modulos/manutencao/rotasGestao';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -771,6 +772,35 @@ describe('inspeções', () => {
 // ---------------------------------------------------------------------------
 // LGPD: log e auditoria
 // ---------------------------------------------------------------------------
+
+describe('indicadores: MTBF em páginas (medições, §18.16)', () => {
+  it('o MTBF não depende do tamanho da página, e o pedido lê até 20 000 corretivas de uma vez', async () => {
+    // Antes eram páginas de 5 000: 100 000 OS custavam 4 leituras ordenadas e
+    // 840 ms no Indicadores (o PHP lê tudo de uma vez, 238 ms).
+    expect(MTBF_LINHAS).toBeGreaterThanOrEqual(20_000);
+    const e1 = await criarEquipamento(db(), `${P}mtbf 1`);
+    const e2 = await criarEquipamento(db(), `${P}mtbf 2`);
+    // Duas no mesmo segundo (intervalo 0, fora da média), datas do horário de
+    // verão de 2018 e uma OS preventiva no meio (não conta).
+    const datas: [number, string, 'corrective' | 'preventive'][] = [
+      [e1, '2018-02-10 08:00:00', 'corrective'],
+      [e1, '2018-02-20 08:00:00', 'corrective'],
+      [e1, '2018-02-20 08:00:00', 'corrective'],
+      [e1, '2018-03-01 20:30:00', 'preventive'],
+      [e1, '2018-11-10 07:15:00', 'corrective'],
+      [e2, '2025-01-01 00:00:00', 'corrective'],
+      [e2, '2025-01-04 12:00:00', 'corrective'],
+      [e2, '2025-02-01 23:59:59', 'corrective'],
+    ];
+    for (const [eq, quando, tipo] of datas)
+      await criarOs(db(), `${P}mtbf ${quando}`, { equipmentId: eq, type: tipo, createdAt: quando });
+    const inteiro = await mtbfDias(db(), 1);
+    for (const porPagina of [1, 2, 3, 7]) expect(await mtbfDias(db(), 1, porPagina)).toBe(inteiro);
+    const r = await amb.app.inject({ method: 'GET', url: `${MAN}/indicadores`, ...comSessao(sessoes.admin) });
+    expect(r.statusCode).toBe(200);
+    expect(r.json<{ mtbfDias: number | null }>().mtbfDias).toBe(inteiro > 0 ? inteiro : null);
+  });
+});
 
 describe('LGPD', () => {
   it('nada de nome, e-mail, responsável, executor ou assinatura no log nem na auditoria da parte (b)', async () => {

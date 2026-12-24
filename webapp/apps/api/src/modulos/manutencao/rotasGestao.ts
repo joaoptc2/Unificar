@@ -210,6 +210,50 @@ const linhas = <T>(r: unknown): T[] => (r as [T[]])[0];
 // Rotas
 // ---------------------------------------------------------------------------
 
+/**
+ * Linhas por consulta do MTBF. Cada página relê e ordena as OS da unidade
+ * (não há índice por tipo e equipamento): com 5 000, 100 000 OS custavam 4
+ * leituras e 840 ms no Indicadores; com 20 000, uma até 20 000 corretivas
+ * (as medições de §18.16). O teto segura a memória de um pedido (~3 MB).
+ */
+export const MTBF_LINHAS = 20_000;
+
+/**
+ * MTBF em dias (MA258, `M/pages/indicators.php:30-47`): as corretivas por
+ * equipamento e `created_at`, a diferença entre uma e a seguinte do mesmo
+ * equipamento (`strtotime` no fuso de São Paulo, só as positivas), a média
+ * com o `round` do PHP a 1 casa; 0 sem intervalo. Lidas em páginas por chave
+ * de `porPagina` linhas (o resultado não depende do tamanho da página).
+ */
+export async function mtbfDias(db: Db, hid: number, porPagina = MTBF_LINHAS): Promise<number> {
+  const intervalos: number[] = [];
+  let cursor: { e: number; c: string; id: number } | null = null;
+  let anterior: { e: number; t: number } | null = null;
+  for (;;) {
+    const pag: { id: number; e: number; c: string }[] = linhas(
+      await db.execute(sql`
+        SELECT id, equipment_id AS e, created_at AS c FROM man_service_orders
+        WHERE hospital_id = ${hid} AND type = 'corrective' AND equipment_id IS NOT NULL
+        ${cursor ? sql`AND (equipment_id, created_at, id) > (${cursor.e}, ${cursor.c}, ${cursor.id})` : sql``}
+        ORDER BY equipment_id, created_at, id LIMIT ${porPagina}`),
+    );
+    for (const r of pag) {
+      const t = Date.parse(isoSaoPaulo(r.c));
+      if (anterior && anterior.e === r.e) {
+        const d = (t - anterior.t) / 86_400_000;
+        if (d > 0) intervalos.push(d);
+      }
+      anterior = { e: r.e, t };
+    }
+    if (pag.length < porPagina) break;
+    const u = pag[pag.length - 1]!;
+    cursor = { e: u.e, c: u.c, id: u.id };
+  }
+  return intervalos.length > 0
+    ? arredondarComoPhp(intervalos.reduce((a, b) => a + b, 0) / intervalos.length, 1)
+    : 0;
+}
+
 export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   const { config } = app.deps;
   const { db } = app.deps.banco;
@@ -426,34 +470,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       const mapa = new Map(porStatus.map((s) => [s.chave, Number(s.total)]));
       const totalOs = [...mapa.values()].reduce((a, b) => a + b, 0);
       const mttr = await mttrHoras(db, hid);
-      // MTBF (MA258): as corretivas por equipamento e created_at, em páginas por chave.
-      const intervalos: number[] = [];
-      let cursor: { e: number; c: string; id: number } | null = null;
-      let anterior: { e: number; t: number } | null = null;
-      for (;;) {
-        const pag: { id: number; e: number; c: string }[] = linhas(
-          await db.execute(sql`
-            SELECT id, equipment_id AS e, created_at AS c FROM man_service_orders
-            WHERE hospital_id = ${hid} AND type = 'corrective' AND equipment_id IS NOT NULL
-            ${cursor ? sql`AND (equipment_id, created_at, id) > (${cursor.e}, ${cursor.c}, ${cursor.id})` : sql``}
-            ORDER BY equipment_id, created_at, id LIMIT 5000`),
-        );
-        for (const r of pag) {
-          const t = Date.parse(isoSaoPaulo(r.c));
-          if (anterior && anterior.e === r.e) {
-            const d = (t - anterior.t) / 86_400_000;
-            if (d > 0) intervalos.push(d);
-          }
-          anterior = { e: r.e, t };
-        }
-        if (pag.length < 5000) break;
-        const u = pag[pag.length - 1]!;
-        cursor = { e: u.e, c: u.c, id: u.id };
-      }
-      const mtbf =
-        intervalos.length > 0
-          ? arredondarComoPhp(intervalos.reduce((a, b) => a + b, 0) / intervalos.length, 1)
-          : 0;
+      const mtbf = await mtbfDias(db, hid);
       const mttrR = mttr === null ? 0 : arredondarComoPhp(mttr, 1);
       const disponibilidade =
         mtbf > 0 && mttrR > 0 ? arredondarComoPhp((mtbf * 24 * 100) / (mtbf * 24 + mttrR), 1) : 100;
