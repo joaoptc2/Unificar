@@ -267,3 +267,29 @@ plan_diagram_versions     SELECT(id,diagram_id,version,title,data,note,created_b
 # ficam com o padrão da tabela —, UPDATE(applied_at) e DELETE. Conferido com
 # um usuário de banco só com esse GRANT (integracao/aparencia-revisao1.test.ts).
 brand_themes              -                              drizzle
+
+# ---- RH, parte (a) (etapa 6, webapp/docs/porte-rh.md) --------------------
+# O schema Drizzle das tabelas que a parte (a) lê e grava entra na
+# especificação; os privilégios entram na etapa Publicar da parte, por
+# coluna onde houver coluna sensível (porte-rh.md §8). Até lá o usuário do
+# Node não enxerga nenhuma tabela do RH (o PHP continua com o usuário dele).
+# A criação e a redefinição do acesso ao portal usam o que a etapa 3 já
+# concedeu em users, na visão unificar_webapp_contas (que não enxerga
+# administradores) e em permission_grants.
+rh_departments            -                              drizzle
+rh_job_positions          -                              drizzle
+rh_employees              -                              drizzle
+rh_user_profile           -                              drizzle
+rh_employee_documents     -                              drizzle
+rh_employee_records       -                              drizzle
+rh_medical_certificates   -                              drizzle
+rh_expirations            -                              drizzle
+rh_schedules              -                              drizzle
+rh_employee_scores        -                              drizzle
+rh_employee_compliments   -                              drizzle
+rh_training_catalog       -                              drizzle
+rh_training_records       -                              drizzle
+rh_salary_history         -                              drizzle
+rh_digital_signatures     -                              drizzle
+rh_employee_dependents    -                              drizzle
+rh_warnings               -                              drizzle

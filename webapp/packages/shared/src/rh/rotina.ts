@@ -1,0 +1,36 @@
+/**
+ * Contrato da rotina do RH (`rh-rotina`, RHA102-RHA107 de docs/porte-rh.md).
+ * A parte (a) traz só o passo da limpeza (cron/cleanup.php); as partes (b) e
+ * (c) acrescentam os passos ANTES dele, na ordem do cron do PHP
+ * (check_birthdays → check_expirations → check_vaccines → cleanup). O
+ * registro de cada passo leva só contagens (LGPD).
+ */
+import { z } from 'zod';
+
+/** Ordem dos passos do cron do PHP (module.php:418-428); a parte (a) roda só 'limpeza'. */
+export const PASSOS_ROTINA_RH = ['aniversarios', 'vencimentos', 'vacinas', 'limpeza'] as const;
+export type PassoRotinaRh = (typeof PASSOS_ROTINA_RH)[number];
+
+/** Resultado do passo de limpeza: só números e o motivo da suspensão dos órfãos (sem nome de arquivo). */
+export const RelatorioLimpezaRh = z.object({
+  notificacoesApagadas: z.number().int().nonnegative(),
+  marcasDeVencimentoZeradas: z.number().int().nonnegative(),
+  envioPublicoApagados: z.number().int().nonnegative(),
+  orfaosRemovidos: z.number().int().nonnegative(),
+  orfaosNaDuvida: z.number().int().nonnegative(),
+  orfaosSuspensa: z.enum(['leitura_do_banco', 'leitura_da_pasta']).nullable(),
+  cacheExpiradoApagado: z.number().int().nonnegative(),
+});
+export type RelatorioLimpezaRh = z.infer<typeof RelatorioLimpezaRh>;
+
+/** Nome do arquivo que a limpeza de órfãos considera (U3): 32 hex, _, dígitos, extensão. */
+export const NOME_DE_ENVIO_RH = /^[0-9a-f]{32}_\d+\.[a-z0-9]+$/;
+
+/** Arquivos com menos de 24 h não são apagados (cron/cleanup.php:79). */
+export const SEGUNDOS_PROTECAO_ORFAO = 86_400;
+
+/** Pastas varridas pela limpeza de órfãos, nas duas raízes (privada primeiro). */
+export const PASTAS_DE_ORFAOS = ['documents', 'certificates', 'resumes'] as const;
+
+/** Envios do formulário público guardados por 30 dias (cron/cleanup.php:134). */
+export const DIAS_ENVIO_PUBLICO = 30;

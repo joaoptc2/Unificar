@@ -87,7 +87,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência e da Administração', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração e do RH (parte a)', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -134,6 +134,23 @@ describe('schema Drizzle × information_schema', () => {
       'plan_plan_items',
       'plan_plans',
       'plan_templates',
+      'rh_departments',
+      'rh_digital_signatures',
+      'rh_employee_compliments',
+      'rh_employee_dependents',
+      'rh_employee_documents',
+      'rh_employee_records',
+      'rh_employee_scores',
+      'rh_employees',
+      'rh_expirations',
+      'rh_job_positions',
+      'rh_medical_certificates',
+      'rh_salary_history',
+      'rh_schedules',
+      'rh_training_catalog',
+      'rh_training_records',
+      'rh_user_profile',
+      'rh_warnings',
       'schema_migrations',
       'settings',
       'user_group_members',

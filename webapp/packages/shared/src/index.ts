@@ -15,3 +15,5 @@ export * as Planejamento from './planejamento';
 export * as Aparencia from './aparencia';
 // Conta e Administração (etapa 3) como namespace.
 export * as Administracao from './administracao';
+// RH (etapa 6, parte a) como namespace: ParamId, Paginacao e outros coincidem com os de outros módulos.
+export * as RH from './rh';

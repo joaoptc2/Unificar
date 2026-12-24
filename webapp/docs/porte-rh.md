@@ -1,0 +1,973 @@
+# Porte do RH — etapa 6 da migração total (especificação)
+
+Este documento é a especificação da **etapa 6** do plano da migração total
+([`migracao-total.md`](migracao-total.md), §3.6 e §5): o módulo **RH**
+inteiro, em três partes no mesmo branch.
+
+- **Parte (a), esta especificação:** RH1 a RH3 — o módulo (roteador com o
+  mapa rota → permissão, menu, abas da Administração), o envio e o download
+  de arquivos sobre o serviço de arquivos do núcleo, a limpeza do RH como
+  tarefa, o **cadastro do funcionário** com os vencimentos automáticos, o
+  **acesso ao portal** (EmployeeAccess) e a aba "Acessos dos funcionários"
+  com o reenvio em massa, a **ficha** (abas, impressão, CSV, anonimização,
+  exclusão), departamentos e cargos, documentos e EPIs, **atestados**,
+  histórico salarial, pontos, elogios, catálogo de treinamentos e as rotas
+  sem tela (conclusão de treinamento, advertência, dependente, assinatura).
+- **Parte (b), depois:** vencimentos (tela e rotina), agenda, férias,
+  escalas, vacinas e o painel.
+- **Parte (c), depois:** portal do funcionário, recrutamento e banco de
+  talentos, comunicados, pesquisas, brindes, solicitações, onboarding,
+  aniversariantes e o canal de denúncias.
+
+As partes (b) e (c) **acrescentam** requisitos a este documento, sem
+reescrever os daqui: os requisitos ganham prefixos próprios (**RHB**_n_ e
+**RHC**_n_) e as divergências, defeitos e decisões continuam numa faixa por
+parte (§12).
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/rh/`, o schema Drizzle e
+as dependências), construir (API, telas), integrar, revisar, verificar e
+fechar. Nada é publicado em produção antes do dia da virada (o deploy
+prepara, não liga).
+
+Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
+[`porte-nucleo.md`](porte-nucleo.md)):
+
+- **RHA**_n_ é um **requisito** da parte (a): um comportamento observável do
+  PHP atual que o porte reproduz, com a origem em `arquivo:linha`. `R/` quer
+  dizer `modules/rh/`, `C/` quer dizer `modules/rh/app/controllers/`, `H/`
+  quer dizer `modules/rh/app/helpers/` e `V/` quer dizer
+  `modules/rh/app/views/`. As linhas são as do PHP em `67e67fb`
+  (23/12/2026).
+- **XR**_n_ é uma **divergência deliberada** (§5): segurança, LGPD, defeito
+  do PHP corrigido no app ou impossibilidade técnica, cada uma justificada e
+  com o teste que a prova. Faixas: (a) XR1–XR99, (b) XR101–XR199, (c)
+  XR201–XR299.
+- **PDR**_n_ é um **defeito do PHP achado neste porte** (§6), com a
+  reprodução. Pela regra da migração total (plano, §2), o defeito é
+  corrigido **só no app novo**; o PHP só recebe o que for urgente de
+  segurança, LGPD ou perda de dado — e isso é decisão do orquestrador, não
+  desta frente. Mesmas faixas (PDR1–PDR99 na parte a).
+- **DR**_n_ é uma **decisão tomada por padrão** (§4), registrada como
+  "padrão a confirmar pelo dono" e escrita de forma a ser trocada sem refazer
+  o resto. Mesmas faixas.
+- Textos entre aspas são exatos (acentos, pontuação, travessões). Os textos
+  **sem acento** ("Titulo obrigatorio.", "Advertencia registrada.") são assim
+  no PHP e ficam iguais.
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo
+  gesto nos dois lados, não só o mesmo dado.
+- **LGPD**: dados de RH e de saúde são sensíveis. Em log, journal,
+  auditoria, registro de rotina e saída de script vão **só ids e contagens**
+  — nada de nome, CPF, data de nascimento, e-mail, senha, texto livre ou
+  dado clínico.
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões tomadas por padrão (a confirmar pelo dono)](#4-decisões-tomadas-por-padrão-a-confirmar-pelo-dono)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Testes](#7-testes)
+8. [Colunas que a parte (a) lê e grava, e privilégios do banco](#8-colunas-que-a-parte-a-lê-e-grava-e-privilégios-do-banco)
+9. [Contratos Zod](#9-contratos-zod)
+10. [Schema Drizzle](#10-schema-drizzle)
+11. [Dependências](#11-dependências)
+12. [Encaixe das partes (b) e (c)](#12-encaixe-das-partes-b-e-c)
+13. [Pendências e riscos](#13-pendências-e-riscos)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                     | Linhas | Para quê                                               |
+| ------------------------------------------- | -----: | ------------------------------------------------------ |
+| `R/index.php`                               |    152 | roteador, mapa rota → permissão, redirecionamentos     |
+| `R/module.php`                              |    429 | catálogo (29 recursos, 6 presets), menu, abas, cron    |
+| `R/admin_panel.php`                         |     60 | abas da Administração (departamentos, cargos, acessos) |
+| `R/config/app.php`                          |     32 | limites de envio, alerta de vencimento, paginação      |
+| `C/EmployeeController.php`                  |    849 | lista, cadastro, ficha, edição, acesso, LGPD, CSV      |
+| `C/EmployeeAccessController.php`            |    190 | aba de acessos, criar para todos, reenvio em massa     |
+| `C/DepartmentController.php`                |    150 | departamentos                                          |
+| `C/PositionController.php`                  |    129 | cargos                                                 |
+| `C/DocumentController.php`                  |    102 | documentos e EPIs                                      |
+| `C/CertificateController.php`               |    152 | atestados                                              |
+| `C/SalaryHistoryController.php`             |     23 | histórico salarial                                     |
+| `C/ScoreController.php`                     |     77 | pontos                                                 |
+| `C/ComplimentController.php`                |     69 | elogios                                                |
+| `C/TrainingController.php`                  |     65 | catálogo e conclusão de treinamento                    |
+| `C/WarningController.php`                   |     29 | advertência (sem tela)                                 |
+| `C/DependentController.php`                 |     28 | dependente (sem tela)                                  |
+| `C/SignatureController.php`                 |     28 | assinatura (sem tela)                                  |
+| `C/DownloadController.php`                  |    154 | download por tipo                                      |
+| `C/ExpirationController.php` (136-172)      |     37 | `syncToSchedule` (usado pelo cadastro)                 |
+| `H/EmployeeAccess.php`                      |    688 | acesso ao portal, reenvio, vínculo, presets            |
+| `H/Upload.php`                              |    341 | envio, raízes, tokens, colunas de arquivo              |
+| `H/Lgpd.php`                                |    184 | anonimização                                           |
+| `H/AuditLog.php`                            |     82 | auditoria do RH (U2)                                   |
+| `H/FileCache.php`                           |    137 | cache em arquivo                                       |
+| `H/Export.php`                              |     37 | CSV                                                    |
+| `H/Pagination.php`                          |     77 | paginação                                              |
+| `H/Sanitize.php`                            |    176 | coleta e validação dos campos                          |
+| `R/cron/cleanup.php`                        |    158 | limpeza                                                |
+| modelos usados (`Model`, `Employee`, ...)   |    381 | consultas da ficha                                     |
+| telas (`V/employees/*`, `V/admin/access*`…) |  2 258 | campos, rótulos, abas, confirmações                    |
+
+Também lidos: [`migracao-total.md`](migracao-total.md) (§1–§8, §10),
+[`porte-nucleo.md`](porte-nucleo.md) (limpeza, cron, tarefas, arquivos),
+[`porte-administracao.md`](porte-administracao.md) (contas, fichas de
+permissão, privilégios), [`porte-manutencao.md`](porte-manutencao.md)
+(modelo deste documento), o roteiro
+[`roteiro-de-testes/rh.md`](../../docs/roteiro-de-testes/rh.md) (RH-03 a
+RH-13, RH-34, RH-47) e as correções U2, U3, L6 e senhas/meses em
+[`correcoes-legado.md`](../../docs/correcoes-legado.md).
+
+### 1.2 Correções urgentes que já estão em produção e não podem ser desfeitas
+
+- **U2**: auditoria do RH só com ids e nomes de campos (`AuditLog::campos`,
+  `H/AuditLog.php`). O app grava igual (RHA100).
+- **U3**: limpeza de órfãos respeita todas as colunas de arquivo, suspende
+  em qualquer falha de leitura, poupa arquivos com menos de 24 h e nomes fora
+  do padrão (RHA105).
+- **L6**: conta do Moodle ou sem senha do portal não é vinculada pelo CPF
+  (RHA70).
+- **Senhas/meses**: custo 12 e prefixos `$2y$/$2a$/$2b$`, `nascimentoValido`
+  com `somarMeses`, reenvio com trava, transação e "mudou desde a prévia"
+  (RHA93–RHA96).
+
+### 1.3 O que já existe no núcleo e é usado (não reinventar)
+
+`defineModule` (menu, rotas públicas, rotas sem rastro, tarefas, endereços
+antigos); `PermKey` do catálogo escrito à mão (`permissoes/catalogo.ts`,
+bloco `rh`); `registrarAuditoria`; `notificar`; o serviço de arquivos
+(`PERFIL_RH`, `destinoDoEnvio`, `caminhoDoToken`, `baixarPorTipo`); as
+tarefas (`dist/tarefas.js`, trava `GET_LOCK`); `GravadorDeContas` e
+`atualizarConta` com `marcarEpoca` (etapa 3); `gravarFicha` das permissões;
+`emailSubstituto` (L5); `@node-rs/bcrypt` custo 12 (`nucleo/senhas.ts`);
+`nucleo/datas.ts` (`somarMeses`); Redis do núcleo.
+
+---
+
+## 2. Requisitos
+
+### A. Módulo, acesso, menu e roteador
+
+- **RHA1** — Módulo `rh` com 29 recursos e 6 presets (admin, rh, gestor,
+  visualizador, funcionario, comissao), na ordem do manifesto
+  (`R/module.php:31-355`). O catálogo do app é o bloco `rh` de
+  `permissoes/catalogo.ts`; o teste confere com o `module.php` exportado.
+- **RHA2** — Mapa de 34 páginas → permissão mínima, exigida **antes** do
+  despacho (`R/index.php:84-137`): 18 com chave (`dashboard.view`,
+  `employees.view`, `employee_documents.view`, `certificates.create`, …) e 16
+  com `null` (a ação decide). O app repete a porta em cada rota, ação por
+  ação (§3.1).
+- **RHA3** — `page=logout` vai para o logout do núcleo; login, redefinição,
+  dois fatores e perfil vão para o núcleo (`R/index.php:33-41`).
+- **RHA4** — Raiz do módulo sem página: quem tem `dashboard.view` vai ao
+  painel; senão, ao primeiro item do menu que pode abrir; sem item, segue
+  para o painel e o 403 (`R/index.php:42-60`).
+- **RHA5** — `page=users` vai para `employees` (`R/index.php:62-64`).
+- **RHA6** — GET de `departments`/`positions` vai para a aba da
+  Administração, mantendo `action=create|edit` e `id`
+  (`R/index.php:65-76`).
+- **RHA7** — Página desconhecida volta à raiz; ação desconhecida ou não
+  pública cai em `index()`; `complaint_track` força `action=track`
+  (`R/index.php:120-150`).
+- **RHA8** — Menu filtrado pela permissão: seção "Minha Área" (`my.view`) e
+  seção "RH" com os itens na ordem e com os ícones do manifesto
+  (`R/module.php:356-394`). Esta parte liga os itens "Funcionários" e
+  "Treinamentos"; os demais entram com as partes (b) e (c).
+- **RHA9** — Abas da Administração desta parte: Departamentos
+  (`departments.view`, `bi-building`), Cargos (`positions.view`,
+  `bi-diagram-3`), "Acessos dos funcionários" (`employee_access.view`,
+  `bi-person-lock`) (`R/module.php:405-407`). Aba desconhecida: 404 "Aba de
+  configuração desconhecida."; ação desconhecida cai na primeira permitida
+  (`R/admin_panel.php:35-58`).
+- **RHA10** — Cada ação repete a sua permissão (`core_require` no início de
+  cada método; tabela em §3.1).
+- **RHA11** — Todo POST passa pelo CSRF; o resultado volta como aviso
+  (`Session::flash`) na tela seguinte (`V/layout/header.php:16-21`). No app,
+  o aviso volta no corpo JSON e é mostrado como texto (XR12).
+- **RHA12** — Paginação de 20 por página, parâmetro `p`, janela de ±2
+  páginas, "«"/"»" e rodapé "N funcionário(s) encontrado(s)"
+  (`H/Pagination.php`, `R/config/app.php`).
+
+### B. Envio e download de arquivos
+
+- **RHA13** — Envio: até 5 MB, extensões `pdf, jpg, jpeg, png, doc, docx,
+xls, xlsx`, MIME real conferido (`R/config/app.php`,
+  `H/Upload.php:122-240`). No app: `PERFIL_RH` do serviço de arquivos.
+- **RHA14** — Nome aleatório `<32 hex>_<unix>.<ext>`; subpastas públicas
+  `employees`, `photos`, `announcements`, `rewards` (raiz pública); as demais
+  na raiz privada (`H/Upload.php:107-121`).
+- **RHA15** — Textos de erro do envio (`H/Upload.php:329-341`), repetidos
+  pelo serviço de arquivos do núcleo.
+- **RHA16** — Token gravado: `uploads/<sub>/<nome>` (pública) ou
+  `storage/uploads/<sub>/<nome>` (privada); a leitura procura nas duas raízes
+  (`H/Upload.php:258-296`). O app lê os dois formatos (`caminhoDoToken`),
+  recusa `..`, NUL e a pasta `complaints/`.
+- **RHA17** — Apagar um arquivo procura nas duas raízes
+  (`H/Upload.php:241-257`).
+- **RHA18** — Link do arquivo:
+  `index.php?m=rh&page=files&action=get&type=&id=`
+  (`H/Upload.php:314-328`); a foto usa o endereço público
+  (`H/Upload.php:297-313`).
+- **RHA19** — Download por tipo com a permissão de cada um
+  (`C/DownloadController.php:51-121`): `document`
+  (`employee_documents.view`) e `certificate` (`certificates.view`) nesta
+  parte; `expiration`, `vaccine` (b) e `announcement`, `resume`, `complaint`
+  (c) entram com as suas partes.
+- **RHA20** — Erros do download: 400 "Requisição inválida." / "Tipo
+  inválido."; 404 "Arquivo não encontrado." / "Arquivo não disponível."
+  (`C/DownloadController.php:24-50,147-154`).
+- **RHA21** — Auditoria `download` com o tipo e o id
+  (`C/DownloadController.php:24-50`).
+- **RHA22** — Entrega `inline` com o nome do arquivo
+  (`C/DownloadController.php:122-146`).
+
+### C. Funcionários: lista, filtros, exportação e impressão
+
+- **RHA23** — Lista com nome, CPF, cargo, departamento, contrato, situação e
+  admissão, em ordem de `full_name` (`C/EmployeeController.php:17-87`,
+  `V/employees/index.php`).
+- **RHA24** — Busca em nome, CPF e e-mail (`LIKE`); com 3 dígitos ou mais,
+  também no CPF sem pontos e traço (`C/EmployeeController.php:17-87`).
+  Placeholder "Nome, CPF ou e-mail...".
+- **RHA25** — Filtros de situação, departamento e contrato; o select de
+  departamentos lista só os ativos (`C/EmployeeController.php:17-87`).
+- **RHA26** — Paginação de 20 (RHA12), rodapé com o total.
+- **RHA27** — CSV com `employees.export`: colunas Nome, CPF, Nascimento,
+  Sexo, Telefone, E-mail, Cargo, Departamento, Admissão, Contrato, Status;
+  arquivo `funcionarios_AAAA-MM-DD.csv`, BOM e `;`
+  (`C/EmployeeController.php:686-727`, `H/Export.php`). O PHP filtra só pela
+  situação (PDR4); o app respeita situação e departamento (XR11).
+- **RHA28** — Auditoria `export` em `employees`, sem id
+  (`C/EmployeeController.php:723`).
+- **RHA29** — O link do CSV na lista leva situação e departamento
+  (`V/employees/index.php`).
+- **RHA30** — Ficha impressa: título "Ficha Funcional — NOME", seções da
+  ficha, rodapé "Documento gerado automaticamente pelo sistema RH em ...",
+  marca da instituição; auditoria `print` (`C/EmployeeController.php:634-685`,
+  `V/employees/print.php`).
+
+### D. Departamentos (aba da Administração)
+
+- **RHA31** — Lista com a contagem de funcionários ativos; criar com nome
+  obrigatório e único: "Nome é obrigatório.", "Já existe um departamento com
+  este nome.", "Departamento criado com sucesso."
+  (`C/DepartmentController.php:16-68,144-150`).
+- **RHA32** — Editar: "Departamento não encontrado.", mesmas validações,
+  "Departamento atualizado." (`C/DepartmentController.php:69-116`).
+- **RHA33** — Excluir só sem funcionários: "Não é possível excluir: existem
+  funcionários vinculados."; senão "Departamento excluído."
+  (`C/DepartmentController.php:117-143`). Cargos e treinamentos do
+  departamento ficam sem departamento (FK `SET NULL`).
+- **RHA34** — Auditoria `create`/`update`/`delete` em `departments`, só com
+  o id (`C/DepartmentController.php:63,111,133`).
+
+### E. Cargos (aba da Administração)
+
+- **RHA35** — Lista com o departamento; criar: "Cargo criado com sucesso."
+  (`C/PositionController.php:16-65`). O PHP não exige o título (PDR8; XR15).
+- **RHA36** — Editar: "Cargo não encontrado.", "Cargo atualizado."; o select
+  lista só departamentos ativos (`C/PositionController.php:66-108`) — o
+  departamento inativo já gravado se perdia (PDR9; XR1).
+- **RHA37** — Excluir só sem funcionários: "Não é possível excluir: existem
+  funcionários vinculados." / "Cargo excluído."
+  (`C/PositionController.php:109-129`).
+- **RHA38** — Auditoria em `job_positions`, só com o id.
+
+### F. Cadastro e edição do funcionário
+
+- **RHA39** — Formulário com os campos e rótulos de `V/employees/form.php`:
+  dados pessoais, endereço (UF em lista), vínculo (cargo, departamento,
+  admissão, contrato `CLT/PJ/Temporario/Estagio/Terceirizado`, situação e
+  datas), conselho regional (`N/A`, `COREN`, `CRM`, `CRF`), ASO e
+  observações; foto opcional.
+- **RHA40** — Coleta como `getFormData` (`C/EmployeeController.php:742-773`):
+  `Sanitize::string` nos textos, CPF só dígitos, datas `AAAA-MM-DD` ou
+  `D/M/AAAA` com ano ≥ 1900, e-mail minúsculo (inválido vira vazio),
+  telefone filtrado, ids inteiros, conselho vazio vira `N/A`.
+- **RHA41** — Validação na ordem do PHP, todas as mensagens juntas
+  (`C/EmployeeController.php:775-822`): "Nome completo é obrigatório.", "CPF
+  é obrigatório." / "CPF inválido.", "Data de nascimento é obrigatória.",
+  "Sexo é obrigatório.", "Data de admissão é obrigatória.", "Data do último
+  exame admissional/periódico é obrigatória.", "Data do próximo exame (ASO) é
+  obrigatória." / "A data do próximo ASO deve ser posterior ao último
+  exame.", "Conselho Regional inválido.", "Número do conselho é
+  obrigatório.", "Data de validade do conselho é obrigatória.", "Já existe um
+  funcionário com este CPF.".
+- **RHA42** — CPF válido pelos dois verificadores, sem 11 dígitos iguais
+  (`H/Sanitize.php`, `isValidCpf`).
+- **RHA43** — Datas como `Sanitize::date`: vazio e "0" viram nulo; data de
+  calendário real (`H/Sanitize.php`).
+- **RHA44** — E-mail e telefone como `Sanitize::email`/`::phone`.
+- **RHA45** — Conselho fora da lista é recusado; com conselho, número e
+  validade são obrigatórios.
+- **RHA46** — CPF repetido recusado (exceto o próprio na edição).
+- **RHA47** — Foto no cadastro vai para `employees/` (pública); falha de
+  envio é **ignorada** em silêncio (PDR5; XR5).
+- **RHA48** — Gravação numa transação: `INSERT` do funcionário, registro
+  `admissao` "Funcionário cadastrado no sistema" na data de admissão,
+  vencimentos automáticos (RHA55) e `EmployeeAccess::ensure` (RHA68)
+  (`C/EmployeeController.php:110-200`).
+- **RHA49** — Erro na gravação: "Falha ao cadastrar funcionário. Verifique
+  os dados e tente novamente." (`C/EmployeeController.php:173`).
+- **RHA50** — Depois: auditoria `create` em `employees` com os **nomes** dos
+  campos preenchidos (+ `photo`) (U2), cache do painel invalidado, aviso
+  "Funcionário cadastrado com sucesso." com o resultado do acesso, e o erro
+  do acesso num aviso à parte "Acesso ao portal não criado: ..."; volta à
+  ficha (`C/EmployeeController.php:176-199`).
+- **RHA51** — CEP preenche o endereço pela ViaCEP direto do navegador
+  (`V/employees/form.php:332-380`) (DR1).
+- **RHA52** — Edição lista só departamentos e cargos ativos
+  (`C/EmployeeController.php:342-367`): o valor inativo gravado se perdia
+  (PDR9; XR1).
+- **RHA53** — Atualização (`C/EmployeeController.php:372-476`): sem
+  transação (PDR6); a foto antiga é apagada antes do `UPDATE` (PDR6); grava
+  registro `alteracao` com "Campo: antigo → novo" para nome, CPF, telefone,
+  e-mail, contrato, situação, departamento e cargo
+  (`C/EmployeeController.php:832-849`, DR7); mudança de situação grava
+  registro (`afastado`→`afastamento`, `desligado`→`desligamento`,
+  `ativo`→`retorno`, senão `alteracao`) "Status alterado de X para Y".
+- **RHA54** — Efeitos da atualização: mudou o departamento →
+  `syncDepartment`; `desligado` desativa a conta vinculada (administrador
+  não, com aviso); voltar de `desligado` reativa; `syncUsername` troca o
+  login que era o CPF antigo; auditoria `update` com os nomes dos campos
+  alterados; "Funcionário atualizado com sucesso." com as notas do acesso
+  (`C/EmployeeController.php:440-476`, `H/EmployeeAccess.php:556-629`).
+
+### G. Vencimentos automáticos (só gravação)
+
+- **RHA55** — No cadastro: ASO (`aso_periodico`, "ASO Periódico", "Gerado
+  automaticamente a partir do cadastro.", alerta 30) e, com conselho e
+  validade, "Conselho Regional — <conselho> <número>" (`conselho_regional`);
+  cada um ganha a linha na agenda "Vencimento: <título>", cor `#dc3545`,
+  tipo `vencimento` (`C/EmployeeController.php:206-252`,
+  `C/ExpirationController.php:136-172`).
+- **RHA56** — A edição **não** sincroniza os vencimentos automáticos
+  (paridade; a tela de vencimentos é da parte b).
+
+### H. Ficha
+
+- **RHA57** — Ficha com o funcionário, o nome do departamento e do cargo;
+  inexistente: "Funcionário não encontrado." (`C/EmployeeController.php:257-337`).
+- **RHA58** — Abas: Dados, Salário (condicional), Documentos, Treinamentos,
+  EPIs, Vencimentos, Atestados, Vacinas (condicional), Pontuação, Elogios,
+  Histórico (`V/employees/show.php`). A ficha mostra o CPF inteiro.
+- **RHA59** — Documentos separados por `doc_type`: `Treinamento` na aba
+  Treinamentos, `EPI` na aba EPIs, os demais em Documentos (DR4).
+- **RHA60** — Histórico com o nome de quem registrou, mais recente primeiro.
+- **RHA61** — Vencimentos com a situação calculada na tela
+  (`V/employees/show.php:368-373`): vencido, próximo (até `alert_days`) ou
+  válido. O PHP usa a hora do dia e marca "Vencido" no próprio dia (PDR15;
+  DR6).
+- **RHA62** — Atestados com CID, médico e CRM visíveis a quem tem
+  `employees.view` (PDR12; XR4).
+- **RHA63** — Pontuação (lista e total) e elogios.
+- **RHA64** — Salário só com `salary_history.view|create|delete`; atual =
+  o de vigência mais recente até hoje.
+- **RHA65** — Vacinas só com `vaccines.view` (aba da parte b).
+- **RHA66** — Ações rápidas e textos de confirmação da ficha
+  (`V/employees/show.php`).
+
+### I. Acesso ao portal (EmployeeAccess)
+
+- **RHA67** — Vínculo em `rh_user_profile` (um funcionário por conta, uma
+  conta por funcionário); `link` solta o funcionário de outras contas, grava
+  com `ON DUPLICATE KEY UPDATE` e aplica o preset `funcionario` somando às
+  permissões que a conta já tem (administrador não recebe)
+  (`H/EmployeeAccess.php:514-532,640-654`).
+- **RHA68** — `ensure`, nesta ordem (`H/EmployeeAccess.php:78-163`): CPF
+  inválido → erro; já vinculado → `exists`; conta com login = CPF →
+  vinculada a outro funcionário (erro), conta que não prova identidade
+  (RHA70) ou vínculo com auditoria `employee_access.link`
+  `{employee_id, origem:'cpf'}`; conta com e-mail = CPF → erro; senão cria a
+  conta (login = CPF, e-mail real ou substituto, senha padrão com custo 12,
+  ativa, troca obrigatória), carimba a troca, vincula e audita
+  `employee_access.create {employee_id}`.
+- **RHA69** — Senha padrão = nascimento `ddmmaaaa`; sem nascimento, o CPF
+  (decisão do dono: mantida). E-mail substituto `<cpf>@sem-email.local`
+  (`emailSubstituto`, L5) (`H/EmployeeAccess.php:21-39,676-688`).
+- **RHA70** — L6: conta do Moodle ou sem senha do portal não é vinculada;
+  auditoria `employee_access.link_refused {employee_id, motivo}`
+  (`H/EmployeeAccess.php:104-116,164-178`).
+- **RHA71** — Pela ficha: criar acesso (anonimizado: "Funcionário anonimizado
+  não pode receber acesso."), redefinir para o padrão ("O funcionário ainda
+  não possui acesso ao sistema."), vincular conta existente ("Selecione o
+  usuário a vincular.", "O funcionário já possui um usuário vinculado.",
+  "Usuário não encontrado.", "Este usuário já está vinculado a outro
+  funcionário.", "Usuário NOME (LOGIN) vinculado ao funcionário.")
+  (`C/EmployeeController.php:484-572`, `H/EmployeeAccess.php:179-262,533-555`).
+  O PHP aceita conta de administrador em vincular e redefinir (PDR1; XR10).
+- **RHA72** — Painel do acesso na ficha (`V/employees/_access.php`): login,
+  situação, último acesso, perfil; o PHP mostra a senha padrão a quem tem
+  `employees.edit` (PDR10; XR6).
+
+### J. Atestados
+
+- **RHA73** — Formulário do atestado (`V/employees/certificate_form.php`):
+  emissão, dias, CID, médico, CRM, observações e arquivo; abre só com
+  `certificates.create`; funcionário inexistente: "Funcionário não
+  encontrado." (`C/CertificateController.php:20-41`).
+- **RHA74** — Gravação (`C/CertificateController.php:42-150`): funcionário e
+  emissão obrigatórios ("Preencha os campos obrigatórios."); dias com padrão
+  1 e mínimo 1; retorno = emissão + dias; arquivo em `certificates/` (falha
+  ignorada, PDR5; XR5). Numa transação: `INSERT` do atestado; funcionário
+  vira `afastado` com `leave_date` e `return_date`; se não estava afastado,
+  registro `afastamento` "Afastado por atestado médico de N dia(s) (CID X).
+  Retorno previsto: d/m/Y." (o app não grava o CID, XR4). Erro: "Falha ao
+  cadastrar atestado. Verifique os dados e tente novamente.".
+- **RHA75** — Linha na agenda "Retorno de afastamento", "Fim previsto do
+  atestado médico (N dia(s)) — CID X", tipo `compromisso`, cor `#fd7e14`, na
+  data de retorno (só gravação; o app não grava o CID, XR4).
+- **RHA76** — Auditoria `create` em `medical_certificates` com
+  `{employee_id, issue_date, days, return_date, new_status}` (o app grava os
+  ids e os nomes dos campos, XR17); aviso "Atestado cadastrado. Funcionário
+  marcado como afastado até d/m/Y.".
+
+### K. Documentos e EPIs
+
+- **RHA77** — Envio (`C/DocumentController.php:21-77`): funcionário, tipo e
+  título obrigatórios ("Preencha todos os campos obrigatórios."); tipo
+  pré-selecionado por `?type=`; arquivo em `documents/` (privada); erro de
+  envio "Erro no upload: X"; "Documento enviado com sucesso."; auditoria
+  `create` em `employee_documents`.
+- **RHA78** — Exclusão apaga o arquivo; "Documento excluído."; auditoria
+  `delete` (`C/DocumentController.php:79-100`).
+
+### L. Histórico salarial
+
+- **RHA79** — Lançar (`salary_history.create`): valor lido como
+  `str_replace('.', '')` e `','`→`'.'`; funcionário, valor > 0 e vigência
+  obrigatórios ("Preencha todos os campos."); "Historico salarial
+  atualizado."; auditoria `create` (`C/SalaryHistoryController.php:5-15`).
+- **RHA80** — Excluir (`salary_history.delete`): "Registro removido."
+  (`C/SalaryHistoryController.php:16-22`).
+
+### M. Pontos e elogios
+
+- **RHA81** — Pontos (`scores.create`): diferente de zero, |p| ≤ 1000, motivo
+  obrigatório ("Preencha funcionário, pontuação (diferente de zero) e
+  motivo.", "Valor fora da faixa permitida (-1000 a +1000)."); "Pontos
+  lançados com sucesso."; auditoria com os nomes `points`, `reason`; excluir:
+  "Lançamento removido." (`C/ScoreController.php:24-75`).
+- **RHA82** — Elogio (`compliments.create`): mensagem até 2000 caracteres
+  ("Informe o funcionário e a mensagem do elogio.", "Mensagem muito longa
+  (máx. 2000 caracteres)."); "Elogio registrado." / "Elogio removido."
+  (`C/ComplimentController.php:20-67`).
+
+### N. Treinamentos
+
+- **RHA83** — Tela de treinamentos (`trainings.view`): catálogo ativo e o
+  aviso "N treinamento(s) vencem nos proximos 30 dias."
+  (`C/TrainingController.php:6-12`, `V/trainings/index.php`).
+- **RHA84** — Catálogo (`trainings.create`): título obrigatório ("Titulo
+  obrigatorio."), categoria, horas (passo 0,5), validade em meses,
+  obrigatório; "Treinamento adicionado ao catalogo."
+  (`C/TrainingController.php:13-25`).
+- **RHA85** — Vencimento da conclusão = conclusão + validade em meses de
+  calendário (`Vaccine::addMonths`, igual a `somarMeses`), e o aviso de
+  vencendo usa os mesmos 30 dias (`TrainingRecord::expiringInDays`).
+- **RHA86** — Conclusão (rota sem tela, `trainings.create`): funcionário,
+  título e data obrigatórios ("Preencha os campos obrigatorios."),
+  certificado em `documents/`, linha na agenda "Treinamento: <título>" /
+  "Vencimento de treinamento"; "Treinamento registrado."; excluir
+  (`trainings.delete`): "Registro removido." (`C/TrainingController.php:27-64`).
+
+### O. Rotas sem tela
+
+- **RHA87** — Advertência (`warnings.create|delete`): tipo padrão `verbal`,
+  anexo em `documents/`; "Preencha todos os campos.", "Advertencia
+  registrada.", "Advertencia removida." (`C/WarningController.php:5-28`).
+- **RHA88** — Dependente (`dependents.create|delete`): "Nome obrigatorio.",
+  "Dependente cadastrado.", "Dependente removido."
+  (`C/DependentController.php:5-27`).
+- **RHA89** — Assinatura (`signatures.create|view`): sha256 do conteúdo, IP
+  e navegador (500 caracteres); "Dados insuficientes para assinatura.",
+  "Documento assinado digitalmente."; verificação devolve a linha inteira em
+  JSON ou `{"error":"Assinatura nao encontrada"}`
+  (`C/SignatureController.php:5-27`, `models/DigitalSignature.php`). O PHP
+  volta ao `Referer` (PDR2) e expõe IP e navegador (PDR3) (XR16).
+
+### P. Aba "Acessos dos funcionários" e reenvio em massa
+
+- **RHA90** — Visão geral (`employee_access.view`): funcionários ativos e não
+  anonimizados, com a conta, em ordem de nome; contagem com e sem acesso
+  (`C/EmployeeAccessController.php:13-29`, `H/EmployeeAccess.php:655-669`).
+- **RHA91** — Pela aba (`employee_access.manage`): criar acesso de um
+  ("Funcionário não encontrado." para anonimizado ou inexistente) e
+  redefinir ("O funcionário não possui acesso — crie o acesso primeiro.")
+  (`C/EmployeeAccessController.php:31-65`).
+- **RHA92** — Criar para todos: contagens "Acessos criados: N. Usuários
+  existentes vinculados: N. Falhas: N." e as 5 primeiras mensagens de erro;
+  auditoria `employee_access.create_all` só com as contagens
+  (`C/EmployeeAccessController.php:67-104`).
+- **RHA93** — Prévia do reenvio (`employee_access.view`, escopo padrão ou
+  `todos`): "Serão redefinidas", "Ficam de fora" por motivo, contas sem
+  vínculo no formato antigo (`C/EmployeeAccessController.php:106-124`,
+  `H/EmployeeAccess.php:335-413`).
+- **RHA94** — Confirmação (`employee_access.manage`): `REENVIAR` digitado
+  (trim + maiúsculas), campo que não é texto vale como inválido; `esperado`
+  só dígitos; acima de 800 → mensagem do script; trava
+  `GET_LOCK('unificar.reenvio_senha.'+md5(DATABASE()),0)`; contagem igual à
+  esperada, senão "mudou desde a prévia"; hashes calculados antes, plano
+  refeito `FOR UPDATE` dentro da transação; tudo ou nada
+  (`C/EmployeeAccessController.php:126-189`, `H/EmployeeAccess.php:414-468`).
+- **RHA95** — Motivos de ficar de fora, nesta ordem: `ja_custo_12`,
+  `administrador`, `conta_anonimizada`, `conta_inativa`,
+  `funcionario_desligado`, `funcionario_afastado`, `conta_so_moodle`,
+  `login_diferente_do_cpf`, `sem_nascimento_valido`, com os textos de
+  `H/EmployeeAccess.php:240-250`; nascimento válido entre 14 e 100 anos
+  (`somarMeses`).
+- **RHA96** — Auditoria `employee_access.reset_bulk`
+  `{escopo, redefinidas, fora, origem}` só com contagens; a própria conta na
+  lista renova a época da sessão de quem executou; aviso "Senha padrão
+  reenviada: N conta(s) redefinida(s). ..." (`C/EmployeeAccessController.php:170-188`).
+
+### Q. Anonimização e exclusão
+
+- **RHA97** — Anonimizar (`employees.delete`): só desligado ("Apenas
+  funcionários desligados podem ser anonimizados."), uma vez ("Funcionário já
+  foi anonimizado."); erro "Falha ao anonimizar funcionário."
+  (`C/EmployeeController.php:573-607`).
+- **RHA98** — O que o PHP limpa (`H/Lgpd.php:59-170`): os 15 campos de
+  `CAMPOS_ANONIMIZADOS` (nome vira "Funcionário Anonimizado #id", CPF vira
+  `00000000` + `id % 1000` em 3 dígitos), conselho e vencimentos de
+  conselho, documentos e foto (arquivos apagados), campos do atestado,
+  vacinas, pedidos de vacina, registros do histórico; conta não
+  administradora desativada e anonimizada; auditorias
+  `employee_access.anonymize` e `lgpd_anonymize {campos}`. O PHP deixa o
+  nascimento e várias tabelas (PDR11) e o CPF colide (PDR7) (XR9).
+- **RHA99** — Excluir (`employees.delete`): apaga a foto e a linha (as
+  tabelas da ficha caem em cascata); auditoria `delete` só com o id;
+  "Funcionário excluído com sucesso." (`C/EmployeeController.php:609-632`).
+
+### R. Auditoria e cache
+
+- **RHA100** — Auditoria do RH no formato U2: ação, entidade, id e, quando
+  houver, `{"campos":[...]}` com nomes de colunas — nunca valores
+  (`H/AuditLog.php`). Ações desta parte: `create`, `update`, `delete`,
+  `print`, `export`, `download`, `sign`, `employee_access.*`,
+  `lgpd_anonymize`.
+- **RHA101** — Cache do painel em arquivo (`FileCache::forget('dashboard')`
+  no cadastro e na edição; `H/FileCache.php`). No app: chave no Redis com
+  prazo (XR18).
+
+### S. Rotina de limpeza do RH
+
+- **RHA102** — Apaga as notificações lidas do módulo `rh` mais velhas que o
+  prazo da limpeza do núcleo (`R/cron/cleanup.php:100-120`).
+- **RHA103** — Zera as marcas de aviso dos vencimentos que saíram da janela:
+  `notified_expired_at` com vencimento futuro e `notified_at` com vencimento
+  além de hoje + `alert_days` (30 se nulo) (`R/cron/cleanup.php:122-131`).
+- **RHA104** — Apaga os envios do formulário público com mais de 30 dias
+  (`rh_public_submissions`, `R/cron/cleanup.php:133-140`).
+- **RHA105** — Órfãos (U3, `R/cron/cleanup.php:48-91`): raízes privada e
+  pública; pastas `documents`, `certificates`, `resumes`; referenciados = o
+  nome final de todas as 11 colunas de arquivo (`H/Upload.php:51-61`);
+  qualquer falha de leitura suspende a varredura; poupa arquivos com menos
+  de 24 h; nome fora de `^[0-9a-f]{32}_\d+\.[a-z0-9]+$` fica "na dúvida".
+- **RHA106** — Apaga o cache expirado (`FileCache::purgeExpired`,
+  `R/cron/cleanup.php:148-155`); no app o Redis expira sozinho (XR18).
+- **RHA107** — Linhas de saída `[data] [rh] Iniciando limpeza...` e as
+  contagens; no cron, a limpeza é o último passo (`R/module.php:418-428`).
+
+### T. Endereços antigos (tradutor)
+
+- **RHA108** — Padrões antigos traduzidos: `m=rh` (raiz),
+  `page=employees[&action=show|edit|create|print][&id=]`,
+  `page=documents&action=create&employee_id=&type=`,
+  `page=certificates&action=create&employee_id=`, `page=trainings`,
+  `page=files&action=get&type=&id=`, `page=departments|positions` e
+  `m=admin&a=module&slug=rh&tab=departments|positions|access[&action=reenvio]`.
+  As rotas só POST (`salary_history`, `scores`, `compliments`,
+  `dependents`, `warnings`, `signatures`) não têm endereço a traduzir.
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API autenticada — `{BASE_PATH}/api/rh/...`
+
+| Método e caminho                                                  | Permissão                                   | Requisitos   |
+| ----------------------------------------------------------------- | ------------------------------------------- | ------------ |
+| `GET /funcionarios`                                               | `employees.view`                            | RHA23–RHA26  |
+| `GET /funcionarios/exportar.csv`                                  | `employees.export`                          | RHA27–RHA29  |
+| `GET /funcionarios/opcoes`                                        | `employees.create` ou `employees.edit`      | RHA39, RHA52 |
+| `POST /funcionarios` (multipart)                                  | `employees.create`                          | RHA39–RHA50  |
+| `GET /funcionarios/:id`                                           | `employees.view`                            | RHA57–RHA66  |
+| `PUT /funcionarios/:id` (multipart)                               | `employees.edit`                            | RHA52–RHA54  |
+| `DELETE /funcionarios/:id`                                        | `employees.delete`                          | RHA99        |
+| `POST /funcionarios/:id/anonimizar`                               | `employees.delete`                          | RHA97, RHA98 |
+| `GET /funcionarios/:id/impressao`                                 | `employees.view`                            | RHA30        |
+| `GET /funcionarios/:id/foto`                                      | `employees.view`                            | DR5          |
+| `POST /funcionarios/:id/acesso`                                   | `employees.edit`                            | RHA71        |
+| `POST /funcionarios/:id/acesso/redefinir`                         | `employees.edit`                            | RHA71, XR10  |
+| `GET /funcionarios/:id/acesso/contas-livres`                      | `employees.edit`                            | RHA71, XR10  |
+| `POST /funcionarios/:id/acesso/vincular`                          | `employees.edit`                            | RHA71, XR10  |
+| `POST /funcionarios/:id/documentos` (multipart)                   | `employee_documents.create`                 | RHA77        |
+| `DELETE /documentos/:id`                                          | `employee_documents.delete`                 | RHA78        |
+| `POST /funcionarios/:id/atestados` (multipart)                    | `certificates.create`                       | RHA73–RHA76  |
+| `POST /funcionarios/:id/salarios`                                 | `salary_history.create`                     | RHA79        |
+| `DELETE /salarios/:id`                                            | `salary_history.delete`                     | RHA80        |
+| `POST /funcionarios/:id/pontos` · `DELETE /pontos/:id`            | `scores.create` · `scores.delete`           | RHA81        |
+| `POST /funcionarios/:id/elogios` · `DELETE /elogios/:id`          | `compliments.create` · `compliments.delete` | RHA82        |
+| `GET /treinamentos`                                               | `trainings.view`                            | RHA83        |
+| `POST /treinamentos/catalogo`                                     | `trainings.create`                          | RHA84        |
+| `POST /funcionarios/:id/treinamentos` (multipart)                 | `trainings.create`                          | RHA85, RHA86 |
+| `DELETE /treinamentos/registros/:id`                              | `trainings.delete`                          | RHA86        |
+| `POST /funcionarios/:id/advertencias` (multipart)                 | `warnings.create`                           | RHA87        |
+| `DELETE /advertencias/:id`                                        | `warnings.delete`                           | RHA87        |
+| `POST /funcionarios/:id/dependentes` · `DELETE /dependentes/:id`  | `dependents.create` · `dependents.delete`   | RHA88        |
+| `POST /assinaturas` · `GET /assinaturas/:id`                      | `signatures.create` · `signatures.view`     | RHA89, XR16  |
+| `GET /arquivos/:tipo/:id`                                         | a do tipo (RHA19)                           | RHA19–RHA22  |
+| `GET /cep/:cep`                                                   | `employees.create` ou `employees.edit`      | DR1          |
+| `GET /config/departamentos` · `POST` · `PUT /:id` · `DELETE /:id` | `departments.view/create/edit/delete`       | RHA31–RHA34  |
+| `GET /config/cargos` · `POST` · `PUT /:id` · `DELETE /:id`        | `positions.view/create/edit/delete`         | RHA35–RHA38  |
+| `GET /config/acessos`                                             | `employee_access.view`                      | RHA90        |
+| `POST /config/acessos/:funcionarioId` · `.../redefinir`           | `employee_access.manage`                    | RHA91        |
+| `POST /config/acessos/criar-todos`                                | `employee_access.manage`                    | RHA92        |
+| `GET /config/acessos/reenvio?escopo=`                             | `employee_access.view`                      | RHA93, RHA95 |
+| `POST /config/acessos/reenvio`                                    | `employee_access.manage`                    | RHA94–RHA96  |
+
+Toda gravação: CSRF do núcleo, 404 para id inexistente (XR15), 422 com a
+lista de mensagens na ordem do PHP (`ErroValidacaoRh`), tetos explícitos
+(XR13) e transação onde o PHP grava mais de uma tabela.
+
+### 3.2 Rotas da web — `{BASE_PATH}/...`
+
+`/rh/funcionarios`, `/rh/funcionarios/novo`, `/rh/funcionarios/:id` (abas),
+`/rh/funcionarios/:id/editar`, `/rh/funcionarios/:id/impressao`,
+`/rh/funcionarios/:id/documentos/novo?tipo=`,
+`/rh/funcionarios/:id/atestados/novo`, `/rh/treinamentos`; as abas da
+Administração seguem o padrão de abas de módulo da etapa 3:
+`.../rh/departamentos`, `.../rh/cargos`, `.../rh/acessos` e
+`.../rh/acessos/reenvio`. As rotas sem tela (RHA86–RHA89) ficam sem tela
+(DR3).
+
+### 3.3 Comando da tarefa
+
+`node dist/tarefas.js rh-rotina` (trava `unificar:tarefa:rh-rotina:<md5>`,
+executor `node` quando `cron.executor = node`). Na parte (a) só o passo
+`limpeza` (RHA102–RHA107); o registro da rotina leva só as contagens de
+`RelatorioLimpezaRh`. Cadência: a do cron do RH no VPS (uma vez por dia,
+como o `R/module.php:418-428` é chamado pelo `cron.php` do núcleo).
+
+### 3.4 Configuração nova (sem segredo)
+
+`RH_CEP_TIMEOUT_MS` e `RH_CEP_POR_MINUTO` (DR1, valores padrão no
+`config.ts`, `.env.example` com valores vazios). Nenhuma outra.
+
+### 3.5 Onde mora o código
+
+`apps/api/src/modulos/rh/` (rotas, consultas, `acessos.ts`,
+`anonimizacao.ts`, `limpeza.ts`), `apps/web/src/modulos/rh/` (telas),
+`packages/shared/src/rh/` (contratos) e `packages/db/src/schema/rh.ts`.
+
+---
+
+## 4. Decisões tomadas por padrão (a confirmar pelo dono)
+
+- **DR1 — CEP pelo servidor do app.** A ficha consulta o CEP por
+  `GET /api/rh/cep/:cep` (autenticada; só os 8 dígitos saem; teto por
+  pessoa por minuto; cache curto no Redis com prefixo `rh:cep:`; o CEP não
+  vai para log). Alternativas registradas: liberar `connect-src` da ViaCEP
+  na CSP (o navegador fala direto, como no PHP) ou tirar a consulta.
+  Teste: integração com servidor de CEP falso, conferindo que só o CEP sai e
+  que nada vai para o log.
+- **DR2 — CID e arquivo do atestado só para `certificates.view`** (XR4).
+- **DR3 — Rotas sem tela continuam sem tela** (conclusão de treinamento,
+  advertência, dependente, assinatura): são portadas como API, com teste de
+  integração; tela só se o dono pedir.
+- **DR4 — Aba Treinamentos da ficha continua mostrando os documentos de tipo
+  `Treinamento`** (paridade), não as conclusões.
+- **DR5 — Foto do funcionário servida por rota autenticada** em vez de
+  endereço público; o token `uploads/employees/...` continua igual no banco
+  (o PHP lê do mesmo jeito na convivência).
+- **DR6 — Situação do vencimento na ficha segue a regra da parte (b)**
+  (data sem hora: vencido só depois do dia), não o `DateTime` com hora do
+  PHP (PDR15).
+- **DR7 — Texto do registro `alteracao` mantido em paridade** ("Campo:
+  antigo → novo"); é dado da ficha, mostrado só a quem vê a ficha.
+- **DR8 — CPF só onde a tela mostra:** inteiro na ficha e no formulário,
+  mascarado na lista (`000.***.***-00`), fora do CSV só com
+  `employees.export`.
+- **DR9 — Reenvio em massa roda no pedido** (bcrypt assíncrono, não cancela
+  se a aba fechar), com o tempo do Nginx de 300 s só para essa rota; acima
+  de 800 continua o script.
+- **DR10 — Anonimização estendida** (XR9): limpa também dependentes, agenda
+  do funcionário, pedidos, salário, advertências, assinaturas, elogios,
+  pontos (motivo), notas de treinamento e atestados; zera o nascimento.
+
+## 5. Divergências deliberadas
+
+| XR       | O que muda                                                                                                                                                               | Por quê                                 | Teste que prova                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | -------------------------------------------------------------------- |
+| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo | decisão do dono (23/12/2026); PDR9      | integração: editar sem mexer mantém; trocar por inativo dá 422       |
+| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                             | LGPD (dado de saúde fora da ficha)      | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID   |
+| **XR3**  | Avisos não levam a senha                                                                                                                                                 | segurança                               | integração: corpo das respostas sem a data de nascimento             |
+| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                            | LGPD; DR2                               | integração: `employees.view` sem os campos; download 403             |
+| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                    | o PHP ignora e grava sem arquivo (PDR5) | integração com arquivo inválido: 422 e nenhuma linha nova            |
+| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                             | segurança (PDR10)                       | integração e e2e: nenhuma senha no HTML/JSON                         |
+| **XR7**  | CPF mascarado na lista                                                                                                                                                   | LGPD; DR8                               | contrato e e2e: lista com `000.***.***-00`                           |
+| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                       | teto explícito                          | integração: 101 caracteres → 422                                     |
+| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                        | PDR7, PDR11                             | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo |
+| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                            | **PDR1** (tomada de conta)              | integração: vincular/redefinir admin → 403; visão de contas não vê   |
+| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                             | PDR4                                    | integração: filtro e célula `=1+1` saem neutras                      |
+| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                         | XSS refletido no aviso                  | e2e: nome com `<b>` aparece como texto                               |
+| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                              | o PHP dava 500 no modo estrito          | integração: cada teto → 422                                          |
+| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                    | o PHP dava 500                          | integração                                                           |
+| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                        | PDR8                                    | integração                                                           |
+| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                            | PDR2, PDR3                              | integração                                                           |
+| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                           | U2/LGPD                                 | fluxo: `audit_log.details` só com `campos`                           |
+| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                       | sem disco compartilhado                 | integração: chave some no prazo; cadastro invalida                   |
+| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                 | PDR6 (perda de foto)                    | fluxo com falha forçada: nada muda e a foto antiga existe            |
+
+(XR2 e XR3 detalham partes de XR4 e XR6 e ficam para referência das telas.)
+
+## 6. Defeitos do PHP achados
+
+> **PDR1 é urgente de segurança no PHP em produção** e vai no topo do
+> relatório desta etapa; a correção no PHP é decisão do orquestrador.
+
+- **PDR1 — Tomada de conta de administrador pelo RH (segurança, urgente).**
+  `EmployeeAccess::linkExisting` (`H/EmployeeAccess.php:533-553`) não
+  confere `is_admin`, e `unlinkedUsers` (`H/EmployeeAccess.php:56-65`) lista
+  administradores ativos; `resetPassword` → `gravarSenhaPadrao`
+  (`H/EmployeeAccess.php:179-221`) faz
+  `UPDATE users SET password_hash=?, force_password_change=1, active=1 WHERE id=?`
+  sem filtro de administrador (o reenvio em massa filtra; o individual
+  não). Reprodução (lida no código; reproduzir num banco de teste): (1)
+  criar um administrador sem 2FA e sem vínculo de funcionário; (2) com uma
+  conta que tem `employees.edit`, criar um funcionário com nascimento
+  conhecido; (3) na ficha, "Vincular usuário existente" escolhendo o
+  administrador (`C/EmployeeController.php:548-572`); (4) "Redefinir senha
+  padrão" (`C/EmployeeController.php:520-547`, ou
+  `C/EmployeeAccessController.php:47-65` com `employee_access.manage`); (5)
+  entrar com o login do administrador e a senha `ddmmaaaa`. Resultado: a
+  senha do administrador vira a data escolhida pelo operador do RH (a troca
+  obrigatória não protege: quem entra escolhe a nova). O mesmo vale para
+  qualquer conta não vinculada. No app: XR10 (e a visão
+  `unificar_webapp_contas` não enxerga administradores, o que já barra a
+  gravação; o teste prova a recusa explícita).
+- **PDR2 — Redirecionamento aberto** na assinatura: volta ao `HTTP_REFERER`
+  sem conferir (`C/SignatureController.php:5-19`).
+- **PDR3 — Verificação de assinatura expõe IP e navegador** de quem assinou
+  (`C/SignatureController.php:20-27`).
+- **PDR4 — CSV ignora o filtro de departamento** que o link da lista manda
+  e não neutraliza fórmulas (`C/EmployeeController.php:686-727`,
+  `H/Export.php`). Reprodução: filtrar por um departamento e exportar — vêm
+  todos.
+- **PDR5 — Falha de envio ignorada** em foto, atestado, conclusão de
+  treinamento e advertência: grava sem arquivo e diz sucesso
+  (`C/EmployeeController.php:110-200`, `C/CertificateController.php:61-65`,
+  `C/TrainingController.php:27-56`, `C/WarningController.php:5-20`).
+- **PDR6 — Atualização sem transação e foto antiga apagada antes do
+  `UPDATE`** (`C/EmployeeController.php:372-476`): um erro depois apaga a
+  foto e deixa o resto pela metade; ENUM inválido e texto acima da coluna dão
+  500 no modo estrito.
+- **PDR7 — CPF da anonimização colide**: `sprintf('00000000%03d', id %
+1000)` repete para os ids 5 e 1005; a segunda anonimização falha na chave
+  única (`H/Lgpd.php:59-170`). Reprodução: anonimizar o id 5 e depois o 1005.
+- **PDR8 — Cargo sem título é aceito** e editar departamento/cargo
+  inexistente responde sucesso (`C/PositionController.php:48-108`,
+  `C/DepartmentController.php:90-116`).
+- **PDR9 — Valor inativo some na edição**: o select só lista ativos e a
+  gravação troca o departamento/cargo inativo por vazio
+  (`C/EmployeeController.php:342-367`, `C/PositionController.php:66-88`).
+- **PDR10 — Senha padrão na tela**: a ficha mostra a senha inicial a quem
+  edita e os avisos a trazem em `<code>` (`V/employees/_access.php:65`,
+  `C/EmployeeController.php:504,537`, `C/EmployeeAccessController.php:61`).
+- **PDR11 — Anonimização incompleta (LGPD)**: mantém a data de nascimento e
+  deixa dependentes, agenda, pedidos, salário, advertências, assinaturas,
+  elogios, motivos de pontos, notas de treinamento e campos do atestado
+  (`H/Lgpd.php:12-17,59-170`).
+- **PDR12 — CID visível a `employees.view`** e copiado no histórico e na
+  agenda (`V/employees/show.php`, `C/CertificateController.php:66-133`).
+- **PDR13 — Mensagens do banco no `error_log`** do cadastro podem conter
+  valores da linha (`C/EmployeeController.php:170-175`).
+- **PDR14 — Avisos com HTML cru** (`V/layout/header.php:16-21`): o nome do
+  funcionário entra escapado, mas o padrão é frágil.
+- **PDR15 — "Vencido" no próprio dia**: a ficha e a impressão comparam com
+  `new DateTime()` com hora (`V/employees/show.php:368-373`,
+  `V/employees/print.php:189-193`).
+- **PDR16 — CEP sobrescreve o que a pessoa digitou** e o select de conselho
+  troca um valor desconhecido por `N/A` (`V/employees/form.php:225-227,332-380`).
+- **PDR17 — Foto do funcionário pública por endereço** (`H/Upload.php:107-121,297-313`).
+
+Os defeitos que são regra de negócio (PDR9, PDR15) seguem a decisão do dono
+(XR1, DR6); os demais são corrigidos só no app.
+
+## 7. Testes
+
+### 7.1 Diferenciais contra o PHP (funções)
+
+Pelo `harness.php` dos diferenciais: `Sanitize::date`, `::cpf`,
+`::isValidCpf`, `::email`, `::phone`, `::int`, `::string` num lote de
+entradas (datas de fronteira, anos < 1900, `D/M/AAAA`, e-mails com
+maiúsculas, CPFs fictícios 000.000.0XX-XX), `EmployeeAccess::defaultPassword`,
+`nascimentoValido` (29/02, 14 e 100 anos), `motivoForaDoReenvio` e a leitura
+do salário (`str_replace`).
+
+### 7.2 Fluxos (efeitos no banco) com o mesmo gesto
+
+O mesmo banco recriado duas vezes (`unificar_rh6a_*`), o mesmo gesto pelo
+PHP (127.0.0.1:8881) e pelo app; compara as linhas gravadas (sem ids e
+horários): cadastro (funcionário, registro `admissao`, vencimentos, agenda,
+conta, vínculo, permissões, auditoria), edição com troca de situação e
+departamento, atestado (exceto o CID — XR4), documento, salário, pontos,
+elogio, catálogo e conclusão de treinamento, criar para todos e o reenvio
+(contagens, prefixo `$2y$12$`, `force_password_change`,
+`password_changed_at`). Já existem e continuam:
+`apps/api/test/diferencial/php-rh-limpeza-orfaos.test.ts`,
+`php-rh-auditoria.test.ts`.
+
+### 7.3 Rotina numa cópia do banco
+
+`rh-rotina` (passo limpeza) contra `R/cron/cleanup.php` em duas cópias do
+banco semeado pelo ambiente de testes, com os mesmos arquivos nas duas
+raízes: mesmas notificações apagadas, mesmas marcas zeradas, mesmos envios
+públicos apagados, mesmos órfãos removidos e "na dúvida"; falha de leitura
+suspende nos dois.
+
+### 7.4 Integração (API)
+
+Matriz de permissões de cada rota (§3.1) com os presets; CSRF; 404/422;
+tetos (XR13); XR1, XR4, XR5, XR6, XR10, XR11, XR16, XR19; reenvio (trava,
+"mudou", 800, confirmação com array); logs e auditoria sem dado pessoal
+(varredura do log do teste por nome, CPF, nascimento e e-mail fictícios).
+
+### 7.5 E2E (Playwright, build de produção)
+
+Lista, filtros e CSV; cadastro completo com foto; ficha com cada aba para
+`rh`, `gestor` e `visualizador`; edição com valor inativo; atestado;
+departamentos e cargos; aba de acessos e reenvio com a confirmação
+digitada; impressão; celular e teclado.
+
+### 7.6 Leitura de um banco gravado pelo PHP
+
+Banco do ambiente de testes gravado pelo PHP aberto pelo app: lista, ficha,
+download dos dois formatos de token, foto e impressão.
+
+## 8. Colunas que a parte (a) lê e grava, e privilégios do banco
+
+| Tabela                    | Lê                                        | Grava                                                                   |
+| ------------------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
+| `rh_departments`          | todas                                     | `name`, `description`, `active`; DELETE                                 |
+| `rh_job_positions`        | todas                                     | `title`, `department_id`, `description`, `active`; DELETE               |
+| `rh_employees`            | as da tela (§9)                           | todas as do formulário, `photo`, `created_by`, `anonymized_at`; DELETE  |
+| `rh_user_profile`         | `user_id`, `employee_id`, `department_id` | INSERT, UPDATE(`employee_id`, `department_id`), DELETE                  |
+| `rh_employee_documents`   | as da aba                                 | INSERT; UPDATE (anonimização); DELETE                                   |
+| `rh_employee_records`     | as da aba                                 | INSERT; UPDATE (anonimização)                                           |
+| `rh_medical_certificates` | as da aba                                 | INSERT; UPDATE (anonimização)                                           |
+| `rh_expirations`          | as da aba; marcas `notified_*` (limpeza)  | INSERT (automáticos); UPDATE (limpeza, anonimização); DELETE            |
+| `rh_schedules`            | —                                         | INSERT (cadastro, atestado, treinamento); UPDATE; DELETE (anonimização) |
+| `rh_employee_scores`      | as da aba                                 | INSERT; DELETE; UPDATE (`reason`, anonimização)                         |
+| `rh_employee_compliments` | as da aba                                 | INSERT; DELETE; UPDATE (anonimização)                                   |
+| `rh_training_catalog`     | as da tela                                | INSERT                                                                  |
+| `rh_training_records`     | `expiry_date` (aviso), `certificate_path` | INSERT; DELETE; UPDATE (anonimização)                                   |
+| `rh_salary_history`       | as da aba                                 | INSERT; DELETE (anonimização)                                           |
+| `rh_digital_signatures`   | as da verificação (sem IP e navegador)    | INSERT; DELETE (anonimização)                                           |
+| `rh_employee_dependents`  | —                                         | INSERT; DELETE                                                          |
+| `rh_warnings`             | `file_path`                               | INSERT; DELETE                                                          |
+| `rh_public_submissions`   | —                                         | DELETE (limpeza)                                                        |
+| colunas de arquivo (11)   | as de `H/Upload.php:51-61` (limpeza)      | —                                                                       |
+| `notifications`           | —                                         | DELETE das lidas do módulo `rh` (limpeza)                               |
+
+**Contas e permissões** (somadas ao que a etapa 3 já concedeu, sem novo
+privilégio): criar conta = `INSERT users(name, username, email,
+password_hash, active, force_password_change, password_changed_at)` sem
+`is_admin` (padrão 0) — já concedido; redefinir, renomear, ativar e
+anonimizar = `UPDATE` pela visão `unificar_webapp_contas` (`password_hash`,
+`force_password_change`, `password_changed_at`, `active`, `username`,
+`name`, `email`) — já concedido, e a visão não enxerga administradores
+(barreira de XR10); preset `funcionario` = `INSERT`/`DELETE` em
+`permission_grants` — já concedido. **Novos**: os privilégios das tabelas
+`rh_*` acima, por coluna onde a tabela tem coluna sensível (IP e navegador
+de `rh_digital_signatures` só INSERT), entram em
+`deploy/vps/mariadb/webapp-privilegios.txt` na etapa Publicar desta parte. Até lá as 17 tabelas ficam na lista com "-" (o teste `usuario-do-banco` exige toda tabela do schema na lista) e em `TABELAS_FORA_DO_NODE` do checkup (`apps/api/src/admin/checkup.ts`), como `brand_themes`.
+
+## 9. Contratos Zod
+
+Em `packages/shared/src/rh/`, exportados como o namespace `RH`:
+
+- `catalogo.ts` — `PERMISSOES_RH`, `PRESETS_RH` (do catálogo escrito à
+  mão), `ROTAS_RH` (34 páginas, conferido contra `R/index.php`),
+  `ABAS_ADMIN_RH`, os ENUMs com rótulos e `LIMITES_RH`.
+- `comum.ts` — `stringRh`, `cpfDigitos`, `cpfValido`, `formatarCpf`,
+  `mascararCpf`, `dataRh`, `intRh`, os campos `CampoCpf`, `CampoData`,
+  `CampoEmail`, `CampoTelefone`, `CampoInteiro`, `enumOuVazio`,
+  `ErroValidacaoRh`, `OpcaoRh`, parâmetros de caminho.
+- `mensagens.ts` — `MENSAGENS_RH` (textos exatos; os do app marcados).
+- `funcionarios.ts` — filtros, lista, entrada do formulário, opções, ficha.
+- `acessos.ts` — motivos do reenvio (conferidos contra o PHP), prévia,
+  confirmação, respostas sem senha.
+- `configuracao.ts` — departamentos e cargos.
+- `ficha.ts` — documentos, atestado, salário (`salarioPhp`), pontos,
+  elogio, treinamento, advertência, dependente, assinatura.
+- `rotina.ts` — passos, relatório da limpeza (só contagens), padrão do nome
+  de envio.
+
+Teste: `packages/shared/test/rh.test.ts`.
+
+## 10. Schema Drizzle
+
+`packages/db/src/schema/rh.ts`: as 17 tabelas `rh_*` que a parte (a) lê ou
+grava, escritas à mão a partir do `information_schema` de um banco
+recém-criado e conferidas por `packages/db/test/schema-confere.test.ts`
+(colunas, tipos, nulidade, padrões, índices — inclusive os `fk_rh_*` que o
+MariaDB cria — e chaves estrangeiras com as regras). `rh_public_submissions`
+e as tabelas das colunas de arquivo das partes (b) e (c) (`rh_candidates`,
+`rh_employee_vaccines`, `rh_announcements`, `rh_rewards`) entram no schema
+com as suas partes; até lá a limpeza as lê por SQL com a lista fixa de
+colunas de `H/Upload.php:51-61`, conferida por teste contra o
+`information_schema`.
+
+## 11. Dependências
+
+Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
+
+## 12. Encaixe das partes (b) e (c)
+
+- **Rotina**: `rh-rotina` ganha os passos das partes antes da limpeza, na
+  ordem do cron do PHP: aniversários (c) → vencimentos (b) → vacinas (b) →
+  limpeza (a). A rotina de vencimentos da parte (b) grava no registro **só
+  ids e contagens**, com teste sobre a saída; as notificações que o cron do
+  PHP grava com nome de pessoa são questão da parte (b)/(c).
+- **Anonimização**: a função da parte (a) aceita limpadores registrados por
+  parte — vacinas, férias e escalas (b); solicitações, onboarding,
+  pesquisas, resgates e candidaturas ligadas (c). O teste de atacante
+  completo (nenhum resíduo do funcionário anonimizado em nenhuma tabela) é
+  condição da virada.
+- **Valor inativo** (decisão do dono): na parte (c), vaga, comunicado e
+  pesquisa (departamento/cargo inativo gravado continua aceito, marcado
+  "(inativo)"; escolher novo inativo é recusado).
+- **Download por tipo**: `expiration` e `vaccine` (b); `announcement`,
+  `resume` e `complaint` (c) entram em `TIPOS_DOWNLOAD` com a permissão de
+  cada um (RHA19).
+- **Abas da Administração**: `birthdays` (c) e `vaccines` (b).
+- **Menu**: os itens das partes (b) e (c) na ordem de `R/module.php:373-389`.
+- **Denúncias (c)**: nada é implementado aqui. O roteador e as rotas
+  públicas **não podem** gravar IP, `user_id` nem auditoria para
+  `complaint_*`; a pasta `complaints/` só para a comissão (o serviço de
+  arquivos já recusa o token).
+- **Faixas**: RHB*/XR101–XR199/PDR101–PDR199/DR101–DR199 para (b) e
+  RHC*/XR201–XR299/PDR201–PDR299/DR201–DR299 para (c).
+
+## 13. Pendências e riscos
+
+- **PDR1** é urgente no PHP em produção (relatório da etapa, no topo).
+- Conferir na etapa API se a limpeza do núcleo já apaga as notificações
+  lidas de todos os módulos com o mesmo prazo; se sim, o passo RHA102 fica
+  registrado como já coberto e o diferencial prova a igualdade.
+- O padrão das rotas de abas de módulo na Administração da etapa 3 decide o
+  caminho final das telas de §3.2.
+- Privilégios das tabelas `rh_*` na etapa Publicar (§8).
+- A anonimização estendida (DR10) depende dos limpadores das partes (b) e
+  (c) para fechar o teste de atacante.
