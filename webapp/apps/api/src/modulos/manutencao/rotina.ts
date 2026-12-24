@@ -41,6 +41,23 @@ export const AVISO_DE_ATRASO_NA_ROTINA = true;
 /** Lote do DELETE das notificações lidas antigas (o PHP apaga tudo num comando). */
 export const LOTE_LIMPEZA_NOTIFICACOES = 5000;
 
+/**
+ * carga1-04: teto de notificações apagadas pelo passo 4 numa rodada — o
+ * mesmo `tetoPorAlvo` da limpeza do núcleo (MA221, NC43). O que passar fica
+ * para a rodada seguinte ("restam N para a próxima rodada").
+ */
+export const TETO_LIMPEZA_NOTIFICACOES: number = Nucleo.LIMPEZA.tetoPorAlvo;
+
+/**
+ * seg1-03: os passos 0 a 3 leem os planos, calibrações e peças em páginas
+ * pela chave (`id > último ... LIMIT`), só com as colunas do aviso; a
+ * descrição do plano (até 64 KB) é lida uma por vez, dentro da transação que
+ * reivindica o plano. Antes uma consulta trazia todos os planos vencidos com
+ * a descrição inteira: 4 mil planos de 64 KB passavam do heap de 256 MB da
+ * unit e a rodada morria sem chegar aos passos seguintes.
+ */
+export const LOTE_DA_ROTINA = 500;
+
 const linhas = <T>(r: unknown): T[] => (r as [T[]])[0];
 
 /**
@@ -53,6 +70,29 @@ const linhas = <T>(r: unknown): T[] => (r as [T[]])[0];
  * com o link das Preventivas sem o plano. Sem isso, no dia da troca, quem
  * abriu a página no PHP receberia o atraso de novo (§18.16.2, DM101).
  */
+/**
+ * A conferência "este gestor já tem o mesmo aviso hoje?" (MA222). carga1-02:
+ * o dia vai como faixa de `created_at` (`>= CURDATE() AND < CURDATE() + 1
+ * dia`, o mesmo resultado de `DATE(created_at) = CURDATE()`), para o índice
+ * `(user_id, module, type, created_at)` da etapa 11 ler só as linhas de hoje;
+ * com o DATE() o índice parava no tipo e lia todo o histórico do gestor
+ * daquele tipo, a cada aviso de cada rodada.
+ */
+export function consultaDoAvisoDeHoje(
+  usuarioId: number,
+  aviso: Pick<AvisoDoModulo, 'tipo' | 'titulo' | 'mensagem' | 'link'>,
+  mesmoTextoBasta = false,
+) {
+  const mesmoLink = sql`(link <=> ${aviso.link})`;
+  const jaDado = mesmoTextoBasta ? sql`(${mesmoLink} OR message = ${aviso.mensagem})` : mesmoLink;
+  return sql`
+    SELECT 1 AS x FROM notifications
+    WHERE user_id = ${usuarioId} AND module = ${SLUG} AND type = ${aviso.tipo}
+      AND ${jaDado} AND title = ${aviso.titulo}
+      AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY
+    LIMIT 1`;
+}
+
 export async function enviarAvisoDaRotina(
   db: Db,
   avisoInteiro: AvisoDoModulo,
@@ -61,19 +101,10 @@ export async function enviarAvisoDaRotina(
   mesmoTextoBasta = false,
 ): Promise<boolean> {
   const aviso = caberNoAviso(avisoInteiro);
-  const mesmoLink = sql`(link <=> ${aviso.link})`;
-  const jaDado = mesmoTextoBasta ? sql`(${mesmoLink} OR message = ${aviso.mensagem})` : mesmoLink;
   let criou = false;
   for (const g of await gestoresDoAviso(db, chave, { comEmail: true })) {
     try {
-      const ja = linhas(
-        await db.execute(sql`
-          SELECT 1 AS x FROM notifications
-          WHERE user_id = ${g.id} AND module = ${SLUG} AND type = ${aviso.tipo}
-            AND ${jaDado} AND title = ${aviso.titulo}
-            AND DATE(created_at) = CURDATE()
-          LIMIT 1`),
-      );
+      const ja = linhas(await db.execute(consultaDoAvisoDeHoje(g.id, aviso, mesmoTextoBasta)));
       if (ja.length > 0) continue;
       await notificarUmComEmail(db, aviso, g, { email: comEmail });
       criou = true;
@@ -94,17 +125,50 @@ export interface ContagensDosPassos {
 
 type Linha = (texto: string) => void;
 
+/**
+ * As linhas de uma consulta em páginas pela chave (seg1-03): `pagina(último)`
+ * traz até LOTE_DA_ROTINA. Com o SIGTERM (carga1-03), para entre uma linha e
+ * a seguinte: o plano em andamento termina (a OS e a reivindicação são da
+ * mesma transação) e o resto fica para a próxima rodada.
+ */
+async function* emPaginas<T extends { id: number }>(
+  pagina: (ultimo: number) => Promise<T[]>,
+  parar?: AbortSignal,
+): AsyncGenerator<T> {
+  let ultimo = 0;
+  for (;;) {
+    if (parar?.aborted) return;
+    const lote = await pagina(ultimo);
+    for (const l of lote) {
+      if (parar?.aborted) return;
+      yield l;
+    }
+    if (lote.length < LOTE_DA_ROTINA) return;
+    ultimo = lote[lote.length - 1]!.id;
+  }
+}
+
 /** Passo 0 (MA225, DM101): um aviso por plano ativo com next_date < hoje, para maintenance.edit. */
-async function passoAtrasos(db: Db, comEmail: boolean, c: ContagensDosPassos): Promise<void> {
+async function passoAtrasos(
+  db: Db,
+  comEmail: boolean,
+  c: ContagensDosPassos,
+  parar?: AbortSignal,
+): Promise<void> {
   if (!AVISO_DE_ATRASO_NA_ROTINA) return;
-  const planos = linhas<{ id: number; titulo: string; equipamento: string | null }>(
-    await db.execute(sql`
-      SELECT mp.id, mp.title AS titulo, e.name AS equipamento
-      FROM man_maintenance_plans mp LEFT JOIN man_equipment e ON e.id = mp.equipment_id
-      WHERE mp.status = 'active' AND mp.next_date IS NOT NULL AND mp.next_date < CURDATE()
-      ORDER BY mp.id`),
+  const planos = emPaginas(
+    async (ultimo) =>
+      linhas<{ id: number; titulo: string; equipamento: string | null }>(
+        await db.execute(sql`
+          SELECT mp.id, mp.title AS titulo, e.name AS equipamento
+          FROM man_maintenance_plans mp LEFT JOIN man_equipment e ON e.id = mp.equipment_id
+          WHERE mp.status = 'active' AND mp.next_date IS NOT NULL AND mp.next_date < CURDATE()
+            AND mp.id > ${ultimo}
+          ORDER BY mp.id LIMIT ${LOTE_DA_ROTINA}`),
+      ),
+    parar,
   );
-  for (const p of planos) {
+  for await (const p of planos) {
     const criou = await enviarAvisoDaRotina(
       db,
       {
@@ -127,27 +191,36 @@ async function passoAtrasos(db: Db, comEmail: boolean, c: ContagensDosPassos): P
  * vão na MESMA transação — se a OS falhar, o plano volta e a próxima rodada
  * tenta de novo. Duas rodadas ao mesmo tempo não criam duas OS.
  */
-async function passoPreventivas(db: Db, comEmail: boolean, c: ContagensDosPassos): Promise<void> {
-  const planos = linhas<{
-    id: number;
-    hid: number;
-    equipamentoId: number | null;
-    titulo: string;
-    descricao: string | null;
-    frequencia: string;
-    proxima: string;
-    equipamento: string | null;
-  }>(
-    await db.execute(sql`
-      SELECT mp.id, mp.hospital_id AS hid, mp.equipment_id AS equipamentoId, mp.title AS titulo,
-             mp.description AS descricao, mp.frequency AS frequencia, mp.next_date AS proxima,
-             e.name AS equipamento
-      FROM man_maintenance_plans mp LEFT JOIN man_equipment e ON e.id = mp.equipment_id
-      WHERE mp.status = 'active' AND mp.next_date IS NOT NULL AND mp.next_date <= CURDATE()
-      ORDER BY mp.id`),
+async function passoPreventivas(
+  db: Db,
+  comEmail: boolean,
+  c: ContagensDosPassos,
+  parar?: AbortSignal,
+): Promise<void> {
+  // seg1-03: sem a descrição aqui (ela vem dentro da transação de cada plano).
+  const planos = emPaginas(
+    async (ultimo) =>
+      linhas<{
+        id: number;
+        hid: number;
+        equipamentoId: number | null;
+        titulo: string;
+        frequencia: string;
+        proxima: string;
+        equipamento: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT mp.id, mp.hospital_id AS hid, mp.equipment_id AS equipamentoId, mp.title AS titulo,
+                 mp.frequency AS frequencia, mp.next_date AS proxima, e.name AS equipamento
+          FROM man_maintenance_plans mp LEFT JOIN man_equipment e ON e.id = mp.equipment_id
+          WHERE mp.status = 'active' AND mp.next_date IS NOT NULL AND mp.next_date <= CURDATE()
+            AND mp.id > ${ultimo}
+          ORDER BY mp.id LIMIT ${LOTE_DA_ROTINA}`),
+      ),
+    parar,
   );
   const hoje = hojeSaoPaulo();
-  for (const p of planos) {
+  for await (const p of planos) {
     let proxima: string;
     try {
       proxima = proximaDataDoPlano(BASE_DA_PROXIMA_DATA.rotina === 'hoje' ? hoje : p.proxima, p.frequencia);
@@ -159,6 +232,11 @@ async function passoPreventivas(db: Db, comEmail: boolean, c: ContagensDosPassos
         UPDATE man_maintenance_plans SET next_date = ${proxima}, last_executed = NOW()
         WHERE id = ${p.id} AND next_date = ${p.proxima} AND status = 'active'`);
       if ((r as unknown as { affectedRows: number }).affectedRows === 0) return null;
+      // seg1-03: a descrição de UM plano por vez, já reivindicado.
+      const [d] = linhas<{ descricao: string | null }>(
+        await tx.execute(sql`SELECT description AS descricao FROM man_maintenance_plans WHERE id = ${p.id}`),
+      );
+      const descricao = d?.descricao ?? null;
       for (let tentativa = 0; ; tentativa++) {
         const numero = numeroDeOs();
         try {
@@ -166,7 +244,7 @@ async function passoPreventivas(db: Db, comEmail: boolean, c: ContagensDosPassos
             INSERT INTO man_service_orders
               (hospital_id, equipment_id, os_number, type, priority, status, title, description, scheduled_date, created_at)
             VALUES (${p.hid}, ${p.equipamentoId}, ${numero}, 'preventive', 'medium', 'open',
-                    ${TX.preventiva.tituloOs(p.titulo)}, ${trimPhp(TX.preventiva.descricaoOs(p.descricao, p.id))},
+                    ${TX.preventiva.tituloOs(p.titulo)}, ${trimPhp(TX.preventiva.descricaoOs(descricao, p.id))},
                     ${p.proxima}, NOW())`);
           return { id: (ins as unknown as { insertId: number }).insertId, numero };
         } catch (e) {
@@ -193,22 +271,31 @@ async function passoPreventivas(db: Db, comEmail: boolean, c: ContagensDosPassos
 }
 
 /** Passo 2 (MA219): a calibração de maior next_date de cada equipamento, na janela de 30 dias. */
-async function passoCalibracoes(db: Db, comEmail: boolean, c: ContagensDosPassos): Promise<void> {
-  const rows = linhas<{ equipamentoId: number; proxima: string; nome: string }>(
-    await db.execute(sql`
-      SELECT c.equipment_id AS equipamentoId, c.next_date AS proxima, e.name AS nome
-      FROM (SELECT equipment_id, MAX(next_date) AS max_next FROM man_equipment_calibrations GROUP BY equipment_id) ult
-      JOIN man_equipment_calibrations c ON c.equipment_id = ult.equipment_id AND c.next_date = ult.max_next
-      JOIN man_equipment e ON e.id = c.equipment_id
-      WHERE c.next_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-      ORDER BY c.id`),
+async function passoCalibracoes(
+  db: Db,
+  comEmail: boolean,
+  c: ContagensDosPassos,
+  parar?: AbortSignal,
+): Promise<void> {
+  const rows = emPaginas(
+    async (ultimo) =>
+      linhas<{ id: number; equipamentoId: number; proxima: string; nome: string }>(
+        await db.execute(sql`
+          SELECT c.id, c.equipment_id AS equipamentoId, c.next_date AS proxima, e.name AS nome
+          FROM (SELECT equipment_id, MAX(next_date) AS max_next FROM man_equipment_calibrations GROUP BY equipment_id) ult
+          JOIN man_equipment_calibrations c ON c.equipment_id = ult.equipment_id AND c.next_date = ult.max_next
+          JOIN man_equipment e ON e.id = c.equipment_id
+          WHERE c.next_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY) AND c.id > ${ultimo}
+          ORDER BY c.id LIMIT ${LOTE_DA_ROTINA}`),
+      ),
+    parar,
   );
   const hoje = hojeSaoPaulo();
   const T2 = TX.calibracao;
   // U6, rodada 2: o título que não cabe leva o equipamento no link (M/cron/run.php:211-221).
   const link = (titulo: string, base: string, eq: number) =>
     [...titulo].length > LN.titulo ? T2.linkComEquipamento(base, eq) : base;
-  for (const r of rows) {
+  for await (const r of rows) {
     const dias = diasAte(r.proxima, hoje);
     if (dias === null) continue;
     let aviso: AvisoDoModulo;
@@ -242,13 +329,23 @@ async function passoCalibracoes(db: Db, comEmail: boolean, c: ContagensDosPassos
 }
 
 /** Passo 3 (MA220): peças ativas no mínimo ou abaixo, de todas as unidades. */
-async function passoEstoque(db: Db, comEmail: boolean, c: ContagensDosPassos): Promise<void> {
-  const pecas = linhas<{ id: number; nome: string; q: number; m: number }>(
-    await db.execute(sql`
-      SELECT id, name AS nome, quantity AS q, min_quantity AS m FROM man_parts
-      WHERE status = 'active' AND quantity <= min_quantity ORDER BY id`),
+async function passoEstoque(
+  db: Db,
+  comEmail: boolean,
+  c: ContagensDosPassos,
+  parar?: AbortSignal,
+): Promise<void> {
+  const pecas = emPaginas(
+    async (ultimo) =>
+      linhas<{ id: number; nome: string; q: number; m: number }>(
+        await db.execute(sql`
+          SELECT id, name AS nome, quantity AS q, min_quantity AS m FROM man_parts
+          WHERE status = 'active' AND quantity <= min_quantity AND id > ${ultimo}
+          ORDER BY id LIMIT ${LOTE_DA_ROTINA}`),
+      ),
+    parar,
   );
-  for (const p of pecas) {
+  for await (const p of pecas) {
     const criou = await enviarAvisoDaRotina(
       db,
       {
@@ -270,17 +367,28 @@ async function prazoDasNotificacoes(db: Db): Promise<number> {
   return Nucleo.prazoDoAlvo('notifications', await lerConfiguracao(db, 'cleanup.notifications_days'));
 }
 
-/** Passo 4 (MA221): as notificações LIDAS do módulo mais antigas que o prazo, em lotes. */
-async function passoNotificacoesLidas(db: Db, dias: number, parar: AbortSignal): Promise<number> {
+const onde4 = (dias: number) =>
+  sql`module = ${SLUG} AND read_at IS NOT NULL AND created_at < DATE_SUB(NOW(), INTERVAL ${dias} DAY)`;
+
+/**
+ * Passo 4 (MA221): as notificações LIDAS do módulo mais antigas que o prazo,
+ * em lotes, até o teto da rodada (carga1-04). Devolve quantas apagou e se
+ * parou no teto (o resto fica para a próxima rodada).
+ */
+async function passoNotificacoesLidas(
+  db: Db,
+  dias: number,
+  parar: AbortSignal,
+  teto = TETO_LIMPEZA_NOTIFICACOES,
+): Promise<{ apagadas: number; noTeto: boolean }> {
   let total = 0;
   for (;;) {
-    const [r] = await db.execute(sql`
-      DELETE FROM notifications
-      WHERE module = ${SLUG} AND read_at IS NOT NULL AND created_at < DATE_SUB(NOW(), INTERVAL ${dias} DAY)
-      LIMIT ${LOTE_LIMPEZA_NOTIFICACOES}`);
+    const lote = Math.min(LOTE_LIMPEZA_NOTIFICACOES, teto - total);
+    if (lote <= 0) return { apagadas: total, noTeto: true };
+    const [r] = await db.execute(sql`DELETE FROM notifications WHERE ${onde4(dias)} LIMIT ${lote}`);
     const n = (r as unknown as { affectedRows: number }).affectedRows;
     total += n;
-    if (n < LOTE_LIMPEZA_NOTIFICACOES || parar.aborted) return total;
+    if (n < lote || parar.aborted) return { apagadas: total, noTeto: false };
   }
 }
 
@@ -297,12 +405,13 @@ async function emailLigado(db: Db, config: Config): Promise<boolean> {
   }
 }
 
-/** Os passos 0 a 4 de uma rodada de verdade. */
+/** Os passos 0 a 4 de uma rodada de verdade. `tetoNotificacoes` só muda nos testes. */
 export async function executarPassos(
   db: Db,
   config: Config,
   linha: Linha,
   parar: AbortSignal,
+  tetoNotificacoes = TETO_LIMPEZA_NOTIFICACOES,
 ): Promise<ContagensDosPassos> {
   const c: ContagensDosPassos = { atrasos: 0, os: 0, calibracoes: 0, estoque: 0, notificacoesApagadas: 0 };
   const comEmail = await emailLigado(db, config);
@@ -315,26 +424,36 @@ export async function executarPassos(
     }
   };
   await passo('atrasos', async () => {
-    await passoAtrasos(db, comEmail, c);
+    await passoAtrasos(db, comEmail, c, parar);
     linha(`Atrasos: ${c.atrasos} plano(s) com aviso novo.`);
   });
   await passo('preventivas', async () => {
-    await passoPreventivas(db, comEmail, c);
+    await passoPreventivas(db, comEmail, c, parar);
     linha(`Preventivas: ${c.os} OS criadas.`);
   });
   await passo('calibracao', async () => {
-    await passoCalibracoes(db, comEmail, c);
+    await passoCalibracoes(db, comEmail, c, parar);
     linha(`Calibração: ${c.calibracoes} notificações geradas.`);
   });
   await passo('estoque', async () => {
-    await passoEstoque(db, comEmail, c);
+    await passoEstoque(db, comEmail, c, parar);
     linha(`Estoque: ${c.estoque} notificações geradas.`);
   });
   await passo('notificacoes', async () => {
     const dias = await prazoDasNotificacoes(db);
     if (dias > 0) {
-      c.notificacoesApagadas = await passoNotificacoesLidas(db, dias, parar);
-      linha(`Notificações antigas removidas: ${c.notificacoesApagadas}.`);
+      const r = await passoNotificacoesLidas(db, dias, parar, tetoNotificacoes);
+      c.notificacoesApagadas = r.apagadas;
+      let resto = '';
+      if (r.noTeto) {
+        const [q] = linhas<{ n: number }>(
+          await db.execute(sql`SELECT COUNT(*) AS n FROM notifications WHERE ${onde4(dias)}`),
+        );
+        const restam = Number(q?.n ?? 0);
+        if (restam > 0)
+          resto = ` Restam ${restam} para a próxima rodada (teto de ${tetoNotificacoes} por rodada).`;
+      }
+      linha(`Notificações antigas removidas: ${c.notificacoesApagadas}.${resto}`);
     } else {
       linha('Notificações antigas: limpeza desligada na Administração, nada removido.');
     }

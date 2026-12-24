@@ -81,7 +81,13 @@ describe('endereços antigos da Manutenção', () => {
       '/app/manutencao/limpeza?setor=4&tipo=terminal&de=2027-01-01&ate=2027-01-31',
       true,
     ],
-    ['m=manutencao&page=cleaning&type=outro&from=31%2F01%2F2027', '/app/manutencao/limpeza', true],
+    // fid1-01: from/to presentes e vazios ou inválidos = sem limite (cleaning.php:499-504), não o padrão de 30 dias.
+    ['m=manutencao&page=cleaning&type=outro&from=31%2F01%2F2027', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&from=', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&from=&to=', '/app/manutencao/limpeza?de=todas&ate=todas', true],
+    ['m=manutencao&page=cleaning&to=2027-02-30', '/app/manutencao/limpeza?ate=todas', true],
+    ['m=manutencao&page=cleaning&from=+2027-01-01', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&from=2027-01-01', '/app/manutencao/limpeza?de=2027-01-01', true],
     ['m=manutencao&page=cleaning&action=plans', '/app/manutencao/limpeza/checklists', true],
     ['m=manutencao&page=cleaning&action=record', '/app/manutencao/limpeza/registrar', true],
     [
@@ -102,6 +108,14 @@ describe('endereços antigos da Manutenção', () => {
     ['m=manutencao&page=heatmap&period=90', '/app/manutencao/mapa-de-calor?periodo=90', true],
     ['m=manutencao&page=heatmap&period=365', '/app/manutencao/mapa-de-calor?periodo=365', true],
     ['m=manutencao&page=heatmap&period=7', '/app/manutencao/mapa-de-calor', true],
+    // fid1-02: o (int) do PHP (heatmap.php:16).
+    ['m=manutencao&page=heatmap&period=090', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=90abc', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=90.5', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=9e1', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=+365', '/app/manutencao/mapa-de-calor?periodo=365', true],
+    ['m=manutencao&page=heatmap&period=0x5A', '/app/manutencao/mapa-de-calor', true],
+    ['m=manutencao&page=heatmap&period=', '/app/manutencao/mapa-de-calor', true],
     ['m=manutencao&page=anvisa-report', '/app/manutencao/anvisa', true],
     ['m=manutencao&page=export&type=calibrations', '/app/api/manutencao/calibracoes/csv', true],
     [

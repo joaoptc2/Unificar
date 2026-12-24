@@ -1544,6 +1544,11 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         status: 'active',
       });
       await pedir('GET', `${MAN}/preventivas`);
+      // seg1-02: a descrição vem do plano aberto, não da lista.
+      expect(
+        (await pedir('GET', `${MAN}/preventivas/${plano.id}`)).json<{ plano: { descricao: string } }>().plano
+          .descricao,
+      ).toBe('d');
       await pedir('GET', `${MAN}/preventivas/opcoes`);
       const os = (
         await pedir('POST', `${MAN}/preventivas/${plano.id}/executar`, { dataMostrada: '2027-01-31' })
@@ -1570,6 +1575,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         custo: '1',
       });
       await pedir('GET', `${MAN}/calibracoes?status=overdue`);
+      await pedir('GET', `${MAN}/calibracoes/${cal.id}`);
       await pedir('GET', `${MAN}/calibracoes/opcoes`);
       await pedir('GET', `${MAN}/calibracoes/equipamento/${eqId}`);
       await pedir('GET', `${MAN}/calibracoes/${cal.id}/certificado`);

@@ -25,7 +25,12 @@ export const RotaInspecao = z.object({
 });
 export type RotaInspecao = z.infer<typeof RotaInspecao>;
 
-export const ListaRotasResposta = z.object({ itens: z.array(RotaInspecao) });
+export const ListaRotasResposta = z.object({
+  itens: z.array(RotaInspecao),
+  /** Rotas da unidade (as mostradas são as primeiras, até os tetos de LIMITES_GESTAO_MANUTENCAO). */
+  total: z.number().int().nonnegative(),
+  cortada: z.boolean(),
+});
 export type ListaRotasResposta = z.infer<typeof ListaRotasResposta>;
 
 /** Criar (MA254): título aparado; locais uma linha cada (a mensagem é do servidor). */
@@ -89,6 +94,13 @@ export const ExecucaoInspecaoEntrada = z.object({
   executor: textoAparado(),
   pontos: z.array(PontoInspecaoEntrada).max(LIMITES_GESTAO_MANUTENCAO.itensMax).default([]),
   observacao: textoOuNulo(CARACTERES_MAX_TEXTO),
+  /**
+   * web1-01/XM110: os locais que a pessoa viu ao preencher, na ordem. Se a rota
+   * mudou no meio (outra pessoa editou), o servidor recusa com 409 em vez de
+   * gravar o resultado do ponto N no local que hoje está na posição N. A tela
+   * do app sempre manda; sem o campo (cliente antigo), vale a rota atual.
+   */
+  locais: z.array(z.string().max(CARACTERES_MAX_TEXTO)).max(LIMITES_GESTAO_MANUTENCAO.itensMax).optional(),
 });
 export type ExecucaoInspecaoEntrada = z.input<typeof ExecucaoInspecaoEntrada>;
 export type ExecucaoInspecaoColetada = z.output<typeof ExecucaoInspecaoEntrada>;

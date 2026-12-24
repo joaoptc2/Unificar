@@ -124,13 +124,22 @@ test('MA258-MA260: indicadores e mapa de calor (períodos no endereço, voltar)'
   await page.goto('/app/manutencao');
   await menu(page).getByRole('link', { name: 'Mapa de Calor' }).click();
   await expect(page.getByRole('heading', { name: 'Mapa de Calor por Setor', level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Últimos 30 dias' })).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('link', { name: 'Últimos 90 dias' }).click();
+  await expect(page.getByRole('link', { name: /^30d\s*\(últimos 30 dias\)$/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.getByRole('link', { name: /^90d\s*\(últimos 90 dias\)$/ }).click();
   await expect(page).toHaveURL(/periodo=90$/);
-  await expect(page.getByRole('link', { name: 'Últimos 90 dias' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: /^90d\s*\(últimos 90 dias\)$/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.locator('tbody tr').filter({ hasText: 'UTI' }).first()).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Últimos 30 dias' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: /^30d\s*\(últimos 30 dias\)$/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   vigia.conferir();
 });
 

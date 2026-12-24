@@ -489,6 +489,17 @@ export const LIMITES_GESTAO_MANUTENCAO = {
   larguraEventoCalendario: 25,
   /** Itens e locais de um checklist ou rota (barreira de abuso; o PHP não tem teto). */
   itensMax: 500,
+  /**
+   * Teto das listas que o PHP mostra inteiras (calibrações, planos, checklists e
+   * rotas; seg1-02, carga1-01): no PHP o memory_limit derrubava só o pedido
+   * (PDM122), no Node o heap esgotado derruba o processo inteiro. Acima de um dos
+   * dois tetos a lista mostra as primeiras e avisa do corte (como a DM110).
+   */
+  listaInteiraLinhas: 5_000,
+  /** Soma dos textos longos das linhas mostradas (bytes UTF-8, com a folga fixa por linha). */
+  listaInteiraBytes: 8 * 1024 * 1024,
+  /** Soma dos textos de uma exportação de calibrações ou de limpeza (bytes; acima, 413). */
+  exportacaoBytes: 32 * 1024 * 1024,
   /** Assinatura da limpeza (M/pages/cleaning.php:94-99). */
   prefixoAssinatura: 'data:image/png;base64,',
   assinaturaMaxCaracteres: 150_000,

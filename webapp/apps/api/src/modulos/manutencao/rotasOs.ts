@@ -45,6 +45,7 @@ import { carimboSaoPaulo } from '../documentos/csv';
 import {
   bytesUtf8,
   chaveDuplicada,
+  comView,
   formatarDataPhp,
   likeContendo,
   linkAnonimo,
@@ -374,7 +375,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   // ----------------------------------------------------------- criação (MA62)
   app.post(
     '/',
-    { config: { perm: 'manutencao:service_orders.create' }, onRequest: conferirTamanho },
+    { config: { perm: comView('manutencao:service_orders.create') }, onRequest: conferirTamanho },
     async (req, reply) => {
       const lido = await lerOs(req, reply, false);
       if ('resposta' in lido) return lido.resposta;
@@ -506,7 +507,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/:id',
     {
-      config: { perm: 'manutencao:service_orders.edit' },
+      config: { perm: comView('manutencao:service_orders.edit') },
       schema: { params: Manutencao.ParamId },
       onRequest: conferirTamanho,
     },
@@ -568,7 +569,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/:id/status',
     {
-      config: { perm: 'manutencao:service_orders.edit' },
+      config: { perm: comView('manutencao:service_orders.edit') },
       schema: { params: Manutencao.ParamId, body: Manutencao.MudancaStatusEntrada },
     },
     async (req, reply) => {
@@ -624,7 +625,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------- exclusão (MA68)
   app.delete(
     '/:id',
-    { config: { perm: 'manutencao:service_orders.delete' }, schema: { params: Manutencao.ParamId } },
+    { config: { perm: comView('manutencao:service_orders.delete') }, schema: { params: Manutencao.ParamId } },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const id = req.params.id;
@@ -677,7 +678,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/:id/link-anonimo',
     {
-      config: { perm: 'manutencao:service_orders.edit' },
+      config: { perm: comView('manutencao:service_orders.edit') },
       schema: { params: Manutencao.ParamId, response: { 200: Manutencao.LinkAnonimoResposta } },
     },
     async (req, reply) => {
@@ -722,7 +723,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/:id/pecas',
     {
-      config: { perm: 'manutencao:service_orders.edit' },
+      config: { perm: comView('manutencao:service_orders.edit') },
       schema: { params: Manutencao.ParamId, body: Manutencao.PecaNaOsEntrada },
     },
     async (req, reply) => {
@@ -791,7 +792,10 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/:id/pecas/:osPecaId',
-    { config: { perm: 'manutencao:service_orders.edit' }, schema: { params: Manutencao.ParamPecaDaOs } },
+    {
+      config: { perm: comView('manutencao:service_orders.edit') },
+      schema: { params: Manutencao.ParamPecaDaOs },
+    },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const { id: osId, osPecaId } = req.params;
@@ -834,7 +838,7 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/:id/assinatura',
     {
-      config: { perm: 'manutencao:service_orders.edit' },
+      config: { perm: comView('manutencao:service_orders.edit') },
       schema: { params: Manutencao.ParamId, body: Manutencao.AssinaturaEntrada },
     },
     async (req, reply) => {

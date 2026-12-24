@@ -19,7 +19,6 @@ import {
 export const LinhaPlano = z.object({
   id: IdRegistro,
   titulo: z.string(),
-  descricao: z.string().nullable(),
   equipamentoId: IdRegistro.nullable(),
   equipamento: z.string().nullable(),
   equipamentoCodigo: z.string().nullable(),
@@ -31,7 +30,18 @@ export const LinhaPlano = z.object({
 });
 export type LinhaPlano = z.infer<typeof LinhaPlano>;
 
-export const ListaPlanosResposta = z.object({ itens: z.array(LinhaPlano) });
+/** O plano aberto na edição (seg1-02): a descrição (até 64 KB) saiu da lista e é lida só aqui. */
+export const PlanoEmEdicao = LinhaPlano.extend({ descricao: z.string().nullable() });
+export type PlanoEmEdicao = z.infer<typeof PlanoEmEdicao>;
+export const DetalhePlanoResposta = z.object({ plano: PlanoEmEdicao });
+export type DetalhePlanoResposta = z.infer<typeof DetalhePlanoResposta>;
+
+export const ListaPlanosResposta = z.object({
+  itens: z.array(LinhaPlano),
+  /** Planos da unidade (os mostrados são os primeiros, até os tetos de LIMITES_GESTAO_MANUTENCAO). */
+  total: z.number().int().nonnegative(),
+  cortada: z.boolean(),
+});
 export type ListaPlanosResposta = z.infer<typeof ListaPlanosResposta>;
 
 /** Equipamentos **ativos** da unidade, "código - nome" (M/pages/maintenance.php:142). */

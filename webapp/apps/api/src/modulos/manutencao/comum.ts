@@ -8,16 +8,57 @@
  * Nada aqui loga texto de usuário: só ids e contagens (LGPD).
  */
 import { randomBytes } from 'node:crypto';
-import type { FastifyRequest } from 'fastify';
-import { Manutencao, inteiroPhp, trimPhp } from '@unificar/shared';
+import type { FastifyRequest, RouteOptions } from 'fastify';
+import { Manutencao, inteiroPhp, trimPhp, type PermKey } from '@unificar/shared';
 import type { Config } from '../../config';
 import { autenticado } from '../../contextos/autenticado';
 import { agoraSaoPaulo } from '../../nucleo/datas';
 import { nomeDaMarca } from '../../nucleo/marca';
+import { chavesDaPerm, type PermTodas } from '../../tipos';
 
 const { LIMITES_MANUTENCAO: L, normalizarCodigo } = Manutencao;
 
 export const SLUG = 'manutencao' as const;
+
+// ---------------------------------------------------------------------------
+// Permissão das escritas (MA5, seg1-01)
+// ---------------------------------------------------------------------------
+
+/** As chaves de ação do módulo (tudo o que não é `.view`). */
+export type AcaoDaManutencao = Exclude<Extract<PermKey, `manutencao:${string}`>, `manutencao:${string}.view`>;
+
+/**
+ * A permissão de uma escrita como o PHP a confere (seg1-01, MA5): cada página
+ * chama requireModule('<página>') no topo (M/config.php:103-113: o `.view` do
+ * recurso) ANTES do core_require('<recurso>.<ação>') do POST. Quem tem a ação
+ * sem o `.view` (um grupo fora dos presets, ou o preset com a negação
+ * individual do `.view` — o jeito de esconder de alguém a lista de técnicos)
+ * leva 403 nos dois.
+ */
+export function comView(acao: AcaoDaManutencao): PermTodas {
+  const recurso = acao.slice(0, acao.lastIndexOf('.'));
+  return { todas: [`${recurso}.view` as PermKey, acao] };
+}
+
+/**
+ * Guarda do registro (rotas.ts): uma rota do módulo que exige uma ação sem o
+ * `.view` do mesmo recurso não sobe — a escrita nova não esquece o
+ * requireModule do PHP.
+ */
+export function exigirViewNaEscrita(rota: Pick<RouteOptions, 'method' | 'url' | 'config'>): void {
+  const exigidas = chavesDaPerm(rota.config?.perm);
+  if (!exigidas) return;
+  const chaves = exigidas.chaves.map(String);
+  for (const pk of chaves) {
+    if (!pk.startsWith(`${SLUG}:`) || pk.endsWith('.view')) continue;
+    const view = `${pk.slice(0, pk.lastIndexOf('.'))}.view`;
+    if (exigidas.modo !== 'todas' || !chaves.includes(view)) {
+      throw new Error(
+        `Rota ${String(rota.method)} ${rota.url} exige ${pk} sem ${view}: use comView() (MA5, seg1-01).`,
+      );
+    }
+  }
+}
 
 /** hospitalId() do PHP: a unidade da sessão (MA9). */
 export function unidadeDa(req: FastifyRequest): number {

@@ -20,6 +20,16 @@ const ROTULOS_PERIODO: Record<Manutencao.PeriodoMapa, string> = {
   90: 'Últimos 90 dias',
   365: 'Último ano',
 };
+/**
+ * web1-05: o botão mostra "30d" e o nome acessível começa pelo mesmo texto
+ * (WCAG 2.5.3, quem fala "30d" com o controle por voz acerta); o resto vai
+ * escondido para o leitor de tela.
+ */
+const SUFIXO_PERIODO: Record<Manutencao.PeriodoMapa, string> = {
+  30: ' (últimos 30 dias)',
+  90: ' (últimos 90 dias)',
+  365: ' (último ano)',
+};
 
 export function MapaDeCalor() {
   const { pode } = useManutencao();
@@ -48,9 +58,8 @@ export function MapaDeCalor() {
               className={`btn btn-${p === periodo ? 'primary' : 'outline-secondary'} btn-sm`}
               to={`/manutencao/mapa-de-calor?periodo=${p}`}
               aria-current={p === periodo ? 'page' : undefined}
-              aria-label={ROTULOS_PERIODO[p]}
             >
-              {p}d
+              {p}d<span className="visually-hidden">{SUFIXO_PERIODO[p]}</span>
             </Link>
           ))}
         </nav>

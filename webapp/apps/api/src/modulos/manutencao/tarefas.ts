@@ -42,27 +42,37 @@ export const tarefaManutencaoRotina: DeclaracaoTarefa = {
     // Passos 0 a 4 (M/cron/run.php:122-317), antes do passo 5, na ordem do PHP.
     const passos = await executarPassos(db, ctx.config, ctx.linha, ctx.parar);
 
-    // Passo 5 (M/cron/run.php:319-337).
+    // Passo 5 (M/cron/run.php:319-337). carga1-03: depois do SIGTERM não começa
+    // (até 5 000 códigos passariam do TimeoutStopSec); a auditoria e o registro
+    // saem com o que foi feito e o motivo "interrompida".
     let codigos = 0;
     let restam = 0;
-    try {
-      if ((await contarSemCodigo(db)) > 0) {
-        let falhas = 0;
-        codigos = await atribuirEmLote(db, Manutencao.LIMITES_MANUTENCAO.codigosPorLoteRotina, () => {
-          falhas++;
-        });
-        if (falhas > 0) ctx.linha(`manutencao-rotina: ${falhas} equipamento(s) sem código por falha.`);
+    if (ctx.parar.aborted) {
+      ctx.linha('manutencao-rotina: parada pedida; os códigos ficam para a próxima rodada.');
+    } else {
+      try {
+        if ((await contarSemCodigo(db)) > 0) {
+          let falhas = 0;
+          codigos = await atribuirEmLote(db, Manutencao.LIMITES_MANUTENCAO.codigosPorLoteRotina, () => {
+            falhas++;
+          });
+          if (falhas > 0) ctx.linha(`manutencao-rotina: ${falhas} equipamento(s) sem código por falha.`);
+        }
+        restam = await contarSemCodigo(db);
+        ctx.linha(
+          `Códigos de identificação atribuídos: ${codigos}.${restam > 0 ? ` Restam ${restam} para a próxima execução.` : ''}`,
+        );
+      } catch {
+        ctx.linha('manutencao-rotina: ERRO no passo codigos.');
       }
-      restam = await contarSemCodigo(db);
-      ctx.linha(
-        `Códigos de identificação atribuídos: ${codigos}.${restam > 0 ? ` Restam ${restam} para a próxima execução.` : ''}`,
-      );
-    } catch {
-      ctx.linha('manutencao-rotina: ERRO no passo codigos.');
     }
 
     // Auditoria da rodada (M/cron/run.php:341), uma por rodada.
     await auditarRodada(db, passos, codigos, ctx.linha);
-    return { situacao: 'ok', motivo: null, contagens: { ...passos, codigos, restam } };
+    return {
+      situacao: 'ok',
+      motivo: ctx.parar.aborted ? 'interrompida' : null,
+      contagens: { ...passos, codigos, restam },
+    };
   },
 };

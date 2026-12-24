@@ -23,7 +23,7 @@ import {
   SemPermissao,
   useManutencao,
 } from './comum';
-import { campoDe, CHAVE_GESTAO, ErroNaJanela, LG, mensagemDe } from './gestao';
+import { campoDe, CHAVE_GESTAO, ErroNaJanela, LG, mensagemDe, useAlteracoesDoFormulario } from './gestao';
 
 const R = Manutencao;
 
@@ -248,6 +248,7 @@ export function Estoque() {
 
 function NovaPeca({ fechar, gravada }: { fechar: () => void; gravada: () => Promise<void> }) {
   const [erro, setErro] = useState<string | null>(null);
+  const alteracoes = useAlteracoesDoFormulario();
   const [vez, setVez] = useState(0);
   const [salvando, setSalvando] = useState(false);
   const C = LG.colunas;
@@ -272,6 +273,7 @@ function NovaPeca({ fechar, gravada }: { fechar: () => void; gravada: () => Prom
         descricao: campo('descricao'),
       });
       avisarManutencao(r.tipo, r.mensagem);
+      alteracoes.limpar();
       await gravada();
     } catch (falha) {
       setErro(mensagemDe(falha, 'Não foi possível salvar a peça. Tente novamente.'));
@@ -282,7 +284,7 @@ function NovaPeca({ fechar, gravada }: { fechar: () => void; gravada: () => Prom
   }
 
   return (
-    <form onSubmit={(e) => void enviar(e)}>
+    <form onSubmit={(e) => void enviar(e)} onChange={alteracoes.mexeu}>
       <div className="modal-body">
         <ErroNaJanela erro={erro} vez={vez} />
         <div className="row g-3">

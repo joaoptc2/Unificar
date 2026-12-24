@@ -58,10 +58,18 @@ export const LinhaCalibracao = z.object({
   orgao: z.string().nullable(),
   responsavel: z.string().nullable(),
   custo: z.number(),
-  observacoes: z.string().nullable(),
   temCertificado: z.boolean(),
 });
 export type LinhaCalibracao = z.infer<typeof LinhaCalibracao>;
+
+/**
+ * A calibração aberta na edição (seg1-02): a linha da lista e as observações
+ * (até 64 KB), que saíram da lista e são lidas só aqui, uma de cada vez.
+ */
+export const CalibracaoEmEdicao = LinhaCalibracao.extend({ observacoes: z.string().nullable() });
+export type CalibracaoEmEdicao = z.infer<typeof CalibracaoEmEdicao>;
+export const DetalheCalibracaoResposta = z.object({ calibracao: CalibracaoEmEdicao });
+export type DetalheCalibracaoResposta = z.infer<typeof DetalheCalibracaoResposta>;
 
 /** Cartões (MA228): da maior `next_date` por equipamento. */
 export const CartoesCalibracao = z.object({
@@ -74,6 +82,9 @@ export type CartoesCalibracao = z.infer<typeof CartoesCalibracao>;
 export const ListaCalibracoesResposta = z.object({
   itens: z.array(LinhaCalibracao),
   cartoes: CartoesCalibracao,
+  /** Calibrações no filtro (as mostradas são as primeiras, até os tetos de LIMITES_GESTAO_MANUTENCAO). */
+  total: z.number().int().nonnegative(),
+  cortada: z.boolean(),
 });
 export type ListaCalibracoesResposta = z.infer<typeof ListaCalibracoesResposta>;
 

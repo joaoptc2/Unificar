@@ -27,7 +27,15 @@ import {
   SemPermissao,
   useManutencao,
 } from './comum';
-import { CHAVE_GESTAO, ErroNaJanela, LG, mensagemDe, rotulo } from './gestao';
+import {
+  AvisoDeListaCortada,
+  CHAVE_GESTAO,
+  ErroNaJanela,
+  LG,
+  mensagemDe,
+  rotulo,
+  useAlteracoesDoFormulario,
+} from './gestao';
 
 const R = Manutencao;
 
@@ -39,6 +47,8 @@ interface Edicao {
   proximaData: string;
   status: string;
   descricao: string;
+  /** seg1-02: a descrição de um plano existente vem à parte (GET /preventivas/:id); até chegar, não grava. */
+  descricaoCarregada: boolean;
 }
 
 /** "código - nome" ou "N/A" (maintenance.php:198). */
@@ -59,6 +69,7 @@ export function Preventivas() {
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [historico, setHistorico] = useState<Manutencao.LinhaPlano | null>(null);
   const linhaDestacada = useRef<HTMLTableRowElement>(null);
+  const alteracoes = useAlteracoesDoFormulario();
 
   const lista = useQuery({
     queryKey: CHAVE_GESTAO.preventivas,
@@ -87,6 +98,7 @@ export function Preventivas() {
         proximaData: '',
         status: 'active',
         descricao: '',
+        descricaoCarregada: true,
       });
     }
     setParams(
@@ -106,34 +118,49 @@ export function Preventivas() {
 
   if (!pode('maintenance.view')) return <SemPermissao />;
 
-  function abrir(p: Manutencao.LinhaPlano | null) {
+  async function abrir(p: Manutencao.LinhaPlano | null) {
     setErro(null);
-    setEdicao(
-      p
-        ? {
-            id: p.id,
-            titulo: p.titulo,
-            equipamentoId: p.equipamentoId ? String(p.equipamentoId) : '',
-            frequencia: p.frequencia,
-            proximaData: p.proximaData ?? '',
-            status: p.status,
-            descricao: p.descricao ?? '',
-          }
-        : {
-            id: null,
-            titulo: '',
-            equipamentoId: '',
-            frequencia: 'monthly',
-            proximaData: '',
-            status: 'active',
-            descricao: '',
-          },
-    );
+    alteracoes.limpar();
+    if (!p) {
+      setEdicao({
+        id: null,
+        titulo: '',
+        equipamentoId: '',
+        frequencia: 'monthly',
+        proximaData: '',
+        status: 'active',
+        descricao: '',
+        descricaoCarregada: true,
+      });
+      return;
+    }
+    setEdicao({
+      id: p.id,
+      titulo: p.titulo,
+      equipamentoId: p.equipamentoId ? String(p.equipamentoId) : '',
+      frequencia: p.frequencia,
+      proximaData: p.proximaData ?? '',
+      status: p.status,
+      descricao: '',
+      descricaoCarregada: false,
+    });
+    // seg1-02: a descrição (até 64 KB) saiu da lista; vem só do plano aberto.
+    try {
+      const d = await api.get(`/manutencao/preventivas/${p.id}`, R.DetalhePlanoResposta);
+      setEdicao((atual) =>
+        atual && atual.id === p.id
+          ? { ...atual, descricao: d.plano.descricao ?? '', descricaoCarregada: true }
+          : atual,
+      );
+    } catch (falha) {
+      setErro(mensagemDe(falha, 'Não foi possível carregar o plano. Feche e abra de novo.'));
+      setVezDoErro((v) => v + 1);
+    }
   }
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
-    if (!edicao || salvando) return;
+    if (!edicao || salvando || !edicao.descricaoCarregada) return;
     setSalvando(true);
     setErro(null);
     try {
@@ -154,6 +181,7 @@ export function Preventivas() {
               status: edicao.status,
             });
       avisarManutencao(r.tipo, r.mensagem);
+      alteracoes.limpar();
       setEdicao(null);
       await cliente.invalidateQueries({ queryKey: CHAVE_GESTAO.preventivas });
     } catch (falha) {
@@ -215,7 +243,7 @@ export function Preventivas() {
         </h1>
         {pode('maintenance.create') && (
           <div className="d-flex gap-2">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir(null)}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void abrir(null)}>
               <i className="bi bi-plus-lg me-1" aria-hidden="true" /> Novo Plano
             </button>
           </div>
@@ -229,6 +257,14 @@ export function Preventivas() {
             <FalhaNoCartao
               mensagem={mensagemDe(lista.error, 'Não foi possível carregar os planos.')}
               tentar={() => void lista.refetch()}
+            />
+          )}
+          {lista.data && (
+            <AvisoDeListaCortada
+              mostradas={itens.length}
+              total={lista.data.total}
+              cortada={lista.data.cortada}
+              coisas="planos"
             />
           )}
           {lista.data && (
@@ -310,7 +346,7 @@ export function Preventivas() {
                                   className="btn btn-outline-warning btn-action"
                                   title="Editar"
                                   aria-label={`Editar o plano ${p.titulo}`}
-                                  onClick={() => abrir(p)}
+                                  onClick={() => void abrir(p)}
                                 >
                                   <i className="bi bi-pencil" aria-hidden="true" />
                                 </button>
@@ -349,11 +385,14 @@ export function Preventivas() {
             : 'Novo Plano de Manutenção'
         }
         aberta={edicao !== null}
-        fechar={() => setEdicao(null)}
+        fechar={() => {
+          alteracoes.limpar();
+          setEdicao(null);
+        }}
       >
         {() =>
           edicao && (
-            <form onSubmit={(e) => void salvar(e)}>
+            <form onSubmit={(e) => void salvar(e)} onChange={alteracoes.mexeu}>
               <div className="modal-body">
                 <ErroNaJanela erro={erro} vez={vezDoErro} />
                 <div className="row g-3">
@@ -468,6 +507,8 @@ export function Preventivas() {
                       className="form-control"
                       rows={3}
                       value={edicao.descricao}
+                      readOnly={!edicao.descricaoCarregada}
+                      aria-busy={!edicao.descricaoCarregada}
                       onChange={(e) => setEdicao({ ...edicao, descricao: e.target.value })}
                     />
                   </div>
@@ -480,10 +521,21 @@ export function Preventivas() {
                     Salvando…
                   </span>
                 )}
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdicao(null)}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    alteracoes.limpar();
+                    setEdicao(null);
+                  }}
+                >
                   Cancelar
                 </button>
-                <button type="submit" className="btn btn-primary btn-sm" aria-disabled={salvando}>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  aria-disabled={salvando || !edicao.descricaoCarregada}
+                >
                   {editando ? 'Salvar' : 'Criar Plano'}
                 </button>
               </div>

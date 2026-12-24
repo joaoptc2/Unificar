@@ -18,6 +18,7 @@
  * página desconhecida cai na entrada do módulo com `exato: false`. Nenhum
  * destino sai do domínio (o tradutor do núcleo monta e confere o caminho).
  */
+import { inteiroPhp, Manutencao } from '@unificar/shared';
 import { inteiroPositivoPhp, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
 
 const ENTRADA = { caminho: '/manutencao', exato: false } as const;
@@ -43,6 +44,19 @@ const token = (v: string | undefined): string =>
 const tokenDeRastreio = (v: string | undefined): string => {
   const t = texto(v);
   return /^[\x21-\x7e]{1,64}$/.test(t) ? t : '';
+};
+
+/**
+ * fid1-01: o `from`/`to` da limpeza (cleaning.php:499-504). Ausente → nada
+ * (a tela usa o padrão do PHP: hoje − 30 / hoje). Presente e vazio, ou fora
+ * de AAAA-MM-DD de calendário (manDataValida) → "todas", o marcador que a
+ * tela lê como campo em branco (sem limite), como o PHP. Antes o vazio e o
+ * inválido sumiam do endereço e a tela aplicava o padrão de 30 dias.
+ */
+export const SEM_LIMITE_DE_DATA = 'todas';
+const dataDaLimpeza = (v: string | undefined): string => {
+  if (v === undefined) return '';
+  return Manutencao.dataDigitadaValida(v) ? v : SEM_LIMITE_DE_DATA;
 };
 
 /** O filtro de situação da calibração (MA226): só os três valores; outro vale como "todas" (sem filtro). */
@@ -266,14 +280,13 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
       }
       const setor = inteiroPositivoPhp(q.texto('sector_id'));
       const tipo = q.texto('type') ?? '';
-      const data = (v: string | undefined) => (/^\d{4}-\d{2}-\d{2}$/.test(texto(v)) ? texto(v) : '');
       return {
         caminho: '/manutencao/limpeza',
         consulta: [
           ['setor', setor ? String(setor) : ''],
           ['tipo', ['concurrent', 'terminal', 'preparatory'].includes(tipo) ? tipo : ''],
-          ['de', data(q.texto('from'))],
-          ['ate', data(q.texto('to'))],
+          ['de', dataDaLimpeza(q.texto('from'))],
+          ['ate', dataDaLimpeza(q.texto('to'))],
         ],
         exato: acao === '' || acao === 'list',
       };
@@ -296,10 +309,14 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
       return { caminho: '/manutencao/indicadores', exato: true };
 
     case 'heatmap': {
-      const p = texto(q.texto('period'));
+      // fid1-02: (int)($_GET['period'] ?? 30) do heatmap.php:16 — '090', '90abc',
+      // '90.5' e '9e1' valem 90; fora de 30/90/365 (e '0x5A', que é 0) vale 30,
+      // o padrão da tela (sem `periodo` no endereço).
+      const v = q.texto('period');
+      const p = v === undefined ? 0 : inteiroPhp(v);
       return {
         caminho: '/manutencao/mapa-de-calor',
-        consulta: [['periodo', p === '30' || p === '90' || p === '365' ? p : '']],
+        consulta: [['periodo', p === 30 || p === 90 || p === 365 ? String(p) : '']],
         exato: true,
       };
     }

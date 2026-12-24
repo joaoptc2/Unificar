@@ -13,7 +13,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { manEquipment, manEquipmentCategories, manSectors } from '@unificar/db';
 import { Manutencao } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
-import { bytesUtf8, unidadeDa } from './comum';
+import { bytesUtf8, comView, unidadeDa } from './comum';
 
 const { MENSAGENS_MANUTENCAO: M, LIMITES_COLUNAS_MANUTENCAO: LC } = Manutencao;
 
@@ -79,7 +79,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/setores',
-    { config: { perm: 'manutencao:sectors.create' }, schema: { body: Manutencao.SetorEntrada } },
+    { config: { perm: comView('manutencao:sectors.create') }, schema: { body: Manutencao.SetorEntrada } },
     async (req, reply) => {
       const { nome, descricao } = req.body;
       const ruim = conferirNomeEDescricao(reply, nome, descricao, M.informeNomeSetor, LC.nomeSetor);
@@ -95,7 +95,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/setores/:id',
     {
-      config: { perm: 'manutencao:sectors.edit' },
+      config: { perm: comView('manutencao:sectors.edit') },
       schema: { params: Manutencao.ParamId, body: Manutencao.SetorEdicaoEntrada },
     },
     async (req, reply) => {
@@ -120,7 +120,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/setores/:id',
-    { config: { perm: 'manutencao:sectors.delete' }, schema: { params: Manutencao.ParamId } },
+    { config: { perm: comView('manutencao:sectors.delete') }, schema: { params: Manutencao.ParamId } },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const [uso] = await db
@@ -163,7 +163,10 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/categorias',
-    { config: { perm: 'manutencao:categories.create' }, schema: { body: Manutencao.CategoriaEntrada } },
+    {
+      config: { perm: comView('manutencao:categories.create') },
+      schema: { body: Manutencao.CategoriaEntrada },
+    },
     async (req, reply) => {
       const { nome, descricao } = req.body;
       const ruim = conferirNomeEDescricao(reply, nome, descricao, M.informeNomeCategoria, LC.nomeCategoria);
@@ -179,7 +182,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/categorias/:id',
     {
-      config: { perm: 'manutencao:categories.edit' },
+      config: { perm: comView('manutencao:categories.edit') },
       schema: { params: Manutencao.ParamId, body: Manutencao.CategoriaEntrada },
     },
     async (req, reply) => {
@@ -204,7 +207,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/categorias/:id',
-    { config: { perm: 'manutencao:categories.delete' }, schema: { params: Manutencao.ParamId } },
+    { config: { perm: comView('manutencao:categories.delete') }, schema: { params: Manutencao.ParamId } },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const [uso] = await db

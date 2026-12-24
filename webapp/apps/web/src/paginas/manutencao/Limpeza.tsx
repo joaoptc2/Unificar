@@ -29,6 +29,7 @@ import {
   useManutencao,
 } from './comum';
 import {
+  AvisoDeListaCortada,
   BotaoDoArquivo,
   BotoesDeExportar,
   CartaoNumero,
@@ -41,6 +42,7 @@ import {
   mensagemDe,
   QuadroDeAssinatura,
   rotulo,
+  useAlteracoesDoFormulario,
   type QuadroDeAssinaturaApi,
 } from './gestao';
 
@@ -53,6 +55,11 @@ function diaEmSaoPaulo(dias = 0): string {
   );
 }
 
+/** O `de`/`ate` presente no endereço: "todas" (do tradutor) vale como em branco. */
+function dataDoEndereco(v: string | null): string {
+  return v === null || v === 'todas' ? '' : v;
+}
+
 // ---------------------------------------------------------------------------
 // Execuções (MA251)
 
@@ -62,9 +69,10 @@ export function Limpeza() {
   const [params, setParams] = useSearchParams();
   const setor = params.get('setor') ?? '0';
   const tipo = params.get('tipo') ?? '';
-  // Sem o parâmetro, o padrão do PHP; com ele vazio, sem filtro (D10/D11).
-  const de = params.has('de') ? (params.get('de') ?? '') : diaEmSaoPaulo(30);
-  const ate = params.has('ate') ? (params.get('ate') ?? '') : diaEmSaoPaulo();
+  // Sem o parâmetro, o padrão do PHP; com ele vazio ou "todas" (o marcador que o
+  // tradutor põe no lugar do from/to vazio ou inválido, fid1-01), sem filtro (D10/D11).
+  const de = params.has('de') ? dataDoEndereco(params.get('de')) : diaEmSaoPaulo(30);
+  const ate = params.has('ate') ? dataDoEndereco(params.get('ate')) : diaEmSaoPaulo();
   const consulta = new URLSearchParams();
   if (setor !== '0' && setor !== '') consulta.set('setor', setor);
   if (tipo) consulta.set('tipo', tipo);
@@ -510,6 +518,14 @@ export function ChecklistsLimpeza() {
             />
           )}
           {lista.data && (
+            <AvisoDeListaCortada
+              mostradas={itens.length}
+              total={lista.data.total}
+              cortada={lista.data.cortada}
+              coisas="checklists"
+            />
+          )}
+          {lista.data && (
             <div className="table-responsive">
               <table className="table table-sm table-hover mb-0 tabela-empilhada">
                 <caption className="visually-hidden">Checklists de limpeza</caption>
@@ -635,6 +651,7 @@ function FormularioDoChecklist({
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
   const [salvando, setSalvando] = useState(false);
+  const alteracoes = useAlteracoesDoFormulario();
   // U7/MA252: o setor atual inativo continua na lista, marcado e com "(inativo)".
   const inativoAtual =
     checklist?.setorId !== null && checklist?.setorId !== undefined
@@ -661,6 +678,7 @@ function FormularioDoChecklist({
         ? await api.put(`/manutencao/limpeza/checklists/${checklist.id}`, R.GravacaoGestaoResposta, corpo)
         : await api.post('/manutencao/limpeza/checklists', R.GravacaoGestaoResposta, corpo);
       avisarManutencao(r.tipo, r.mensagem);
+      alteracoes.limpar();
       await gravado();
     } catch (falha) {
       setErro(mensagemDe(falha, 'Não foi possível concluir a operação. Tente novamente.'));
@@ -671,7 +689,7 @@ function FormularioDoChecklist({
   }
 
   return (
-    <form onSubmit={(e) => void enviar(e)}>
+    <form onSubmit={(e) => void enviar(e)} onChange={alteracoes.mexeu}>
       <div className="modal-body">
         <ErroNaJanela erro={erro} vez={vez} />
         <div className="row g-3">
@@ -873,6 +891,7 @@ function FormularioDeExecucao({
   const [vez, setVez] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [controle, setControle] = useState<AbortController | null>(null);
+  const alteracoes = useAlteracoesDoFormulario();
   const setorDoChecklist = setores.some((s) => s.id === checklist.setorId) ? String(checklist.setorId) : '0';
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
@@ -907,6 +926,7 @@ function FormularioDeExecucao({
       );
       avisarManutencao(r.tipo, r.mensagem, '/manutencao/limpeza');
       for (const a of r.avisos) avisarManutencao('aviso', a, '/manutencao/limpeza');
+      alteracoes.limpar();
       await cliente.invalidateQueries({ queryKey: CHAVE_GESTAO.limpeza });
       await navegar('/manutencao/limpeza');
     } catch (falha) {
@@ -934,7 +954,12 @@ function FormularioDeExecucao({
           </div>
         )}
         <ErroNaJanela erro={erro} vez={vez} />
-        <form onSubmit={(e) => void enviar(e)} encType="multipart/form-data" autoComplete="off">
+        <form
+          onSubmit={(e) => void enviar(e)}
+          onChange={alteracoes.mexeu}
+          encType="multipart/form-data"
+          autoComplete="off"
+        >
           <div className="row g-3 mb-3">
             <div className="col-md-6">
               <label className="form-label" htmlFor="exec-setor">
@@ -999,7 +1024,8 @@ function FormularioDeExecucao({
               accept=".jpg,.jpeg,.png,.webp"
             />
           </div>
-          <div className="mb-3">
+          {/* Riscar a assinatura também é algo por salvar (web1-03). */}
+          <div className="mb-3" onPointerDown={alteracoes.mexeu}>
             <label className="form-label d-block" htmlFor="sigPad">
               Assinatura do responsável
             </label>

@@ -26,7 +26,16 @@ import { itemParaTela, marcarLida } from '../../nucleo/notificacoes';
 import { destinoDoLink } from '../../nucleo/tradutor';
 import { MODULOS } from '../index';
 import { destaquesDoModulo } from './avisos';
-import { SLUG, bytesUtf8, likeContendo, linkDoLocal, termoDoCodigo, tokenHex, unidadeDa } from './comum';
+import {
+  SLUG,
+  bytesUtf8,
+  comView,
+  likeContendo,
+  linkDoLocal,
+  termoDoCodigo,
+  tokenHex,
+  unidadeDa,
+} from './comum';
 import { recusar } from './rotasConfiguracao';
 
 const { MENSAGENS_MANUTENCAO: M, LIMITES_MANUTENCAO: L, LIMITES_COLUNAS_MANUTENCAO: LC } = Manutencao;
@@ -100,7 +109,7 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/locais-qr',
     {
-      config: { perm: 'manutencao:qr_locations.create' },
+      config: { perm: comView('manutencao:qr_locations.create') },
       schema: { body: Manutencao.LocalQrEntrada, response: { 200: Manutencao.CriacaoLocalQrResposta } },
     },
     async (req, reply) => {
@@ -129,7 +138,7 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/locais-qr/:id',
     {
-      config: { perm: 'manutencao:qr_locations.edit' },
+      config: { perm: comView('manutencao:qr_locations.edit') },
       schema: { params: Manutencao.ParamId, body: Manutencao.LocalQrEdicaoEntrada },
     },
     async (req, reply) => {
@@ -158,7 +167,7 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/locais-qr/:id',
-    { config: { perm: 'manutencao:qr_locations.delete' }, schema: { params: Manutencao.ParamId } },
+    { config: { perm: comView('manutencao:qr_locations.delete') }, schema: { params: Manutencao.ParamId } },
     async (req, reply) => {
       const [r] = await db
         .delete(manQrLocations)

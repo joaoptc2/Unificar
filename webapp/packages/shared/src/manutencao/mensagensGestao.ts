@@ -68,6 +68,17 @@ export const MENSAGENS_GESTAO_MANUTENCAO = {
   assinaturaNaoGravada: 'A assinatura não foi gravada (formato ou tamanho inválido).',
   fotoNaoGravada: 'A foto não foi gravada (aceitos: JPG, PNG, WEBP; máx 5MB).',
   listaCortada: 'Mostrando as 200 mais recentes; use os filtros para ver as outras.',
+  /**
+   * seg1-02 (DM114): a lista que o PHP mostrava inteira parou num teto de linhas
+   * ou de tamanho; mostra as primeiras na ordem da tela.
+   */
+  listaInteiraCortada: (mostradas: number, total: number, coisas: string) =>
+    `Mostrando ${mostradas.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')} ${coisas} (o limite de tamanho da lista); use os filtros ou exclua os que não servem mais para ver os outros.`,
+  /** seg1-02: as vagas das listas inteiras e a fila estão cheias (503). */
+  listasLotadas: 'Muitas listas grandes sendo montadas agora. Tente de novo em instantes.',
+  /** seg1-02: a exportação passaria do teto de bytes (LIMITES_GESTAO_MANUTENCAO.exportacaoBytes). */
+  exportacaoGrandeDemais: (mb: number) =>
+    `A exportação passaria de ${mb} MB de texto: o arquivo não foi gerado. Use o filtro para exportar em partes.`,
 
   // ---------------------------------------------------- inspeções (MA253-MA257)
   rotaObrigatorios: 'Título e ao menos um local são obrigatórios.',
@@ -82,6 +93,8 @@ export const MENSAGENS_GESTAO_MANUTENCAO = {
   inspecaoRegistrada: 'Inspeção registrada com sucesso!',
   inspecaoErro: 'Erro ao registrar inspeção. Verifique os dados e tente novamente.',
   inspecaoNaoEncontrada: 'Inspeção não encontrada.',
+  /** web1-01: os locais vistos no formulário não são mais os da rota (409; o preenchimento fica na tela). */
+  rotaMudou: 'A rota mudou enquanto você preenchia; confira os pontos.',
 
   // ------------------------------------------------------- arquivos (MA271)
   arquivoIndisponivel: 'Arquivo não disponível.',

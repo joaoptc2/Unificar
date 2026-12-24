@@ -14,7 +14,7 @@
  * ou texto de checklist (MA269).
  */
 import { Readable } from 'node:stream';
-import { and, asc, desc, eq, gt, gte, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import multipart from '@fastify/multipart';
@@ -60,6 +60,7 @@ import { cargaDaManutencao } from './carga';
 import {
   bytesUtf8,
   chaveDuplicada,
+  comView,
   formatarDataPhp,
   likeContendo,
   nomeDaOrganizacao,
@@ -69,6 +70,7 @@ import {
   unidadeDa,
 } from './comum';
 import { cspDaImpressao, mapearCedendo, pedacosDaImpressao, pedacosDoCsv } from './csv';
+import { FOLGA_LINHA, cortarLista, listaComVaga, naOrdem } from './listas';
 import { MENSAGENS_ENVIO } from './fotos';
 import { BASE_DA_PROXIMA_DATA, DataDoPlanoInvalida, proximaDataDoPlano } from './proximaData';
 import { falhar, recusar } from './rotasConfiguracao';
@@ -759,37 +761,74 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   // ===================================================== PREVENTIVAS (MA210-MA217)
   const mp = manMaintenancePlans;
+  const colunasPlano = {
+    id: mp.id,
+    titulo: mp.title,
+    equipamentoId: mp.equipmentId,
+    equipamento: manEquipment.name,
+    equipamentoCodigo: manEquipment.code,
+    frequencia: mp.frequency,
+    proximaData: mp.nextDate,
+    ultimaExecucao: mp.lastExecuted,
+    status: mp.status,
+  };
+  function linhaDePlano<T extends { proximaData: string | null }>(p: T, hoje: string) {
+    const d = dataOuNula(p.proximaData);
+    return { ...p, proximaData: d, atrasada: d !== null && d < hoje };
+  }
   app.get(
     '/preventivas',
     {
       config: { perm: 'manutencao:maintenance.view' },
       schema: { response: { 200: Manutencao.ListaPlanosResposta } },
     },
-    async (req) => {
+    async (req, reply) => {
       const hoje = hojeSaoPaulo();
-      const planos = await db
-        .select({
-          id: mp.id,
-          titulo: mp.title,
-          descricao: mp.description,
-          equipamentoId: mp.equipmentId,
-          equipamento: manEquipment.name,
-          equipamentoCodigo: manEquipment.code,
-          frequencia: mp.frequency,
-          proximaData: mp.nextDate,
-          ultimaExecucao: mp.lastExecuted,
-          status: mp.status,
-        })
+      const hid = unidadeDa(req);
+      return listaComVaga(reply, async () => {
+        // seg1-02 (DM114): as primeiras até os tetos, sem a descrição (até 64 KB, lida só na edição).
+        const corte = await cortarLista(db, {
+          tabela: sql`man_maintenance_plans`,
+          onde: sql`man_maintenance_plans.hospital_id = ${hid}`,
+          ordem: sql`man_maintenance_plans.next_date, man_maintenance_plans.id`,
+          bytes: sql`LENGTH(man_maintenance_plans.title) + ${FOLGA_LINHA}`,
+        });
+        const planos =
+          corte.ids.length === 0
+            ? []
+            : naOrdem(
+                corte.ids,
+                await db
+                  .select(colunasPlano)
+                  .from(mp)
+                  .leftJoin(manEquipment, eq(manEquipment.id, mp.equipmentId))
+                  .where(inArray(mp.id, corte.ids)),
+              );
+        return {
+          itens: planos.map((p) => linhaDePlano(p, hoje)),
+          total: corte.total,
+          cortada: corte.cortada,
+        };
+      });
+    },
+  );
+
+  /** O plano aberto na edição, com a descrição (seg1-02: fora da lista). */
+  app.get(
+    '/preventivas/:id',
+    {
+      config: { perm: 'manutencao:maintenance.view' },
+      schema: { params: ParamId, response: { 200: Manutencao.DetalhePlanoResposta } },
+    },
+    async (req, reply) => {
+      const [p] = await db
+        .select({ ...colunasPlano, descricao: mp.description })
         .from(mp)
         .leftJoin(manEquipment, eq(manEquipment.id, mp.equipmentId))
-        .where(eq(mp.hospitalId, unidadeDa(req)))
-        .orderBy(asc(mp.nextDate), asc(mp.id));
-      return {
-        itens: planos.map((p) => {
-          const d = dataOuNula(p.proximaData);
-          return { ...p, proximaData: d, atrasada: d !== null && d < hoje };
-        }),
-      };
+        .where(and(eq(mp.id, req.params.id), eq(mp.hospitalId, unidadeDa(req))))
+        .limit(1);
+      if (!p) return recusar(reply, G.planoNaoEncontrado, undefined, 404);
+      return { plano: linhaDePlano(p, hojeSaoPaulo()) };
     },
   );
 
@@ -815,7 +854,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/preventivas',
     {
-      config: { perm: 'manutencao:maintenance.create' },
+      config: { perm: comView('manutencao:maintenance.create') },
       schema: { body: Manutencao.PlanoEntrada, response: { 200: Manutencao.GravacaoPlanoResposta } },
     },
     async (req, reply) => {
@@ -847,7 +886,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/preventivas/:id',
     {
-      config: { perm: 'manutencao:maintenance.edit' },
+      config: { perm: comView('manutencao:maintenance.edit') },
       schema: { params: ParamId, body: Manutencao.PlanoEdicaoEntrada },
     },
     async (req, reply) => {
@@ -882,7 +921,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/preventivas/:id/executar',
     {
-      config: { perm: 'manutencao:maintenance.edit' },
+      config: { perm: comView('manutencao:maintenance.edit') },
       schema: {
         params: ParamId,
         body: Manutencao.ExecucaoPlanoEntrada,
@@ -964,7 +1003,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/preventivas/:id',
-    { config: { perm: 'manutencao:maintenance.delete' }, schema: { params: ParamId } },
+    { config: { perm: comView('manutencao:maintenance.delete') }, schema: { params: ParamId } },
     async (req, reply) => {
       const [r] = await db.delete(mp).where(and(eq(mp.id, req.params.id), eq(mp.hospitalId, unidadeDa(req))));
       if (r.affectedRows === 0) return recusar(reply, G.planoNaoEncontrado, undefined, 404);
@@ -1009,6 +1048,31 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   // ===================================================== CALIBRAÇÃO (MA226-MA234)
   const ca = manEquipmentCalibrations;
+  /** As colunas da linha da calibração (lista e edição); as observações só na edição (seg1-02). */
+  const colunasCalibracao = {
+    id: ca.id,
+    equipamentoId: ca.equipmentId,
+    equipamento: manEquipment.name,
+    equipamentoCodigo: manEquipment.code,
+    dataCalibracao: ca.calibrationDate,
+    proximaData: ca.nextDate,
+    resultado: ca.result,
+    orgao: ca.responsibleBody,
+    responsavel: ca.responsiblePerson,
+    custo: ca.cost,
+    certificado: ca.certificatePath,
+  };
+  function linhaDeCalibracao<
+    T extends { certificado: string | null; custo: string | null; proximaData: string },
+  >({ certificado, custo, ...i }: T, hoje: string) {
+    return {
+      ...i,
+      custo: decimal(custo),
+      situacao: situacaoCalibracao(i.proximaData, hoje),
+      temCertificado: Boolean(certificado),
+    };
+  }
+
   app.get(
     '/calibracoes',
     {
@@ -1018,53 +1082,72 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
         response: { 200: Manutencao.ListaCalibracoesResposta },
       },
     },
-    async (req) => {
+    async (req, reply) => {
       const hid = unidadeDa(req);
       const hoje = hojeSaoPaulo();
       const conds: (SQL | undefined)[] = [eq(ca.hospitalId, hid)];
       if (req.query.equipamento && req.query.equipamento > 0)
         conds.push(eq(ca.equipmentId, req.query.equipamento));
       conds.push(filtroSituacao(req.query.status));
-      const itens = await db
-        .select({
-          id: ca.id,
-          equipamentoId: ca.equipmentId,
-          equipamento: manEquipment.name,
-          equipamentoCodigo: manEquipment.code,
-          dataCalibracao: ca.calibrationDate,
-          proximaData: ca.nextDate,
-          resultado: ca.result,
-          orgao: ca.responsibleBody,
-          responsavel: ca.responsiblePerson,
-          custo: ca.cost,
-          observacoes: ca.observations,
-          certificado: ca.certificatePath,
-        })
-        .from(ca)
-        .innerJoin(manEquipment, eq(manEquipment.id, ca.equipmentId))
-        .where(and(...conds))
-        .orderBy(asc(ca.nextDate), asc(ca.id));
-      const [k] = linhas<{ vencidas: string | null; vencem: string | null; total: number }>(
-        await db.execute(sql`
+      const onde = and(...conds)!;
+      return listaComVaga(reply, async () => {
+        // seg1-02/carga1-01 (DM114): as primeiras até os tetos de linhas e de bytes,
+        // sem as observações (até 64 KB cada, lidas só na edição).
+        const corte = await cortarLista(db, {
+          tabela: sql`man_equipment_calibrations`,
+          onde,
+          ordem: sql`man_equipment_calibrations.next_date, man_equipment_calibrations.id`,
+          bytes: sql`COALESCE(LENGTH(man_equipment_calibrations.responsible_body), 0) + COALESCE(LENGTH(man_equipment_calibrations.responsible_person), 0) + ${FOLGA_LINHA}`,
+        });
+        const itens =
+          corte.ids.length === 0
+            ? []
+            : naOrdem(
+                corte.ids,
+                await db
+                  .select(colunasCalibracao)
+                  .from(ca)
+                  .innerJoin(manEquipment, eq(manEquipment.id, ca.equipmentId))
+                  .where(inArray(ca.id, corte.ids)),
+              );
+        const [k] = linhas<{ vencidas: string | null; vencem: string | null; total: number }>(
+          await db.execute(sql`
           SELECT SUM(CASE WHEN c.next_date < CURDATE() THEN 1 ELSE 0 END) AS vencidas,
                  SUM(CASE WHEN c.next_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) AS vencem,
                  COUNT(*) AS total
           FROM (SELECT equipment_id, MAX(next_date) AS next_date FROM man_equipment_calibrations
                 WHERE hospital_id = ${hid} GROUP BY equipment_id) c`),
-      );
-      return {
-        itens: itens.map(({ certificado, custo, ...i }) => ({
-          ...i,
-          custo: decimal(custo),
-          situacao: situacaoCalibracao(i.proximaData, hoje),
-          temCertificado: Boolean(certificado),
-        })),
-        cartoes: {
-          vencidas: Number(k?.vencidas ?? 0),
-          vencemEm30Dias: Number(k?.vencem ?? 0),
-          equipamentosComHistorico: Number(k?.total ?? 0),
-        },
-      };
+        );
+        return {
+          itens: itens.map((i) => linhaDeCalibracao(i, hoje)),
+          cartoes: {
+            vencidas: Number(k?.vencidas ?? 0),
+            vencemEm30Dias: Number(k?.vencem ?? 0),
+            equipamentosComHistorico: Number(k?.total ?? 0),
+          },
+          total: corte.total,
+          cortada: corte.cortada,
+        };
+      });
+    },
+  );
+
+  /** A calibração aberta na edição, com as observações (seg1-02: fora da lista). */
+  app.get(
+    '/calibracoes/:id',
+    {
+      config: { perm: 'manutencao:calibration.view' },
+      schema: { params: ParamId, response: { 200: Manutencao.DetalheCalibracaoResposta } },
+    },
+    async (req, reply) => {
+      const [c] = await db
+        .select({ ...colunasCalibracao, observacoes: ca.observations })
+        .from(ca)
+        .innerJoin(manEquipment, eq(manEquipment.id, ca.equipmentId))
+        .where(and(eq(ca.id, req.params.id), eq(ca.hospitalId, unidadeDa(req))))
+        .limit(1);
+      if (!c) return recusar(reply, G.calibracaoNaoEncontrada, undefined, 404);
+      return { calibracao: linhaDeCalibracao(c, hojeSaoPaulo()) };
     },
   );
 
@@ -1191,13 +1274,13 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/calibracoes',
-    { config: { perm: 'manutencao:calibration.create' }, onRequest: conferirTamanho },
+    { config: { perm: comView('manutencao:calibration.create') }, onRequest: conferirTamanho },
     async (req, reply) => gravarCalibracao(req, reply, null),
   );
   app.post(
     '/calibracoes/:id',
     {
-      config: { perm: 'manutencao:calibration.edit' },
+      config: { perm: comView('manutencao:calibration.edit') },
       onRequest: conferirTamanho,
       schema: { params: ParamId },
     },
@@ -1206,7 +1289,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/calibracoes/:id',
-    { config: { perm: 'manutencao:calibration.delete' }, schema: { params: ParamId } },
+    { config: { perm: comView('manutencao:calibration.delete') }, schema: { params: ParamId } },
     async (req, reply) => {
       const [r] = await db.delete(ca).where(and(eq(ca.id, req.params.id), eq(ca.hospitalId, unidadeDa(req))));
       if (r.affectedRows === 0) return recusar(reply, G.calibracaoNaoEncontrada, undefined, 404);
@@ -1284,10 +1367,19 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     const onde = and(eq(ca.hospitalId, hid), filtroSituacao(status));
     const teto = config.MAN_CSV_MAX_LINHAS;
     const [c] = await db
-      .select({ n: sql<number>`COUNT(*)`.mapWith(Number) })
+      .select({
+        n: sql<number>`COUNT(*)`.mapWith(Number),
+        // seg1-02: as observações vão inteiras no arquivo (até 64 KB cada): teto de bytes também.
+        bytes:
+          sql<number>`COALESCE(SUM(COALESCE(LENGTH(${ca.observations}), 0) + COALESCE(LENGTH(${ca.responsibleBody}), 0) + COALESCE(LENGTH(${ca.responsiblePerson}), 0) + ${FOLGA_LINHA}), 0)`.mapWith(
+            Number,
+          ),
+      })
       .from(ca)
       .where(onde);
     if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
+    if ((c?.bytes ?? 0) > LG.exportacaoBytes)
+      return falhar(reply, 413, 'grande', G.exportacaoGrandeDemais(LG.exportacaoBytes / 1024 / 1024));
     const rows = await db
       .select({
         equipamento: manEquipment.name,
@@ -1492,7 +1584,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/estoque',
     {
-      config: { perm: 'manutencao:stock.create' },
+      config: { perm: comView('manutencao:stock.create') },
       schema: { body: Manutencao.PecaEntrada, response: { 200: Manutencao.GravacaoPecaResposta } },
     },
     async (req, reply) => {
@@ -1536,7 +1628,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/estoque/:id',
     {
-      config: { perm: 'manutencao:stock.edit' },
+      config: { perm: comView('manutencao:stock.edit') },
       schema: { params: ParamId, body: Manutencao.PecaEdicaoEntrada },
     },
     async (req, reply) => {
@@ -1573,7 +1665,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/estoque/:id/movimentacoes',
     {
-      config: { perm: 'manutencao:stock.create' },
+      config: { perm: comView('manutencao:stock.create') },
       schema: { params: ParamId, body: Manutencao.MovimentacaoEntrada },
     },
     async (req, reply) => {
@@ -1624,7 +1716,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/estoque/:id',
-    { config: { perm: 'manutencao:stock.delete' }, schema: { params: ParamId } },
+    { config: { perm: comView('manutencao:stock.delete') }, schema: { params: ParamId } },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const [ex] = await db
@@ -1685,7 +1777,10 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/tecnicos',
-    { config: { perm: 'manutencao:technicians.create' }, schema: { body: Manutencao.TecnicoEntrada } },
+    {
+      config: { perm: comView('manutencao:technicians.create') },
+      schema: { body: Manutencao.TecnicoEntrada },
+    },
     async (req, reply) => {
       const d = req.body;
       if (d.nome === '') return recusar(reply, G.nomeObrigatorio, 'nome');
@@ -1708,7 +1803,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/tecnicos/:id',
     {
-      config: { perm: 'manutencao:technicians.edit' },
+      config: { perm: comView('manutencao:technicians.edit') },
       schema: { params: ParamId, body: Manutencao.TecnicoEdicaoEntrada },
     },
     async (req, reply) => {
@@ -1741,7 +1836,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/tecnicos/:id',
-    { config: { perm: 'manutencao:technicians.delete' }, schema: { params: ParamId } },
+    { config: { perm: comView('manutencao:technicians.delete') }, schema: { params: ParamId } },
     async (req, reply) => {
       const [r] = await db.delete(te).where(and(eq(te.id, req.params.id), eq(te.hospitalId, unidadeDa(req))));
       if (r.affectedRows === 0) return recusar(reply, G.tecnicoNaoEncontrado, undefined, 404);
@@ -1774,32 +1869,48 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       config: { perm: 'manutencao:cleaning.view' },
       schema: { response: { 200: Manutencao.ListaChecklistsResposta } },
     },
-    async (req) => {
+    async (req, reply) => {
       const hid = unidadeDa(req);
-      const itens = await db
-        .select({
-          id: cs.id,
-          titulo: cs.title,
-          setorId: cs.sectorId,
-          setor: manSectors.name,
-          tipo: cs.type,
-          frequencia: cs.frequency,
-          json: cs.checklistItems,
-          instrucoes: cs.instructions,
-          status: cs.status,
-        })
-        .from(cs)
-        .leftJoin(manSectors, eq(manSectors.id, cs.sectorId))
-        .where(eq(cs.hospitalId, hid))
-        .orderBy(asc(cs.title), asc(cs.id));
-      const { ativos, inativos } = await setoresAtivos(hid);
-      // U7 (MA252): o setor atual inativo de um checklist entra marcado na edição.
-      const emUso = new Set(itens.map((i) => i.setorId));
-      return {
-        itens: itens.map(({ json, ...i }) => ({ ...i, itens: Manutencao.lerListaDeTextos(json) })),
-        setores: ativos,
-        setoresInativos: inativos.filter((s) => emUso.has(s.id)),
-      };
+      return listaComVaga(reply, async () => {
+        // seg1-02 (DM114): itens e instruções vão inteiros (a execução usa os dois), até os tetos.
+        const corte = await cortarLista(db, {
+          tabela: sql`man_cleaning_schedules`,
+          onde: sql`man_cleaning_schedules.hospital_id = ${hid}`,
+          ordem: sql`man_cleaning_schedules.title, man_cleaning_schedules.id`,
+          bytes: sql`LENGTH(man_cleaning_schedules.title) + COALESCE(LENGTH(man_cleaning_schedules.checklist_items), 0) + COALESCE(LENGTH(man_cleaning_schedules.instructions), 0) + ${FOLGA_LINHA}`,
+        });
+        const itens =
+          corte.ids.length === 0
+            ? []
+            : naOrdem(
+                corte.ids,
+                await db
+                  .select({
+                    id: cs.id,
+                    titulo: cs.title,
+                    setorId: cs.sectorId,
+                    setor: manSectors.name,
+                    tipo: cs.type,
+                    frequencia: cs.frequency,
+                    json: cs.checklistItems,
+                    instrucoes: cs.instructions,
+                    status: cs.status,
+                  })
+                  .from(cs)
+                  .leftJoin(manSectors, eq(manSectors.id, cs.sectorId))
+                  .where(inArray(cs.id, corte.ids)),
+              );
+        const { ativos, inativos } = await setoresAtivos(hid);
+        // U7 (MA252): o setor atual inativo de um checklist entra marcado na edição.
+        const emUso = new Set(itens.map((i) => i.setorId));
+        return {
+          itens: itens.map(({ json, ...i }) => ({ ...i, itens: Manutencao.lerListaDeTextos(json) })),
+          total: corte.total,
+          cortada: corte.cortada,
+          setores: ativos,
+          setoresInativos: inativos.filter((s) => emUso.has(s.id)),
+        };
+      });
     },
   );
 
@@ -1847,20 +1958,23 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/limpeza/checklists',
-    { config: { perm: 'manutencao:cleaning.create' }, schema: { body: Manutencao.ChecklistEntrada } },
+    {
+      config: { perm: comView('manutencao:cleaning.create') },
+      schema: { body: Manutencao.ChecklistEntrada },
+    },
     async (req, reply) => gravarChecklist(req, reply, null),
   );
   app.put(
     '/limpeza/checklists/:id',
     {
-      config: { perm: 'manutencao:cleaning.edit' },
+      config: { perm: comView('manutencao:cleaning.edit') },
       schema: { params: ParamId, body: Manutencao.ChecklistEntrada },
     },
     async (req, reply) => gravarChecklist(req, reply, req.params.id),
   );
   app.delete(
     '/limpeza/checklists/:id',
-    { config: { perm: 'manutencao:cleaning.delete' }, schema: { params: ParamId } },
+    { config: { perm: comView('manutencao:cleaning.delete') }, schema: { params: ParamId } },
     async (req, reply) => {
       const [r] = await db.delete(cs).where(and(eq(cs.id, req.params.id), eq(cs.hospitalId, unidadeDa(req))));
       if (r.affectedRows === 0) return recusar(reply, G.checklistNaoEncontrado, undefined, 404);
@@ -2008,7 +2122,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/limpeza/execucoes',
-    { config: { perm: 'manutencao:cleaning.create' }, onRequest: conferirTamanho },
+    { config: { perm: comView('manutencao:cleaning.create') }, onRequest: conferirTamanho },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const lido = await lerComArquivo(
@@ -2116,10 +2230,19 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     const hid = unidadeDa(req);
     const teto = config.MAN_CSV_MAX_LINHAS;
     const [c] = await db
-      .select({ n: sql<number>`COUNT(*)`.mapWith(Number) })
+      .select({
+        n: sql<number>`COUNT(*)`.mapWith(Number),
+        // seg1-02: as observações vão inteiras no arquivo (até 64 KB cada): teto de bytes também.
+        bytes:
+          sql<number>`COALESCE(SUM(COALESCE(LENGTH(${ce.observation}), 0) + COALESCE(LENGTH(${ce.executedByName}), 0) + ${FOLGA_LINHA}), 0)`.mapWith(
+            Number,
+          ),
+      })
       .from(ce)
       .where(eq(ce.hospitalId, hid));
     if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
+    if ((c?.bytes ?? 0) > LG.exportacaoBytes)
+      return falhar(reply, 413, 'grande', G.exportacaoGrandeDemais(LG.exportacaoBytes / 1024 / 1024));
     const rows = await db
       .select({
         em: ce.executedAt,
@@ -2181,26 +2304,44 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       config: { perm: 'manutencao:inspections.view' },
       schema: { response: { 200: Manutencao.ListaRotasResposta } },
     },
-    async (req) => {
+    async (req, reply) => {
       const hid = unidadeDa(req);
-      const rotas = await db
-        .select({
-          id: ir.id,
-          titulo: ir.title,
-          descricao: ir.description,
-          json: ir.locations,
-          status: ir.status,
-          // A coluna da rota vai qualificada pelo nome da tabela: num select de uma tabela só o Drizzle
-          // escreve `${ir.id}` sem qualificar (`id`), e dentro da subconsulta isso seria o id da execução.
-          execucoes:
-            sql<number>`(SELECT COUNT(*) FROM man_inspection_executions x WHERE x.route_id = man_inspection_routes.id)`.mapWith(
-              Number,
-            ),
-        })
-        .from(ir)
-        .where(eq(ir.hospitalId, hid))
-        .orderBy(asc(ir.title), asc(ir.id));
-      return { itens: rotas.map(({ json, ...r }) => ({ ...r, locais: Manutencao.lerListaDeTextos(json) })) };
+      return listaComVaga(reply, async () => {
+        // seg1-02 (DM114): locais e descrição vão inteiros (a execução usa os dois), até os tetos.
+        const corte = await cortarLista(db, {
+          tabela: sql`man_inspection_routes`,
+          onde: sql`man_inspection_routes.hospital_id = ${hid}`,
+          ordem: sql`man_inspection_routes.title, man_inspection_routes.id`,
+          bytes: sql`LENGTH(man_inspection_routes.title) + COALESCE(LENGTH(man_inspection_routes.locations), 0) + COALESCE(LENGTH(man_inspection_routes.description), 0) + ${FOLGA_LINHA}`,
+        });
+        const rotas =
+          corte.ids.length === 0
+            ? []
+            : naOrdem(
+                corte.ids,
+                await db
+                  .select({
+                    id: ir.id,
+                    titulo: ir.title,
+                    descricao: ir.description,
+                    json: ir.locations,
+                    status: ir.status,
+                    // A coluna da rota vai qualificada pelo nome da tabela: num select de uma tabela só o Drizzle
+                    // escreve `${ir.id}` sem qualificar (`id`), e dentro da subconsulta isso seria o id da execução.
+                    execucoes:
+                      sql<number>`(SELECT COUNT(*) FROM man_inspection_executions x WHERE x.route_id = man_inspection_routes.id)`.mapWith(
+                        Number,
+                      ),
+                  })
+                  .from(ir)
+                  .where(inArray(ir.id, corte.ids)),
+              );
+        return {
+          itens: rotas.map(({ json, ...r }) => ({ ...r, locais: Manutencao.lerListaDeTextos(json) })),
+          total: corte.total,
+          cortada: corte.cortada,
+        };
+      });
     },
   );
 
@@ -2245,13 +2386,13 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/inspecoes/rotas',
-    { config: { perm: 'manutencao:inspections.create' }, schema: { body: Manutencao.RotaEntrada } },
+    { config: { perm: comView('manutencao:inspections.create') }, schema: { body: Manutencao.RotaEntrada } },
     async (req, reply) => gravarRota(req, reply, req.body, null),
   );
   app.put(
     '/inspecoes/rotas/:id',
     {
-      config: { perm: 'manutencao:inspections.edit' },
+      config: { perm: comView('manutencao:inspections.edit') },
       schema: { params: ParamId, body: Manutencao.RotaEdicaoEntrada },
     },
     async (req, reply) => gravarRota(req, reply, req.body, req.params.id),
@@ -2259,7 +2400,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     '/inspecoes/rotas/:id',
     {
-      config: { perm: 'manutencao:inspections.delete' },
+      config: { perm: comView('manutencao:inspections.delete') },
       schema: { params: ParamId, body: Manutencao.ExclusaoRotaEntrada },
     },
     async (req, reply) => {
@@ -2384,13 +2525,13 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/inspecoes',
-    { config: { perm: 'manutencao:inspections.create' }, onRequest: conferirTamanho },
+    { config: { perm: comView('manutencao:inspections.create') }, onRequest: conferirTamanho },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const lido = await lerComArquivo(
         req,
         reply,
-        ['rotaId', 'executor', 'pontos', 'observacao'],
+        ['rotaId', 'executor', 'pontos', 'observacao', 'locais'],
         Manutencao.CAMPO_FOTO_GESTAO,
         SUBPASTAS_GESTAO.inspecao,
       );
@@ -2400,6 +2541,7 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       const p = Manutencao.ExecucaoInspecaoEntrada.safeParse({
         ...form.campos,
         pontos: campoDeLista(form, 'pontos'),
+        locais: campoDeLista(form, 'locais'),
       });
       if (!p.success) {
         await descartar();
@@ -2426,6 +2568,11 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
         erro = M.textoLongo('A observação');
       // XM110: o local de cada ponto vem da rota (a posição), não do formulário (PDM112).
       const locais = Manutencao.lerListaDeTextos(rota.json);
+      // web1-01: a rota mudou desde que a pessoa abriu o formulário → 409, nada gravado.
+      if (d.locais !== undefined && !mesmosLocais(d.locais, locais)) {
+        await descartar();
+        return recusar(reply, G.rotaMudou, undefined, 409);
+      }
       const vistos = new Set<number>();
       const resultados = d.pontos
         .filter((pt) => pt.posicao < locais.length && !vistos.has(pt.posicao) && vistos.add(pt.posicao))
@@ -2464,6 +2611,11 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     },
   );
 };
+
+/** Os locais vistos são exatamente os da rota (mesma quantidade, mesmo texto, mesma ordem)? */
+function mesmosLocais(vistos: readonly string[], daRota: readonly string[]): boolean {
+  return vistos.length === daRota.length && vistos.every((l, i) => l === daRota[i]);
+}
 
 /** AAAA-MM-DD mais N dias (negativo subtrai), no calendário. */
 function somarDias(dia: string, n: number): string {

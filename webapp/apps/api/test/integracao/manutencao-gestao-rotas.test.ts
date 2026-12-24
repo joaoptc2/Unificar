@@ -21,11 +21,12 @@ import { Writable } from 'node:stream';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog } from '@unificar/db';
-import { Manutencao } from '@unificar/shared';
+import { CATALOGO, Manutencao } from '@unificar/shared';
+import { exigirViewNaEscrita } from '../../src/modulos/manutencao/comum';
 import { MTBF_LINHAS, mtbfDias } from '../../src/modulos/manutencao/rotasGestao';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
-import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { multipart } from '../apoio/intranet';
 import {
@@ -241,6 +242,146 @@ describe('matriz de permissões da parte (b)', () => {
       expect(r.statusCode, `${metodo} ${url} sem sessão`).toBe(401);
     }
   }, 120_000);
+});
+
+// ---------------------------------------------------------------------------
+// seg1-01 (MA5): a escrita exige o `.view` da página E a ação, como o PHP
+// (requireModule no topo de cada página antes do core_require do POST)
+// ---------------------------------------------------------------------------
+
+describe('a escrita exige o .view do recurso (seg1-01)', () => {
+  it('só as ações, sem nenhum .view: 403 em toda escrita das duas partes, nada gravado', async () => {
+    const hash = await gerarHashSenha(SENHA);
+    const login = `${P}so_acoes`;
+    const id = await criarUsuario(db(), { username: login, hash, email: `${login}@example.com` });
+    const acoes = Object.entries(CATALOGO.manutencao.permissoes).flatMap(([r, def]) =>
+      Object.keys(def.acoes)
+        .filter((a) => a !== 'view')
+        .map((a) => `${r}.${a}`),
+    );
+    expect(acoes.length).toBeGreaterThan(30);
+    await conceder(db(), 'user', id, 'manutencao', acoes);
+    await limparTentativas(amb.deps);
+    const s = (await entrar(amb.app, login, SENHA)).sessao!;
+    const eq1 = await criarEquipamento(db(), `${P}eq so acoes`);
+    const tec = await insert(
+      sql`INSERT INTO man_technicians (hospital_id, name, phone, email) VALUES (1, ${`${P}tec so acoes`}, '0000-0000', 'antes@example.com')`,
+    );
+    const peca = await criarPeca(db(), `${P}peça so acoes`, 3);
+    const X = 999_999_999;
+    const escritas: [string, string, unknown][] = [
+      // parte (b)
+      ['POST', `${MAN}/preventivas`, { titulo: 'x' }],
+      ['PUT', `${MAN}/preventivas/${X}`, { titulo: 'x' }],
+      ['POST', `${MAN}/preventivas/${X}/executar`, { dataMostrada: '2027-01-01' }],
+      ['DELETE', `${MAN}/preventivas/${X}`, undefined],
+      ['POST', `${MAN}/calibracoes`, { equipamentoId: String(eq1) }],
+      ['POST', `${MAN}/calibracoes/${X}`, { equipamentoId: String(eq1) }],
+      ['DELETE', `${MAN}/calibracoes/${X}`, undefined],
+      ['POST', `${MAN}/estoque`, { nome: 'x' }],
+      ['PUT', `${MAN}/estoque/${peca}`, { nome: 'x' }],
+      ['POST', `${MAN}/estoque/${peca}/movimentacoes`, { tipo: 'entry', quantidade: 1, motivo: '' }],
+      ['DELETE', `${MAN}/estoque/${peca}`, undefined],
+      ['POST', `${MAN}/tecnicos`, { nome: 'x' }],
+      [
+        'PUT',
+        `${MAN}/tecnicos/${tec}`,
+        { nome: 'x', telefone: '0000-9999', email: 'depois@example.com', status: 'available' },
+      ],
+      ['DELETE', `${MAN}/tecnicos/${tec}`, undefined],
+      ['POST', `${MAN}/limpeza/checklists`, { titulo: 'x' }],
+      ['PUT', `${MAN}/limpeza/checklists/${X}`, { titulo: 'x' }],
+      ['DELETE', `${MAN}/limpeza/checklists/${X}`, undefined],
+      ['POST', `${MAN}/limpeza/execucoes`, { responsavel: 'x' }],
+      ['POST', `${MAN}/inspecoes/rotas`, { titulo: 'x' }],
+      ['PUT', `${MAN}/inspecoes/rotas/${X}`, { titulo: 'x' }],
+      ['DELETE', `${MAN}/inspecoes/rotas/${X}`, { execucoesConfirmadas: 0 }],
+      ['POST', `${MAN}/inspecoes`, { executor: 'x' }],
+      // parte (a)
+      ['POST', `${MAN}/equipamentos`, { nome: 'x' }],
+      ['GET', `${MAN}/equipamentos/${eq1}/formulario`, undefined],
+      ['PUT', `${MAN}/equipamentos/${eq1}`, { nome: 'x' }],
+      ['POST', `${MAN}/equipamentos/${eq1}/desativar`, { motivo: 'x' }],
+      ['POST', `${MAN}/equipamentos/codigos`, {}],
+      ['POST', `${MAN}/os`, { descricao: 'x' }],
+      ['PUT', `${MAN}/os/${X}`, { descricao: 'x' }],
+      ['POST', `${MAN}/os/${X}/status`, { status: 'completed' }],
+      ['DELETE', `${MAN}/os/${X}`, undefined],
+      ['POST', `${MAN}/os/${X}/link-anonimo`, {}],
+      ['POST', `${MAN}/os/${X}/pecas`, { pecaId: peca, quantidade: 1 }],
+      ['DELETE', `${MAN}/os/${X}/pecas/${X}`, undefined],
+      ['PUT', `${MAN}/os/${X}/assinatura`, { assinatura: 'x' }],
+      ['POST', `${MAN}/locais-qr`, { nome: 'x' }],
+      ['PUT', `${MAN}/locais-qr/${X}`, { nome: 'x' }],
+      ['DELETE', `${MAN}/locais-qr/${X}`, undefined],
+      ['POST', `${MAN}/configuracao/setores`, { nome: 'x' }],
+      ['PUT', `${MAN}/configuracao/setores/${X}`, { nome: 'x' }],
+      ['DELETE', `${MAN}/configuracao/setores/${X}`, undefined],
+      ['POST', `${MAN}/configuracao/categorias`, { nome: 'x' }],
+      ['PUT', `${MAN}/configuracao/categorias/${X}`, { nome: 'x' }],
+      ['DELETE', `${MAN}/configuracao/categorias/${X}`, undefined],
+    ];
+    for (const [metodo, url, corpo] of escritas) {
+      const r = await amb.app.inject({
+        method: metodo as 'POST',
+        url,
+        ...(corpo !== undefined ? { payload: corpo as Record<string, unknown> } : {}),
+        ...comSessao(s),
+      });
+      expect(r.statusCode, `${metodo} ${url}: ${r.body.slice(0, 160)}`).toBe(403);
+    }
+    // Nada mudou: o técnico, a peça e o equipamento continuam como estavam.
+    expect(await linhas(sql`SELECT phone, email FROM man_technicians WHERE id = ${tec}`)).toEqual([
+      { phone: '0000-0000', email: 'antes@example.com' },
+    ]);
+    expect(await linhas(sql`SELECT quantity AS q FROM man_parts WHERE id = ${peca}`)).toEqual([{ q: 3 }]);
+    expect(await linhas(sql`SELECT status FROM man_equipment WHERE id = ${eq1}`)).toEqual([
+      { status: 'active' },
+    ]);
+    // A guarda do registro recusa a rota nova que esquecer o .view (rotas.ts).
+    expect(() =>
+      exigirViewNaEscrita({ method: 'POST', url: '/x', config: { perm: 'manutencao:stock.delete' } }),
+    ).toThrow(/sem manutencao:stock\.view/);
+    expect(() =>
+      exigirViewNaEscrita({
+        method: 'POST',
+        url: '/x',
+        config: { perm: { todas: ['manutencao:stock.view', 'manutencao:stock.delete'] } },
+      }),
+    ).not.toThrow();
+  });
+
+  it('o preset Manutenção com a negação individual de technicians.view não lista nem grava técnicos (o PHP recusa)', async () => {
+    const hash = await gerarHashSenha(SENHA);
+    const login = `${P}sem_lista_tec`;
+    const id = await criarUsuario(db(), { username: login, hash, email: `${login}@example.com` });
+    const grupo = await criarGrupo(db(), `${P}grupo manutencao`);
+    await adicionarAoGrupo(db(), grupo, id);
+    await conceder(db(), 'group', grupo, 'manutencao', chavesDoPreset('maintenance'));
+    await conceder(db(), 'user', id, 'manutencao', ['technicians.view'], false);
+    await limparTentativas(amb.deps);
+    const s = (await entrar(amb.app, login, SENHA)).sessao!;
+    const tec = await insert(
+      sql`INSERT INTO man_technicians (hospital_id, name, phone, email) VALUES (1, ${`${P}tec negado`}, '0000-0000', 'antes@example.com')`,
+    );
+    const pedir = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: Record<string, unknown>) =>
+      amb.app.inject({ method, url, ...(payload ? { payload } : {}), ...comSessao(s) });
+    expect((await pedir('GET', `${MAN}/tecnicos`)).statusCode).toBe(403);
+    const put = await pedir('PUT', `${MAN}/tecnicos/${tec}`, {
+      nome: `${P}tec negado`,
+      telefone: '0000-9999',
+      email: 'depois@example.com',
+      status: 'available',
+    });
+    expect(put.statusCode, put.body).toBe(403);
+    expect((await pedir('POST', `${MAN}/tecnicos`, { nome: `${P}tec novo` })).statusCode).toBe(403);
+    expect(await linhas(sql`SELECT phone, email FROM man_technicians WHERE id = ${tec}`)).toEqual([
+      { phone: '0000-0000', email: 'antes@example.com' },
+    ]);
+    // O resto do preset continua valendo: o estoque (stock.view + stock.create) grava.
+    const r = await pedir('POST', `${MAN}/estoque`, { nome: `${P}peça do preset`, quantidade: 1, minimo: 0 });
+    expect(r.statusCode, r.body).not.toBe(403);
+  });
 });
 
 // ---------------------------------------------------------------------------

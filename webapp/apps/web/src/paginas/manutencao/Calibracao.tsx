@@ -26,6 +26,7 @@ import {
   useManutencao,
 } from './comum';
 import {
+  AvisoDeListaCortada,
   BotaoDoArquivo,
   BotoesDeExportar,
   CartaoNumero,
@@ -37,6 +38,7 @@ import {
   mensagemDe,
   rotulo,
   SeloSituacao,
+  useAlteracoesDoFormulario,
 } from './gestao';
 
 const R = Manutencao;
@@ -215,6 +217,14 @@ export function Calibracao() {
             />
           )}
           {lista.data && (
+            <AvisoDeListaCortada
+              mostradas={itens.length}
+              total={lista.data.total}
+              cortada={lista.data.cortada}
+              coisas="calibrações"
+            />
+          )}
+          {lista.data && (
             <div className="table-responsive">
               <table className="table table-sm table-hover mb-0 tabela-empilhada">
                 <caption className="visually-hidden">Calibrações</caption>
@@ -342,9 +352,10 @@ export function Calibracao() {
         fechar={() => setEdicao(null)}
       >
         {() =>
-          edicao !== null && (
+          edicao !== null &&
+          (edicao === 'nova' ? (
             <FormularioDeCalibracao
-              calibracao={edicao === 'nova' ? null : edicao}
+              calibracao={null}
               equipamentos={opcoes.data?.equipamentos ?? []}
               fechar={() => setEdicao(null)}
               gravado={async () => {
@@ -352,10 +363,71 @@ export function Calibracao() {
                 await cliente.invalidateQueries({ queryKey: ['manutencao'] });
               }}
             />
-          )
+          ) : (
+            <EdicaoDeCalibracao
+              id={edicao.id}
+              equipamentos={opcoes.data?.equipamentos ?? []}
+              fechar={() => setEdicao(null)}
+              gravado={async () => {
+                setEdicao(null);
+                await cliente.invalidateQueries({ queryKey: ['manutencao'] });
+              }}
+            />
+          ))
         }
       </Janela>
     </>
+  );
+}
+
+/**
+ * seg1-02: as observações (até 64 KB) saíram da lista; a edição busca a
+ * calibração aberta (GET /calibracoes/:id) e só então mostra o formulário,
+ * para o "Salvar" não apagar o que estava gravado.
+ */
+function EdicaoDeCalibracao({
+  id,
+  equipamentos,
+  fechar,
+  gravado,
+}: {
+  id: number;
+  equipamentos: Manutencao.OpcaoSelect[];
+  fechar: () => void;
+  gravado: (mensagem: string) => Promise<void>;
+}) {
+  const detalhe = useQuery({
+    queryKey: [...CHAVE_GESTAO.calibracoes, 'detalhe', id],
+    queryFn: () => api.get(`/manutencao/calibracoes/${id}`, R.DetalheCalibracaoResposta),
+    // A janela aberta não troca o que a pessoa vê enquanto edita.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+  });
+  if (detalhe.isPending) {
+    return (
+      <div className="modal-body">
+        <CarregandoNoCartao />
+      </div>
+    );
+  }
+  if (detalhe.isError) {
+    return (
+      <div className="modal-body">
+        <FalhaNoCartao
+          mensagem={mensagemDe(detalhe.error, 'Não foi possível carregar a calibração.')}
+          tentar={() => void detalhe.refetch()}
+        />
+      </div>
+    );
+  }
+  return (
+    <FormularioDeCalibracao
+      calibracao={detalhe.data.calibracao}
+      equipamentos={equipamentos}
+      fechar={fechar}
+      gravado={gravado}
+    />
   );
 }
 
@@ -371,7 +443,7 @@ function FormularioDeCalibracao({
   fechar,
   gravado,
 }: {
-  calibracao: Manutencao.LinhaCalibracao | null;
+  calibracao: Manutencao.CalibracaoEmEdicao | null;
   equipamentos: Manutencao.OpcaoSelect[];
   equipamentoFixo?: { id: number; rotulo: string };
   fechar?: () => void;
@@ -381,6 +453,7 @@ function FormularioDeCalibracao({
   const [vez, setVez] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [controle, setControle] = useState<AbortController | null>(null);
+  const alteracoes = useAlteracoesDoFormulario();
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -401,6 +474,7 @@ function FormularioDeCalibracao({
         { sinal: c.signal },
       );
       avisarManutencao(r.tipo, r.mensagem, equipamentoFixo ? '/manutencao/calibracao' : undefined);
+      alteracoes.limpar();
       await gravado(r.mensagem);
     } catch (falha) {
       if (falha instanceof ErroDaApi && falha.codigo === ENVIO_CANCELADO) return;
@@ -414,12 +488,13 @@ function FormularioDeCalibracao({
 
   function cancelar() {
     controle?.abort();
+    alteracoes.limpar();
     fechar?.();
   }
 
   const fixo = equipamentoFixo !== undefined;
   return (
-    <form onSubmit={(e) => void enviar(e)} encType="multipart/form-data">
+    <form onSubmit={(e) => void enviar(e)} onChange={alteracoes.mexeu} encType="multipart/form-data">
       <div className={fixo ? '' : 'modal-body'}>
         <ErroNaJanela erro={erro} vez={vez} />
         <div className="row g-3">

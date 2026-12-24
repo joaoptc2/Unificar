@@ -37,6 +37,9 @@ export type ChecklistLimpeza = z.infer<typeof ChecklistLimpeza>;
  */
 export const ListaChecklistsResposta = z.object({
   itens: z.array(ChecklistLimpeza),
+  /** Checklists da unidade (os mostrados são os primeiros, até os tetos de LIMITES_GESTAO_MANUTENCAO). */
+  total: z.number().int().nonnegative(),
+  cortada: z.boolean(),
   setores: z.array(OpcaoSelect),
   setoresInativos: z.array(OpcaoSelect),
 });

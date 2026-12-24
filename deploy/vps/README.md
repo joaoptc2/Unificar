@@ -1564,8 +1564,10 @@ produção ainda serve os arquivos públicos):
 - o `STORAGE_DIR` confere no `webapp.env` da produção (o lembrete do
   `provisionar.sh`);
 - o índice `(user_id, module, type, created_at)` em `notifications`, por
-  migração: a conferência de repetição dos avisos da rotina cai de 17,8 ms
-  para 0,2 ms por aviso (medida em "A rotina da Manutenção", abaixo).
+  migração: com ele, a conferência de repetição dos avisos da rotina (que
+  desde a revisão 1 da parte b procura o dia por faixa de datas, achado
+  carga1-02) cai de ~14 ms para ~0,2 ms por aviso com 15 000 notificações
+  por gestor (medida em "A rotina da Manutenção", abaixo).
 
 ### Tarefas agendadas do app novo
 
@@ -1719,7 +1721,14 @@ na fila. Duas rodadas ao mesmo tempo não dobram OS (o `GET_LOCK` e a
 reivindicação), duas em seguida não dobram avisos nem e-mails. Nenhum
 arquivo: a rotina não tem `ReadWritePaths`. O journal e o registro só têm
 contagens (`atrasos`, `os`, `calibracoes`, `estoque`, `notificacoesApagadas`,
-`codigos`, `restam`). **Tempo e memória** (medidos no contêiner, com o
+`codigos`, `restam`). O passo 4 apaga no máximo 500 000 lidas por rodada (o
+teto da limpeza do núcleo); passando disso, a linha do passo diz quantas
+restam para a próxima (achado carga1-04). Nenhum passo lê a lista inteira de
+uma vez: planos, calibrações, peças e equipamentos vêm em páginas de 500 pela
+chave, e a descrição do plano é lida dentro da transação que cria a OS
+(achado seg1-03; 4 200 planos de 65 000 caracteres com
+`--max-old-space-size=256`: 156 MB de pico, onde o código anterior esgotava
+o heap). **Tempo e memória** (medidos no contêiner, com o
 pior caso de recuperação de atraso: 5 000 planos vencidos, 2 000 calibrações
 na janela de 30 dias, 1 000 peças no mínimo, 20 000 notificações lidas
 antigas e 6 gestores com e-mail — 5 e o administrador): a primeira rodada
@@ -1735,20 +1744,33 @@ rodada tem poucos planos e dura segundos; num atraso ainda maior, a próxima
 rodada continua de onde a anterior parou (cada plano é reivindicado com a OS
 na mesma transação). A próxima rodada do timer (de hora em hora) não começa
 enquanto uma dura (unit `oneshot`). O SIGTERM (fim do prazo,
-`systemctl stop`) deixa terminar o passo em andamento e não começa os
-seguintes; passado o `TimeoutStopSec=4min`, o SIGKILL encerra no meio do
-passo: cada plano é atômico, e o aviso de uma OS já criada pode ficar sem
-sair (o PHP aceitava o mesmo). Observação para o dono e para a
+`systemctl stop`) para a rodada entre um item e o seguinte (um plano com a
+sua OS, uma calibração, uma peça, um lote de lidas), não começa os passos
+seguintes nem o passo 5 (os códigos ficam para a próxima rodada; a linha
+"parada pedida" no journal), grava a auditoria `cron_run` do que foi feito e
+sai com 0, motivo `interrompida` no registro (achado carga1-03). Passado o
+`TimeoutStopSec=4min`, o SIGKILL encerra no meio de um item: cada plano é
+atômico, e o aviso de uma OS já criada pode ficar sem sair (o PHP aceitava o
+mesmo). Observação para o dono e para a
 etapa 11: a conferência de repetição dos avisos lê todas as notificações do
 gestor (o índice de `notifications` é só `user_id, read_at`, como no PHP),
 então o custo de cada aviso cresce com o histórico de notificações do gestor
 (quadrático numa recuperação de atraso) e, enquanto durar uma situação
 (calibrações vencidas, peças no mínimo), toda rodada de hora em hora paga a
-conferência de novo. Medido na mesma base (12 917 notificações por
-gestor): 17,8 ms por conferência sem índice e 0,2 ms com um índice
-`(user_id, module, type, created_at)` — por migração no dia D (lista da
-etapa 11), sem mudar o resultado; a segunda rodada cairia de 318 s para
-poucos segundos.
+conferência de novo. Até a revisão 1 a consulta procurava o dia com
+`DATE(created_at) = CURDATE()`, que nenhum índice atende; agora procura por
+faixa (`created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY`,
+o mesmo resultado; achado carga1-02). Medido em estado estável (6 gestores
+com 15 000 notificações cada nos últimos 90 dias, metade lidas, mediana de
+200 conferências de um aviso que ainda não existe): **sem o índice, 14 ms**
+com a faixa ou com o `DATE()` (o MariaDB lê as 15 000 do gestor pelo
+`user_id, read_at`); com um índice `(user_id, module, type, created_at)`,
+**3,0 ms com o `DATE()`** (o índice só serve pelo começo e a conferência lê
+todas as do mesmo tipo) e **0,16 ms com a faixa** (lê 3 linhas). O índice
+entra por migração no dia D (lista da etapa 11), sem mudar o resultado; com
+ele, a segunda rodada da medida acima (18 000 conferências) cairia de
+~318 s para poucos segundos (estimativa pela medida por conferência, não
+medida com a rotina inteira).
 
 **Registro**: cada execução grava `settings`
 `tarefas.<nome>.ultima_execucao` (início, fim, duração, situação, motivo,

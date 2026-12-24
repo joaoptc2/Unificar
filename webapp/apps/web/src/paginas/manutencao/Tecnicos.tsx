@@ -20,7 +20,15 @@ import {
   SemPermissao,
   useManutencao,
 } from './comum';
-import { campoDe, CHAVE_GESTAO, ErroNaJanela, LG, mensagemDe, rotulo } from './gestao';
+import {
+  campoDe,
+  CHAVE_GESTAO,
+  ErroNaJanela,
+  LG,
+  mensagemDe,
+  rotulo,
+  useAlteracoesDoFormulario,
+} from './gestao';
 
 const R = Manutencao;
 
@@ -196,6 +204,7 @@ function FormularioDoTecnico({
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
   const [salvando, setSalvando] = useState(false);
+  const alteracoes = useAlteracoesDoFormulario();
   const C = LG.colunas;
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
@@ -220,6 +229,7 @@ function FormularioDoTecnico({
           })
         : await api.post('/manutencao/tecnicos', R.GravacaoGestaoResposta, corpo);
       avisarManutencao(r.tipo, r.mensagem);
+      alteracoes.limpar();
       await gravado();
     } catch (falha) {
       setErro(mensagemDe(falha, 'Não foi possível concluir a operação. Tente novamente.'));
@@ -230,7 +240,7 @@ function FormularioDoTecnico({
   }
 
   return (
-    <form onSubmit={(e) => void enviar(e)}>
+    <form onSubmit={(e) => void enviar(e)} onChange={alteracoes.mexeu}>
       <div className="modal-body">
         <ErroNaJanela erro={erro} vez={vez} />
         <div className="row g-3">

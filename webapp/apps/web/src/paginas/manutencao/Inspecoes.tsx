@@ -8,9 +8,12 @@
  * - "Rotas de Inspeção": lista, "Nova rota de inspeção", "Editar: <título>"
  *   e excluir com a contagem das inspeções que saem junto (DM108, XM120);
  * - "Executar Inspeção": OK/Falha/N/A e a observação de cada ponto; o local
- *   de cada ponto vem da rota, não do formulário (XM110).
+ *   de cada ponto vem da rota, não do formulário (XM110). O formulário guarda
+ *   a rota que mostrou (uma volta da consulta não troca os pontos debaixo do
+ *   que foi digitado) e manda os locais vistos; se a rota mudou, o servidor
+ *   recusa (409) e o preenchimento fica, com "Carregar a rota atual" (web1-01).
  */
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Manutencao } from '@unificar/shared';
@@ -26,6 +29,7 @@ import {
   useManutencao,
 } from './comum';
 import {
+  AvisoDeListaCortada,
   BotaoDoArquivo,
   CartaoNumero,
   campoDe,
@@ -36,6 +40,7 @@ import {
   LG,
   mensagemDe,
   rotulo,
+  useAlteracoesDoFormulario,
 } from './gestao';
 
 const R = Manutencao;
@@ -352,6 +357,14 @@ export function RotasInspecao() {
             />
           )}
           {lista.data && (
+            <AvisoDeListaCortada
+              mostradas={itens.length}
+              total={lista.data.total}
+              cortada={lista.data.cortada}
+              coisas="rotas"
+            />
+          )}
+          {lista.data && (
             <div className="table-responsive">
               <table className="table table-sm table-hover mb-0 tabela-empilhada">
                 <caption className="visually-hidden">Rotas de inspeção</caption>
@@ -472,6 +485,7 @@ function FormularioDaRota({
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
   const [salvando, setSalvando] = useState(false);
+  const alteracoes = useAlteracoesDoFormulario();
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -489,6 +503,7 @@ function FormularioDaRota({
           })
         : await api.post('/manutencao/inspecoes/rotas', R.GravacaoGestaoResposta, corpo);
       avisarManutencao(r.tipo, r.mensagem);
+      alteracoes.limpar();
       await gravada();
     } catch (falha) {
       setErro(mensagemDe(falha, G.rotaErro));
@@ -499,7 +514,7 @@ function FormularioDaRota({
   }
 
   return (
-    <form onSubmit={(e) => void enviar(e)}>
+    <form onSubmit={(e) => void enviar(e)} onChange={alteracoes.mexeu}>
       <div className="modal-body">
         <ErroNaJanela erro={erro} vez={vez} />
         <div className="row g-3">
@@ -589,9 +604,21 @@ export function ExecutarInspecao() {
     queryKey: [...CHAVE_GESTAO.inspecoes, 'rotas'],
     queryFn: () => api.get('/manutencao/inspecoes/rotas', R.ListaRotasResposta),
     enabled: pode('inspections.create'),
+    // web1-01: começa da rota de agora (não da lista guardada) e não volta sozinha
+    // com o formulário aberto; quem recarrega é o "Carregar a rota atual".
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
   });
+  const [rascunho, setRascunho] = useState<RascunhoDaInspecao | null>(null);
+  const [versao, setVersao] = useState(0);
   if (!pode('inspections.create')) return <SemPermissao />;
   const rota = lista.data?.itens.find((r) => r.id === pedida) ?? null;
+
+  async function recarregar(r: RascunhoDaInspecao) {
+    setRascunho(r);
+    await lista.refetch();
+    setVersao((v) => v + 1);
+  }
   const ativas = (lista.data?.itens ?? []).filter((r) => r.status === 'active');
 
   return (
@@ -605,7 +632,7 @@ export function ExecutarInspecao() {
           <i className="bi bi-arrow-left me-1" aria-hidden="true" /> Voltar
         </Link>
       </div>
-      {lista.isPending && <CarregandoNoCartao />}
+      {(lista.isPending || (lista.isFetching && !lista.isFetchedAfterMount)) && <CarregandoNoCartao />}
       {lista.isError && (
         <FalhaNoCartao
           mensagem={mensagemDe(lista.error, 'Não foi possível carregar as rotas.')}
@@ -613,8 +640,14 @@ export function ExecutarInspecao() {
         />
       )}
       {lista.data &&
+        lista.isFetchedAfterMount &&
         (rota ? (
-          <FormularioDeInspecao key={rota.id} rota={rota} />
+          <FormularioDeInspecao
+            key={`${rota.id}-${versao}`}
+            rota={rota}
+            inicial={rascunho?.rotaId === rota.id ? rascunho : null}
+            recarregar={recarregar}
+          />
         ) : (
           <div className="card border-0 shadow-sm">
             <div className="card-body">
@@ -644,14 +677,69 @@ export function ExecutarInspecao() {
   );
 }
 
-function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
+/** O que foi digitado, para não perder ao carregar a rota atual (os pontos casam pelo nome do local). */
+interface RascunhoDaInspecao {
+  rotaId: number;
+  executor: string;
+  observacao: string;
+  pontos: { local: string; status: string; observacao: string }[];
+}
+
+function lerRascunho(form: HTMLFormElement, rota: Manutencao.RotaInspecao): RascunhoDaInspecao {
+  const f = new FormData(form);
+  const locais = rota.locais;
+  return {
+    rotaId: rota.id,
+    executor: campoDe(f, 'executor'),
+    observacao: campoDe(f, 'observacao'),
+    pontos: locais.map((local, i) => ({
+      local,
+      status: campoDe(f, `ponto-${i}`, 'pass'),
+      observacao: campoDe(f, `obs-${i}`),
+    })),
+  };
+}
+
+/** O que o rascunho tinha para cada local da rota nova (o primeiro ainda não usado com o mesmo nome). */
+function pontosDoRascunho(
+  rascunho: RascunhoDaInspecao | null,
+  locais: readonly string[],
+): ({ status: string; observacao: string } | undefined)[] {
+  const sobra = [...(rascunho?.pontos ?? [])];
+  return locais.map((local) => {
+    const i = sobra.findIndex((p) => p.local === local);
+    return i < 0 ? undefined : sobra.splice(i, 1)[0];
+  });
+}
+
+function FormularioDeInspecao({
+  rota: rotaRecebida,
+  inicial,
+  recarregar,
+}: {
+  rota: Manutencao.RotaInspecao;
+  inicial: RascunhoDaInspecao | null;
+  recarregar: (r: RascunhoDaInspecao) => Promise<void>;
+}) {
   const { me } = useManutencao();
   const navegar = useNavigate();
   const cliente = useQueryClient();
+  // web1-01: a rota que este formulário mostrou fica com ele (é ela que vai no envio).
+  const [rota] = useState(rotaRecebida);
+  const [anteriores] = useState(() => pontosDoRascunho(inicial, rota.locais));
+  const formulario = useRef<HTMLFormElement>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
+  const [mudou, setMudou] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [controle, setControle] = useState<AbortController | null>(null);
+  // O que veio do rascunho continua por salvar.
+  const alteracoes = useAlteracoesDoFormulario(inicial !== null);
+
+  async function carregarAtual() {
+    if (!formulario.current) return;
+    await recarregar(lerRascunho(formulario.current, rota));
+  }
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -666,6 +754,7 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
     dados.set('rotaId', String(rota.id));
     dados.set('executor', campoDe(f, 'executor'));
     dados.set('pontos', JSON.stringify(pontos));
+    dados.set('locais', JSON.stringify(rota.locais));
     dados.set('observacao', campoDe(f, 'observacao'));
     const foto = f.get(R.CAMPO_FOTO_GESTAO);
     if (foto instanceof File && foto.size > 0) dados.set(R.CAMPO_FOTO_GESTAO, foto);
@@ -679,10 +768,12 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
       });
       avisarManutencao(r.tipo, r.mensagem, '/manutencao/inspecoes');
       for (const a of r.avisos) avisarManutencao('aviso', a, '/manutencao/inspecoes');
+      alteracoes.limpar();
       await cliente.invalidateQueries({ queryKey: CHAVE_GESTAO.inspecoes });
       await navegar('/manutencao/inspecoes');
     } catch (falha) {
       if (falha instanceof ErroDaApi && falha.codigo === ENVIO_CANCELADO) return;
+      setMudou(falha instanceof ErroDaApi && falha.status === 409);
       setErro(mensagemDe(falha, G.inspecaoErro));
       setVez((v) => v + 1);
     } finally {
@@ -704,7 +795,27 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
           </div>
         )}
         <ErroNaJanela erro={erro} vez={vez} />
-        <form onSubmit={(e) => void enviar(e)} encType="multipart/form-data" autoComplete="off">
+        {mudou && (
+          <p>
+            <button
+              type="button"
+              className="btn btn-outline-primary btn-sm"
+              onClick={() => void carregarAtual()}
+            >
+              <i className="bi bi-arrow-clockwise me-1" aria-hidden="true" /> Carregar a rota atual
+            </button>{' '}
+            <span className="small text-muted">
+              O que você marcou nos pontos que continuam na rota vem junto.
+            </span>
+          </p>
+        )}
+        <form
+          ref={formulario}
+          onSubmit={(e) => void enviar(e)}
+          onChange={alteracoes.mexeu}
+          encType="multipart/form-data"
+          autoComplete="off"
+        >
           <div className="mb-3">
             <label className="form-label required" htmlFor="insp-executor">
               Executor
@@ -716,7 +827,7 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
               name="executor"
               required
               maxLength={LG.colunas.executorInspecao}
-              defaultValue={me.usuario.nome}
+              defaultValue={inicial?.executor ?? me.usuario.nome}
             />
           </div>
           <h2 className="h6 fw-semibold mb-3">
@@ -739,7 +850,7 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
                       name={`ponto-${i}`}
                       value="pass"
                       id={`r${i}_pass`}
-                      defaultChecked
+                      defaultChecked={(anteriores[i]?.status ?? 'pass') === 'pass'}
                     />
                     <label className="form-check-label text-success" htmlFor={`r${i}_pass`}>
                       <i className="bi bi-check-circle me-1" aria-hidden="true" />
@@ -753,6 +864,7 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
                       name={`ponto-${i}`}
                       value="fail"
                       id={`r${i}_fail`}
+                      defaultChecked={anteriores[i]?.status === 'fail'}
                     />
                     <label className="form-check-label text-danger" htmlFor={`r${i}_fail`}>
                       <i className="bi bi-x-circle me-1" aria-hidden="true" />
@@ -766,6 +878,7 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
                       name={`ponto-${i}`}
                       value="na"
                       id={`r${i}_na`}
+                      defaultChecked={anteriores[i]?.status === 'na'}
                     />
                     <label className="form-check-label text-muted" htmlFor={`r${i}_na`}>
                       <i className="bi bi-dash-circle me-1" aria-hidden="true" />
@@ -779,6 +892,7 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
                   rows={1}
                   placeholder="Observação (opcional)"
                   aria-label={`Observação do ponto ${i + 1}`}
+                  defaultValue={anteriores[i]?.observacao ?? ''}
                 />
               </div>
             </fieldset>
@@ -799,7 +913,13 @@ function FormularioDeInspecao({ rota }: { rota: Manutencao.RotaInspecao }) {
             <label className="form-label" htmlFor="insp-observacao">
               Observação geral
             </label>
-            <textarea id="insp-observacao" className="form-control" name="observacao" rows={3} />
+            <textarea
+              id="insp-observacao"
+              className="form-control"
+              name="observacao"
+              rows={3}
+              defaultValue={inicial?.observacao ?? ''}
+            />
           </div>
           <div className="d-flex flex-wrap align-items-center gap-2">
             <button type="submit" className="btn btn-success" aria-disabled={enviando}>

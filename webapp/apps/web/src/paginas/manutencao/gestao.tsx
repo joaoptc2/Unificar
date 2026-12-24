@@ -11,6 +11,7 @@ import { Manutencao } from '@unificar/shared';
 import { api, ErroDaApi, PREFIXO_API } from '../../api';
 import { Carregando } from '../../componentes/Estados';
 import { Janela } from '../../componentes/Janela';
+import { registrarAlteracoes } from '../../sessao';
 import { avisarManutencao } from './comum';
 
 export const G = Manutencao.MENSAGENS_GESTAO_MANUTENCAO;
@@ -30,6 +31,62 @@ export const CHAVE_GESTAO = {
   mapa: ['manutencao', 'mapa-de-calor'] as const,
   anvisa: ['manutencao', 'anvisa'] as const,
 };
+
+// ---------------------------------------------------------------------------
+// Algo por salvar (web1-03)
+
+export interface AlteracoesDoFormulario {
+  /** Um campo mudou (ou a assinatura foi riscada). */
+  mexeu: () => void;
+  /** Salvou, cancelou ou fechou: nada mais por salvar. */
+  limpar: () => void;
+}
+
+/**
+ * web1-03: o que foi digitado num formulário da Manutenção conta como "algo
+ * por salvar" para a sessão (registrarAlteracoes, como Documentos/Formulario
+ * e a janela de Setor, web-15/web-07). Sem isso, quando outra pessoa entrava
+ * no mesmo navegador, a tela passava para ela em silêncio e o "Salvar"
+ * gravava a limpeza, a inspeção ou a calibração em nome dela. Com o
+ * formulário mexido, a tela não adota a outra pessoa (faixa "Outra pessoa
+ * entrou") e o token dela não vai neste envio.
+ */
+export function useAlteracoesDoFormulario(jaMexido = false): AlteracoesDoFormulario {
+  const sujo = useRef(jaMexido);
+  useEffect(() => registrarAlteracoes(() => sujo.current), []);
+  return useRef<AlteracoesDoFormulario>({
+    mexeu: () => {
+      sujo.current = true;
+    },
+    limpar: () => {
+      sujo.current = false;
+    },
+  }).current;
+}
+
+/**
+ * seg1-02/DM114: a lista inteira tem teto de linhas e de bytes; quando corta,
+ * diz quantas mostra de quantas e o que fazer (filtrar ou excluir as velhas).
+ */
+export function AvisoDeListaCortada({
+  mostradas,
+  total,
+  cortada,
+  coisas,
+}: {
+  mostradas: number;
+  total: number;
+  cortada: boolean;
+  coisas: string;
+}) {
+  if (!cortada) return null;
+  return (
+    <div className="alert alert-warning small m-2 mb-0" role="status">
+      <i className="bi bi-exclamation-triangle me-1" aria-hidden="true" />
+      {G.listaInteiraCortada(mostradas, total, coisas)}
+    </div>
+  );
+}
 
 /** O texto de um campo do formulário (arquivo ou ausente → o padrão). */
 export function campoDe(f: FormData, nome: string, padrao = ''): string {
@@ -411,7 +468,12 @@ export function ErroNaJanela({ erro, vez }: { erro: string | null; vez: number }
   );
 }
 
-/** A barra de progresso do PHP (`progress` + `progress-bar`), com o número para o leitor. */
+/**
+ * A barra de progresso do PHP (`progress` + `progress-bar`), com o número para o leitor.
+ * web1-04: nas cores claras (warning, info, light) o texto da barra é escuro; o PHP deixa
+ * branco sobre o amarelo (1,63:1, PDM123), corrigido aqui.
+ */
+export const CORES_DE_TEXTO_ESCURO: ReadonlySet<string> = new Set(['warning', 'info', 'light']);
 export function Barra({
   pct,
   cor,
@@ -434,7 +496,10 @@ export function Barra({
       aria-valuemax={100}
     >
       {/* Sem cor, a do tema (a barra do PHP sem classe pega a primária do portal). */}
-      <div className={`progress-bar bg-${cor ?? 'primary'}`} style={{ width: `${largura}%` }}>
+      <div
+        className={`progress-bar bg-${cor ?? 'primary'}${CORES_DE_TEXTO_ESCURO.has(cor ?? '') ? ' text-dark' : ''}`}
+        style={{ width: `${largura}%` }}
+      >
         {texto}
       </div>
     </div>
