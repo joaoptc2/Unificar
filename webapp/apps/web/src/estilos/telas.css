@@ -1174,10 +1174,14 @@ body.man-publico .man-cartao-manutencao {
   color: var(--portal-alerta-texto, var(--portal-danger-text, #842029));
   border-color: var(--portal-alerta-texto, var(--portal-danger-text, #842029));
 }
+/* O código dentro de cartão, alerta e tabela segue o texto do fundo de
+   verdade (a camada de contraste da etapa 4, --portal-camada-texto): com o
+   --bs-emphasis-color fixo, o Grafite (texto claro do tema, cartão branco)
+   deixava o código da galeria em 1,24:1 (junção da etapa 2). */
 .card code,
 .alert code,
 .table code {
-  color: var(--bs-emphasis-color, #212529);
+  color: var(--portal-camada-texto, var(--bs-emphasis-color, #212529));
 }
 .table-danger .text-muted {
   color: var(--portal-alerta-texto, var(--portal-danger-text, #842029)) !important;
