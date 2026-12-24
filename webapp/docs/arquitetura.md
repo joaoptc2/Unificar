@@ -623,6 +623,22 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 > (o PHP da Manutenção audita, o resto não); e o perfil de arquivos
 > `manutencao` grava na raiz PRIVADA (`<STORAGE_DIR>/uploads/manutencao`,
 > lida antes da pública, que guarda as fotos antigas).
+>
+> **Manutenção (etapa 7b, parte b — porte-manutencao.md §18.13).** As rotas
+> de gestão (painel, indicadores, mapa de calor, ANVISA, calendário,
+> preventivas, calibração, estoque, técnicos, limpeza, inspeções e as
+> exportações) ficam em `rotasGestao.ts`, sobre os mesmos serviços: os
+> certificados e as fotos pela raiz privada do perfil `manutencao`
+> (`arquivosGestao.ts`, subpastas `calibrations`, `cleaning`,
+> `inspections`); os avisos da rotina pelo `notificar()` do núcleo e o
+> e-mail só pela fila (`enfileirar`), um por pessoa por aviso novo e só com
+> o e-mail ligado na Administração (`mail.enabled`), porque o `enfileirar`
+> do núcleo grava sempre e o envio é que respeita a chave. A tarefa
+> `manutencao-rotina` passa a fazer os passos 0 a 5 do `cron/run.php` com
+> a auditoria `cron_run` (`rotina.ts`), na mesma trava e com o mesmo
+> executor único. Funções que imitam o PHP e servem às duas pontas ficam em
+> `packages/shared/src/manutencao/` (a largura do `mb_strwidth` do PHP 8.4
+> em `largura.ts`, o `json_encode` em `gestao.ts`).
 
 - **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
   catálogo gerado — o module.php continua sendo a fonte enquanto o PHP existir;

@@ -161,14 +161,23 @@ export function PaginaDesconhecidaDaManutencao() {
 }
 
 /**
- * /manutencao (MA7): o PHP abre o Painel; até a parte (b) portá-lo, o app
- * leva ao primeiro item do menu que a pessoa alcança (o padrão do X16 de
- * Documentos); sem item, "sem permissão".
+ * As telas que o app já tem (parte a). O menu do servidor já traz os itens da
+ * parte (b) nas posições do PHP (MA265), mas as telas deles chegam com a
+ * etapa das telas da 7b: até lá a entrada não leva a eles (o caminho de um
+ * deles cai aqui, na página desconhecida do módulo, e daqui no primeiro item
+ * que tem tela, sem voltar para si mesmo).
+ */
+const TEM_TELA = /^\/manutencao\/(equipamentos|os|locais-qr|notificacoes|busca)(\/|$)/;
+
+/**
+ * /manutencao (MA7, MA266): o PHP abre o Painel; até a tela dele chegar, o
+ * app leva ao primeiro item do menu que a pessoa alcança e que já tem tela (o
+ * padrão do X16 de Documentos); sem item, "sem permissão".
  */
 export function EntradaDaManutencao() {
   const { modulo } = useManutencao();
   const navegar = useNavigate();
-  const destino = modulo?.menu.flatMap((s) => s.itens).find((i) => i.rota.startsWith('/manutencao'))?.rota;
+  const destino = modulo?.menu.flatMap((s) => s.itens).find((i) => TEM_TELA.test(i.rota))?.rota;
   useEffect(() => {
     if (destino) void navegar(destino, { replace: true });
   }, [destino, navegar]);

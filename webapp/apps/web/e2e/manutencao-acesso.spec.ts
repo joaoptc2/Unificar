@@ -19,43 +19,60 @@ async function menu(page: Page): Promise<string[]> {
 }
 
 test('o menu do módulo segue as permissões de cada perfil', async ({ browser }) => {
+  // O menu inteiro do PHP (MA6, MA265): os itens da parte (b) já vêm do
+  // servidor, nas posições do module.php; as telas deles chegam com a etapa
+  // das telas da 7b, e a entrada leva ao primeiro item que já tem tela.
+  const tudoDaGestao = [
+    'Dashboard',
+    'Equipamentos',
+    'Ordens de Serviço',
+    'Calendário',
+    'Estoque',
+    'Manutenção',
+    'Calibração',
+    'Limpeza',
+    'Inspeções',
+    'Técnicos',
+    'Indicadores',
+    'Mapa de Calor',
+    'ANVISA',
+    'Buscar por código',
+    'QR Codes',
+    'Notificações',
+    'Configurações do módulo',
+  ];
   const esperado: [Parameters<typeof entrar>[1], string[]][] = [
-    [
-      'manGestor',
-      [
-        'Equipamentos',
-        'Ordens de Serviço',
-        'Buscar por código',
-        'QR Codes',
-        'Notificações',
-        'Configurações do módulo',
-      ],
-    ],
+    ['manGestor', tudoDaGestao],
     [
       'manTecnico',
-      ['Equipamentos', 'Ordens de Serviço', 'Buscar por código', 'Notificações', 'Configurações do módulo'],
-    ],
-    [
-      'manVisualizador',
       [
+        'Dashboard',
         'Equipamentos',
         'Ordens de Serviço',
+        'Calendário',
+        'Estoque',
+        'Manutenção',
+        'Calibração',
+        'Inspeções',
+        'Técnicos',
+        'Indicadores',
+        'ANVISA',
         'Buscar por código',
-        'QR Codes',
         'Notificações',
         'Configurações do módulo',
       ],
     ],
-    ['manLimpeza', ['Notificações']],
+    ['manVisualizador', tudoDaGestao],
+    ['manLimpeza', ['Dashboard', 'Calendário', 'Limpeza', 'Indicadores', 'Notificações']],
     ['manSoQr', ['QR Codes', 'Notificações']],
   ];
   for (const [conta, itens] of esperado) {
     const page = await browser.newPage();
     const vigia = vigiar(page);
     await entrar(page, conta);
-    // A entrada do módulo leva ao primeiro item que a pessoa alcança.
+    // A entrada do módulo leva ao primeiro item que a pessoa alcança e que já tem tela.
     await page.goto('/app/manutencao');
-    await expect(page).toHaveURL(/\/app\/manutencao\/.+/);
+    await expect(page).toHaveURL(/\/app\/manutencao\/(equipamentos|locais-qr|notificacoes)$/);
     expect(await menu(page), conta).toEqual(itens);
     vigia.conferir();
     await page.close();

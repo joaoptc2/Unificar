@@ -3521,7 +3521,7 @@ nenhum (as notificações continuam).
 | XM101 | Rótulos do gráfico do painel com `date('M/y')` em inglês ("Oct/26")                                                                                                              | Abreviação em português ("out/26"), os mesmos meses                                                                                                                               | defeito do PHP (PDM116)                        | `manutencao-paineis` (diferencial: mesmos meses e contagens, rótulo traduzido); `php-meses` continua prendendo o PHP |
 | XM102 | Indicadores: MTTR `started_at` → `completed_at`, todas as OS, em horas inteiras                                                                                                  | A definição do painel (DM104)                                                                                                                                                     | decisão do dono (duas definições para um nome) | `manutencao-paineis` (os dois números do PHP e o adotado no app)                                                     |
 | XM103 | "Gerar OS" lê a data do plano no momento do POST: duas abas abertas antes geram duas OS seguidas                                                                                 | O pedido leva a data que a tela mostrou; se a do banco mudou, 409 com a mensagem do MA213                                                                                         | gesto do SPA (duas abas)                       | integração `preventivas` (duas abas, clique duplo, corrida de 10 pedidos: 1 OS)                                      |
-| XM104 | Frequência e status do plano, status do técnico e da peça, tipo e frequência do checklist, status da rota: aceitos como vieram (o banco estrito recusa com erro genérico ou 500) | ENUM conferido: 422 "Dados inválidos."                                                                                                                                            | defeito do PHP (PDM101)                        | `manutencao-contratos` e integração de cada rota                                                                     |
+| XM104 | Frequência e status do plano, status do técnico e da peça, tipo e frequência do checklist, status da rota: aceitos como vieram (o banco estrito recusa com erro genérico ou 500) | ENUM conferido pelo contrato: 400 "Dados inválidos na requisição." (a validação do servidor, antes de qualquer regra; nada é gravado)                                             | defeito do PHP (PDM101)                        | `manutencao-contratos` e integração de cada rota                                                                     |
 | XM105 | Equipamento do plano, peça da movimentação, checklist e setor da execução sem conferência de unidade                                                                             | Conferidos na unidade: 422 "Equipamento inválido." / "Peça não encontrada." / "Checklist não encontrado." / "Setor inválido."                                                     | segurança (IDOR) e PDM102/PDM110               | integração (ids de outra unidade)                                                                                    |
 | XM106 | Editar ou excluir plano, calibração, técnico, checklist ou rota inexistente: mensagem de sucesso                                                                                 | 404 com "<Coisa> não encontrado(a)."                                                                                                                                              | defeito do PHP (PDM104)                        | integração                                                                                                           |
 | XM107 | Peça nova e movimentação "Estoque inicial" em dois comandos soltos                                                                                                               | Uma transação                                                                                                                                                                     | perda de dado (PDM105)                         | fluxo `estoque` (falha simulada na segunda gravação)                                                                 |
@@ -3742,3 +3742,81 @@ com a mesma versão exata (a junção dos branches fica com uma só entrada no
 6. **`mb_strimwidth`**: a largura dos caracteres largos segue a tabela do
    mbstring do PHP 8.3/8.4; o diferencial de §18.7.1 prende os casos CJK e
    emoji.
+
+### 18.13 Estado no servidor (etapa API, 7b)
+
+O lado servidor de **MA201–MA272** está feito, salvo o que é só tela (etapa
+web: gráficos, modais, confirmações, a assinatura desenhada, o corte do
+calendário na tela). Código em `apps/api/src/modulos/manutencao/`
+(`rotasGestao.ts`, `arquivosGestao.ts`, `proximaData.ts`, `rotina.ts`; e
+`avisos.ts`, `tarefas.ts`, `enderecosAntigos.ts`, `modulo.ts` ajustados) e
+`packages/shared/src/manutencao/` (`mensagensGestao.ts`, `largura.ts`).
+Privilégios do usuário do banco por coluna em
+`deploy/vps/mariadb/webapp-privilegios.txt` (§18.8).
+
+| Requisitos  | Servidor                                                                                                                                                                                                    | Onde                                   | Testes                                                                                                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MA201–MA209 | feito (`GET /painel`): cartões, MTTR (DM104), conformidade, alerta de calibrações sem repetir (XM113), séries de 6 meses com rótulo em português (XM101), últimas OS; nada grava (DM101)                    | `rotasGestao.ts`                       | `manutencao-gestao-rotas` (GET sem gravação), `usuario-do-banco` (usuário restrito)                                                                                                    |
+| MA210–MA216 | feito: lista e opções, criar, editar, "Gerar OS" com a data mostrada (XM103, 409), excluir (404, XM106), histórico sob demanda (XM117)                                                                      | `rotasGestao.ts`                       | `manutencao-gestao-fluxos` (PHP × app linha a linha, auditoria e aviso), `manutencao-gestao-rotas` (corrida de 10 cliques: 1 OS; XM104–XM106)                                          |
+| MA217       | feito: as duas regras do PHP (DM102: rotina a partir de hoje, botão a partir da data do plano); entrada fora de AAAA-MM-DD recusada (XM122)                                                                 | `proximaData.ts`                       | `manutencao-proxima-data` (golden inteiro com as 86 exceções do D1; o calendário de 2027–2028 × 13 frequências contra o `calcNextDate` de hoje)                                        |
+| MA218–MA225 | feito: passos 0–5 e `cron_run`, na trava e no executor único; o e-mail pela fila só com o e-mail ligado (MA222, DM106); contagens parciais na auditoria como o `$osCreated` do PHP quando um passo falha    | `rotina.ts`, `tarefas.ts`, `avisos.ts` | `manutencao-rotina-gestao` (rotina inteira PHP × Node em cópias do mesmo banco), `manutencao-rotina-semeado`, `manutencao-rotina`, `usuario-do-banco`                                  |
+| MA226–MA234 | feito: lista com filtros, situação (`calibStatus`), cartões, registrar e editar em multipart, certificado na raiz privada (DM105, XM111) e sem órfão (XM112), histórico, CSV e impressão (XM114)            | `rotasGestao.ts`, `arquivosGestao.ts`  | `manutencao-gestao-funcoes` (`calibStatus` ± 400 dias em 8 datas), `manutencao-gestao-fluxos` (bytes do certificado e do CSV), `manutencao-gestao-rotas`                               |
+| MA235–MA236 | API feita (`GET /calendario?mes=`); o corte de 25 colunas é da tela, com `cortarComoMbStrimwidth` (shared)                                                                                                  | `rotasGestao.ts`, `shared/largura.ts`  | `manutencao-gestao-funcoes` (a tabela inteira do `mb_strwidth` do 8.4, cortes 25/40/60)                                                                                                |
+| MA237–MA242 | feito: lista, detalhe (só leitura a quem só vê, XM115), peça nova com a entrada inicial numa transação (XM107), movimentação com trava da linha, excluir (recusa da peça usada)                             | `rotasGestao.ts`                       | `manutencao-gestao-fluxos` (as três movimentações), `manutencao-gestao-rotas` (XM105, XM107 com falha forçada)                                                                         |
+| MA243–MA245 | feito                                                                                                                                                                                                       | `rotasGestao.ts`                       | `manutencao-gestao-fluxos`, `manutencao-gestao-rotas`                                                                                                                                  |
+| MA246–MA252 | feito: checklists (JSON byte a byte), execução com a cópia dos itens (DM107), conformidade até 100% (XM109), avisos do que não foi gravado (XM119), lista de 200 com aviso (DM110) e sem assinatura (XM118) | `rotasGestao.ts`, `arquivosGestao.ts`  | `manutencao-gestao-fluxos`, `manutencao-gestao-rotas`, `manutencao-gestao-funcoes` (`json_encode`, `round`)                                                                            |
+| MA253–MA257 | feito: rotas (JSON dos locais byte a byte), execução com o local da rota (XM110), detalhe (DM109), excluir com a contagem (DM108, 409)                                                                      | `rotasGestao.ts`                       | `manutencao-gestao-fluxos`, `manutencao-gestao-rotas`                                                                                                                                  |
+| MA258–MA262 | API feita (indicadores, mapa de calor, ANVISA); gráficos e tabelas equivalentes são da tela                                                                                                                 | `rotasGestao.ts`                       | `manutencao-gestao-rotas`, `usuario-do-banco`, `manutencao-gestao-funcoes` (`round` dos percentuais)                                                                                   |
+| MA263–MA264 | feito (CSV byte a byte com o `export.php`; impressão)                                                                                                                                                       | `rotasGestao.ts`                       | `manutencao-gestao-fluxos` (`Buffer.compare`)                                                                                                                                          |
+| MA265–MA268 | feito: menu das partes (a) e (b), entrada, tradutor com os destinos novos, destinos dos destaques e das notificações                                                                                        | `modulo.ts`, `enderecosAntigos.ts`     | `manutencao-tradutor` (menu × closure do PHP, ~50 endereços da parte b, nada fora do domínio); `nucleo-sino-php` (os links que o `cron.php` grava abrem a peça e a calibração no sino) |
+| MA269–MA270 | feito: auditoria só com ids e números; registro e journal com as contagens                                                                                                                                  | rotas, `tarefas.ts`                    | `manutencao-gestao-rotas` (LGPD), `manutencao-rotina-gestao` (registro sem nome)                                                                                                       |
+| MA271–MA272 | feito: arquivos só com login e o `.view` (401/403/404), nosniff; o que a tela precisa vem nas respostas                                                                                                     | `arquivosGestao.ts`, `rotasGestao.ts`  | `manutencao-gestao-rotas`                                                                                                                                                              |
+
+**Decisões DM101–DM111**: todas no código como "padrão a confirmar pelo
+dono", cada uma num ponto só: `AVISO_DE_ATRASO_NA_ROTINA` (DM101),
+`BASE_DA_PROXIMA_DATA` (DM102), `mttrHoras` (DM104), `SUBPASTAS_GESTAO` e o
+perfil privado (DM105), `notificarUmComEmail` (DM106), `gravarMarcacoesLimpeza`
+(DM107), `execucoesConfirmadas` (DM108), os detalhes (DM109), `listaRecentes`
+(DM110); DM103 e DM111 não pedem código no servidor.
+
+**Ajustes à especificação feitos na implementação** (o comportamento do PHP
+continua a referência):
+
+1. **XM104**: a recusa do ENUM vem da validação do contrato (400 "Dados
+   inválidos na requisição."), antes de qualquer regra — o efeito é o mesmo
+   (nada gravado, o PHP dava erro genérico ou 500). A tabela de §18.5 foi
+   alinhada.
+2. **MA222 e o núcleo**: o `enfileirar` do núcleo grava sempre (quem
+   respeita `mail.enabled` é o envio). A rotina confere a chave
+   (`configDoEmail`) e, desligada, grava só as notificações, sem nada na
+   fila — como §18.4 promete ("Com `mail.enabled` desligado, nenhum"). O
+   `notificarUmComEmail` ganhou a opção `email: false` para isso.
+3. **Certificado acima de 5 MB**: o leitor do multipart descarta o arquivo
+   antes da rota; a calibração é recusada com "Falha no upload do
+   certificado (aceitos: PDF, JPG, PNG; máx 5MB)." e nada é gravado, como o
+   `uploadFile` do PHP (`M/pages/calibration.php:60-64`). A foto da limpeza
+   e da inspeção acima do teto segue a XM119 (gravado sem ela, com o aviso).
+   Achado pelo teste de integração antes do commit.
+4. **Largura do `mb_strimwidth`** (§18.12 item 6): a tabela é a do PHP 8.4,
+   o da produção (`FAIXAS_LARGAS_MBSTRING`, 122 faixas, gerada pelo próprio
+   `mb_strwidth` de cada ponto de código). O 8.3 conta 225 pontos de código
+   a menos como largos (trigramas e hexagramas do I Ching, alguns
+   ideogramas novos); o diferencial roda no 8.4 e confere a tabela inteira.
+5. **Falha no meio da rotina**: um passo que falha não interrompe os
+   seguintes, e a auditoria `cron_run` leva o que o passo contou até a falha
+   (o `$osCreated` do PHP). Conferido no diferencial com a OS forçada a
+   falhar (XM121: no app o plano da falha volta; no PHP ele já andou).
+
+6. **Menu antes das telas**: o servidor já devolve o menu inteiro (MA265),
+   como os Documentos fizeram na parte 2. Na web mudou só o que o menu novo
+   pedia: a entrada `/manutencao` leva ao primeiro item que a pessoa alcança
+   e que já tem tela (`TEM_TELA` em `paginas/manutencao/comum.tsx`; o
+   Painel entra nela com a etapa das telas), e o caminho de um item da parte
+   (b) cai na página desconhecida do módulo, que leva ao mesmo lugar sem
+   voltar para si mesma. O e2e `manutencao-acesso` confere o menu inteiro
+   por perfil.
+
+**Medições (§18.7.5)** e o **e2e das telas da parte (b)** ficam para as
+etapas web e integrar; os tempos medidos nesta etapa são os dos
+diferenciais (a rotina inteira com 11 OS, 31 avisos e 47 e-mails em duas
+cópias: ~1 s por lado).
