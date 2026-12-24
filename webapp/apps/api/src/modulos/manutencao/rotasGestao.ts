@@ -71,7 +71,15 @@ import {
   paginar,
   unidadeDa,
 } from './comum';
-import { bytesNaSaida, cspDaImpressao, mapearCedendo, pedacosDaImpressao, pedacosDoCsv } from './csv';
+import {
+  bytesCrus,
+  bytesFixosPorLinha,
+  cspDaImpressao,
+  mapearCedendo,
+  passaDoTetoNaSaida,
+  pedacosDaImpressao,
+  pedacosDoCsv,
+} from './csv';
 import {
   FOLGA_LINHA,
   consultaCortada,
@@ -1424,22 +1432,30 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
     const status = Manutencao.ConsultaExportacaoCalibracoes.parse(req.query).status;
     const onde = and(eq(ca.hospitalId, hid), filtroSituacao(status));
     const teto = config.MAN_CSV_MAX_LINHAS;
-    // seg1-02 / carga2-01 (XM131): o teto de bytes conta o texto como sai no arquivo (escapado).
-    const saida = (c: SQL) => bytesNaSaida(c, formato);
+    // seg1-02 / carga2-01 (XM131) / vc-carga-01: o teto de bytes conta o texto como sai no
+    // arquivo (escapado). Primeiro a soma crua no banco: se nem sem escape cabe, 413 sem ler.
+    const textos = [
+      manEquipment.name,
+      manEquipment.assetCode,
+      manEquipment.code,
+      ca.responsibleBody,
+      ca.responsiblePerson,
+      ca.observations,
+    ];
+    const porLinha = bytesFixosPorLinha(textos.length, formato, FOLGA_LINHA);
     const [c] = await db
       .select({
         n: sql<number>`COUNT(*)`.mapWith(Number),
-        bytes:
-          sql<number>`COALESCE(SUM(${saida(sql`${manEquipment.name}`)} + ${saida(sql`${manEquipment.assetCode}`)} + ${saida(sql`${manEquipment.code}`)} + ${saida(sql`${ca.responsibleBody}`)} + ${saida(sql`${ca.responsiblePerson}`)} + ${saida(sql`${ca.observations}`)} + ${FOLGA_LINHA}), 0)`.mapWith(
-            Number,
-          ),
+        crus: sql<number>`COALESCE(SUM(${bytesCrus(textos)}), 0)`.mapWith(Number),
       })
       .from(ca)
       .innerJoin(manEquipment, eq(manEquipment.id, ca.equipmentId))
       .where(onde);
-    if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
-    if ((c?.bytes ?? 0) > LG.exportacaoBytes)
-      return falhar(reply, 413, 'grande', G.exportacaoGrandeDemais(LG.exportacaoBytes / 1024 / 1024));
+    const n = c?.n ?? 0;
+    if (n > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
+    const grandeDemais = () =>
+      falhar(reply, 413, 'grande', G.exportacaoGrandeDemais(LG.exportacaoBytes / 1024 / 1024));
+    if ((c?.crus ?? 0) + n * porLinha > LG.exportacaoBytes) return grandeDemais();
     const rows = await db
       .select({
         equipamento: manEquipment.name,
@@ -1457,6 +1473,17 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       .innerJoin(manEquipment, eq(manEquipment.id, ca.equipmentId))
       .where(onde)
       .orderBy(asc(ca.nextDate), asc(ca.id));
+    // A soma crua coube: o escape é contado no JS sobre as mesmas linhas (vc-carga-01).
+    if (
+      await passaDoTetoNaSaida(
+        rows,
+        (r) => [r.equipamento, r.asset, r.codigo, r.orgao, r.responsavel, r.obs],
+        formato,
+        porLinha,
+        LG.exportacaoBytes,
+      )
+    )
+      return grandeDemais();
     const mapeadas = await mapearCedendo(rows, (r) => [
       r.equipamento,
       formatarCodigo(r.asset ?? ''),
@@ -2292,23 +2319,24 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
   async function exportarLimpeza(req: FastifyRequest, reply: FastifyReply, formato: 'csv' | 'print') {
     const hid = unidadeDa(req);
     const teto = config.MAN_CSV_MAX_LINHAS;
-    // seg1-02 / carga2-01 (XM131): o teto de bytes conta o texto como sai no arquivo (escapado).
-    const saida = (c: SQL) => bytesNaSaida(c, formato);
+    // seg1-02 / carga2-01 (XM131) / vc-carga-01: como na de calibrações — a soma crua no
+    // banco decide sem ler; se couber, o escape é contado no JS sobre as linhas lidas.
+    const textos = [manSectors.name, cs.title, ce.executedByName, ce.observation];
+    const porLinha = bytesFixosPorLinha(textos.length, formato, FOLGA_LINHA);
     const [c] = await db
       .select({
         n: sql<number>`COUNT(*)`.mapWith(Number),
-        bytes:
-          sql<number>`COALESCE(SUM(${saida(sql`${manSectors.name}`)} + ${saida(sql`${cs.title}`)} + ${saida(sql`${ce.executedByName}`)} + ${saida(sql`${ce.observation}`)} + ${FOLGA_LINHA}), 0)`.mapWith(
-            Number,
-          ),
+        crus: sql<number>`COALESCE(SUM(${bytesCrus(textos)}), 0)`.mapWith(Number),
       })
       .from(ce)
       .leftJoin(manSectors, eq(manSectors.id, ce.sectorId))
       .leftJoin(cs, eq(cs.id, ce.scheduleId))
       .where(eq(ce.hospitalId, hid));
-    if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
-    if ((c?.bytes ?? 0) > LG.exportacaoBytes)
-      return falhar(reply, 413, 'grande', G.exportacaoGrandeDemais(LG.exportacaoBytes / 1024 / 1024));
+    const n = c?.n ?? 0;
+    if (n > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
+    const grandeDemais = () =>
+      falhar(reply, 413, 'grande', G.exportacaoGrandeDemais(LG.exportacaoBytes / 1024 / 1024));
+    if ((c?.crus ?? 0) + n * porLinha > LG.exportacaoBytes) return grandeDemais();
     const rows = await db
       .select({
         em: ce.executedAt,
@@ -2324,6 +2352,16 @@ export const rotasDaGestao: FastifyPluginAsyncZod = async (app) => {
       .leftJoin(cs, eq(cs.id, ce.scheduleId))
       .where(eq(ce.hospitalId, hid))
       .orderBy(desc(ce.executedAt), desc(ce.id));
+    if (
+      await passaDoTetoNaSaida(
+        rows,
+        (r) => [r.setor, r.checklist, r.responsavel, r.obs],
+        formato,
+        porLinha,
+        LG.exportacaoBytes,
+      )
+    )
+      return grandeDemais();
     const mapeadas = await mapearCedendo(rows, (r) => [
       formatarDataPhp(r.em, 'd/m/Y H:i'),
       r.setor ?? '',

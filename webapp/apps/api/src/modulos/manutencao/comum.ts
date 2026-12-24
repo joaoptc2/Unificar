@@ -41,16 +41,35 @@ export function comView(acao: AcaoDaManutencao): PermTodas {
 }
 
 /**
+ * vc-fid-01: as escritas da configuração do módulo (setores e categorias)
+ * exigem SÓ a ação, como o PHP. A rota legada `?m=manutencao&page=admin`
+ * (pages/admin.php) só chama requireLogin() — o roteador (M/index.php) não
+ * chama requireModule para ela — e o manAdminHandlePost faz
+ * core_require('sectors.*' | 'categories.*') sem nenhum `.view`
+ * (lib/admin_actions.php); o painel da Administração (admin_panel.php:24)
+ * exige o `.view` da aba que o próprio cliente escolhe. Quem tem a ação grava
+ * no PHP; aqui também. A leitura (as listas) continua com o `.view`.
+ */
+export const ESCRITAS_SO_COM_A_ACAO: ReadonlySet<string> = new Set([
+  'manutencao:sectors.create',
+  'manutencao:sectors.edit',
+  'manutencao:sectors.delete',
+  'manutencao:categories.create',
+  'manutencao:categories.edit',
+  'manutencao:categories.delete',
+]);
+
+/**
  * Guarda do registro (rotas.ts): uma rota do módulo que exige uma ação sem o
  * `.view` do mesmo recurso não sobe — a escrita nova não esquece o
- * requireModule do PHP.
+ * requireModule do PHP. As de ESCRITAS_SO_COM_A_ACAO ficam de fora, como no PHP.
  */
 export function exigirViewNaEscrita(rota: Pick<RouteOptions, 'method' | 'url' | 'config'>): void {
   const exigidas = chavesDaPerm(rota.config?.perm);
   if (!exigidas) return;
   const chaves = exigidas.chaves.map(String);
   for (const pk of chaves) {
-    if (!pk.startsWith(`${SLUG}:`) || pk.endsWith('.view')) continue;
+    if (!pk.startsWith(`${SLUG}:`) || pk.endsWith('.view') || ESCRITAS_SO_COM_A_ACAO.has(pk)) continue;
     const view = `${pk.slice(0, pk.lastIndexOf('.'))}.view`;
     if (exigidas.modo !== 'todas' || !chaves.includes(view)) {
       throw new Error(

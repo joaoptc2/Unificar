@@ -88,6 +88,16 @@ describe('endereços antigos da Manutenção', () => {
     ['m=manutencao&page=cleaning&to=2027-02-30', '/app/manutencao/limpeza?ate=todas', true],
     ['m=manutencao&page=cleaning&from=+2027-01-01', '/app/manutencao/limpeza?de=todas', true],
     ['m=manutencao&page=cleaning&from=2027-01-01', '/app/manutencao/limpeza?de=2027-01-01', true],
+    // fid1-01 (correção das correções): from/to em forma de lista — o is_string do PHP falha, sem limite.
+    ['m=manutencao&page=cleaning&from[]=2026-11-01', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&to[x]=2026-11-30', '/app/manutencao/limpeza?ate=todas', true],
+    [
+      'm=manutencao&page=cleaning&from[]=2026-11-01&to=2026-11-30',
+      '/app/manutencao/limpeza?de=todas&ate=2026-11-30',
+      true,
+    ],
+    // `from[` sem fechar não é lista: o PHP registra "from_" e o from fica ausente (o padrão de 30 dias).
+    ['m=manutencao&page=cleaning&from[=2026-11-01', '/app/manutencao/limpeza', true],
     ['m=manutencao&page=cleaning&action=plans', '/app/manutencao/limpeza/checklists', true],
     // fid2-01: as páginas da parte (b) comparam o `action` cru (só equipment.php normaliza):
     // outra caixa ou caracteres a mais mostram a lista no PHP.

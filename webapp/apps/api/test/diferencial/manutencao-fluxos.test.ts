@@ -470,6 +470,67 @@ describe('configuração: setores e categorias', () => {
     expect(cats).toHaveLength(2);
     expect(semVolateis(cats[1]!)).toEqual(semVolateis(cats[0]!));
   });
+
+  it('vc-fid-01: só a ação, sem o .view, grava nos dois lados (a rota legada page=admin não pede o .view); a lista pede', async () => {
+    const login = `${P}so_acao_config`;
+    const id = await criarUsuario(db(), {
+      username: login,
+      hash: await gerarHashSenha(SENHA),
+      email: `${login}@example.com`,
+    });
+    await conceder(db(), 'user', id, 'manutencao', ['sectors.create', 'categories.create']);
+    await limparTentativas(amb.deps);
+    const so = new ClientePhp(php.url);
+    await so.entrar(login, SENHA);
+    await limparTentativas(amb.deps);
+    const sessao = (await entrar(amb.app, login, SENHA)).sessao!;
+    const noApp = (url: string, payload: Record<string, unknown>) =>
+      amb.app.inject({ method: 'POST', url, payload, ...comSessao(sessao) });
+
+    // PHP: o POST da rota legada (pages/admin.php: requireLogin + core_require da ação).
+    const sp = await so.postar(`${PHP_MAN}admin`, {
+      action: 'add_sector',
+      sector_name: `${P}Setor só com a ação`,
+      sector_desc: '',
+    });
+    expect(sp.status).toBe(302);
+    const cp = await so.postar(`${PHP_MAN}admin`, {
+      tab: 'categories',
+      action: 'add_category',
+      cat_name: `${P}Categoria só com a ação`,
+      cat_desc: '',
+    });
+    expect(cp.status).toBe(302);
+    // App: a mesma pessoa, as mesmas entradas.
+    const st = await noApp(`${MAN}/configuracao/setores`, { nome: `${P}Setor só com a ação`, descricao: '' });
+    expect(st.statusCode, st.body).toBe(200);
+    const ct = await noApp(`${MAN}/configuracao/categorias`, {
+      nome: `${P}Categoria só com a ação`,
+      descricao: '',
+    });
+    expect(ct.statusCode, ct.body).toBe(200);
+    const setores = await db()
+      .select()
+      .from(manSectors)
+      .where(eq(manSectors.name, `${P}Setor só com a ação`));
+    expect(setores).toHaveLength(2);
+    expect(semVolateis(setores[1]!)).toEqual(semVolateis(setores[0]!));
+    const cats = await db()
+      .select()
+      .from(manEquipmentCategories)
+      .where(eq(manEquipmentCategories.name, `${P}Categoria só com a ação`));
+    expect(cats).toHaveLength(2);
+    expect(semVolateis(cats[1]!)).toEqual(semVolateis(cats[0]!));
+    // A lista pede o .view nos dois: o painel do PHP (requireModule da aba) e o GET do app.
+    const painel = await so.get('index.php?m=admin&a=module&slug=manutencao&tab=sectors');
+    expect(painel.corpo).not.toContain(`${P}Setor só com a ação`);
+    const lista = await amb.app.inject({
+      method: 'GET',
+      url: `${MAN}/configuracao/setores`,
+      ...comSessao(sessao),
+    });
+    expect(lista.statusCode).toBe(403);
+  });
 });
 
 describe('QR do local: solicitação de limpeza sem login', () => {

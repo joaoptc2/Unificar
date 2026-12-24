@@ -11,7 +11,7 @@
  *
  * As linhas das OS saem já formatadas como o PHP formata (datas e custo).
  */
-import { sql, type SQL } from 'drizzle-orm';
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { formatarDataPhp, numeroBr } from './comum';
 
 const BOM = '﻿';
@@ -91,19 +91,78 @@ async function* emLotes<A>(
 }
 
 /**
- * carga2-01 (XM131): os bytes que uma coluna de texto ocupa na SAÍDA, contados
- * no banco antes de ler as linhas — na impressão, o escape do HTML (e(), com
- * o nl2br: cada quebra vira "<br />" e a quebra, cada aspa e apóstrofo uma
- * entidade de 6 bytes, `&` 5, `<` e `>` 4) e a célula; no CSV, as aspas
- * dobradas, as duas aspas do campo e o apóstrofo da fórmula (XM7). O teto das
- * exportações (32 MB) passa a valer para o que de fato é escrito: 490
- * observações de 65 000 quebras somavam 32 MB no banco e 223 MB na impressão.
+ * carga2-01 (XM131): o teto das exportações (32 MB) vale para o que de fato é
+ * escrito — na impressão, o escape do HTML (e(), com o nl2br: cada quebra vira
+ * "<br />" e a quebra, cada aspa e apóstrofo uma entidade de 6 bytes, `&` 5,
+ * `<` e `>` 4) e a célula; no CSV, as aspas dobradas, as duas aspas do campo e
+ * o apóstrofo da fórmula (XM7). 490 observações de 65 000 quebras somavam
+ * 32 MB no banco e 223 MB na impressão.
+ *
+ * vc-carga-01: a conta antes era feita no banco, com um REPLACE por caractere
+ * especial sobre cada texto de até 64 KB, no filtro inteiro e sem parar: o
+ * REPLACE do MariaDB custa por ocorrência (~0,5 µs), e 1 000 observações de
+ * 65 000 aspas levavam 36 s só para chegar ao 413, prendendo a vaga da
+ * exportação e um núcleo do banco. Agora a decisão vem em três degraus:
+ *
+ *  1. a soma crua (SUM(LENGTH), `bytesCrus`) e o mínimo de cada linha
+ *     (`bytesFixosPorLinha`): se nem sem escape cabe, 413 sem ler as linhas;
+ *  2. senão as linhas são lidas (a exportação as leria de qualquer jeito: a
+ *     soma crua já cabe no teto) e o escape é contado no JS, sobre os mesmos
+ *     textos e com os mesmos pesos (`bytesDoTextoNaSaida`), parando assim que
+ *     passa do teto (`passaDoTetoNaSaida`) — uma leitura linear, sem REPLACE.
  */
-export function bytesNaSaida(coluna: SQL, formato: 'csv' | 'print'): SQL {
-  const x = sql`COALESCE(${coluna}, '')`;
-  const quantos = (c: string) => sql`(LENGTH(${x}) - LENGTH(REPLACE(${x}, ${c}, '')))`;
-  if (formato === 'csv') return sql`(LENGTH(${x}) + ${quantos('"')} + 3)`;
-  return sql`(LENGTH(${x}) + 6 * ${quantos('\n')} + 6 * ${quantos('\r')} + 5 * ${quantos('"')} + 5 * ${quantos("'")} + 4 * ${quantos('&')} + 3 * ${quantos('<')} + 3 * ${quantos('>')} + 9)`;
+export const PESO_NA_SAIDA: Record<'csv' | 'print', Readonly<Record<string, number>>> = {
+  csv: { '"': 1 },
+  print: { '\n': 6, '\r': 6, '"': 5, "'": 5, '&': 4, '<': 3, '>': 3 },
+};
+/** O que cada campo soma fora o texto: as aspas e o apóstrofo do CSV; a célula da impressão. */
+export const FIXO_POR_CAMPO: Record<'csv' | 'print', number> = { csv: 3, print: 9 };
+
+/** A soma, no banco, dos bytes crus das colunas (sem escape): barata, sem REPLACE. */
+export function bytesCrus(colunas: readonly SQLWrapper[]): SQL {
+  return sql.join(
+    colunas.map((c) => sql`COALESCE(LENGTH(${c}), 0)`),
+    sql` + `,
+  );
+}
+
+/** O mínimo que uma linha soma na saída fora os textos: o fixo de cada campo e a folga da linha. */
+export function bytesFixosPorLinha(campos: number, formato: 'csv' | 'print', folga: number): number {
+  return campos * FIXO_POR_CAMPO[formato] + folga;
+}
+
+/** Os bytes de um texto na saída, fora o fixo do campo: os bytes UTF-8 mais o peso de cada especial. */
+export function bytesDoTextoNaSaida(texto: string | null | undefined, formato: 'csv' | 'print'): number {
+  if (!texto) return 0;
+  const pesos = PESO_NA_SAIDA[formato];
+  let extra = 0;
+  for (let i = 0; i < texto.length; i++) {
+    const p = pesos[texto[i]!];
+    if (p !== undefined) extra += p;
+  }
+  return Buffer.byteLength(texto, 'utf8') + extra;
+}
+
+/**
+ * Passa do teto na saída? Soma, linha a linha, os textos de `campos` com o
+ * escape e o fixo por linha; para na primeira linha que passa do teto e cede
+ * a vez ao laço de eventos a cada LINHAS_POR_VEZ linhas.
+ */
+export async function passaDoTetoNaSaida<A>(
+  linhas: readonly A[],
+  campos: (a: A) => readonly (string | null | undefined)[],
+  formato: 'csv' | 'print',
+  porLinha: number,
+  teto: number,
+): Promise<boolean> {
+  let soma = 0;
+  for (let i = 0; i < linhas.length; i++) {
+    if (i > 0 && i % LINHAS_POR_VEZ === 0) await cederAVez();
+    soma += porLinha;
+    for (const t of campos(linhas[i]!)) soma += bytesDoTextoNaSaida(t, formato);
+    if (soma > teto) return true;
+  }
+  return false;
 }
 
 /** O mesmo arquivo de arquivoCsv, em pedaços (carga2-02). */

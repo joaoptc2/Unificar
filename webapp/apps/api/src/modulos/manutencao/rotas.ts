@@ -5,7 +5,8 @@
  * csrf_rejected (MA11, XM2) — menos as da configuração (setores e
  * categorias), como no PHP. Toda escrita exige o `.view` do recurso E a
  * ação (comView, MA5, seg1-01): a guarda abaixo recusa, no registro, a rota
- * que esquecer o `.view`.
+ * que esquecer o `.view` — menos as de setores e categorias, que exigem só a
+ * ação, como a rota legada page=admin do PHP (ESCRITAS_SO_COM_A_ACAO, vc-fid-01).
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { exigirViewNaEscrita } from './comum';

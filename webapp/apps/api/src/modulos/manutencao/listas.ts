@@ -107,22 +107,38 @@ export async function consultaCortada<T>(
  */
 const vagasDeLeituraPesada = new Vagas(2, 32, 20_000);
 
-export async function leituraPesadaComVaga<T>(
-  reply: FastifyReply,
-  trabalho: () => Promise<T>,
-): Promise<T | FastifyReply> {
+export class LeituraPesadaLotada extends Error {}
+
+/**
+ * Executa a leitura pesada numa vaga do processo; lotado, LeituraPesadaLotada.
+ * Exportada para os testes tomarem as vagas (correção das correções, carga2-02).
+ */
+export async function comVagaDeLeituraPesada<T>(trabalho: () => Promise<T>): Promise<T> {
   let soltar: () => void;
   try {
     soltar = await vagasDeLeituraPesada.entrar();
   } catch (e) {
-    if (!(e instanceof Lotado)) throw e;
-    reply.header('retry-after', '10');
-    return reply.code(503).send({ erro: 'ocupado', mensagem: G.leiturasLotadas });
+    if (e instanceof Lotado) throw new LeituraPesadaLotada();
+    throw e;
   }
   try {
     return await trabalho();
   } finally {
     soltar();
+  }
+}
+
+/** comVagaDeLeituraPesada com a resposta da lotação (503 e Retry-After). */
+export async function leituraPesadaComVaga<T>(
+  reply: FastifyReply,
+  trabalho: () => Promise<T>,
+): Promise<T | FastifyReply> {
+  try {
+    return await comVagaDeLeituraPesada(trabalho);
+  } catch (e) {
+    if (!(e instanceof LeituraPesadaLotada)) throw e;
+    reply.header('retry-after', '10');
+    return reply.code(503).send({ erro: 'ocupado', mensagem: G.leiturasLotadas });
   }
 }
 

@@ -251,7 +251,7 @@ describe('matriz de permissões da parte (b)', () => {
 // ---------------------------------------------------------------------------
 
 describe('a escrita exige o .view do recurso (seg1-01)', () => {
-  it('só as ações, sem nenhum .view: 403 em toda escrita das duas partes, nada gravado', async () => {
+  it('só as ações, sem nenhum .view: 403 em toda escrita das duas partes, nada gravado (setores e categorias, como o PHP, gravam)', async () => {
     const hash = await gerarHashSenha(SENHA);
     const login = `${P}so_acoes`;
     const id = await criarUsuario(db(), { username: login, hash, email: `${login}@example.com` });
@@ -315,12 +315,6 @@ describe('a escrita exige o .view do recurso (seg1-01)', () => {
       ['POST', `${MAN}/locais-qr`, { nome: 'x' }],
       ['PUT', `${MAN}/locais-qr/${X}`, { nome: 'x' }],
       ['DELETE', `${MAN}/locais-qr/${X}`, undefined],
-      ['POST', `${MAN}/configuracao/setores`, { nome: 'x' }],
-      ['PUT', `${MAN}/configuracao/setores/${X}`, { nome: 'x' }],
-      ['DELETE', `${MAN}/configuracao/setores/${X}`, undefined],
-      ['POST', `${MAN}/configuracao/categorias`, { nome: 'x' }],
-      ['PUT', `${MAN}/configuracao/categorias/${X}`, { nome: 'x' }],
-      ['DELETE', `${MAN}/configuracao/categorias/${X}`, undefined],
     ];
     for (const [metodo, url, corpo] of escritas) {
       const r = await amb.app.inject({
@@ -339,10 +333,50 @@ describe('a escrita exige o .view do recurso (seg1-01)', () => {
     expect(await linhas(sql`SELECT status FROM man_equipment WHERE id = ${eq1}`)).toEqual([
       { status: 'active' },
     ]);
-    // A guarda do registro recusa a rota nova que esquecer o .view (rotas.ts).
+    // vc-fid-01: setores e categorias seguem o PHP — a ação basta (a rota legada page=admin só
+    // tem requireLogin e o manAdminHandlePost faz core_require da ação, sem o .view). Grava e
+    // edita; o 404 do id que não existe é da rota, não da permissão.
+    const config = `${MAN}/configuracao`;
+    const pedir = (method: 'POST' | 'PUT' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
+      amb.app.inject({ method, url, ...(payload ? { payload } : {}), ...comSessao(s) });
+    let r = await pedir('POST', `${config}/setores`, { nome: `${P}setor so acao`, descricao: '' });
+    expect(r.statusCode, r.body).toBe(200);
+    r = await pedir('POST', `${config}/categorias`, { nome: `${P}categoria so acao`, descricao: '' });
+    expect(r.statusCode, r.body).toBe(200);
+    const [setorNovo] = await linhas<{ id: number }>(
+      sql`SELECT id FROM man_sectors WHERE name = ${`${P}setor so acao`}`,
+    );
+    const [categoriaNova] = await linhas<{ id: number }>(
+      sql`SELECT id FROM man_equipment_categories WHERE name = ${`${P}categoria so acao`}`,
+    );
+    expect(setorNovo && categoriaNova).toBeTruthy();
+    r = await pedir('PUT', `${config}/setores/${setorNovo!.id}`, {
+      nome: `${P}setor so acao 2`,
+      descricao: '',
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    r = await pedir('PUT', `${config}/categorias/${categoriaNova!.id}`, {
+      nome: `${P}categoria so acao 2`,
+      descricao: '',
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    for (const url of [`${config}/setores/${X}`, `${config}/categorias/${X}`])
+      expect((await pedir('DELETE', url)).statusCode, url).not.toBe(403);
+    r = await pedir('DELETE', `${config}/setores/${setorNovo!.id}`);
+    expect(r.statusCode, r.body).toBe(200);
+    r = await pedir('DELETE', `${config}/categorias/${categoriaNova!.id}`);
+    expect(r.statusCode, r.body).toBe(200);
+    // A leitura continua com o .view, como o painel do PHP (admin_panel.php:24).
+    for (const url of [`${config}/setores`, `${config}/categorias`]) {
+      const g = await amb.app.inject({ method: 'GET', url, ...comSessao(s) });
+      expect(g.statusCode, url).toBe(403);
+    }
+    // A guarda do registro recusa a rota nova que esquecer o .view (rotas.ts), menos setores e categorias.
     expect(() =>
       exigirViewNaEscrita({ method: 'POST', url: '/x', config: { perm: 'manutencao:stock.delete' } }),
     ).toThrow(/sem manutencao:stock\.view/);
+    for (const pk of ['manutencao:sectors.create', 'manutencao:categories.delete'] as const)
+      expect(() => exigirViewNaEscrita({ method: 'POST', url: '/x', config: { perm: pk } })).not.toThrow();
     expect(() =>
       exigirViewNaEscrita({
         method: 'POST',

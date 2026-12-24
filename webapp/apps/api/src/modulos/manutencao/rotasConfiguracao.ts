@@ -5,7 +5,10 @@
  * O admin global alcança as duas abas (tem todas as chaves do catálogo).
  *
  * Como no PHP, a recusa de CSRF desta tela NÃO é auditada (MA11): estas
- * rotas não declaram auditarRecusaDeCsrf.
+ * rotas não declaram auditarRecusaDeCsrf. As escritas exigem só a ação
+ * (sectors.* / categories.*), sem o `.view`, como o manAdminHandlePost da rota
+ * legada page=admin (vc-fid-01, ESCRITAS_SO_COM_A_ACAO em comum.ts); as listas
+ * exigem o `.view`, como o painel (admin_panel.php:24).
  */
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -13,7 +16,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { manEquipment, manEquipmentCategories, manSectors } from '@unificar/db';
 import { Manutencao } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
-import { bytesUtf8, comView, unidadeDa } from './comum';
+import { bytesUtf8, unidadeDa } from './comum';
 
 const { MENSAGENS_MANUTENCAO: M, LIMITES_COLUNAS_MANUTENCAO: LC } = Manutencao;
 
@@ -79,7 +82,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/setores',
-    { config: { perm: comView('manutencao:sectors.create') }, schema: { body: Manutencao.SetorEntrada } },
+    { config: { perm: 'manutencao:sectors.create' }, schema: { body: Manutencao.SetorEntrada } },
     async (req, reply) => {
       const { nome, descricao } = req.body;
       const ruim = conferirNomeEDescricao(reply, nome, descricao, M.informeNomeSetor, LC.nomeSetor);
@@ -95,7 +98,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/setores/:id',
     {
-      config: { perm: comView('manutencao:sectors.edit') },
+      config: { perm: 'manutencao:sectors.edit' },
       schema: { params: Manutencao.ParamId, body: Manutencao.SetorEdicaoEntrada },
     },
     async (req, reply) => {
@@ -120,7 +123,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/setores/:id',
-    { config: { perm: comView('manutencao:sectors.delete') }, schema: { params: Manutencao.ParamId } },
+    { config: { perm: 'manutencao:sectors.delete' }, schema: { params: Manutencao.ParamId } },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const [uso] = await db
@@ -164,7 +167,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/categorias',
     {
-      config: { perm: comView('manutencao:categories.create') },
+      config: { perm: 'manutencao:categories.create' },
       schema: { body: Manutencao.CategoriaEntrada },
     },
     async (req, reply) => {
@@ -182,7 +185,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/categorias/:id',
     {
-      config: { perm: comView('manutencao:categories.edit') },
+      config: { perm: 'manutencao:categories.edit' },
       schema: { params: Manutencao.ParamId, body: Manutencao.CategoriaEntrada },
     },
     async (req, reply) => {
@@ -207,7 +210,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.delete(
     '/categorias/:id',
-    { config: { perm: comView('manutencao:categories.delete') }, schema: { params: Manutencao.ParamId } },
+    { config: { perm: 'manutencao:categories.delete' }, schema: { params: Manutencao.ParamId } },
     async (req, reply) => {
       const hid = unidadeDa(req);
       const [uso] = await db

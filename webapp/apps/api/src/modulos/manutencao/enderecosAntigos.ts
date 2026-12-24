@@ -22,7 +22,7 @@
  * destino sai do domínio (o tradutor do núcleo monta e confere o caminho).
  */
 import { inteiroPhp, Manutencao } from '@unificar/shared';
-import { inteiroPositivoPhp, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
+import { inteiroPositivoPhp, type ConsultaAntiga, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
 
 const ENTRADA = { caminho: '/manutencao', exato: false } as const;
 
@@ -55,11 +55,14 @@ const tokenDeRastreio = (v: string | undefined): string => {
  * de AAAA-MM-DD de calendário (manDataValida) → "todas", o marcador que a
  * tela lê como campo em branco (sem limite), como o PHP. Antes o vazio e o
  * inválido sumiam do endereço e a tela aplicava o padrão de 30 dias.
+ * Presente como lista (`from[]=…`): o `is_string` do PHP falha e também vale
+ * "sem limite" (correção das correções; antes caía no padrão de 30 dias).
  */
 export const SEM_LIMITE_DE_DATA = 'todas';
-const dataDaLimpeza = (v: string | undefined): string => {
-  if (v === undefined) return '';
-  return Manutencao.dataDigitadaValida(v) ? v : SEM_LIMITE_DE_DATA;
+const dataDaLimpeza = (q: ConsultaAntiga, nome: 'from' | 'to'): string => {
+  if (!q.tem(nome)) return '';
+  const v = q.texto(nome);
+  return v !== undefined && Manutencao.dataDigitadaValida(v) ? v : SEM_LIMITE_DE_DATA;
 };
 
 /** O filtro de situação da calibração (MA226): só os três valores; outro vale como "todas" (sem filtro). */
@@ -291,8 +294,8 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
         consulta: [
           ['setor', setor ? String(setor) : ''],
           ['tipo', ['concurrent', 'terminal', 'preparatory'].includes(tipo) ? tipo : ''],
-          ['de', dataDaLimpeza(q.texto('from'))],
-          ['ate', dataDaLimpeza(q.texto('to'))],
+          ['de', dataDaLimpeza(q, 'from')],
+          ['ate', dataDaLimpeza(q, 'to')],
         ],
         exato: acao === '' || acao === 'list',
       };

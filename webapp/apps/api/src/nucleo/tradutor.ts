@@ -28,6 +28,12 @@ import type { ModuloDefinido } from './modulos';
 export interface ConsultaAntiga {
   /** $_GET[nome] quando é texto; undefined quando ausente ou lista. */
   texto(nome: string): string | undefined;
+  /**
+   * isset($_GET[nome]): o nome veio na query, como texto ou como lista. Para
+   * a página que trata "veio, mas não é texto válido" diferente de "não veio"
+   * (o `from[]=` da limpeza da Manutenção, fid1-01).
+   */
+  tem(nome: string): boolean;
 }
 
 /** O destino que um mapa de módulo devolve: caminho relativo ao BASE_PATH. */
@@ -105,6 +111,7 @@ export function lerConsultaPhp(query: string): ConsultaAntiga {
       const v = valores.get(nome);
       return typeof v === 'string' ? v : undefined;
     },
+    tem: (nome) => valores.has(nome),
   };
 }
 
