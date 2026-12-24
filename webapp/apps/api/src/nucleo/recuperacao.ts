@@ -7,8 +7,8 @@
  * tem conta (PDA1). Depois da resposta, como o PHP: só conta ativa com senha
  * local recebe; token de 32 bytes em hexadecimal, sha256 dele em
  * password_resets, validade de 30 minutos no relógio do banco. O link sai no
- * formato antigo montado do APP_URL (XA2: o PHP de retorno o atende e o
- * tradutor leva ao /redefinir-senha#token=…; nunca o Host do pedido), e
+ * formato antigo montado do APP_URL (XA2: o PHP o atende enquanto estiver no
+ * ar e o tradutor leva ao /redefinir-senha#token=…; nunca o Host do pedido), e
  * NUNCA fica em claro no banco (seg1-02, nucleo/linkDeRedefinicao.ts): com o
  * Node como executor da fila (settings cron.executor = node), o e-mail vai
  * pela fila do núcleo com só o token cifrado com a APP_KEY, e o link é

@@ -228,16 +228,27 @@ export async function formularioGrupo(
         ).map((l) => Number(l.user_id))
       : [],
   );
-  const ativos = linhas<{ id: number; name: string; email: string }>(
-    await db.execute(sql`SELECT id, name, email FROM users WHERE active = 1 ORDER BY name, id`),
+  // Os ativos (C/admin.php:956) e, decisão do dono de 23/12/2026 (XA36), os
+  // membros atuais inativos: o PHP não os lista e o group_save os tira do
+  // grupo (C/admin.php:1044-1047); aqui eles aparecem marcados, com
+  // "(inativo)", e ficam ao gravar sem desmarcar.
+  const contas = linhas<{ id: number; name: string; email: string; active: number }>(
+    await db.execute(
+      g
+        ? sql`SELECT id, name, email, active FROM users
+               WHERE active = 1 OR id IN (SELECT user_id FROM user_group_members WHERE group_id = ${g.id})
+               ORDER BY name, id`
+        : sql`SELECT id, name, email, active FROM users WHERE active = 1 ORDER BY name, id`,
+    ),
   );
   return {
     grupo: g ? { id: Number(g.id), nome: g.name, descricao: g.description } : null,
-    membros: ativos.map((u) => ({
+    membros: contas.map((u) => ({
       id: Number(u.id),
       nome: u.name,
       email: u.email,
       marcado: membros.has(Number(u.id)),
+      ...(Number(u.active) === 1 ? {} : { inativo: true as const }),
     })),
     concessoes: g ? await concessoesDoGrupo(db, Number(g.id)) : {},
   };
@@ -303,7 +314,11 @@ export async function gravarGrupo(
     const dif = A.diferencaDeMembros(atuais, entrada.membros, entrada.membrosMostrados);
     const entraram: number[] = [];
     for (const uid of dif.entrar) {
-      const [existe] = linhas<{ id: number }>(await t.execute(sql`SELECT id FROM users WHERE id = ${uid}`));
+      // Só conta ativa entra (XA36): o formulário só oferece as ativas, e um
+      // inativo que não é membro não vira membro novo, nem por pedido feito à mão.
+      const [existe] = linhas<{ id: number }>(
+        await t.execute(sql`SELECT id FROM users WHERE id = ${uid} AND active = 1`),
+      );
       if (!existe) continue;
       await t.execute(sql`INSERT INTO user_group_members (group_id, user_id) VALUES (${gid}, ${uid})`);
       entraram.push(uid);

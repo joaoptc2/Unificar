@@ -96,7 +96,7 @@ export function normalizarLimpeza(e: z.output<typeof GravacaoLimpeza>): Record<s
   return saida;
 }
 
-/** As chaves de settings que esta tela nunca grava no app (XA15; ficam para o PHP de retorno). */
+/** As chaves de settings que esta tela nunca grava no app (XA15; quem manda no HTTPS é o Nginx). */
 export const CHAVES_HTTPS_INTOCADAS = [
   'security.force_https',
   'security.hsts_seconds',

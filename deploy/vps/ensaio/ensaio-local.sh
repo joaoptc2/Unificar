@@ -1916,7 +1916,7 @@ administracao() {
     saida=$(sqlw "UPDATE unificar_webapp_contas SET name = name WHERE username = 'admin'; SELECT ROW_COUNT()")
     if [[ $saida == 0 ]]; then ok "pela visão de contas, o administrador não aparece (0 linhas)"; else aviso "visão de contas e o admin: $saida"; rc=1; fi
     # Nem pedido de redefinição para o administrador (carga_deploy2-02): o
-    # PHP de retorno aceitaria a linha e trocaria a senha dele.
+    # PHP, no ar até a virada, aceitaria a linha e trocaria a senha dele.
     saida=$(sqlw "INSERT INTO password_resets (user_id, token_hash, expires_at) SELECT id, REPEAT('e', 64), '2099-12-31' FROM users WHERE username = 'admin'")
     if [[ $saida == *'ERROR 1142'* ]]; then ok "o usuário do Node não grava direto em password_resets: ${saida:0:60}"; else aviso "INSERT em password_resets pelo Node: $saida"; rc=1; fi
     saida=$(sqlw "INSERT INTO unificar_webapp_redefinicoes (user_id, token_hash, expires_at) SELECT id, REPEAT('e', 64), DATE_ADD(NOW(), INTERVAL 30 MINUTE) FROM users WHERE username = 'admin'")

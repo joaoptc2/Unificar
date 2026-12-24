@@ -3,7 +3,8 @@
  * XA15, XA16): o cartão Geral, a limpeza automática e os cartões de status do
  * e-mail (pela configuração efetiva, PDA14) e do Moodle (o token nunca sai).
  * HTTPS e HSTS saem da tela: quem manda é o Nginx; as chaves security.* ficam
- * intocadas para o PHP de retorno (CHAVES_HTTPS_INTOCADAS).
+ * intocadas em settings (CHAVES_HTTPS_INTOCADAS; sem PHP de retorno desde
+ * 23/12/2026, podem sair por migração versionada depois de D+1).
  */
 import type { Db } from '@unificar/db';
 import { Administracao, Nucleo } from '@unificar/shared';

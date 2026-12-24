@@ -1931,7 +1931,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       )) as unknown as [{ affectedRows: number }];
       expect(ra.affectedRows).toBe(0);
       // carga_deploy2-02: nenhum pedido de redefinição para o administrador
-      // (que o PHP de retorno aceitaria e trocaria a senha dele), nem pedido
+      // (que o PHP no ar até a virada aceitaria, trocando a senha dele), nem pedido
       // com validade além dos 30 minutos do PHP, nem INSERT direto na tabela
       const resumo = createHash('sha256').update('e'.repeat(64)).digest('hex');
       await expect(

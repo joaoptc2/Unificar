@@ -284,7 +284,8 @@ function CamposDoGrupo({
                       }}
                     />
                     <label className="form-check-label" htmlFor={`grupo-membro-${m.id}`}>
-                      {m.nome} <span className="text-muted small">{m.email}</span>
+                      {m.inativo ? `${m.nome} (inativo)` : m.nome}{' '}
+                      <span className="text-muted small">{m.email}</span>
                     </label>
                   </div>
                 ))}

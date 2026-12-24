@@ -133,12 +133,18 @@ export const MembroMarcavel = z.object({
   nome: z.string(),
   email: z.string(),
   marcado: z.boolean(),
+  /**
+   * Membro atual com a conta desativada (XA36, decisão do dono de
+   * 23/12/2026): aparece marcado, com "(inativo)", e gravar sem desmarcar o
+   * mantém no grupo. Ausente nas contas ativas.
+   */
+  inativo: z.literal(true).optional(),
 });
 export type MembroMarcavel = z.infer<typeof MembroMarcavel>;
 
 export const FormularioGrupo = z.object({
   grupo: z.object({ id: IdRegistro, nome: z.string(), descricao: z.string().nullable() }).nullable(),
-  /** Usuários ativos, por nome (AD45). */
+  /** Usuários ativos e os membros atuais inativos (XA36), por nome (AD45). */
   membros: z.array(MembroMarcavel),
   /** Concessões do grupo lidas com norm() (PM5), por módulo. */
   concessoes: ChavesPorModulo,

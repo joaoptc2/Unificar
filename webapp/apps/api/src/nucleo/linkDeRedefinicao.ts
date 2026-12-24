@@ -22,10 +22,10 @@
  *    fila (correção das correções, seg1-02). Falha do envio: o pedido não é
  *    reenviado, como no PHP (a pessoa pede outro; o link valeria 30 minutos).
  *
- * Retorno ao PHP: uma mensagem guardada (executor Node) ainda pendente no
- * momento da volta sairia pelo cron do PHP com o marcador no lugar do link
- * (o PHP não sabe abri-lo). O link vale 30 minutos: a pessoa pede outro.
- * Registrado na XA30 (docs/porte-administracao.md).
+ * Sem retorno ao PHP (decisão de 23/12/2026): a contingência R2 volta ao
+ * retrato da virada, de antes de qualquer mensagem guardada (antes do D o
+ * executor é o PHP e nada vai guardado). Registrado na XA30
+ * (docs/porte-administracao.md).
  */
 import { Administracao, Nucleo } from '@unificar/shared';
 import { cifrarSegredo, revelarSegredo } from './email/segredo';

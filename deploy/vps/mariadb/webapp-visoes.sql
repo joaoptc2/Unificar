@@ -39,8 +39,8 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_contas` AS
 --  (core/controllers/auth.php, forgot_send). Com INSERT direto em
 --  password_resets, quem tivesse SQL no Node gravava um pedido para o
 --  administrador, com o resumo de um token escolhido e validade em 2099; no
---  retorno ao PHP (R1), o reset_save aceitava a linha e trocava a senha do
---  administrador — o mesmo efeito que a visão de contas fecha. O próprio Node
+--  PHP (no ar até a virada), o reset_save aceitava a linha e trocava a senha
+--  do administrador — o mesmo efeito que a visão de contas fecha. O próprio Node
 --  já recusa redefinir administrador (o gravador não o alcança, DA2), então a
 --  linha recusada não tem uso legítimo. O CHECK OPTION recusa a linha de
 --  administrador, de conta que não existe e de validade maior que 30 minutos

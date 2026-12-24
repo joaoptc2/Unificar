@@ -5,7 +5,7 @@
  * contar)" e "Limpar agora") e os cartões de status do e-mail e do Moodle.
  *
  * Divergências (§5): o bloco HTTPS e HSTS sai da tela (XA15: quem manda é o
- * Nginx; as chaves ficam intocadas para o PHP de retorno); o status do
+ * Nginx; as chaves ficam intocadas em settings); o status do
  * e-mail é o da configuração efetiva, e o "arquivo" é o webapp.env (DA5); a
  * nota da retenção dos pacotes de backup sai (DA1, AD111); "Limpar agora"
  * exige o backup do dia e a trava da rotina (XA16: o 409 do servidor vira
