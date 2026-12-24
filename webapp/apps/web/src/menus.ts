@@ -132,6 +132,11 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/manutencao\/locais-qr(\/|$)/.test(caminho)) return 'qr-locations';
   if (/^\/manutencao\/notificacoes(\/|$)/.test(caminho)) return 'notifications';
   if (/^\/manutencao(\/|$)/.test(caminho)) return '';
+  // RH, parte (a) (o $currentPage de cada página do PHP): a ficha, o
+  // formulário e os envios de documento e atestado marcam "Funcionários".
+  if (/^\/rh\/funcionarios(\/|$)/.test(caminho)) return 'employees';
+  if (/^\/rh\/treinamentos(\/|$)/.test(caminho)) return 'trainings';
+  if (/^\/rh(\/|$)/.test(caminho)) return '';
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo
   // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.

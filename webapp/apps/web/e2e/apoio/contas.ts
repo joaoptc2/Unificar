@@ -3,6 +3,8 @@
  * do admin do banco local (o hash é copiado dele). Os perfis seguem os
  * presets do modules/intranet/module.php e casos de borda das permissões.
  */
+import { RH, expandir } from '@unificar/shared';
+
 export const SENHA = 'Admin@12345';
 
 interface Conta {
@@ -17,6 +19,9 @@ interface Conta {
   /** E-mail fictício (sem ele, `<usuario>@e2e.invalid`). */
   email?: string;
 }
+
+/** Os presets do RH (modules/rh/module.php) com os curingas abertos em chaves. */
+const presetRh = (nome: 'rh' | 'gestor' | 'visualizador') => expandir('rh', RH.PRESETS_RH[nome].chaves);
 
 /** As chaves de um recurso inteiro de Documentos ('documents.*' do preset). */
 const DOC = {
@@ -313,6 +318,32 @@ export const CONTAS = {
     usuario: 'e2e_man_so_qr',
     nome: 'Quitéria QR (e2e)',
     concessoes: { manutencao: [...tudo('qr_locations'), 'notifications.view'] },
+  },
+  /**
+   * RH parte (a) (docs/porte-rh.md §15): os presets RH, Gestor (vê CID e
+   * atestado, não edita) e Visualizador (só employees.view: o atestado sem o
+   * CID, XR4), e quem só cuida dos acessos dos funcionários.
+   */
+  rhCompleto: {
+    usuario: 'e2e_rh_completo',
+    nome: 'Renata RH (e2e)',
+    email: 'rita.rh@example.com',
+    concessoes: { rh: presetRh('rh') },
+  },
+  rhGestor: {
+    usuario: 'e2e_rh_gestor',
+    nome: 'Gerson Gestor RH (e2e)',
+    concessoes: { rh: presetRh('gestor') },
+  },
+  rhVisualizador: {
+    usuario: 'e2e_rh_visualizador',
+    nome: 'Vera Visualizadora (e2e)',
+    concessoes: { rh: presetRh('visualizador') },
+  },
+  rhAcessos: {
+    usuario: 'e2e_rh_acessos',
+    nome: 'Artur Acessos (e2e)',
+    concessoes: { rh: expandir('rh', ['employees.view', 'employee_access.*']) },
   },
   /** Planejamento, preset "Gestor" do modules/planejamento/module.php (as 20 chaves). */
   plaGestor: {

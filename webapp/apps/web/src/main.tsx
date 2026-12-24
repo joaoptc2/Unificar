@@ -83,6 +83,24 @@ import {
   EntradaDaManutencao,
   PaginaDesconhecidaDaManutencao,
 } from './paginas/manutencao/comum';
+import {
+  AbaAcessos,
+  AbaCargos,
+  AbaDepartamentos,
+  AbaDesconhecidaRh,
+  AbaReenvio,
+  FormularioCargo,
+  FormularioDepartamento,
+  PainelRh,
+  PrimeiraAbaRh,
+} from './paginas/admin/rh/Configuracao';
+import { AreaDoRh, EntradaDoRh, PaginaDesconhecidaDoRh } from './paginas/rh/comum';
+import { NovoAtestado, NovoDocumento } from './paginas/rh/Envios';
+import { Ficha } from './paginas/rh/Ficha';
+import { FormularioFuncionario } from './paginas/rh/FormularioFuncionario';
+import { Funcionarios } from './paginas/rh/Funcionarios';
+import { ImpressaoFicha } from './paginas/rh/Impressao';
+import { Treinamentos } from './paginas/rh/Treinamentos';
 import { BuscaManutencao } from './paginas/manutencao/Busca';
 import { BuscaPorCodigo } from './paginas/manutencao/BuscaPorCodigo';
 import { EditarEquipamento } from './paginas/manutencao/EditarEquipamento';
@@ -202,6 +220,11 @@ const roteador = createBrowserRouter(
         // Planejamento: o papel do plano e a impressão do diagrama, em tela cheia.
         { path: '/planejamento/planos/:id/papel', element: <PapelPlano /> },
         { path: '/planejamento/diagramas/:id/imprimir', element: <ImprimirDiagrama /> },
+        // RH: a impressão da ficha, em tela cheia (print.php, RHA30).
+        {
+          path: '/rh/funcionarios/:id/impressao',
+          element: <ComChaveDoId>{(id) => <ImpressaoFicha key={id} />}</ComChaveDoId>,
+        },
         // A amostra da Aparência (no <iframe> da tela e a prévia de um tema em
         // outra aba): fora do shell, como a página de amostra do PHP.
         { path: '/admin/aparencia/amostra', element: <AmostraDaAparencia /> },
@@ -362,6 +385,58 @@ const roteador = createBrowserRouter(
                     { path: 'notificacoes', element: <NotificacoesManutencao /> },
                     { path: 'busca', element: <BuscaManutencao /> },
                     { path: '*', element: <PaginaDesconhecidaDaManutencao /> },
+                  ],
+                },
+                {
+                  // RH, parte (a) (docs/porte-rh.md §3.2): funcionários, ficha e
+                  // treinamentos; as telas das partes (b) e (c) entram aqui com o porte delas.
+                  path: 'rh',
+                  element: <AreaDoRh />,
+                  children: [
+                    { index: true, element: <EntradaDoRh /> },
+                    { path: 'funcionarios', element: <Funcionarios /> },
+                    { path: 'funcionarios/novo', element: <FormularioFuncionario key="novo" /> },
+                    {
+                      path: 'funcionarios/:id',
+                      element: <ComChaveDoId>{(id) => <Ficha key={id} />}</ComChaveDoId>,
+                    },
+                    {
+                      path: 'funcionarios/:id/editar',
+                      element: <ComChaveDoId>{(id) => <FormularioFuncionario key={id} />}</ComChaveDoId>,
+                    },
+                    {
+                      path: 'funcionarios/:id/documentos/novo',
+                      element: <ComChaveDoId>{(id) => <NovoDocumento key={id} />}</ComChaveDoId>,
+                    },
+                    {
+                      path: 'funcionarios/:id/atestados/novo',
+                      element: <ComChaveDoId>{(id) => <NovoAtestado key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'treinamentos', element: <Treinamentos /> },
+                    { path: '*', element: <PaginaDesconhecidaDoRh /> },
+                  ],
+                },
+                {
+                  // Administração › RH: Departamentos, Cargos e Acessos (admin_panel.php).
+                  path: 'admin/rh',
+                  element: <PainelRh />,
+                  children: [
+                    { index: true, element: <PrimeiraAbaRh /> },
+                    { path: 'departamentos', element: <AbaDepartamentos /> },
+                    { path: 'departamentos/novo', element: <FormularioDepartamento key="novo" /> },
+                    {
+                      path: 'departamentos/:id/editar',
+                      element: <ComChaveDoId>{(id) => <FormularioDepartamento key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'cargos', element: <AbaCargos /> },
+                    { path: 'cargos/novo', element: <FormularioCargo key="novo" /> },
+                    {
+                      path: 'cargos/:id/editar',
+                      element: <ComChaveDoId>{(id) => <FormularioCargo key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'acessos', element: <AbaAcessos /> },
+                    { path: 'acessos/reenvio', element: <AbaReenvio /> },
+                    { path: '*', element: <AbaDesconhecidaRh /> },
                   ],
                 },
                 {

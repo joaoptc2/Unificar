@@ -217,17 +217,21 @@ navegador aberto:
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed --no-deps
 ```
 
-O `playwright.config.ts` divide o e2e em duas faixas de um worker cada: a
+O `playwright.config.ts` divide o e2e em faixas de um worker cada: a
 `chromium`, com as specs de antes da Manutenção, que dividem contas e estado
 global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
 a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
-rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
-notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
-sem a opção, tudo vai em fila. Só os da Manutenção (45 casos, com os das
-revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
+rodaram; a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
+notificações só do módulo); e a `rh`, com as `rh-*.spec.ts` (contas e
+funcionários fictícios só do RH, `e2e/apoio/rh.ts`). Com `--workers=2` as
+faixas correm juntas; sem a opção, tudo vai em fila. Só os da Manutenção (45
+casos, com os das revisões em `manutencao-revisao2.spec.ts` e
+`manutencao-revisao3.spec.ts`), ou só os do RH parte (a) (`docs/porte-rh.md`,
+§15; o caso do reenvio a todos é `@exclusivo` e roda na faixa `exclusivos`):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
+pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh
 ```
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
@@ -586,7 +590,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com lista, status, foto, peças, assinatura e link anônimo, CSV e
   impressão; locais com QR; notificações; busca),
   `src/paginas/admin/manutencao` (setores e categorias) e as três páginas
-  públicas do QR em `src/paginas/publico/Manutencao.tsx`; e a
+  públicas do QR em `src/paginas/publico/Manutencao.tsx`; as do RH parte
+  (a) (`docs/porte-rh.md`, §15): `src/paginas/rh` (funcionários com
+  filtros, CSV, cadastro e edição com foto e CEP pelo servidor, ficha com
+  abas, atestados e documentos com arquivo, salário, pontos, elogios,
+  acesso ao portal, impressão e o catálogo de treinamentos) e
+  `src/paginas/admin/rh` (departamentos, cargos, acessos e reenvio da
+  senha padrão); e a
   Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca
   (`{BASE}/marca-sessao.css`, `css-livre.css`, `tema-inicial.js`, ligadas no
   `index.html` pelo `vite.config.ts` e trocadas pela versão em `src/marca.ts`),

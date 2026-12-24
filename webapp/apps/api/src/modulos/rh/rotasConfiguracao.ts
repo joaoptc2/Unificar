@@ -27,7 +27,14 @@ import {
 } from './acessos';
 import { bytesUtf8, caracteres, linhas, naoEncontrado, recusar, sucesso } from './comum';
 import { buscarFuncionario, conferirVinculo } from './funcionarios';
-import { contextoDeAcesso, derrubarSessoes, gravarAuditorias, paraAcesso, pode } from './rotasFuncionarios';
+import {
+  contextoDeAcesso,
+  derrubarSessoes,
+  emailDeVerdade,
+  gravarAuditorias,
+  paraAcesso,
+  pode,
+} from './rotasFuncionarios';
 
 const M = RH.MENSAGENS_RH;
 const ParamId = z.object({ id: z.coerce.number().int().positive().max(4294967295) });
@@ -320,6 +327,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
       linhas: l.map((r) => ({
         funcionarioId: Number(r.id),
         nome: r.full_name,
+        email: emailDeVerdade(r.user_email),
         departamento: r.department_name,
         login: r.username,
         contaAtiva: r.user_active === null ? null : Number(r.user_active) === 1,

@@ -40,6 +40,7 @@ import {
   sincronizarDepartamento,
   sincronizarLogin,
   vincularContaExistente,
+  DOMINIO_SEM_EMAIL,
   type AuditoriaPendente,
   type ContextoAcesso,
   type FuncionarioParaAcesso,
@@ -57,6 +58,7 @@ import {
   veioArquivo,
   type ResultadoEnvio,
 } from './arquivos';
+import { agoraSaoPaulo } from '../../nucleo/datas';
 import { consultarCep } from './cep';
 import {
   camposAlterados,
@@ -182,6 +184,12 @@ async function opcoes(
   return l.map((o) => ({ id: Number(o.id), rotulo: o.rotulo, inativo: Number(o.active) !== 1 }));
 }
 
+/** EmployeeAccess::isPlaceholderEmail: vazio ou o substituto `@sem-email.local` não é e-mail de verdade. */
+export function emailDeVerdade(email: string | null): string | null {
+  if (!email || email.toLowerCase().endsWith(DOMINIO_SEM_EMAIL)) return null;
+  return email;
+}
+
 /** Situação de um vencimento na ficha (DR6: data sem hora — vencido só depois do dia). */
 function situacaoDoVencimento(vence: string, alerta: number): 'valido' | 'proximo' | 'vencido' {
   const dias = diasAte(vence) ?? 0;
@@ -250,9 +258,10 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         status: RH.StatusFuncionario;
         admission_date: string | null;
         photo: string | null;
+        email: string | null;
       }>(
         await db.execute(sql`
-          SELECT e.id, e.full_name, e.cpf, j.title AS position_title, d.name AS department_name,
+          SELECT e.id, e.full_name, e.email, e.cpf, j.title AS position_title, d.name AS department_name,
                  e.contract_type, e.status, ${data('e.admission_date', 'admission_date')}, e.photo
             FROM rh_employees e
             LEFT JOIN rh_departments d ON e.department_id = d.id
@@ -268,6 +277,7 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         itens: itens.map((e) => ({
           id: Number(e.id),
           nome: e.full_name,
+          email: e.email === '' ? null : e.email,
           // XR7 (DR8): o CPF sai mascarado na lista.
           cpfMascarado: RH.mascararCpf(e.cpf),
           cargo: e.position_title,
@@ -535,9 +545,16 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
           FROM rh_employee_records r LEFT JOIN users u ON r.created_by = u.id
          WHERE r.employee_id = ${id} ORDER BY r.record_date DESC, r.created_at DESC, r.id DESC`),
     );
-    const venc = linhas<{ id: number; type: string; title: string; expiry_date: string; alert_days: number }>(
+    const venc = linhas<{
+      id: number;
+      type: string;
+      title: string;
+      issue_date: string | null;
+      expiry_date: string;
+      alert_days: number;
+    }>(
       await db.execute(sql`
-        SELECT id, type, title, ${data('expiry_date', 'expiry_date')}, alert_days
+        SELECT id, type, title, ${data('issue_date', 'issue_date')}, ${data('expiry_date', 'expiry_date')}, alert_days
           FROM rh_expirations WHERE employee_id = ${id} ORDER BY expiry_date ASC, id ASC`),
     );
     const veAtestado = await pode(req, 'certificates.view');
@@ -554,19 +571,28 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         SELECT id, ${data('issue_date', 'issue_date')}, days, cid, doctor_name, doctor_crm, file_path
           FROM rh_medical_certificates WHERE employee_id = ${id} ORDER BY issue_date DESC, id DESC`),
     );
-    const pontos = linhas<{ id: number; points: number; reason: string; created_at: string }>(
-      await db.execute(sql`
-        SELECT id, points, reason, ${dataHora('created_at', 'created_at')}
-          FROM rh_employee_scores WHERE employee_id = ${id} ORDER BY created_at DESC, id DESC`),
-    );
-    const elogios = linhas<{
+    const pontos = linhas<{
       id: number;
-      message: string;
+      points: number;
+      category: string | null;
+      reason: string;
       created_by_name: string | null;
       created_at: string;
     }>(
       await db.execute(sql`
-        SELECT c.id, c.message, u.name AS created_by_name, ${dataHora('c.created_at', 'created_at')}
+        SELECT s.id, s.points, s.category, s.reason, u.name AS created_by_name, ${dataHora('s.created_at', 'created_at')}
+          FROM rh_employee_scores s LEFT JOIN users u ON s.created_by = u.id
+         WHERE s.employee_id = ${id} ORDER BY s.created_at DESC, s.id DESC`),
+    );
+    const elogios = linhas<{
+      id: number;
+      message: string;
+      compliment_from: string | null;
+      created_by_name: string | null;
+      created_at: string;
+    }>(
+      await db.execute(sql`
+        SELECT c.id, c.message, c.compliment_from, u.name AS created_by_name, ${dataHora('c.created_at', 'created_at')}
           FROM rh_employee_compliments c LEFT JOIN users u ON c.created_by = u.id
          WHERE c.employee_id = ${id} ORDER BY c.created_at DESC, c.id DESC`),
     );
@@ -576,10 +602,17 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       (await pode(req, 'salary_history.create')) ||
       (await pode(req, 'salary_history.delete'))
     ) {
-      const itens = linhas<{ id: number; salary: string; effective_date: string; reason: string | null }>(
+      const itens = linhas<{
+        id: number;
+        salary: string;
+        effective_date: string;
+        reason: string | null;
+        created_by_name: string | null;
+      }>(
         await db.execute(sql`
-          SELECT id, salary, ${data('effective_date', 'effective_date')}, reason
-            FROM rh_salary_history WHERE employee_id = ${id} ORDER BY effective_date DESC, id DESC`),
+          SELECT s.id, s.salary, ${data('s.effective_date', 'effective_date')}, s.reason, u.name AS created_by_name
+            FROM rh_salary_history s LEFT JOIN users u ON s.created_by = u.id
+           WHERE s.employee_id = ${id} ORDER BY s.effective_date DESC, s.id DESC`),
       );
       const dia = hoje();
       salario = {
@@ -589,6 +622,7 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
           valor: String(s.salary),
           vigencia: s.effective_date,
           motivo: s.reason,
+          autor: s.created_by_name,
         })),
       };
     }
@@ -622,7 +656,10 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         afastamento: f.leave_date,
         retorno: f.return_date,
         conselho: {
-          sigla: f.regional_council ?? 'N/A',
+          // NULL (cadastro antigo) fica '' e não vira 'N/A': o print.php esconde a
+          // linha do conselho só quando a coluna é falsa (NULL, '' ou '0'); 'N/A'
+          // gravado pelo formulário aparece. A ficha esconde os dois (show.php).
+          sigla: f.regional_council ?? '',
           numero: f.council_number,
           validade: f.council_expiry,
         },
@@ -630,6 +667,7 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         observacoes: f.notes,
         temFoto: Boolean(f.photo),
         anonimizado: f.anonymized_at !== null,
+        anonimizadoEm: f.anonymized_at,
       },
       documentos: docs.filter((x) => x.doc_type !== 'Treinamento' && x.doc_type !== 'EPI').map(paraDoc),
       // DR4: a aba Treinamentos mostra os documentos de tipo Treinamento (paridade).
@@ -639,6 +677,7 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         id: Number(x.id),
         tipo: x.type,
         titulo: x.title,
+        emissao: x.issue_date,
         vence: x.expiry_date,
         situacao: situacaoDoVencimento(x.expiry_date, Number(x.alert_days)),
       })),
@@ -656,13 +695,16 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         itens: pontos.map((x) => ({
           id: Number(x.id),
           pontos: Number(x.points),
+          categoria: x.category === '' ? null : x.category,
           motivo: x.reason,
+          autor: x.created_by_name,
           data: x.created_at,
         })),
       },
       elogios: elogios.map((x) => ({
         id: Number(x.id),
         mensagem: x.message,
+        de: x.compliment_from === '' ? null : x.compliment_from,
         autor: x.created_by_name,
         data: x.created_at,
       })),
@@ -677,10 +719,15 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       // XR6: o painel do acesso nunca traz a senha.
       acesso: conta
         ? {
+            id: conta.id,
             login: conta.username,
+            nome: conta.name,
+            // EmployeeAccess::isPlaceholderEmail: o substituto vira "— (sem e-mail)" na tela.
+            email: emailDeVerdade(conta.email),
             ativo: conta.active,
             ultimoAcesso: conta.lastLoginAt,
             trocaObrigatoria: conta.forcePasswordChange,
+            admin: conta.isAdmin,
           }
         : null,
     } satisfies RH.FichaResposta;
@@ -836,7 +883,8 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
           a.enviadoEm < b.enviadoEm ? 1 : a.enviadoEm > b.enviadoEm ? -1 : b.id - a.id,
         ),
         instituicao: await nomeDaMarca(db, config.APP_NAME, ctx.sessao.hospitalId),
-        geradoEm: hoje(),
+        // print.php: date('d/m/Y H:i') no cabeçalho e 'H:i:s' no rodapé.
+        geradoEm: agoraSaoPaulo(),
       };
     },
   );

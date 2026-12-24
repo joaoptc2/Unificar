@@ -49,6 +49,8 @@ export const ItemCargo = z.object({
   departamentoInativo: z.boolean(),
   descricao: z.string().nullable(),
   ativo: z.boolean(),
+  /** Funcionários com status 'ativo' no cargo (PositionController.php). */
+  funcionarios: z.number().int().nonnegative(),
 });
 export type ItemCargo = z.infer<typeof ItemCargo>;
 

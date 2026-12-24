@@ -513,6 +513,7 @@ export interface LinhaVisaoGeral {
   department_name: string | null;
   user_id: number | null;
   username: string | null;
+  user_email: string | null;
   user_active: number | null;
   last_login_at: string | null;
   force_password_change: number | null;
@@ -524,7 +525,7 @@ export async function visaoGeral(db: Db): Promise<LinhaVisaoGeral[]> {
     await db.execute(sql`
       SELECT e.id, e.full_name, e.cpf, DATE_FORMAT(e.birth_date, '%Y-%m-%d') AS birth_date, e.email, e.department_id,
              d.name AS department_name,
-             u.id AS user_id, u.username, u.active AS user_active,
+             u.id AS user_id, u.username, u.email AS user_email, u.active AS user_active,
              DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s') AS last_login_at, u.force_password_change
         FROM rh_employees e
         LEFT JOIN rh_departments d ON d.id = e.department_id

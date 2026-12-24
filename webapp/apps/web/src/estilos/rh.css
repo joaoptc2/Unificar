@@ -1,0 +1,426 @@
+/* ============================================================
+   Módulo RH, parte (a) — os componentes de assets/rh/style.css
+   (docs/porte-rh.md §3.2): cabeçalho da página, painel de filtros,
+   selos de situação, foto do funcionário, cartões de contagem,
+   botões de ação e o "*" dos campos obrigatórios. Tudo sob
+   .rh-modulo, para não mudar as telas dos outros módulos, e com as
+   cores da identidade visual (as variáveis --portal-*), como no PHP.
+   ============================================================ */
+
+.rh-modulo .page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.2rem;
+}
+
+/* Também o h1.h5 das abas da Administração: no PHP, .page-header h1 vence
+   o .h5 do Bootstrap pela especificidade (1.4rem nos dois). */
+.rh-modulo .page-header h1 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+/* ---- Cards de contagem (aba de acessos e prévia do reenvio) ---- */
+.rh-modulo .stat-card {
+  border: none;
+  border-radius: 0.75rem;
+}
+
+.rh-modulo .stat-card .stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.rh-modulo .stat-card .stat-label {
+  font-size: 0.78rem;
+  color: var(--portal-muted, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ---- Tabelas ---- */
+.rh-modulo .table th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--portal-muted, #64748b);
+  font-weight: 600;
+  border-bottom-width: 2px;
+  white-space: nowrap;
+}
+
+.rh-modulo .table td {
+  vertical-align: middle;
+  font-size: 0.85rem;
+}
+
+/* O <thead class="table-light"> segue a identidade visual (no tema escuro o
+   cinza fixo do Bootstrap virava uma faixa branca). */
+.rh-modulo .table > thead.table-light > tr > * {
+  --bs-table-bg: var(--portal-surface-2, #f8f9fa);
+  --bs-table-color: var(--portal-muted, #64748b);
+  --bs-table-border-color: var(--portal-border, #dee2e6);
+}
+
+/* ---- Selos de situação (estados: cores de estado da identidade visual) ---- */
+.rh-modulo .badge-ativo,
+.rh-modulo .badge-valido {
+  background-color: var(--portal-success, #198754);
+  color: var(--portal-on-success, #fff);
+}
+
+.rh-modulo .badge-afastado,
+.rh-modulo .badge-proximo {
+  background-color: var(--portal-warning, #ffc107);
+  color: var(--portal-on-warning, #1f2937);
+}
+
+.rh-modulo .badge-desligado,
+.rh-modulo .badge-vencido {
+  background-color: var(--portal-danger, #dc3545);
+  color: var(--portal-on-danger, #fff);
+}
+
+/* ---- Foto do funcionário ---- */
+.rh-modulo .employee-photo {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--portal-border, #e2e8f0);
+}
+
+.rh-modulo .employee-photo-lg {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--portal-border, #e2e8f0);
+}
+
+.rh-modulo .rh-previa-foto {
+  max-height: 80px;
+  border-radius: 8px;
+}
+
+/* ---- Painel de filtros: uma superfície sobre a página ---- */
+.rh-modulo .filter-panel {
+  background: var(--portal-surface, #fff);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--portal-border, #e2e8f0);
+}
+
+.rh-modulo .btn-action {
+  padding: 0.2rem 0.4rem;
+  font-size: 0.78rem;
+}
+
+.rh-modulo .form-label {
+  font-weight: 500;
+  font-size: 0.82rem;
+  margin-bottom: 0.25rem;
+}
+
+.rh-modulo .required::after {
+  content: ' *';
+  color: var(--portal-danger, #dc3545);
+}
+
+/* As abas da ficha rolam de lado no celular, em vez de a página rolar. */
+.rh-modulo .rh-abas {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.rh-modulo .rh-abas .nav-link {
+  white-space: nowrap;
+}
+
+/* O histórico da ficha (a coluna da data). */
+.rh-modulo .rh-linha-tempo-data {
+  min-width: 80px;
+}
+
+/* O select de vincular conta não estica além do cartão. */
+.rh-modulo .rh-vincular select {
+  min-width: 0;
+}
+
+@media (max-width: 575.98px) {
+  .rh-modulo .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .rh-modulo .stat-card .stat-value {
+    font-size: 1.2rem;
+  }
+
+  .rh-modulo .table-responsive {
+    font-size: 0.8rem;
+  }
+}
+
+/* ---- Ficha impressa (V/employees/print.php), fora do shell ---- */
+/* O <body> da impressão (print.php): sem o padding-top do portal. */
+body.rh-print-corpo {
+  margin: 0;
+  padding: 0;
+  background: #fff;
+}
+
+.rh-impressao {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  /* print.php não muda a altura da linha: a do navegador, não a do Bootstrap. */
+  line-height: normal;
+  color: #222;
+  background: #fff;
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+}
+
+.rh-impressao * {
+  box-sizing: border-box;
+}
+
+/* O print.php não carrega o Bootstrap: os títulos e o <small> ficam com os
+   padrões do navegador (negrito, altura normal, "smaller"), não com o
+   font-weight 500, a altura 1.2 e o .875em do reboot. */
+.rh-impressao h1,
+.rh-impressao h2 {
+  font-weight: bold;
+  line-height: normal;
+}
+
+.rh-impressao small {
+  font-size: smaller;
+}
+
+.rh-impressao p {
+  margin: 1em 0;
+}
+
+.rh-impressao .sheet {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.rh-impressao .sheet-header {
+  border-bottom: 2px solid #0d6efd;
+  padding-bottom: 8px;
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.rh-impressao .sheet-header h1 {
+  font-size: 16px;
+  margin: 0;
+  color: #0d6efd;
+}
+
+.rh-impressao .sheet-header small {
+  color: #666;
+}
+
+.rh-impressao .section {
+  margin-top: 18px;
+  page-break-inside: avoid;
+}
+
+.rh-impressao .section h2 {
+  font-size: 13px;
+  background: #f0f4f8;
+  padding: 6px 10px;
+  margin: 0 0 8px;
+  border-left: 3px solid #0d6efd;
+}
+
+.rh-impressao table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rh-impressao td,
+.rh-impressao th {
+  padding: 5px 6px;
+  vertical-align: top;
+}
+
+.rh-impressao table.info td {
+  border-bottom: 1px solid #eee;
+}
+
+.rh-impressao table.info td.label {
+  width: 28%;
+  font-weight: bold;
+  color: #555;
+  background: #fafafa;
+}
+
+.rh-impressao table.data {
+  border: 1px solid #ddd;
+}
+
+.rh-impressao table.data th {
+  background: #f5f7fa;
+  text-align: left;
+  border-bottom: 2px solid #ddd;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.rh-impressao table.data td {
+  border-bottom: 1px solid #eee;
+}
+
+.rh-impressao .photo-wrap {
+  text-align: right;
+}
+
+.rh-impressao .photo-wrap img {
+  width: 90px;
+  height: 110px;
+  object-fit: cover;
+  border: 1px solid #ccc;
+}
+
+.rh-impressao .badge-st {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: bold;
+  color: #fff;
+}
+
+.rh-impressao .st-ativo,
+.rh-impressao .st-valido {
+  background: #198754;
+}
+
+.rh-impressao .st-afastado,
+.rh-impressao .st-proximo {
+  background: #fd7e14;
+}
+
+.rh-impressao .st-desligado,
+.rh-impressao .st-vencido {
+  background: #dc3545;
+}
+
+.rh-impressao .footer-note {
+  margin-top: 30px;
+  text-align: center;
+  color: #767676;
+  font-size: 10px;
+}
+
+/* A barra com os botões — some na impressão. */
+.rh-impressao .toolbar {
+  position: sticky;
+  top: 0;
+  background: #f8f9fa;
+  border-bottom: 1px solid #ddd;
+  padding: 10px 16px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.rh-impressao .toolbar button,
+.rh-impressao .toolbar a {
+  padding: 6px 14px;
+  border: 1px solid #0d6efd;
+  background: #0d6efd;
+  color: #fff;
+  border-radius: 4px;
+  text-decoration: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rh-impressao .toolbar a.btn-secondary {
+  background: #fff;
+  color: #0d6efd;
+}
+
+.rh-impressao .toolbar :focus-visible {
+  outline: 2px solid #212529;
+  outline-offset: 2px;
+}
+
+@media (max-width: 575.98px) {
+  .rh-impressao table.info td.label {
+    width: auto;
+  }
+
+  .rh-impressao table.info tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .rh-impressao table.info td {
+    flex: 1 1 50%;
+  }
+}
+
+@media print {
+  .rh-impressao .toolbar {
+    display: none;
+  }
+}
+
+/*
+ * Página nomeada: o A4 com margens vale só para a ficha impressa (o CSS do
+ * módulo vai no pacote do app; um @page solto mudaria a impressão de todas
+ * as telas).
+ */
+@page rh-ficha {
+  size: A4;
+  margin: 16mm 14mm;
+}
+
+.rh-impressao {
+  page: rh-ficha;
+}
+
+/* nl2br() do PHP: as quebras de linha do texto livre aparecem. */
+.rh-modulo .rh-texto-livre {
+  white-space: pre-line;
+}
+
+.rh-impressao .rh-texto-livre {
+  white-space: pre-line;
+}
+
+/* O campo da confirmação "REENVIAR" (style="max-width: 14rem" no PHP). */
+.rh-modulo .rh-confirmacao {
+  max-width: 14rem;
+}
+
+/*
+ * O texto só para leitor de tela (.visually-hidden, position: absolute) num
+ * cabeçalho de tabela rolável fugia da rolagem da tabela e alargava a página
+ * no celular: a tabela rolável passa a ser o bloco de contenção.
+ */
+.rh-modulo .table-responsive {
+  position: relative;
+}

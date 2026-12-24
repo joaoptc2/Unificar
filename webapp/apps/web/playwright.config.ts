@@ -105,6 +105,9 @@ const EXCLUSIVOS = new RegExp(
  */
 const MODULO_DESLIGADO = /@modulo-desligado/;
 
+/** Os specs do RH (e2e/rh-*.spec.ts) num projeto próprio, ao lado do chromium e da Manutenção. */
+const RH = /(?:^|\/)rh-[^/]*\.spec\.ts$/;
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/preparar.ts',
@@ -139,7 +142,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, EXCLUSIVOS],
+      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, RH, EXCLUSIVOS],
       grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
       dependencies: ['base'],
       workers: 1,
@@ -153,13 +156,21 @@ export default defineConfig({
       workers: 1,
     },
     {
+      name: 'rh',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: RH,
+      grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
+      dependencies: ['base'],
+      workers: 1,
+    },
+    {
       name: 'modulo-desligado',
       use: { ...devices['Desktop Chrome'] },
       grep: MODULO_DESLIGADO,
       grepInvert: EXCLUSIVO,
       // Os specs EXCLUSIVOS que desligam módulo já rodam sozinhos, no fim.
       testIgnore: EXCLUSIVOS,
-      dependencies: ['base', 'chromium', 'manutencao'],
+      dependencies: ['base', 'chromium', 'manutencao', 'rh'],
       workers: 1,
     },
     {
@@ -170,7 +181,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       grep: EXCLUSIVO,
       testIgnore: EXCLUSIVOS,
-      dependencies: ['base', 'chromium', 'manutencao', 'modulo-desligado'],
+      dependencies: ['base', 'chromium', 'manutencao', 'rh', 'modulo-desligado'],
       workers: 1,
     },
     {
@@ -234,6 +245,10 @@ export default defineConfig({
             RATE_LIMIT_ESTATICO_PER_MIN: '100000',
             // Os e2e mexem na marca e em unidades direto no banco antes de abrir a página.
             MARCA_CACHE_MS: '0',
+            // O CEP do RH (DR1) nunca sai da máquina no e2e: porta local fechada,
+            // a tela mostra "A consulta de CEP não respondeu" (o preenchimento é
+            // testado com a resposta da rota simulada no navegador).
+            RH_CEP_URL: process.env.E2E_RH_CEP_URL ?? 'http://127.0.0.1:9/ws',
           },
         },
         {

@@ -47,6 +47,8 @@ export type VincularUsuarioEntrada = z.infer<typeof VincularUsuarioEntrada>;
 export const LinhaAcesso = z.object({
   funcionarioId: IdRegistro,
   nome: z.string(),
+  /** O e-mail da conta embaixo do nome (o substituto não aparece). */
+  email: z.string().nullable(),
   departamento: z.string().nullable(),
   login: z.string().nullable(),
   contaAtiva: z.boolean().nullable(),

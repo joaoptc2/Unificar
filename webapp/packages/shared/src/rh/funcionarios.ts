@@ -39,6 +39,8 @@ export type FiltroFuncionarios = z.infer<typeof FiltroFuncionarios>;
 export const ItemListaFuncionario = z.object({
   id: IdRegistro,
   nome: z.string(),
+  /** O e-mail embaixo do nome, como na lista do PHP (views/employees/index.php). */
+  email: z.string().nullable(),
   cpfMascarado: z.string(),
   cargo: z.string().nullable(),
   departamento: z.string().nullable(),
@@ -139,6 +141,8 @@ export const VencimentoDaFicha = z.object({
   id: IdRegistro,
   tipo: z.string(),
   titulo: z.string(),
+  /** A emissão (a impressão da ficha mostra). */
+  emissao: DataBanco.nullable(),
   vence: DataBanco,
   /** Calculado pela regra da parte (b) (DR6), não pelo DateTime com hora do PHP (PDR15). */
   situacao: z.enum(['valido', 'proximo', 'vencido']),
@@ -188,6 +192,8 @@ export const FichaResposta = z.object({
     observacoes: z.string().nullable(),
     temFoto: z.boolean(),
     anonimizado: z.boolean(),
+    /** "Registro anonimizado em …" (show.php). */
+    anonimizadoEm: DataHoraBanco.nullable(),
   }),
   documentos: z.array(DocumentoDaFicha),
   treinamentos: z.array(DocumentoDaFicha),
@@ -197,11 +203,27 @@ export const FichaResposta = z.object({
   pontos: z.object({
     total: z.number().int(),
     itens: z.array(
-      z.object({ id: IdRegistro, pontos: z.number().int(), motivo: z.string(), data: DataHoraBanco }),
+      z.object({
+        id: IdRegistro,
+        pontos: z.number().int(),
+        categoria: z.string().nullable(),
+        motivo: z.string(),
+        /** "Lançado por" (o nome de quem lançou). */
+        autor: z.string().nullable(),
+        data: DataHoraBanco,
+      }),
     ),
   }),
   elogios: z.array(
-    z.object({ id: IdRegistro, mensagem: z.string(), autor: z.string().nullable(), data: DataHoraBanco }),
+    z.object({
+      id: IdRegistro,
+      mensagem: z.string(),
+      /** "De (opcional)" do formulário (compliment_from). */
+      de: z.string().nullable(),
+      /** Quem registrou. */
+      autor: z.string().nullable(),
+      data: DataHoraBanco,
+    }),
   ),
   historico: z.array(RegistroDoHistorico),
   /** Só com salary_history.view|create|delete (RHA64). */
@@ -209,17 +231,31 @@ export const FichaResposta = z.object({
     .object({
       atual: z.string().nullable(),
       itens: z.array(
-        z.object({ id: IdRegistro, valor: z.string(), vigencia: DataBanco, motivo: z.string().nullable() }),
+        z.object({
+          id: IdRegistro,
+          valor: z.string(),
+          vigencia: DataBanco,
+          motivo: z.string().nullable(),
+          /** "Registrado por". */
+          autor: z.string().nullable(),
+        }),
       ),
     })
     .nullable(),
   /** Painel do acesso ao portal (RHA72), sem a senha (XR6). */
   acesso: z
     .object({
+      /** A conta (o link "Usuário na administração central" é só do admin global). */
+      id: IdRegistro,
       login: z.string(),
+      nome: z.string(),
+      /** null quando é o e-mail substituto (`<cpf>@sem-email.local`): a tela mostra "— (sem e-mail)". */
+      email: z.string().nullable(),
       ativo: z.boolean(),
       ultimoAcesso: DataHoraBanco.nullable(),
       trocaObrigatoria: z.boolean(),
+      /** "Administrador global" no perfil (vínculo antigo; o RH do app não vincula admin, XR10). */
+      admin: z.boolean(),
     })
     .nullable(),
 });

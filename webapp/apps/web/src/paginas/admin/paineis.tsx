@@ -11,7 +11,7 @@
  * fica só o que é da tela: o caminho da web de cada aba e onde fica o
  * módulo. Um painel entra no menu e nos cartões quando o porte do módulo
  * registra as telas dele em TELAS_DOS_PAINEIS (hoje, Documentos e
- * Manutenção); os demais (Comunicação, RH) entram com o porte de cada um.
+ * Manutenção, RH); os demais (Comunicação) entram com o porte de cada um.
  *
  * As recusas são as do PHP: sem painel, sem declaração ou módulo desativado
  * → 404 "Este módulo não possui painel de configuração."; nenhuma aba
@@ -60,11 +60,31 @@ export const TELAS_DOS_PAINEIS: Readonly<Partial<Record<Slug, TelaDoPainel>>> = 
       return null;
     },
   },
+  // RH, parte (a) (docs/porte-rh.md RHA31–RHA38, RHA67–RHA70): Departamentos,
+  // Cargos e Acessos; Aniversários e Vacinas entram com as partes (c) e (b).
+  rh: {
+    modulo: '/rh',
+    caminhos: { departments: 'departamentos', positions: 'cargos', access: 'acessos' },
+    abaDoCaminho: (resto) => {
+      if (/^departamentos(\/novo|\/[^/]+\/editar)?\/?$/.test(resto)) return 'departments';
+      if (/^cargos(\/novo|\/[^/]+\/editar)?\/?$/.test(resto)) return 'positions';
+      if (/^acessos(\/reenvio)?\/?$/.test(resto)) return 'access';
+      return null;
+    },
+  },
 };
 
-/** Os painéis que a pessoa alcança e que têm tela no app (menu e cartões da Visão geral). */
+/**
+ * Os painéis que a pessoa alcança e que têm tela no app (menu e cartões da
+ * Visão geral): só entra o painel com ao menos uma aba alcançável que já tem
+ * tela (no RH, quem só configura Aniversários ou Vacinas — partes (c) e (b)
+ * — ainda não vê o painel).
+ */
 export function paineisNaTela(me: MeResposta): Administracao.PainelDaPessoa[] {
-  return me.paineis.filter((p) => p.slug in TELAS_DOS_PAINEIS);
+  return me.paineis.filter((p) => {
+    const tela = TELAS_DOS_PAINEIS[p.slug as Slug];
+    return tela !== undefined && p.abas.some((a) => a.escondida || tela.caminhos[a.chave] !== undefined);
+  });
 }
 
 export interface ContextoPainel<S extends Slug = Slug> extends ContextoShell {
@@ -111,7 +131,8 @@ export function MolduraDoPainel({ slug, classe }: { slug: Slug; classe?: string 
       <nav aria-label="Abas da configuração">
         <ul className="nav nav-tabs mb-3 admin-module-tabs">
           {painel.abas
-            .filter((a) => !a.escondida || a.chave === aba)
+            // A aba que ainda não tem tela no app (de outra parte do porte) não aparece.
+            .filter((a) => (a.escondida ? a.chave === aba : tela.caminhos[a.chave] !== undefined))
             .map((a) => {
               const caminho = a.escondida ? pathname : `${raiz}/${tela.caminhos[a.chave] ?? a.chave}`;
               return (
@@ -139,5 +160,7 @@ export function PrimeiraAbaDoPainel({ slug }: { slug: Slug }) {
   useEffect(() => {
     if (primeira && tela) void navegar(`/admin/${slug}/${tela.caminhos[primeira.chave]}`, { replace: true });
   }, [primeira, tela, slug, navegar]);
+  // Só abas sem tela no app (de outra parte do porte): não há o que abrir.
+  if (!primeira) return <PaginaDeErro status={404} mensagem={M.painelInexistente} />;
   return null;
 }

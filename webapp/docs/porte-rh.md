@@ -697,6 +697,20 @@ a subida. Nenhum é segredo.
 - **DR3 — Rotas sem tela continuam sem tela** (conclusão de treinamento,
   advertência, dependente, assinatura): são portadas como API, com teste de
   integração; tela só se o dono pedir.
+- **DR15 — Preenchimento pelo CEP só no vazio (XR23)** e conselho fora da
+  lista marcado inválido (XR24) — padrão a confirmar pelo dono; trocar é um
+  `if` em `FormularioFuncionario.tsx` (`preencher`).
+- **DR16 — Login da conta, não o CPF, na lista de acessos (XR25)** — padrão
+  a confirmar pelo dono; a coluna é uma linha em `Configuracao.tsx`.
+- **DR17 — Partes (b) e (c) fora das telas da parte (a)**: a aba Vacinas da
+  ficha, "Novo Vencimento", a edição de vencimento, o checklist e as abas
+  Aniversários e Vacinas da Administração só aparecem quando as partes (b) e
+  (c) forem portadas; até lá, as abas do painel sem tela não aparecem e o
+  painel sem nenhuma aba com tela dá "não encontrado" (`paineis.tsx`) —
+  padrão a confirmar pelo dono.
+- **DR18 — Textos do PHP mantidos como estão**, inclusive os sem acento da
+  tela de Treinamentos ("Catalogo", "Titulo", "Obrig.") e o botão
+  "Anonimizar (LGPD)" só para desligado — padrão a confirmar pelo dono.
 - **DR4 — Aba Treinamentos da ficha continua mostrando os documentos de tipo
   `Treinamento`** (paridade), não as conclusões.
 - **DR5 — Foto do funcionário servida por rota autenticada** em vez de
@@ -736,30 +750,35 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
 
 ## 5. Divergências deliberadas
 
-| XR       | O que muda                                                                                                                                                               | Por quê                                 | Teste que prova                                                      |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | -------------------------------------------------------------------- |
-| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo | decisão do dono (23/12/2026); PDR9      | integração: editar sem mexer mantém; trocar por inativo dá 422       |
-| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                             | LGPD (dado de saúde fora da ficha)      | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID   |
-| **XR3**  | Avisos não levam a senha                                                                                                                                                 | segurança                               | integração: corpo das respostas sem a data de nascimento             |
-| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                            | LGPD; DR2                               | integração: `employees.view` sem os campos; download 403             |
-| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                    | o PHP ignora e grava sem arquivo (PDR5) | integração com arquivo inválido: 422 e nenhuma linha nova            |
-| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                             | segurança (PDR10)                       | integração e e2e: nenhuma senha no HTML/JSON                         |
-| **XR7**  | CPF mascarado na lista                                                                                                                                                   | LGPD; DR8                               | contrato e e2e: lista com `000.***.***-00`                           |
-| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                       | teto explícito                          | integração: 101 caracteres → 422                                     |
-| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                        | PDR7, PDR11                             | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo |
-| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                            | **PDR1** (tomada de conta)              | integração: vincular/redefinir admin → 403; visão de contas não vê   |
-| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                             | PDR4                                    | integração: filtro e célula `=1+1` saem neutras                      |
-| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                         | XSS refletido no aviso                  | e2e: nome com `<b>` aparece como texto                               |
-| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                              | o PHP dava 500 no modo estrito          | integração: cada teto → 422                                          |
-| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                    | o PHP dava 500                          | integração                                                           |
-| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                        | PDR8                                    | integração                                                           |
-| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                            | PDR2, PDR3                              | integração                                                           |
-| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                           | U2/LGPD                                 | fluxo: `audit_log.details` só com `campos`                           |
-| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                       | sem disco compartilhado                 | integração: chave some no prazo; cadastro invalida                   |
-| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                 | PDR6 (perda de foto)                    | fluxo com falha forçada: nada muda e a foto antiga existe            |
-| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                          | PDR18                                   | integração: editar sem departamento não grava "Departamento: → 0"    |
-| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                   | a foto é mostrada na ficha              | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto  |
-| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                 | nada do canal antes da parte (c)        | diferencial do tradutor (`rh-tradutor.test.ts`)                      |
+| XR       | O que muda                                                                                                                                                                    | Por quê                                   | Teste que prova                                                      |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo      | decisão do dono (23/12/2026); PDR9        | integração: editar sem mexer mantém; trocar por inativo dá 422       |
+| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                                  | LGPD (dado de saúde fora da ficha)        | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID   |
+| **XR3**  | Avisos não levam a senha                                                                                                                                                      | segurança                                 | integração: corpo das respostas sem a data de nascimento             |
+| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                                 | LGPD; DR2                                 | integração: `employees.view` sem os campos; download 403             |
+| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                         | o PHP ignora e grava sem arquivo (PDR5)   | integração com arquivo inválido: 422 e nenhuma linha nova            |
+| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                                  | segurança (PDR10)                         | integração e e2e: nenhuma senha no HTML/JSON                         |
+| **XR7**  | CPF mascarado na lista                                                                                                                                                        | LGPD; DR8                                 | contrato e e2e: lista com `000.***.***-00`                           |
+| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                            | teto explícito                            | integração: 101 caracteres → 422                                     |
+| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                             | PDR7, PDR11                               | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo |
+| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                                 | **PDR1** (tomada de conta)                | integração: vincular/redefinir admin → 403; visão de contas não vê   |
+| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                                  | PDR4                                      | integração: filtro e célula `=1+1` saem neutras                      |
+| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                              | XSS refletido no aviso                    | e2e: nome com `<b>` aparece como texto                               |
+| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                                   | o PHP dava 500 no modo estrito            | integração: cada teto → 422                                          |
+| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                         | o PHP dava 500                            | integração                                                           |
+| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                             | PDR8                                      | integração                                                           |
+| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                                 | PDR2, PDR3                                | integração                                                           |
+| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                                | U2/LGPD                                   | fluxo: `audit_log.details` só com `campos`                           |
+| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                            | sem disco compartilhado                   | integração: chave some no prazo; cadastro invalida                   |
+| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                      | PDR6 (perda de foto)                      | fluxo com falha forçada: nada muda e a foto antiga existe            |
+| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                               | PDR18                                     | integração: editar sem departamento não grava "Departamento: → 0"    |
+| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                        | a foto é mostrada na ficha                | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto  |
+| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                      | nada do canal antes da parte (c)          | diferencial do tradutor (`rh-tradutor.test.ts`)                      |
+| **XR23** | O CEP preenche só o campo vazio ou o que o próprio CEP pôs e ninguém mexeu (rua, bairro, cidade); a UF vem sempre                                                             | **PDR16** (o PHP sobrescrevia o digitado) | e2e `rh-funcionarios` (CEP com resposta simulada)                    |
+| **XR24** | Conselho gravado fora da lista aparece selecionado e marcado inválido, em vez de "N/A" e de perder o valor ao salvar                                                          | **PDR16** (select de conselho)            | `FormularioFuncionario.tsx` (`conselhoInvalido`)                     |
+| **XR25** | A coluna "Login (CPF)" da aba de acessos mostra o login da conta e "—" sem conta (o PHP repetia o CPF inteiro de todos numa lista)                                            | LGPD (CPF só onde a tela mostra)          | e2e `rh-configuracao` (acessos)                                      |
+| **XR26** | A foto do funcionário vem pela rota autenticada e entra na tela como `data:` (a CSP não deixa `<img>` da API); não há endereço público                                        | **PDR17**                                 | e2e `rh-funcionarios` (cadastro com foto)                            |
+| **XR27** | Erro de validação (422) fica no formulário com o que foi digitado; arquivo acima de 5 MB é recusado antes do envio com "Erro no upload: ..." e o resto do formulário continua | XR5                                       | e2e `rh-ficha` (arquivo grande demais)                               |
 
 (XR2 e XR3 detalham partes de XR4 e XR6 e ficam para referência das telas.)
 
@@ -894,7 +913,7 @@ tetos (XR13); XR1, XR4, XR5, XR6, XR10, XR11, XR16, XR19; reenvio (trava,
 Lista, filtros e CSV; cadastro completo com foto; ficha com cada aba para
 `rh`, `gestor` e `visualizador`; edição com valor inativo; atestado;
 departamentos e cargos; aba de acessos e reenvio com a confirmação
-digitada; impressão; celular e teclado.
+digitada; impressão; celular e teclado. Feito na etapa Web: §15.
 
 ### 7.6 Leitura de um banco gravado pelo PHP
 
@@ -1025,8 +1044,8 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
 ## 14. Estado no servidor (etapa 6a — API)
 
 Etapa API da parte (a), 24/12/2026. **Todos os requisitos RHA1–RHA108 estão
-feitos no servidor**; as telas (§3.2) são da etapa seguinte e não existem
-ainda. A tabela diz onde cada grupo mora e qual teste o prova (todos os
+feitos no servidor**; as telas (§3.2) ficaram para a etapa seguinte (feitas:
+§15). A tabela diz onde cada grupo mora e qual teste o prova (todos os
 caminhos relativos a `webapp/apps/api/`; os testes rodam no `pnpm test`).
 
 | Requisitos    | Assunto                                                            | Código                                                                       | Teste que prova                                                                                                         |
@@ -1059,10 +1078,88 @@ ficha do funcionário (`/app/rh/funcionarios/<id>`) ou a entrada do módulo
 sem destino; os e2e do sino (`nucleo-notificacoes`, `nucleo-revisao1`,
 `nucleo-revisao2`) usam a Enfermagem como exemplo de módulo ainda não
 portado; o e2e do shell conta o cartão do RH no Início e no topo. Até a
-etapa Web, o cartão do RH, o menu e os links traduzidos abrem a página de
-não encontrado do app (as rotas da API já respondem).
+etapa Web, o cartão do RH, o menu e os links traduzidos abriam a página de
+não encontrado do app (resolvido na etapa Web, §15).
 
 **O que a etapa API corrigiu na própria especificação**: a rota do CEP
 (consulta, não caminho — DR1), a cadência da rotina (de hora em hora — DR11,
 §3.3), os modelos de configuração com valores padrão (§3.4), as decisões
 DR12–DR14, as divergências XR20–XR22 e o defeito PDR18.
+
+## 15. Estado na web (etapa 6a — Web)
+
+Etapa Web da parte (a), 24/12/2026. **Todas as telas da parte (a) estão
+feitas no app**, no menu conforme as permissões (o item do RH aparece para
+quem tem a chave `.view` de cada tela; a Administração › RH só mostra as abas
+com tela da parte (a) e só a quem tem a permissão de cada uma). Caminhos
+relativos a `webapp/apps/web/`; os e2e rodam no projeto `rh` do Playwright
+(`e2e/rh-*.spec.ts`, 17 casos), com as contas `rhCompleto` (preset RH),
+`rhGestor` (vê CID, não edita), `rhVisualizador` (só `employees.view`),
+`rhAcessos` (só acessos) e uma conta sem o RH, e os dados fictícios de
+`e2e/apoio/rh.ts` (CPFs `000.000.0XX-XX`, e-mails `@example.com`).
+
+| Requisitos  | Tela                                                                                     | Código (`src/paginas/...`)                      | E2E que prova                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| RHA1–RHA12  | entrada `/rh`, menu, sem permissão (403), abas da Administração                          | `rh/comum.tsx`, `admin/paineis.tsx`, `menus.ts` | `rh-funcionarios` (menu, sem o RH), `rh-configuracao` (gestor sem a configuração) |
+| RHA13–RHA22 | foto (`data:`), envio com progresso e cancelamento, download                             | `rh/Foto.tsx`, `rh/Envios.tsx`                  | `rh-funcionarios` (foto), `rh-ficha` (atestado e documento, 5 MB)                 |
+| RHA23–RHA30 | lista com filtros no endereço, CPF mascarado, CSV, impressão                             | `rh/Funcionarios.tsx`, `rh/Impressao.tsx`       | `rh-funcionarios` (filtros, voltar, CPF colado, CSV), `rh-ficha` (impressão)      |
+| RHA31–RHA38 | departamentos e cargos, inativo marcado e não oferecido                                  | `admin/rh/Configuracao.tsx`                     | `rh-configuracao` (cadastrar, editar, desativar, excluir)                         |
+| RHA39–RHA56 | cadastro e edição (máscaras, CEP pelo servidor, conselho, ASO, "(inativo)")              | `rh/FormularioFuncionario.tsx`                  | `rh-funcionarios` (digitar e colar, CEP, XR23, XR1)                               |
+| RHA57–RHA66 | ficha com abas (teclado e `#tabX`), histórico                                            | `rh/Ficha.tsx`                                  | `rh-ficha` (teclado, endereço, recarregar)                                        |
+| RHA67–RHA72 | painel de acesso ao portal (sem a senha, XR6)                                            | `rh/Acesso.tsx`                                 | `rh-configuracao` (criar, redefinir, entrar com CPF + nascimento)                 |
+| RHA73–RHA76 | atestados (CID só com `certificates.view`, XR4)                                          | `rh/Envios.tsx`, `rh/Ficha.tsx`                 | `rh-ficha` (gestor × visualizador, também na impressão)                           |
+| RHA77–RHA89 | documentos, EPIs, salário, pontos, elogios, catálogo de treinamentos; rotas sem tela DR3 | `rh/Ficha.tsx`, `rh/Treinamentos.tsx`           | `rh-ficha` (salário, pontos, elogio), `rh-configuracao` (catálogo)                |
+| RHA90–RHA96 | aba de acessos e reenvio com a palavra digitada                                          | `admin/rh/Configuracao.tsx`                     | `rh-configuracao` (reenvio, `@exclusivo`)                                         |
+| RHA97–RHA99 | anonimizar (só desligado) e excluir, com confirmação                                     | `rh/Ficha.tsx`                                  | `rh-ficha` (confirmações, voltar para a ficha apagada)                            |
+| RHA100–108  | sem tela (auditoria, cache, rotina, tradutor)                                            | —                                               | links traduzidos abrem as telas acima                                             |
+
+**Conferido em todas as telas**: carregando, erro com "Tentar de novo" e
+vazio; celular a 390 px sem rolagem lateral (o texto só para leitor de tela
+num cabeçalho de tabela rolável alargava a página: a tabela rolável passou a
+ser o bloco de contenção, `estilos/rh.css`); teclado e leitor de tela
+(rótulos, abas ARIA, avisos `aria-live`); nenhum erro de console nem recusa
+de CSP (o `vigiar` de todos os e2e); o service worker não guarda `/api` nem
+downloads (como no resto do app). O CEP no e2e nunca sai da máquina
+(`RH_CEP_URL` aponta para uma porta local fechada; o preenchimento é testado
+com a resposta simulada no navegador).
+
+**O que a etapa Web acrescentou à API** (só leitura para a tela, mesmas
+permissões): e-mail na lista e nas linhas de acesso (o e-mail substituto vira
+`null`); categoria e autor dos pontos, "de" dos elogios e autor do salário;
+id, nome, e-mail e "é admin" da conta no acesso; `anonimizadoEm` na ficha;
+data de emissão do vencimento; contagem de funcionários por cargo; e a hora
+de geração (`geradoEm`) na impressão.
+
+**Comparação com o PHP rodando** (mesmo banco, porta da etapa, capturas a
+1280 px com `deviceScaleFactor` 1, lado a lado). Nesta máquina o CDN do
+Bootstrap que o PHP usa está fora da rede, então o Playwright serve ao PHP o
+Bootstrap e os ícones do `node_modules` (mesmas versões do CDN) — as duas
+telas com a folha de estilo inteira. Lista, ficha, edição, novo,
+treinamentos, departamentos, cargos, acessos e impressão ficam iguais: mesmos
+campos, colunas, ordem, textos e tamanhos; a impressão difere só nas duas
+linhas de horário (capturadas em segundos diferentes). Diferenças que
+permanecem, todas registradas: CPF mascarado na lista (XR7), senha inicial
+descrita e não mostrada (XR6), coluna "Login (CPF)" com "—" (XR25), a aba
+Vacinas, "Novo Vencimento", o checklist e os itens de menu das partes (b) e
+(c) ausentes (DR17), a barra superior do shell comum do app e a aba aberta
+pelo `#tabX` (o PHP não abre).
+
+Acertos que a comparação apontou e que esta etapa corrigiu:
+
+- o título das abas da Administração (Departamentos, Cargos, Acessos): no PHP
+  `.page-header h1` vence o `.h5` do Bootstrap pela especificidade — 1,4rem
+  nos dois agora (era 1,25rem no app);
+- a impressão é uma página solta como o `print.php`: sem o espaço da barra do
+  portal no `<body>` (classe `rh-print-corpo`, a barra fica no topo), com a
+  altura de linha, o negrito dos títulos, o `<small>` e a margem do `<p>` do
+  navegador, não os do reboot do Bootstrap (`estilos/rh.css`); o e2e confere
+  o `padding-top` 0 e a barra no topo;
+- a linha "Conselho Regional" da impressão segue o `print.php`, que a mostra
+  quando `$employee['regional_council']` é verdadeiro no PHP: o cadastro sem
+  conselho (`NULL`, de antes do formulário gravar `'N/A'`) não mostra a
+  linha, e o `'N/A'` gravado pelo formulário mostra. A API passou a mandar
+  `''` (e não `'N/A'`) quando a coluna é `NULL`; a ficha continua escondendo
+  os dois, como o `show.php`; o e2e de `rh-ficha` prova os dois casos.
+
+**Defeitos do PHP achados nesta etapa**: nenhum novo além dos de §6 (PDR16
+e PDR17 viraram XR23, XR24 e XR26 na tela).
