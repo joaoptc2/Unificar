@@ -1434,3 +1434,38 @@ body.portal-bare .portal-bare-card a:not(.btn) {
     color: oklch(from var(--portal-info) calc((0.564 - l) * 1000) 0 0) !important;
   }
 }
+/* Junção da etapa 7b (Manutenção parte b): as barras de progresso com o
+   número dentro (Indicadores, Mapa de calor, Limpeza, ANVISA) e o dia de hoje
+   do Calendário. No tema escuro a primária e o vermelho da paleta clareiam e
+   o branco fixo da barra (.progress-bar do Bootstrap) caía a 3,92:1 e 4,1:1;
+   o número do dia em .text-primary sobre o fundo suave do dia, a 2,99:1.
+   - o texto da barra é preto ou branco conforme a luminância da cor de
+     verdade, como os selos (a barra amarela, PDM123, continua com o texto
+     escuro);
+   - o dia de hoje, só na paleta escura, puxa a primária para o texto do tema
+     (--portal-alerta-texto, que só tem valor nela), como o texto de estado
+     da junção da etapa 5; na clara fica a primária, sem mudança. */
+.portal-body {
+  --portal-primary-camada-escura: color-mix(in srgb, var(--portal-primary) 45%, var(--portal-alerta-texto));
+}
+.portal-body .calendar-day.today .text-primary {
+  color: var(--portal-primary-camada-escura, var(--portal-primary)) !important;
+}
+@supports (color: oklch(from red l c h)) {
+  .portal-body .progress-bar:not([class*='bg-']),
+  .portal-body .progress-bar.bg-primary {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .progress-bar.bg-success {
+    color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .progress-bar.bg-warning {
+    color: oklch(from var(--portal-warning) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .progress-bar.bg-danger {
+    color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .progress-bar.bg-info {
+    color: oklch(from var(--portal-info) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+}
