@@ -3,11 +3,12 @@
  * vem no formulário de edição, marcado (como o setor inativo de XI4). Sem
  * isso o campo abria em "— Não definido —" e "Atualizar" sem mexer em nada
  * apagava o responsável do indicador (PDI24). Junção ao principal
- * (24/12/2026): um responsável inativo novo não entra.
+ * (24/12/2026): um responsável inativo novo não entra; um id que não existe
+ * segue o PHP (a chave estrangeira recusa a gravação e nada muda).
  */
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Documentos } from '@unificar/shared';
+import { Documentos } from '@unificar/shared';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { criarSetor, limparDocumentos, vincular } from '../apoio/documentos';
@@ -133,7 +134,7 @@ describe('web1-03: responsável inativo no formulário de edição', () => {
     const id = c.json<Documentos.GravacaoIndicadorResposta>().id;
     expect(await gravadoDe(id)).toBeNull();
 
-    // Com um ativo gravado, trocar por um inativo também não grava; um id que não existe, idem.
+    // Com um ativo gravado, trocar por um inativo também não grava (vira "sem responsável").
     const comAtivo = await pedir('PUT', `${DOC}/indicadores/${id}`, {
       ...campos,
       responsavelId: String(responsavel),
@@ -143,5 +144,45 @@ describe('web1-03: responsável inativo no formulário de edição', () => {
     const troca = await pedir('PUT', `${DOC}/indicadores/${id}`, campos);
     expect(troca.statusCode, troca.body).toBe(200);
     expect(await gravadoDe(id)).toBeNull();
+  });
+
+  // Um id que não existe não é "inativo": segue o caminho do PHP — vai para a
+  // gravação e a chave estrangeira de responsible_user_id recusa, com a
+  // mensagem de erro do PHP; nada é gravado nem trocado (o diferencial de
+  // regras confere a mesma resposta no PHP de verdade).
+  it('um responsável que não existe: a chave estrangeira recusa, como no PHP, e nada muda', async () => {
+    const [m] = (await db().execute(sql`SELECT COALESCE(MAX(id), 0) + 1000 AS n FROM users`)) as unknown as [
+      { n: number }[],
+    ];
+    const inexistente = String(Number(m[0]!.n));
+    const nome = `${P}Inexistente`;
+    const campos: Documentos.CamposIndicador = {
+      nome, periodicidade: 'monthly', unidade: '%', meta: '90', direcao: 'higher_better',
+      tolerancia: '', formula: '', tipoGrafico: 'line', categoria: '', casas: '2', descricao: '',
+      referencia: '', fonteReferencia: '', responsavelId: inexistente, acreditacao: '',
+      setorId: String(setor), variaveis: [],
+    }; // prettier-ignore
+    const contar = async () => {
+      const [r] = (await db().execute(
+        sql`SELECT COUNT(*) AS n FROM doc_indicators WHERE name = ${nome}`,
+      )) as unknown as [{ n: number }[]];
+      return Number(r[0]!.n);
+    };
+    const c = await pedir('POST', `${DOC}/indicadores`, campos);
+    expect(c.statusCode, c.body).toBe(500);
+    expect(c.json<{ mensagem: string }>().mensagem).toBe(Documentos.MENSAGENS_INDICADORES.erroCriar);
+    expect(await contar()).toBe(0);
+
+    // Na edição, o responsável gravado continua e o indicador não muda.
+    const ok = await pedir('POST', `${DOC}/indicadores`, { ...campos, responsavelId: String(responsavel) });
+    expect(ok.statusCode, ok.body).toBe(200);
+    const id = ok.json<Documentos.GravacaoIndicadorResposta>().id;
+    const u = await pedir('PUT', `${DOC}/indicadores/${id}`, { ...campos, meta: '80' });
+    expect(u.statusCode, u.body).toBe(500);
+    expect(u.json<{ mensagem: string }>().mensagem).toBe(Documentos.MENSAGENS_INDICADORES.erroAtualizar);
+    const [r] = (await db().execute(
+      sql`SELECT responsible_user_id AS r, goal AS g FROM doc_indicators WHERE id = ${id}`,
+    )) as unknown as [{ r: number | null; g: string | null }[]];
+    expect([Number(r[0]!.r), r[0]!.g]).toEqual([responsavel, '90']);
   });
 });

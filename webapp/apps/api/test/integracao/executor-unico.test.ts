@@ -318,6 +318,7 @@ exit 0
         'unificar-tarefa@.service',
         'unificar-tarefa@fila-email.timer',
         'unificar-tarefa@limpeza.timer',
+        'unificar-tarefa@documentos-vencimentos.timer',
       ])
         copyFileSync(fileURLToPath(new URL(`systemd/${u}`, VPS)), join(units, u));
       const comprovante = join(dir, 'comprovante.json');
@@ -351,16 +352,27 @@ exit 0
       gravar('node');
       registro('fila-email', 40);
       registro('limpeza', 3 * 24 * 60);
+      // documentos-vencimentos roda de hora em hora (como a manutencao-rotina):
+      // parada há 4 h já reprova — não espera o prazo de 26 h da diária.
+      registro('documentos-vencimentos', 4 * 60);
       const velho = smoke().stdout;
       expect(velho).toMatch(/FALHA.*tarefa fila-email: última execução ok, mas há 4\d min \(prazo 15 min\)/);
       expect(velho).toMatch(/FALHA.*tarefa limpeza: última execução ok, mas há \d+ min \(prazo 1560 min\)/);
+      expect(velho).toMatch(
+        /FALHA.*tarefa documentos-vencimentos: última execução ok, mas há 24\d min \(prazo 180 min\)/,
+      );
       expect(velho).toContain('esta máquina (só --tarefas)');
       registro('fila-email', 2);
       registro('limpeza', 3 * 60);
+      registro('documentos-vencimentos', 70);
       const recente = smoke().stdout;
       expect(recente).toMatch(/ok.*tarefa fila-email: última execução ok, há [23] min \(prazo 15\)/);
       expect(recente).toMatch(/ok.*tarefa limpeza: última execução ok, há 18\d min \(prazo 1560\)/);
-      expect(recente).not.toMatch(/FALHA.*tarefa (fila-email|limpeza)/);
+      expect(recente).toMatch(
+        /ok.*tarefa documentos-vencimentos: última execução ok, há 7\d min \(prazo 180\)/,
+      );
+      expect(recente).toMatch(/ok.*tarefa documentos-vencimentos tem timer instalado/);
+      expect(recente).not.toMatch(/FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos)/);
       // carga2-02: a fila que parou na configuração do e-mail registra "retida", e o smoke reprova
       const v = JSON.stringify({
         tarefa: 'fila-email',

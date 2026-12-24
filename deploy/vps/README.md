@@ -1859,10 +1859,11 @@ fora do ar): aí o timer fica como está, com aviso (achado carga1-07).
 `unificar-smoke-test --tarefas` (root) confere o executor único, a unit
 modelo e um timer por tarefa válidos (`systemd-analyze verify`), um timer
 para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo
-`fila-email`, `limpeza` e `manutencao-rotina`) e, com o
-executor `node`, o registro da última execução de cada tarefa sem falha
-**e recente** (fila-email há até 15 min, manutencao-rotina há até 3 h,
-limpeza há até 26 h: um "ok" de dias
+`fila-email`, `limpeza`, `manutencao-rotina` e `documentos-vencimentos`) e,
+com o executor `node`, o registro da última execução de cada tarefa sem
+falha **e recente** (fila-email há até 15 min, manutencao-rotina e
+documentos-vencimentos, as duas de hora em hora, há até 3 h, limpeza há até
+26 h: um "ok" de dias
 atrás não prova que o timer roda — carga1-05) e o comprovante do backup do
 dia. Uma fila-email que parou numa falha de configuração (senha, servidor,
 DNS: as mensagens ficam "retidas", sem gastar tentativa) registra a

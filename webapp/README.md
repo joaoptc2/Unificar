@@ -153,12 +153,16 @@ cria, e `documentos-indicadores-telas.spec.ts`, que só lê os de exemplo;
 `docs/porte-documentos-parte2.md`, §14) e os das revisões da parte 2
 (`documentos-revisao1-parte2.spec.ts` a `documentos-revisao3-parte2.spec.ts`,
 §17 a §19). Cada arquivo da parte 2 usa contas
-que nenhum outro usa, para rodar ao lado de outro worker; os arquivos que
-mexem em estado global do banco (desativam um módulo) ou o olham (auditoria
-de todos, contador do sino de contas divididas), ou medem tempo contra o PHP
-vivo estão em `SOZINHOS` no
-`playwright.config.ts` e, com `--workers=2`, rodam depois dos demais, um de
-cada vez. Os
+que nenhum outro usa, para rodar ao lado de outro worker. Os três que olham
+estado global (o contador do sino de contas divididas) ou medem tempo contra
+o PHP vivo (`documentos-interoperacao`, `interoperacao-php` e
+`nucleo-notificacoes`) estão em `SOZINHOS` no `playwright.config.ts`: com
+`--workers=2`, rodam no projeto `chromium-sozinho`, depois das faixas
+`chromium` e `manutencao`, um de cada vez. Os que desativam um módulo ou
+contam o que é de todos (`documentos-listas`, `nucleo-auditoria`,
+`documentos-permissoes`, `intranet-permissoes` e `documentos-correcoes2`)
+estão na lista `EXCLUSIVOS` e rodam no projeto `exclusivos`, no fim (abaixo).
+Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato

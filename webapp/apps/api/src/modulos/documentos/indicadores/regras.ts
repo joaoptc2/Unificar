@@ -111,8 +111,9 @@ export async function coletarIndicador(
   // Responsável: um usuário ativo (o <select> do PHP só lista os ativos); na
   // edição, o que já estava gravado continua mesmo inativo (PDI24, web1-03;
   // decisão do dono de 23/12/2026 sobre vínculos inativos, plano §10, item
-  // 5). Um inativo novo, ou um id que não existe, fica "Não definido", como
-  // o setor acima.
+  // 5). Um inativo novo fica "Não definido", como o setor acima. Um id que
+  // não existe segue o caminho do PHP: vai para a gravação e a chave
+  // estrangeira recusa ("Erro ao criar/atualizar indicador"), sem gravar nada.
   if (dados.responsavelId) {
     const manter = gravado !== null && gravado.responsavelId === dados.responsavelId;
     if (!manter && (await usuarioInativo(req.server.deps.banco.db, dados.responsavelId)))

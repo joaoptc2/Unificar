@@ -43,9 +43,10 @@
 #                       e um timer por tarefa do Node instalados e válidos, e
 #                       — com cron.executor = node — o registro da última
 #                       execução de cada tarefa sem falha E recente (fila-email
-#                       há até 15 min, manutencao-rotina há até 3 h, limpeza
-#                       há até 26 h) e o comprovante do backup do dia. Só
-#                       nomes, estados e contagens na saída.
+#                       há até 15 min, manutencao-rotina e
+#                       documentos-vencimentos há até 3 h, limpeza há até
+#                       26 h) e o comprovante do backup do dia. Só nomes,
+#                       estados e contagens na saída.
 #                       Sem url-base ("smoke-test.sh --tarefas"), só isso.
 #
 #  Com --raiz (root), o resultado da rodada vai para SMOKE_ESTADO (variável
@@ -203,12 +204,13 @@ negado() {
 # prazo_da_tarefa NOME — minutos sem uma execução "ok" que ainda contam como
 # em dia (carga1-05): mais ou menos o dobro do intervalo da agenda, com a
 # folga do RandomizedDelaySec e de uma rodada longa. fila-email (a cada 5
-# min): 15; manutencao-rotina (de hora em hora, aos :05): 3 h; limpeza
-# (diária, 04:20): 26 h. Tarefa nova sem prazo aqui: a diária.
+# min): 15; manutencao-rotina e documentos-vencimentos (de hora em hora,
+# aos :05): 3 h; limpeza (diária, 04:20): 26 h. Tarefa nova sem prazo
+# aqui: a diária — a de hora em hora entra na lista ao lado.
 prazo_da_tarefa() {
     case $1 in
         fila-email) printf '15' ;;
-        manutencao-rotina) printf '180' ;;
+        manutencao-rotina | documentos-vencimentos) printf '180' ;;
         *) printf '1560' ;;
     esac
 }
@@ -254,7 +256,7 @@ conferir_tarefas() {
     # modelo) e, no mínimo, as desta versão — um timer que faltou na
     # instalação (a rotina da Manutenção parada, sem aviso) reprova aqui.
     USUARIO_WEBAPP_T=${USUARIO_WEBAPP:-unificar-webapp}
-    esperadas_t=(fila-email limpeza manutencao-rotina)
+    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos)
     exec_t=$(sed -n 's/^ExecStart=//p' "$UNITS/unificar-tarefa@.service" 2>/dev/null | head -1)
     node_t=${exec_t%% *}
     js_t=$(grep -o '[^ ]*/dist/tarefas\.js' <<<"$exec_t" | head -1)

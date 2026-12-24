@@ -320,6 +320,50 @@ describe('coleta e validação sorteadas: o mesmo formulário no PHP e no app', 
   }, 300_000);
 });
 
+// Fora do sorteio, sem divergência: um responsável que não existe (PDI24 e a
+// junção ao principal) não é tratado como inativo — passa na validação dos
+// dois lados e a chave estrangeira de responsible_user_id recusa a gravação,
+// com a mesma mensagem e nenhuma linha.
+describe('responsável que não existe: o banco recusa nos dois', () => {
+  it('o PHP e o app param na chave estrangeira com "Erro ao criar indicador" e não gravam nada', async () => {
+    const [m] = linhas<{ n: number }>(
+      await db().execute(sql`SELECT COALESCE(MAX(id), 0) + 1000 AS n FROM users`),
+    );
+    const f: Formulario = {
+      nome: `${P}Responsável inexistente`,
+      periodicidade: 'monthly',
+      unidade: '%',
+      meta: '90',
+      direcao: 'higher_better',
+      tolerancia: '0',
+      formula: '',
+      tipoGrafico: 'line',
+      categoria: '',
+      descricao: '',
+      variaveisLegado: '',
+      referencia: '',
+      fonteReferencia: '',
+      responsavelId: String(Number(m!.n)),
+      acreditacao: '',
+      modelo: '',
+      setorId: String(setor),
+      variaveis: [],
+    };
+    expect(errosDoPhp([f])[0]).toEqual([]);
+    const nomePhp = `${f.nome} (php)`;
+    const p = await cliente.postar(`${PHP}indicators/store`, postDoPhp({ ...f, nome: nomePhp }));
+    expect(p.status).toBe(302);
+    expect(p.avisos.map((a) => a.texto).join(' ')).toContain(M.erroCriar);
+    const n = await postarNoApp(f);
+    expect(n.statusCode, n.body).toBe(500);
+    expect(n.json<{ mensagem: string }>().mensagem).toBe(M.erroCriar);
+    const [c] = linhas<{ n: number }>(
+      await db().execute(sql`SELECT COUNT(*) AS n FROM doc_indicators WHERE name IN (${f.nome}, ${nomePhp})`),
+    );
+    expect(Number(c!.n)).toBe(0);
+  });
+});
+
 describe('divergências aprovadas (fora do sorteio)', () => {
   const base: Formulario = {
     nome: `${P}Divergência`,

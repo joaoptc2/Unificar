@@ -1571,19 +1571,24 @@ worker passou à frente do login), a prévia de um layout pela Intranet
 (o `intranet-permissoes` desativa o módulo por um instante, como o
 `documentos-permissoes` faz com Documentos), o foco no envio estrangulado
 (web-12) e os casos longos da interoperação do editor com o PHP vivo
-(prazo). Esses oito arquivos (`SOZINHOS` no `playwright.config.ts`:
-`documentos-listas`, `nucleo-auditoria`, `nucleo-notificacoes`,
-`documentos-permissoes`, `intranet-permissoes`, `documentos-correcoes2`,
-`interoperacao-php` e `documentos-interoperacao`) formam o projeto
-`chromium-sozinho`, que roda depois dos demais e com um worker só
-(`dependencies` e `workers: 1` do projeto): nenhuma conferência mudou, só
+(prazo). Esses oito arquivos rodam sem nada ao lado: na etapa, todos
+formavam o projeto `chromium-sozinho` (a lista `SOZINHOS` do
+`playwright.config.ts`); desde a junção ao principal (24/12/2026, §20.4),
+três continuam em `SOZINHOS` (`nucleo-notificacoes`, `interoperacao-php` e
+`documentos-interoperacao`), no projeto `chromium-sozinho`, que roda depois
+das faixas `chromium` e `manutencao` e com um worker só (`dependencies` e
+`workers: 1` do projeto), e os outros cinco (`documentos-listas`,
+`nucleo-auditoria`, `documentos-permissoes`, `intranet-permissoes` e
+`documentos-correcoes2`) estão na lista `EXCLUSIVOS` do principal e rodam no
+projeto `exclusivos`, no fim, um de cada vez: nenhuma conferência mudou, só
 quem roda ao lado de quem. Os prazos dos casos longos da interoperação do
 editor ganharam folga (`FOLGA`), porque a máquina pode estar ocupada por
 outro trabalho. Na execução final da etapa (`pnpm e2e --workers=2`, com a
 máquina de 4 CPUs sob carga de outras frentes), os 164 casos passaram.
 Como um caso que falha no projeto `chromium` impede o `chromium-sozinho`
 de começar (é a `dependencies` do Playwright), uma falha ali aparece como
-"N não rodaram" nos arquivos de `SOZINHOS`.
+"N não rodaram" nos arquivos de `SOZINHOS` (os de `EXCLUSIVOS` rodam mesmo
+assim: o projeto `exclusivos` é o "teardown" do projeto vazio `base`).
 
 **Padrões a confirmar pelo dono, na tela.** Nada novo: os da §13 continuam
 como ficaram, e a tela só os mostra — §10 item 24 (todos os gestores com
@@ -2410,7 +2415,12 @@ O merge em `integra/2` acertou o que a §20.2 listava:
   vira "sem responsável" (um id que não existe segue o caminho do PHP: a
   chave estrangeira recusa a gravação, e o diferencial sorteado continua
   igual), e o gravado continua numa edição que não mexe nele (`integracao/documentos2-responsavel-inativo.test.ts`, os
-  dois casos).
+  dois casos). Na revisão da junção (int2r-02), o comentário do
+  `regras.ts` passou a dizer o mesmo, e o id que não existe ganhou teste: no
+  `documentos2-responsavel-inativo` (cadastro e edição recusados com "Erro
+  ao criar/atualizar indicador", nada gravado nem trocado) e, contra o PHP
+  de verdade, no `diferencial/documentos-indicadores-regras.test.ts` (os
+  dois param na chave estrangeira com a mesma mensagem, sem linha).
 - **Gráficos com as cores do tema** (etapa 4 no principal): o `Grafico.tsx`
   lê `coresDoTema()` (`web/src/tema.ts`, AP23) e redesenha quando o tema muda
   também no modo automático (o aparelho troca de esquema) e quando a folha
@@ -2426,6 +2436,27 @@ O merge em `integra/2` acertou o que a §20.2 listava:
   (4,13:1) e a descrição de uma ação atrasada nos planos (3,18:1) usavam o
   `--portal-danger-text`, calculado para a paleta clara; agora usam o texto
   do tema sobre o fundo suave (`--portal-alerta-texto`), como os alertas.
+- **Projetos do Playwright**: o principal já tinha a lista `EXCLUSIVOS`
+  (projeto `exclusivos`, o "teardown" do projeto vazio `base`, no fim e um
+  de cada vez) e o projeto `modulo-desligado` da etapa 9. Dos oito arquivos
+  que a parte 2 punha em `SOZINHOS`, cinco já estavam em `EXCLUSIVOS`
+  (`documentos-listas`, `nucleo-auditoria`, `documentos-permissoes`,
+  `intranet-permissoes` e `documentos-correcoes2`) e ficaram só lá; os
+  outros três (`documentos-interoperacao`, `interoperacao-php` e
+  `nucleo-notificacoes`) continuam em `SOZINHOS`, no projeto
+  `chromium-sozinho`, que depende de `chromium` e `manutencao`, e o
+  `modulo-desligado` passou a depender do `chromium-sozinho` (cada faixa
+  depende só da anterior). A §14 e o `README.md` do webapp descrevem a
+  divisão.
+- **Frescor da rotina no smoke-test** (revisão da junção, int2r-01): o
+  `prazo_da_tarefa` do `deploy/vps/smoke-test.sh` (carga1-05, do principal)
+  não conhecia a `documentos-vencimentos`, que caía no prazo da diária
+  (26 h); como roda de hora em hora, aos :05 (o mesmo timer da
+  `manutencao-rotina`), o prazo passou a ser 3 h, a tarefa entrou na lista
+  fixa das que têm de ter timer (sem depender do `dist/tarefas.js`) e o
+  `deploy/vps/README.md` cita os dois. O
+  `integracao/executor-unico.test.ts` (carga1-05) reprova um "ok" de 4 h
+  atrás e aprova um de 70 min; com o smoke de antes, o teste falha.
 
 ## 21. Velocidade do porte
 
