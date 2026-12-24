@@ -773,7 +773,7 @@ describe('fluxo: cadastro, lançamentos, exportação, importação, planos e pa
 // ---------------------------------------------------------------------------
 
 describe('tarefa documentos-vencimentos pelo executor do núcleo', () => {
-  it('declarada no módulo com a agenda de hora em hora; o registro só com números', async () => {
+  it('declarada no módulo com a agenda de hora em hora; o --simular só imprime contagens e não grava o registro', async () => {
     const doc = MODULOS.find((m) => m.slug === 'documentos')!;
     expect(doc.jobs?.map((j) => [j.nome, j.agenda])).toEqual([['documentos-vencimentos', '*-*-* *:05:00']]);
     const db = amb.deps.banco.db;
@@ -793,15 +793,12 @@ describe('tarefa documentos-vencimentos pelo executor do núcleo', () => {
           sql`SELECT setting_value AS v FROM settings WHERE setting_key = ${Nucleo.chaveExecucao('documentos-vencimentos')}`,
         ),
       );
-      const registro = Nucleo.RegistroExecucao.parse(JSON.parse(r!.v));
-      expect(Object.keys(registro.contagens).sort()).toEqual([
-        'emails',
-        'falhas',
-        'notificacoes',
-        'vencendo',
-        'vencidos',
-      ]);
-      const texto = JSON.stringify(registro) + saida.join('\n');
+      // ver2-carga-02 do núcleo (no principal): o --simular não grava nada,
+      // nem o registro da execução; a linha impressa leva as contagens.
+      expect(r).toBeUndefined();
+      const texto = saida.join('\n');
+      for (const chave of ['vencendo', 'vencidos', 'notificacoes', 'emails', 'falhas'])
+        expect(texto).toMatch(new RegExp(`${chave}=\\d+`));
       expect(texto).not.toMatch(/@/);
       expect(texto).not.toContain('Alvará');
       expect(texto).not.toContain('Pessoa');

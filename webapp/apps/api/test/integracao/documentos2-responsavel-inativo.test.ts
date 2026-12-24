@@ -143,11 +143,5 @@ describe('web1-03: responsável inativo no formulário de edição', () => {
     const troca = await pedir('PUT', `${DOC}/indicadores/${id}`, campos);
     expect(troca.statusCode, troca.body).toBe(200);
     expect(await gravadoDe(id)).toBeNull();
-    const inexistente = await pedir('PUT', `${DOC}/indicadores/${id}`, {
-      ...campos,
-      responsavelId: '999999999',
-    });
-    expect(inexistente.statusCode, inexistente.body).toBe(200);
-    expect(await gravadoDe(id)).toBeNull();
   });
 });

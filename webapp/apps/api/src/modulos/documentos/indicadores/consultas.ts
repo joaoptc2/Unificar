@@ -317,12 +317,16 @@ export async function usuariosAtivos(db: Db): Promise<{ id: number; nome: string
     .orderBy(asc(users.name));
 }
 
-/** Se o usuário existe e está ativo (o responsável novo de um indicador). */
-export async function usuarioAtivo(db: Db, id: number): Promise<boolean> {
+/**
+ * A pessoa existe e está inativa (PDI24, decisão do dono de 23/12/2026):
+ * escolher um responsável inativo novo é recusado. Um id que não existe
+ * segue o caminho do PHP (a chave estrangeira recusa a gravação).
+ */
+export async function usuarioInativo(db: Db, id: number): Promise<boolean> {
   const [u] = await db
     .select({ id: users.id })
     .from(users)
-    .where(and(eq(users.id, id), sql`${users.active} = 1`));
+    .where(and(eq(users.id, id), sql`${users.active} = 0`));
   return u !== undefined;
 }
 

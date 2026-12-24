@@ -2406,9 +2406,10 @@ O merge em `integra/2` acertou o que a §20.2 listava:
 - **Responsável inativo** (PDI24, decisão do dono de 23/12/2026, plano §10,
   item 5: o valor gravado continua aceito mesmo inativo e aparece marcado
   "(inativo)"; escolher um inativo novo continua recusado): o servidor passou
-  a recusar o inativo novo — no cadastro e na troca, o responsável inativo ou
-  inexistente vira "sem responsável", e o gravado continua numa edição que
-  não mexe nele (`integracao/documentos2-responsavel-inativo.test.ts`, os
+  a recusar o inativo novo — no cadastro e na troca, o responsável inativo
+  vira "sem responsável" (um id que não existe segue o caminho do PHP: a
+  chave estrangeira recusa a gravação, e o diferencial sorteado continua
+  igual), e o gravado continua numa edição que não mexe nele (`integracao/documentos2-responsavel-inativo.test.ts`, os
   dois casos).
 - **Gráficos com as cores do tema** (etapa 4 no principal): o `Grafico.tsx`
   lê `coresDoTema()` (`web/src/tema.ts`, AP23) e redesenha quando o tema muda

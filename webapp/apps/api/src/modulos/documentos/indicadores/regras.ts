@@ -12,7 +12,7 @@ import type { FastifyRequest } from 'fastify';
 import { Documentos, trimPhp } from '@unificar/shared';
 import { autenticado } from '../../../contextos/autenticado';
 import { acharSetorAtivo, escopoDe, setorPermitido } from '../escopo';
-import { usuarioAtivo } from './consultas';
+import { usuarioInativo } from './consultas';
 import { caracteres } from '../../intranet/regras';
 import { inteiroValidado, limparPhp } from '../regras';
 
@@ -115,7 +115,7 @@ export async function coletarIndicador(
   // o setor acima.
   if (dados.responsavelId) {
     const manter = gravado !== null && gravado.responsavelId === dados.responsavelId;
-    if (!manter && !(await usuarioAtivo(req.server.deps.banco.db, dados.responsavelId)))
+    if (!manter && (await usuarioInativo(req.server.deps.banco.db, dados.responsavelId)))
       dados.responsavelId = null;
   }
   const milhar: string[] = [];
