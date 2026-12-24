@@ -269,9 +269,12 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     // Manutenção (parte a; os casos estão em manutencao-tradutor.test.ts)
     ['m=manutencao&page=os&id=9', '/app/manutencao', false],
     ['m=manutencao&page=service-orders&action=edit&id=9', '/app/manutencao/os/9', true],
+    // Comunicação (os casos estão em chat-enderecos.test.ts); o perfil vai à tela do núcleo
+    ['m=chat&page=profile', '/app/perfil', true],
+    ['m=chat&page=channels&action=create', '/app/chat/canais/novo', true],
+    ['m=chat&page=canal&id=1', null],
     // módulos ainda não portados
     ['m=rh&page=complaints&action=show&id=5', null],
-    ['m=chat&page=canal&id=1', null],
   ];
   for (const [q, caminho, exato] of casos) {
     it(q || '(vazio)', () => {
@@ -567,6 +570,13 @@ describe('a tela que o PHP abre para cada endereço do núcleo é a do destino (
       }
       expect(t(q), q).toEqual(caminho === null ? null : { caminho, exato });
     }
+    // O perfil pedido pelo chat (modules/chat/index.php:39-41): o PHP manda ao do núcleo, e o app também.
+    const perfil = await php.get('index.php?m=chat&page=profile');
+    expect(perfil.destino).toMatch(/index\.php\?m=auth&a=profile$/);
+    expect(perfil.status).toBe(200);
+    expect(/<title>([^<]*)<\/title>/.exec(perfil.corpo)?.[1]?.split(' — ')[0]).toBe('Meu perfil');
+    expect(t('m=chat&page=profile')).toEqual({ caminho: '/app/perfil', exato: true });
+    expect(t(new URL(perfil.destino!, servidor.url).search.slice(1))).toEqual(t('m=chat&page=profile'));
     // Abrir (marca como lida) leva o PHP de volta à tela geral: o app vai à tela geral, sem "exato".
     expect(t('a=notification_open&id=5')).toEqual({ caminho: '/app/notificacoes', exato: false });
   });

@@ -30,9 +30,12 @@
  * O executor trocado no meio (§8.5, numa terceira cópia): com o executor PHP
  * a tarefa não faz nada; o cron do PHP roda e não toca o chat; com o
  * executor node a tarefa cumpre o prazo (o mesmo resultado da cópia do
- * Node); de novo, não apaga mais nada; com a trava ocupada, nada; de volta
- * ao PHP (o retorno R1), o cron não toca o que o Node deixou. Em nenhum
+ * Node); de novo, não apaga mais nada; com a trava ocupada, nada. Em nenhum
  * passo sai notificação ou e-mail do chat — não há o que mandar em dobro.
+ * O passo "de volta ao PHP" (o retorno R1: o cron do PHP rodando sobre o que
+ * o Node deixou) saiu em 23/12/2026, com a decisão sem prazo de retorno: na
+ * contingência R2 o PHP volta sobre o retrato da virada, até a manhã de D+1,
+ * sem nada do que o Node gravou depois (porte-chat.md §19.9).
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -559,10 +562,7 @@ describe('o cron do PHP (completo) contra a tarefa chat-retencao do Node', () =>
       expect(cols.filter((c) => c !== 'updated_at')).toEqual(
         antes.get('chat_messages')!.get(String(id))!.content === '' ? [] : ['content'],
       );
-      expect(
-        linha.deleted_at,
-        'a exclusão continua lógica (o formato que o PHP de retorno lê)',
-      ).not.toBeNull();
+      expect(linha.deleted_at, 'a exclusão continua lógica (deleted_at, como o PHP grava)').not.toBeNull();
     }
     expect(d.chat_message_attachments).toEqual({
       inseridas: [],
@@ -634,7 +634,7 @@ describe('o cron do PHP (completo) contra a tarefa chat-retencao do Node', () =>
 });
 
 describe('o executor trocado no meio (§8.5): nada em dobro', () => {
-  it('php → nada; cron do PHP → chat intacto; node → cumpre; de novo → nada; trava → nada; volta ao PHP → intacto', async () => {
+  it('php → nada; cron do PHP → chat intacto; node → cumpre; de novo → nada; trava → nada', async () => {
     const uploads = criarPastaDeEnvio('uploads-troca');
     const b = abrir(COPIA_TROCA);
 
@@ -658,6 +658,7 @@ describe('o executor trocado no meio (§8.5): nada em dobro', () => {
     const d3 = doChat(diferenca(aposPhp, aposNode));
     expect(d3.chat_messages!.apagadas).toEqual(strs(esperado.apagadas));
     expect(d3.chat_message_attachments!.apagadas).toEqual(strs(esperado.anexosApagados));
+    expect(existsSync(join(uploads, 'chat', 'attachments', esperado.arquivosApagados[0]!))).toBe(false);
 
     // 4. de novo, logo em seguida: nada mais a apagar nem a limpar
     const r4 = await retencaoNode(COPIA_TROCA, uploads);
@@ -694,15 +695,5 @@ describe('o executor trocado no meio (§8.5): nada em dobro', () => {
       await soltarTrava(trava!, 'chat-retencao');
     }
     expect(doChat(diferenca(aposDeNovo, await retratar(b)))).toEqual({});
-
-    // 6. o retorno ao PHP (R1): o cron não toca o que o Node deixou, nem manda nada do chat
-    await definirSettings(b.db, { 'cron.executor': 'php' });
-    cronPhp(COPIA_TROCA);
-    const aposRetorno = await retratar(b);
-    const d6 = diferenca(aposDeNovo, aposRetorno);
-    expect(doChat(d6)).toEqual({});
-    expect(doModuloChat(aposRetorno, d6)).toEqual([]);
-    for (const email of esvaziarCaixa()) expect(email).not.toContain(MARCA);
-    expect(existsSync(join(uploads, 'chat', 'attachments', esperado.arquivosApagados[0]!))).toBe(false);
   }, 240_000);
 });

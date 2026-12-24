@@ -269,14 +269,6 @@ revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
 ```
 
-Os arquivos que mudam por um instante o estado de todo o sistema (módulo
-desativado, nenhum layout ativo, notificações do cron do PHP para as contas
-de Documentos) ou que leem o que todos gravam (a atividade recente da
-auditoria) ficam no projeto `estado-global` do `playwright.config.ts`:
-rodam depois de todos os outros, um de cada vez, para o `--workers=2` não os
-pôr ao lado de outro arquivo. Para rodar só um deles, sem passar antes pelos
-outros: `playwright test estados --no-deps`.
-
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
 `DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
 `E2E_API_DB_PASSWORD`), só a API passa a usar essa conta, lendo as contas

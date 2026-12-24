@@ -1685,9 +1685,12 @@ válido e não há obrigação de mudar o que funciona:
 - Etapa 10 (chat), `modulos/chat/presenca.ts`: grava `chat_presence` (o
   status escolhido e o `last_seen_at` a cada minuto) só "para o PHP de
   retorno"; a presença do app vive no Redis. Nem o R2 precisa disso, porque
-  ele restaura o retrato. Sai se nada do app ler a tabela.
+  ele restaura o retrato. Sai se nada do app ler a tabela. (Junção da 10: o
+  comentário mudou; a gravação fica até depois da virada, `porte-chat.md`
+  §19.9.)
 - Testes que provam só o R1, nos diferenciais semeados das rotinas: o passo
-  "6. o retorno ao PHP (R1)" de `chat-retencao-semeado.test.ts` (etapa 10),
+  "6. o retorno ao PHP (R1)" de `chat-retencao-semeado.test.ts` (etapa 10;
+  saiu na junção da 10),
   o bloco "Retorno R1" de `documentos-vencimentos-semeado.test.ts` (etapa 2;
   saiu na junção da 2) e o passo "6. O retorno (R1...)" de `manutencao-rotina-semeado.test.ts`
   (etapa 7; saiu na junção da 7a). Saem; o resto de cada teste fica.

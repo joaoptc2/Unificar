@@ -14,8 +14,10 @@
  *  - `chat:digitando:<canal>`: conjunto ordenado pessoa → fim da validade.
  *
  * chat_presence continua gravada no formato do PHP (status ao escolher,
- * last_seen_at a cada minuto), para o PHP de retorno. Nenhum nome vai para o
- * Redis: só ids.
+ * last_seen_at a cada minuto), para o PHP enquanto ele é o sistema. Sem prazo
+ * de retorno (decisão de 23/12/2026; docs/porte-chat.md §19.9), a gravação
+ * pode sair depois da virada, passada a contingência R2, se nada do app ler a
+ * tabela. Nenhum nome vai para o Redis: só ids.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';

@@ -58,7 +58,8 @@ describe('chat: endereços antigos → telas do app', () => {
     ['m=admin&a=module&slug=chat', '/app/admin/chat'],
     ['m=chat&page=tasks', '/app/chat', false],
     ['m=chat&page=login', '/app/chat', false],
-    ['m=chat&page=profile', null],
+    // o perfil é do núcleo (index.php:39-41 → m=auth&a=profile): a tela de perfil da etapa 3
+    ['m=chat&page=profile', '/app/perfil', true],
     ['m=chat&page=Chat', null],
     ['m=chat&page=canal&id=1', null],
     ['m=chat&page[]=chat', '/app/chat'],

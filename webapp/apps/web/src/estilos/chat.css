@@ -250,6 +250,27 @@ body.chat-app .portal-avisos > .alert {
   color: var(--chat-text);
   font-weight: 600;
 }
+/* Junção da etapa 10 com a Aparência (docs/porte-chat.md §19.9): a regra do
+   link comum do conteúdo (portal.css, `.portal-main a:not(...)`, web2-03 da
+   etapa 4) tem especificidade maior que `.chat-mod .channel-item` e pintava
+   os itens da lista com a cor de link — 4,36:1 sobre a barra no tema escuro.
+   Os itens são navegação, não link de texto: voltam às cores do chat, na
+   mesma ordem das regras acima. O item aberto puxa a cor da marca para o
+   texto do tema, como a camada de contraste do portal (no escuro, a
+   primária escura clareada sobre o fundo suave dava 3,08:1; com a metade do
+   texto, 4,7:1; no claro, escurece). */
+.portal-main .chat-mod .channel-item {
+  color: var(--chat-text-secondary);
+}
+.portal-main .chat-mod .channel-item:hover {
+  color: var(--chat-text);
+}
+.portal-main .chat-mod .channel-item.active {
+  color: color-mix(in srgb, var(--chat-primary-dark) 50%, var(--chat-text));
+}
+.portal-main .chat-mod .channel-item.has-unread {
+  color: var(--chat-text);
+}
 .chat-mod .channel-name {
   flex: 1;
   overflow: hidden;
@@ -722,7 +743,9 @@ body.chat-app .portal-avisos > .alert {
 }
 .chat-mod .thread-link {
   font-size: 0.8rem;
-  color: var(--chat-primary);
+  /* A primária pura dava 3,62:1 sobre a mensagem no tema escuro (junção da
+     etapa 10, §19.9): puxa para o texto do tema, como o link do portal. */
+  color: color-mix(in srgb, var(--chat-primary) 70%, var(--chat-text));
   background: none;
   border: none;
   cursor: pointer;

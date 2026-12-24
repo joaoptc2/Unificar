@@ -12,9 +12,11 @@
  * escuro (vc-web-01).
  *
  * Canais "e2e-" e mensagens das contas do chat saem no fim (apoio/chat.ts).
- * Roda no projeto "estado-global" (playwright.config.ts): o web2-06 dá por um
- * instante o nome da Bia à conta da Moa (homônimos) e o web2-03 sai e entra
- * com as contas do chat.
+ * Roda na faixa "chromium" (playwright.config.ts), que tem um worker: o
+ * web2-06 dá por um instante o nome da Bia à conta da Moa (homônimos) e o
+ * web2-03 sai e entra com as contas do chat — nenhum outro arquivo do chat
+ * roda ao lado (o projeto "estado-global" do branch saiu na junção com o
+ * principal, docs/porte-chat.md §19.9).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
@@ -386,8 +388,11 @@ test('web2-08: hora da fixada, cartão das fixadas, Busca, "Voltar ao chat" e Ex
 /**
  * vc-web-01: os tokens que o tema escuro da etapa 4 troca (tema.ts e
  * aparencia/tokens.ts de lá, com o fundo escuro padrão #0f172a), postos no
- * <html> como a marca os põe. O tema escuro ainda não existe neste ramo;
- * na integração com a etapa 4, o mesmo teste roda com o tema de verdade.
+ * <html> como a marca os põe. Escrito quando o tema escuro ainda não existia
+ * no ramo do chat; desde a junção com o principal (docs/porte-chat.md §19.9),
+ * as telas do chat passam também pelo tema escuro de verdade nos laços do
+ * aparencia-juncao.spec.ts. Este fica como prova de que os tons do chat
+ * saem dos tokens do portal, qualquer que seja a paleta.
  */
 const TEMA_ESCURO: Readonly<Record<string, string>> = {
   '--portal-body-bg': '#0f172a',

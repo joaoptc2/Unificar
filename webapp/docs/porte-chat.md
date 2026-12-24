@@ -10,6 +10,16 @@ retorno; o PHP é a especificação nos testes diferenciais; os defeitos do PHP
 são corrigidos só no app novo, com teste e registro de divergência, exceto os
 que mudam regra de negócio.
 
+> **Sem prazo de retorno (decisão do dono de 23/12/2026; junção, 24/12/2026).**
+> Este documento foi escrito com o princípio antigo da §2 do plano. Pela
+> decisão, não há prazo para voltar ao PHP: fica só a contingência R2, sobre
+> o retrato da virada, até a manhã de D+1 (`migracao-total.md`, §2, item 1, e
+> §8.12). O esquema e os formatos do chat só precisam valer para o PHP até a
+> virada; depois dela mudam por migração versionada (executor do Node,
+> conferida pelo `schema-confere`) quando isso simplificar o porte ou corrigir
+> defeito. As menções a "PHP de retorno" e "prazo de retorno" mais abaixo
+> ficam com nota datada (§19.9).
+
 Os serviços do núcleo usados aqui são os da etapa 1
 ([`porte-nucleo.md`](porte-nucleo.md)): `notificar()` para toda
 notificação, o serviço de arquivos (perfil `chat`, NC56) para o envio e o
@@ -530,7 +540,8 @@ está num lugar só do código, para trocar sem reescrever.
   No app, todo link externo é só link. Requisito da tela; o servidor nunca
   devolve HTML.
 - **D4 — Texto da mensagem excluída.** A exclusão continua lógica
-  (`deleted_at`, o formato que o PHP de retorno lê), e o app apaga na hora o
+  (`deleted_at`, como o PHP grava; o formato não precisa mudar, mas desde
+  23/12/2026 não há PHP de retorno que o exija), e o app apaga na hora o
   anexo (arquivo e linha, §10 item 20) e o texto (`content = ''`). A rotina
   diária faz o mesmo com as excluídas antes da virada. Constante
   `APAGAR_TEXTO_DA_EXCLUIDA` em `mensagens.ts`; com `false`, o texto fica
@@ -589,7 +600,10 @@ Cada uma tem teste; os diferenciais registram a divergência.
   perturbe" sobrevive ao recarregar: a tela lê `GET /status` em vez de
   gravar `online`); "digitando" vale 6 s e a tela o renova a cada 3 s
   enquanto há texto. `chat_presence` continua gravada como no PHP (status ao
-  escolher, `last_seen_at` a cada minuto), para o PHP de retorno.
+  escolher, `last_seen_at` a cada minuto), para o PHP enquanto ele é o
+  sistema. Desde 23/12/2026 (sem prazo de retorno), essa gravação pode sair
+  depois da virada, passada a contingência R2 (manhã de D+1), se não servir a
+  mais nada (§19.9).
 - **XC9 — Pulso sem o contador do sino (PDC11).** O sino é do núcleo, com o
   feed dele; o pulso devolve só não lidas e presença.
 - **XC10 — Polling, pulso e "digitando" não renovam a sessão** (§3.1).
@@ -1076,7 +1090,7 @@ tela precisa e a regra é da etapa das telas.
 | CH1        | servidor                        | `config.perm` em toda rota; matriz de acesso (401, 403, CSRF) de cada rota em `chat-rotas.test.ts`                                                                                                        |
 | CH2        | servidor                        | `menuDoChat` (`modulo.ts`); fora do `/me` até as telas (`semTelas`, §12.2)                                                                                                                                |
 | CH3        | servidor                        | `membroOu403`, `ehMembro` nas gravações; testes de não membro (envio, reação, anexo, thread, favorito)                                                                                                    |
-| CH4        | servidor                        | tradutor: descontinuadas, `login`, `auth` → `/chat`; `profile` → nenhum (`chat-enderecos.test.ts`)                                                                                                        |
+| CH4        | servidor                        | tradutor: descontinuadas, `login`, `auth` → `/chat`; `profile` → `/perfil` (junção, §19.9; `chat-enderecos.test.ts`, `nucleo-tradutor.test.ts`)                                                           |
 | CH5        | servidor                        | `canaisDaPessoa`; diferencial de leitura contra `Channel::userChannels` nas duas cópias                                                                                                                   |
 | CH6        | servidor                        | `canaisPublicos`; diferencial contra `publicChannelsFor`                                                                                                                                                  |
 | CH7        | servidor                        | `criarCanal`; diferencial (gesto `store`) e integração (slug, membros, auditoria)                                                                                                                         |
@@ -1313,7 +1327,9 @@ indicação); "servidor" = sem parte de tela além do que a etapa API entregou.
 - **e2e da auditoria.** O `nucleo-auditoria.spec.ts` semeava linhas do
   módulo "chat" por ser um módulo sem tela que auditasse; com as telas, o
   e2e do chat grava auditoria e, rodando ao lado, mudaria a contagem. Passou
-  a usar "planejamento" (`MODULO_AUDITORIA_E2E`, `apoio/nucleo.ts`).
+  a usar "planejamento" (`MODULO_AUDITORIA_E2E`, `apoio/nucleo.ts`); na
+  junção com o principal, onde o Planejamento já audita, passou a "meu"
+  (§19.9).
 - **e2e com dois processos.** O arquivo novo mudou a ordem em que os
   arquivos caem nos dois processos do `--workers=2`, e apareceram choques
   que já existiam: o teste do módulo desativado da Intranet ao lado da
@@ -1322,7 +1338,8 @@ indicação); "servidor" = sem parte de tela além do que a etapa API entregou.
   gravação de auditoria ao lado da atividade recente. Os arquivos que mudam
   o estado de todo o sistema ou leem o que todos gravam passaram ao projeto
   `estado-global` do `playwright.config.ts`, que roda depois dos outros, um
-  de cada vez (`--no-deps` para rodar só um deles). O teste da janela de
+  de cada vez (`--no-deps` para rodar só um deles). Na junção com o
+  principal ficam as faixas de lá (§19.9): o `estado-global` saiu. O teste da janela de
   exclusão espera 1,5 s depois de o botão sumir antes de pedir a exclusão à
   API: o servidor conta segundos inteiros.
 
@@ -1770,8 +1787,11 @@ gastam quase tudo nas contagens de não lidas (uma subconsulta por canal); a
 busca, no `LIKE '%termo%'` sobre as mensagens dos canais da pessoa; a página
 do meio, no índice `(channel_id, created_at)` percorrido do fim até o `id`
 pedido. São as consultas do PHP (mesmo plano no MariaDB), sem índice novo:
-mudar índice de tabela legada não entra antes do fim do prazo de retorno
-(plano, §2). O polling do D2 (2 s com a aba à vista) é o pedido mais
+mudar índice de tabela legada não entrava antes do fim do prazo de retorno
+(plano, §2, princípio antigo). Desde 23/12/2026 o índice `(channel_id, id)`
+entra por migração versionada, conferida pelo `schema-confere`, quando a
+medição pedir, sem esperar prazo (o PHP convive com um índice a mais; §19.9).
+O polling do D2 (2 s com a aba à vista) é o pedido mais
 frequente do módulo e ficou em 6 ms.
 
 ### 15.7 Correções feitas nesta etapa
@@ -1791,11 +1811,15 @@ frequente do módulo e ficou em 6 ms.
   Em produção há uma instalação por servidor; nos testes, é uma explicação
   possível para falhas intermitentes de tarefas quando várias frentes rodam
   ao mesmo tempo. Proposta para o núcleo: `unificar:tarefa:<banco>:<nome>`
-  (o PHP não usa essa trava, então não há o que manter igual).
+  (o PHP não usa essa trava, então não há o que manter igual). Feito no
+  núcleo do principal (o nome leva o MD5 do banco); a chat-retencao, que
+  pega a trava pelo núcleo, segue junto (§19.9).
 - **Não lidas, busca e página do meio** (§15.6): planos do PHP, aceitáveis no
   volume medido; um índice `(channel_id, id)` em `chat_messages` resolveria
-  as contagens de não lidas e a página do meio, mas muda tabela legada e fica
-  para depois do prazo de retorno, como proposta ao dono. (As não lidas já
+  as contagens de não lidas e a página do meio. Mudava tabela legada e ficava
+  para depois do prazo de retorno; desde 23/12/2026 (sem prazo de retorno)
+  entra por migração versionada, conferida pelo `schema-confere`, quando a
+  medição pedir, sem esperar (o PHP tolera o índice; §19.9). (As não lidas já
   não releem o canal desde a revisão, §16: usam o índice
   `idx_chat_msg_pinned`, que no InnoDB carrega o `id`.)
 
@@ -1985,8 +2009,9 @@ refazer a medição no VPS de testes antes da virada.
   mensagem excluída (desde a rodada 2, também os `dm` e `thread` com trecho
   gravados pelo PHP, §17) e com a retenção do canal; a conversa direta não
   tem retenção (§17.5).
-- **Índice `(channel_id, id)` em `chat_messages`:** proposta ao dono para
-  depois do prazo de retorno (§15.8); as não lidas já não dependem dele.
+- **Índice `(channel_id, id)` em `chat_messages`:** era proposta para depois
+  do prazo de retorno (§15.8); desde 23/12/2026, migração versionada quando a
+  medição pedir (§19.9). As não lidas já não dependem dele.
 
 ### 16.6 Defeitos do PHP achados nesta rodada
 
@@ -2414,7 +2439,7 @@ cron do PHP (§15.2).
 O que faltava (todos corrigidos, §19.2):
 
 1. **CH31 sem teste de verdade.** O `last_seen_at` de `chat_presence` (que o
-   PHP de retorno lê) gravado no máximo uma vez por minuto por pessoa: o
+   PHP lê até a virada) gravado no máximo uma vez por minuto por pessoa: o
    diferencial comparava só o `status`, e nenhum teste conferia a trava de um
    minuto (`chat:visto:<pessoa>`).
 2. **Emojis migrados em `avatars/` (CHAT2) sem teste.** O plano diz que os
@@ -2452,7 +2477,7 @@ contra o cron; as decisões D1–D7 marcadas como padrão a confirmar; o
 `deploy/vps/README.md` §20. Um destino só fica de fora do tradutor nesta
 etapa: `index.php?m=chat&page=profile` (o PHP manda ao perfil do núcleo, que
 é tela da etapa 3) — o mapa devolve nada até a integração com a etapa 3
-(§19.8).
+(§19.8; na junção, vai a `/app/perfil`, §19.9).
 
 ### 19.2 Correções
 
@@ -2525,7 +2550,7 @@ sem reescrever:
   antes da virada.
 - **D3 — Imagem externa:** nunca carregada, só link (LGPD).
 - **D4 — Texto da excluída apagado na hora** (a exclusão continua lógica,
-  como o PHP de retorno lê).
+  como o PHP grava).
 - **D5 — Emoji personalizado até 256 KiB** (o PHP aceita 10 MB).
 - **D6 — Auditoria sem conteúdo** (envio, edição e exclusão só com o id).
 - **D7 — E-mail fora das respostas** (membros e pesquisa de pessoas).
@@ -2536,8 +2561,10 @@ sem reescrever:
   criados por minuto por pessoa, não lidas contadas até 1 000 ("999+"),
   threads em páginas de 100, busca com uma por pessoa, duas por processo e
   8 s no máximo.
-- **Índice `(channel_id, id)` em `chat_messages`:** proposta para depois do
-  prazo de retorno (tabela legada não muda antes, §2 do plano).
+- **Índice `(channel_id, id)` em `chat_messages`:** entra por migração
+  versionada, conferida pelo `schema-confere`, quando a medição pedir, sem
+  esperar prazo (decisão de 23/12/2026; o PHP tolera o índice; §19.9). Até
+  então era proposta para depois do prazo de retorno.
 - **Regras de negócio mantidas como no PHP** (§6, fim): qualquer membro usa
   `@todos`; a janela de exclusão vale também para o moderador (salvo a
   exceção configurável); as mensagens de sistema levam o nome de quem entrou,
@@ -2776,3 +2803,93 @@ para a tela de perfil da etapa 3 (§19.1); quando todos os módulos tiverem
 telas que auditem, trocar o `MODULO_AUDITORIA_E2E` (§13.5); a trava das
 tarefas por banco (`unificar:tarefa:<banco>:<nome>`, achado do núcleo só
 relatado, §15.8).
+
+Na junção com o principal (24/12/2026, §19.9): o tema escuro de verdade e o
+`page=profile` foram feitos, a trava por banco veio pronta do núcleo, e o
+`MODULO_AUDITORIA_E2E` mudou de novo (para "meu"), porque o Planejamento já
+audita no principal.
+
+### 19.9 Junção com o branch principal (24/12/2026)
+
+O merge em `integra/10` acertou o que a §19.8 listava:
+
+- **Decisão sem prazo de retorno** (23/12/2026): notas datadas no começo
+  do documento, no D4, no XC8, nas §15.6, §15.8 e §16.5 e na §19.5. O
+  esquema e os formatos do chat valem para o PHP até a virada; depois, mudam
+  por migração versionada. O índice `(channel_id, id)` de `chat_messages`
+  entra assim quando a medição pedir (conferido pelo `schema-confere`; o PHP
+  convive com um índice a mais); a gravação de `chat_presence` (só para o
+  PHP) pode sair depois da contingência R2 (manhã de D+1) se não servir a
+  mais nada; a exclusão lógica (`deleted_at`) continua, sem obrigação. O
+  passo 6 do `chat-retencao-semeado.test.ts` (o retorno R1: o cron do PHP
+  sobre o que o Node deixou) saiu; a troca do executor segue provada pelos
+  passos 1 a 5, e a conferência de que o arquivo do anexo vencido sumiu
+  passou para o passo 3. Procurados no documento e nos testes da etapa:
+  "prazo de retorno", "retorno ao PHP", "PHP de retorno" e "R1"; o que sobra
+  são as notas datadas que contam a decisão.
+- **Sinal de parada das tarefas** (§16.7): os dois lados o tinham
+  acrescentado. Fica o `ContextoTarefa.parar`, obrigatório, do principal
+  (carga2-05 do núcleo); a `chat-retencao` lê `ctx.parar` entre os lotes; o
+  comando das tarefas continua parando no SIGINT (Ctrl+C) além do SIGTERM,
+  com a mensagem `tarefaInterrompida(nome, 'SIGINT')`.
+- **Trava por banco** (§15.8): o nome da trava do núcleo no principal leva
+  o MD5 do banco; a `chat-retencao` pega a trava pelo núcleo e segue o mesmo
+  nome. O `segurarRetencaoDoTeste` (`test/apoio/chat.ts`) continua: os dois
+  arquivos que rodam a tarefa usam o mesmo banco de teste.
+- **Tradutor**: um `FRAGMENTO_SEGURO` só, que aceita o token da redefinição
+  de senha (XA2, etapa 3) e o `msg-N` do chat (§15.4) e descarta o resto.
+  `index.php?m=chat&page=profile` vai a `/app/perfil` (exato), a tela de
+  perfil da etapa 3, como o PHP (`modules/chat/index.php:39-41` manda a
+  `m=auth&a=profile`): caso no `chat-enderecos.test.ts` e, contra o PHP de
+  verdade, no `nucleo-tradutor.test.ts` (o 302 para o perfil do núcleo e o
+  mesmo destino nos dois endereços).
+- **Configuração na Administração**: os painéis vêm do `/me` (etapa 3,
+  `paineisNaTela`); o chat entrou em `TELAS_DOS_PAINEIS`
+  (`paginas/admin/paineis.tsx`) com as abas categorias, emojis e mensagens,
+  e o `PainelChat` continua com a moldura própria. O item de menu próprio do
+  branch (`paineisDosModulos`, `abasDoPainelDoChat`) saiu.
+- **Contraste com o tema escuro de verdade** (etapa 4): as telas do chat
+  entraram nos laços do `aparencia-juncao.spec.ts` (claro, escuro e
+  automático com o aparelho escuro): a lista de canais com não lidas, o
+  canal com mensagens (uma fixada, uma excluída e uma thread), os painéis da
+  thread, das fixadas e dos membros, explorar, novo canal, editar,
+  configurações, a confirmação e a conversa direta, a busca com resultado e
+  as três abas da configuração. No escuro, três peças ficavam abaixo de
+  4,5:1: os itens da lista (4,36:1) — a regra do link comum do conteúdo do
+  portal (web2-03 da etapa 4) tem especificidade maior que a do chat e os
+  pintava com a cor de link —, o item aberto (3,08:1: a primária escura,
+  que no escuro é clareada, sobre o fundo suave) e o "1 resposta" da thread
+  (3,62:1: a primária pura sobre a mensagem). No `chat.css`, os itens voltam
+  às cores do chat por uma regra dentro de `.portal-main`, o item aberto
+  usa a metade da primária escura com a metade do texto do tema (4,7:1) e o
+  link da thread 70% da primária com o texto (5,2:1), como a camada de
+  contraste do portal; no claro, os mesmos tons escurecem. Sem a correção,
+  o laço do escuro falha nessas três peças. O vc-web-01 (tema simulado,
+  `chat-revisao2.spec.ts`) continua, como prova de que os tons saem dos
+  tokens.
+- **e2e da auditoria**: o `MODULO_AUDITORIA_E2E` do branch ("planejamento")
+  já tem telas que auditam no principal: as linhas que os e2e do
+  Planejamento deixam entravam no filtro e no "Mais antigos" do
+  `nucleo-auditoria.spec.ts`. Passou a "meu" (Meu espaço, etapa 8, sem tela
+  no app); quando a etapa 8 tiver telas, trocar de novo (ou por um módulo só
+  de teste).
+- **Playwright**: ficam as faixas do principal (`chromium`, `manutencao`,
+  `chromium-sozinho`, `modulo-desligado`, `exclusivos-marcados` e
+  `exclusivos` como "teardown" do projeto vazio `base`) e o `E2E_REDIS_PREFIX`
+  dele. O projeto `estado-global` do branch saiu: o `chat.spec.ts` e os dois
+  de revisão rodam na faixa `chromium`, que tem um worker (um de cada vez,
+  nunca um ao lado do outro: usam as mesmas contas e apagam os canais
+  "e2e-" no fim); nenhum deles conta o que é de todos.
+- **Deploy**: as dez tabelas `chat_*` por coluna ao lado das da parte 2 de
+  Documentos, Manutenção, Planejamento, Aparência e Enfermagem
+  (`webapp-privilegios.txt`; nenhuma tabela do chat em
+  `TABELAS_FORA_DO_NODE`); as chaves `chat.*` na limpeza da visão das
+  configurações; a seção 8 do `smoke-test.sh` passa a ser a
+  `conferir_tarefas` do principal, com a `chat-retencao` nas esperadas, o
+  prazo de 26 h (o timer diário) e a conferência do complemento
+  `ReadWritePaths`, coberta pelo caso carga1-05 do `executor-unico.test.ts`;
+  o `ensaio-local.sh` roda a 4b da Manutenção e a retenção do chat; o
+  `deploy/vps/README.md` §20 tem as duas listas.
+- **Ordem do menu**: o chat entra pela `sort_order` dos módulos (Documentos
+  10, Comunicação 20, Manutenção 40): `layouts.spec.ts` e `shell.spec.ts`
+  com as listas dos dois lados.

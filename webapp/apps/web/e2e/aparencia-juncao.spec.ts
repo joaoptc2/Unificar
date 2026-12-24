@@ -11,7 +11,11 @@
  * da etapa 5, as da Busca Fonada da CCIH; na da etapa 2, as dos Documentos
  * (parte 2) — Dashboard, indicadores, lançamento, importação e planos de
  * ação — e os gráficos deles, que desenham com coresDoTema e redesenham
- * quando a paleta muda, inclusive no modo automático.
+ * quando a paleta muda, inclusive no modo automático. Na da etapa 10, as da
+ * Comunicação (lista de canais, mensagens, thread, fixadas, membros,
+ * explorar, novo/editar canal, configurações, conversa direta, busca e a
+ * configuração na Administração) com o tema escuro de verdade, no lugar do
+ * tema simulado do vc-web-01 (docs/porte-chat.md §19.9).
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -20,6 +24,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devolverAparencia, gravarChaveDaMarca, guardarAparencia, marcaPadrao } from './apoio/aparencia';
 import { abrirBanco } from './apoio/banco';
+import { acaoDaMensagem, criarCanal, idDe, limparChat } from './apoio/chat';
 import { abaixoDoMinimo, medirContraste } from './apoio/contraste';
 import type { NomeConta } from './apoio/contas';
 import { idDaCirurgia, PACIENTES } from './apoio/enfermagem';
@@ -55,6 +60,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   try {
     await banco.pool.query('DELETE FROM man_service_orders WHERE os_number LIKE ?', [`${PREFIXO_OS}%`]);
+    await limparChat(banco.pool);
     await devolverAparencia(banco.pool);
   } finally {
     await banco.encerrar();
@@ -414,6 +420,105 @@ for (const { modo, aparelho, esquema } of MODOS) {
         (m) => `tabela do gráfico: ${m.onde} ${m.razao}:1`,
       ),
     );
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await contexto.close();
+  });
+}
+
+/**
+ * Comunicação (junção da etapa 10): o vc-web-01 do branch media o chat num
+ * tema escuro simulado (os tokens postos à mão no <html>); aqui é o tema da
+ * Aparência de verdade, nos três modos. A moderadora (todas as chaves do
+ * chat) num canal com a Bia: mensagens dela (não lidas na lista), uma fixada,
+ * uma excluída e uma thread com resposta; os painéis da thread, das fixadas e
+ * dos membros abertos; a conversa direta, a busca com resultado, os canais e
+ * as três abas da configuração.
+ */
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`Comunicação no tema ${modo} (aparelho ${aparelho}): canais, mensagens, thread, membros, explorar, canal, direta, busca e configuração sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'chatMod');
+    page.on('dialog', (d) => void d.accept());
+    const mod = await idDe(banco.pool, 'chatMod');
+    const bia = await idDe(banco.pool, 'chatBia');
+    const id = await criarCanal(page, `e2e-juncao10-${modo}-${Date.now().toString(36)}`, {
+      descricao: 'Canal da medida de contraste',
+      membros: [bia],
+    });
+    const inserir = async (autor: number, texto: string): Promise<number> => {
+      const [r] = (await banco.pool.query(
+        'INSERT INTO chat_messages (channel_id, user_id, content) VALUES (?, ?, ?)',
+        [id, autor, texto],
+      )) as unknown as [{ insertId: number }];
+      return r.insertId;
+    };
+    const raiz = await inserir(bia, 'juncao mensagem da Bia com thread');
+    await banco.pool.query(
+      'INSERT INTO chat_messages (channel_id, user_id, parent_id, content) VALUES (?, ?, ?, ?)',
+      [id, mod, raiz, 'juncao resposta na thread'],
+    );
+    await banco.pool.query('UPDATE chat_messages SET reply_count = 1 WHERE id = ?', [raiz]);
+    await banco.pool.query(
+      'INSERT INTO chat_messages (channel_id, user_id, content, is_pinned, pinned_by, pinned_at) VALUES (?, ?, ?, 1, ?, NOW())',
+      [id, mod, 'juncao fixada', mod],
+    );
+    await banco.pool.query(
+      "INSERT INTO chat_messages (channel_id, user_id, content, deleted_at) VALUES (?, ?, '', NOW())",
+      [id, bia],
+    );
+    await inserir(bia, 'juncao segunda da Bia, ainda não lida');
+    const falhas: string[] = [];
+    const medirAqui = async (onde: string) =>
+      falhas.push(
+        ...abaixoDoMinimo(await medirContraste(page, 'main')).map((m) => `${onde}: ${m.onde} ${m.razao}:1`),
+      );
+
+    // A tela do chat: a lista da esquerda (com não lidas), as mensagens e os painéis.
+    await page.goto(`/app/chat/canal/${id}`);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.message').filter({ hasText: 'juncao fixada' })).toBeVisible();
+    await page.mouse.move(0, 0);
+    expect(await esquemaNaTela(page), 'canal: paleta aplicada').toBe(esquema);
+    await medirAqui('canal');
+    await acaoDaMensagem(page, 'juncao mensagem da Bia com thread', 'Responder em thread');
+    await expect(page.locator('#threadReplies')).toContainText('juncao resposta na thread');
+    await page.mouse.move(0, 0);
+    await medirAqui('thread');
+    await page.getByRole('button', { name: /^Mensagens fixadas/ }).click();
+    await expect(page.locator('#chatPanel .pinned-message-card')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await medirAqui('fixadas');
+    await page.getByRole('button', { name: /^Membros \(/ }).click();
+    await expect(page.locator('#chatPanel')).toContainText('participantes');
+    await page.mouse.move(0, 0);
+    await medirAqui('membros');
+
+    for (const caminho of [
+      '/app/chat/canais',
+      '/app/chat/canais/novo',
+      `/app/chat/canal/${id}/editar`,
+      `/app/chat/canal/${id}/configuracoes`,
+      '/app/chat/busca?q=juncao',
+      '/app/admin/chat/categorias',
+      '/app/admin/chat/emojis',
+      '/app/admin/chat/mensagens',
+    ]) {
+      falhas.push(...(await medirTela(page, caminho, 'main')));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    // A conversa direta: vinda de fora, a tela pede confirmação (seg1-05); depois, a conversa.
+    await page.goto(`/app/chat/direta/${bia}`);
+    await expect(page.getByRole('button', { name: 'Abrir conversa' })).toBeVisible();
+    await medirAqui('confirmação da conversa direta');
+    await page.getByRole('button', { name: 'Abrir conversa' }).click();
+    await expect(page).toHaveURL(/\/app\/chat\/canal\/\d+/);
+    await page.waitForLoadState('networkidle');
+    await page.mouse.move(0, 0);
+    await medirAqui('conversa direta');
     expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
     vigia.conferir();
     await contexto.close();

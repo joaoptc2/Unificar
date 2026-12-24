@@ -150,13 +150,17 @@ export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via, fragmento) 
       const termo = trimPhp(q.texto('query') ?? '');
       return { caminho: '/chat/busca', consulta: [['q', termo]], exato: true };
     }
+    case 'profile':
+      // index.php:39-41: o perfil é do núcleo (`m=auth&a=profile`), a tela de
+      // perfil da etapa 3 (docs/porte-administracao.md AD120).
+      return { caminho: '/perfil', exato: true };
     case 'admin': {
       // index.php:70-77: aqui o PHP compara a ação com a caixa exata (in_array estrito).
       const aba = ABAS[parametroDoRoteador(q, 'action', 'index')];
       return { caminho: aba ? `/admin/chat/${aba}` : '/admin/chat', exato: true };
     }
     default:
-      // api (o chat.js), profile (o perfil do núcleo) e páginas desconhecidas.
+      // api (o chat.js) e páginas desconhecidas.
       return null;
   }
 };

@@ -34,11 +34,15 @@ export const MARCA = '(e2e núcleo)';
 /** Início das ações de auditoria semeadas por estes e2e. */
 export const ACAO_E2E = 'e2e.auditoria.';
 /**
- * Módulo das linhas semeadas: um do catálogo que nenhuma tela do app audita
- * (era o "chat" até a Comunicação ganhar telas, docs/porte-chat.md §13: o
- * e2e do chat grava auditoria e, rodando ao lado deste, mudaria a contagem).
+ * Módulo das linhas semeadas: um do catálogo que nenhuma tela do app audita.
+ * Era o "chat" até a Comunicação ganhar telas (docs/porte-chat.md §13); o
+ * branch do chat trocou por "planejamento", que no principal já audita
+ * (planos, quadros e diagramas): as linhas que os e2e do Planejamento deixam
+ * entravam no filtro e no "Mais antigos" (junção da etapa 10,
+ * docs/porte-chat.md §19.9). "meu" (Meu espaço, etapa 8) não tem tela no app;
+ * quando tiver, trocar de novo.
  */
-export const MODULO_AUDITORIA_E2E = 'planejamento';
+export const MODULO_AUDITORIA_E2E = 'meu';
 
 export async function idDaConta(pool: Pool, conta: NomeConta): Promise<number> {
   const [linhas] = (await pool.query('SELECT id FROM users WHERE username = ?', [
