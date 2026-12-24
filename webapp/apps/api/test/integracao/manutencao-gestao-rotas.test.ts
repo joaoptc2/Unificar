@@ -757,6 +757,102 @@ describe('estoque', () => {
     r = await chamar('gestor', 'DELETE', `${MAN}/estoque/${outra.peca}`);
     expect(r.statusCode).toBe(404);
   });
+
+  it('tetos das colunas que o PHP não confere (MA229, MA238–MA240): custo e quantidade acima do máximo → 422, nada gravado', async () => {
+    const C = Manutencao.LIMITES_GESTAO_MANUTENCAO.colunas;
+    const fotografia = async () =>
+      JSON.stringify(
+        await linhas(sql`SELECT p.id, p.quantity, p.min_quantity, p.unit_cost,
+          (SELECT COUNT(*) FROM man_stock_movements m WHERE m.part_id = p.id) AS movs
+          FROM man_parts p WHERE p.name LIKE ${`${P}teto%`} ORDER BY p.id`),
+      );
+    // Calibração: o custo vai até 9 999 999 999,99 (DECIMAL(12,2)); acima, nos dois sinais, 422.
+    const eq1 = await criarEquipamento(db(), `${P}teto calib`);
+    const calibracao = (custo: string) =>
+      enviar('gestor', `${MAN}/calibracoes`, {
+        equipamentoId: String(eq1),
+        dataCalibracao: '2026-12-01',
+        proximaData: '2027-12-01',
+        custo,
+      });
+    for (const custo of ['10000000000', '-10000000000', '1e300']) {
+      const r = await calibracao(custo);
+      expect([custo, r.statusCode, r.json().mensagem, r.json().campo]).toEqual([
+        custo,
+        422,
+        G.custoForaDaFaixa,
+        'custo',
+      ]);
+    }
+    expect(await linhas(sql`SELECT id FROM man_equipment_calibrations WHERE equipment_id = ${eq1}`)).toEqual(
+      [],
+    );
+    let r = await calibracao('9999999999,99');
+    expect([r.statusCode, r.json().mensagem]).toEqual([200, G.calibracaoRegistrada]);
+    expect(
+      await linhas(sql`SELECT cost FROM man_equipment_calibrations WHERE equipment_id = ${eq1}`),
+    ).toEqual([{ cost: '9999999999.99' }]);
+
+    // Peça nova: custo unitário, mínimo e quantidade inicial acima do teto.
+    const antes = await fotografia();
+    for (const [campos, msg] of [
+      [{ custoUnitario: C.custoMax + 1 }, G.custoForaDaFaixa],
+      [{ minimo: C.quantidadeMax + 1 }, G.quantidadeForaDaFaixa],
+      [{ quantidade: C.quantidadeMax + 1 }, G.quantidadeForaDaFaixa],
+    ] as const) {
+      r = await chamar('gestor', 'POST', `${MAN}/estoque`, { nome: `${P}teto nova`, ...campos });
+      expect([JSON.stringify(campos), r.statusCode, r.json().mensagem]).toEqual([
+        JSON.stringify(campos),
+        422,
+        msg,
+      ]);
+    }
+    expect(await fotografia()).toBe(antes);
+
+    // Peça existente: a edição e as movimentações também param no teto.
+    r = await chamar('gestor', 'POST', `${MAN}/estoque`, {
+      nome: `${P}teto peça`,
+      quantidade: C.quantidadeMax - 1,
+      custoUnitario: C.custoMax,
+    });
+    expect([r.statusCode, r.json().mensagem]).toEqual([200, G.pecaAdicionada]);
+    const id = r.json().id as number;
+    const comPeca = await fotografia();
+    r = await chamar('gestor', 'PUT', `${MAN}/estoque/${id}`, {
+      nome: `${P}teto peça`,
+      custoUnitario: C.custoMax + 1,
+    });
+    expect([r.statusCode, r.json().mensagem]).toEqual([422, G.custoForaDaFaixa]);
+    r = await chamar('gestor', 'PUT', `${MAN}/estoque/${id}`, {
+      nome: `${P}teto peça`,
+      minimo: C.quantidadeMax + 1,
+    });
+    expect([r.statusCode, r.json().mensagem]).toEqual([422, G.quantidadeForaDaFaixa]);
+    // Entrada que passaria do teto somada ao saldo; ajuste e entrada acima do teto sozinhos.
+    for (const corpo of [
+      { tipo: 'entry', quantidade: 2 },
+      { tipo: 'entry', quantidade: C.quantidadeMax + 1 },
+      { tipo: 'adjustment', quantidade: C.quantidadeMax + 1 },
+    ]) {
+      r = await chamar('gestor', 'POST', `${MAN}/estoque/${id}/movimentacoes`, corpo);
+      expect([JSON.stringify(corpo), r.statusCode, r.json().mensagem, r.json().campo]).toEqual([
+        JSON.stringify(corpo),
+        422,
+        G.quantidadeForaDaFaixa,
+        'quantidade',
+      ]);
+    }
+    expect(await fotografia()).toBe(comPeca);
+    // A entrada que chega exatamente ao teto passa.
+    r = await chamar('gestor', 'POST', `${MAN}/estoque/${id}/movimentacoes`, {
+      tipo: 'entry',
+      quantidade: 1,
+    });
+    expect([r.statusCode, r.json().mensagem]).toEqual([200, G.movimentacaoRegistrada]);
+    expect(
+      (await linhas<{ q: number }>(sql`SELECT quantity AS q FROM man_parts WHERE id = ${id}`))[0]!.q,
+    ).toBe(C.quantidadeMax);
+  });
 });
 
 // ---------------------------------------------------------------------------

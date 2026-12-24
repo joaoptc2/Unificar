@@ -638,7 +638,16 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 > a auditoria `cron_run` (`rotina.ts`), na mesma trava e com o mesmo
 > executor único. Funções que imitam o PHP e servem às duas pontas ficam em
 > `packages/shared/src/manutencao/` (a largura do `mb_strwidth` do PHP 8.4
-> em `largura.ts`, o `json_encode` em `gestao.ts`).
+> em `largura.ts`, o `json_encode` em `gestao.ts`). Das revisões
+> (porte-manutencao.md §18.17 a §18.19): as escritas do módulo exigem o `.view` do recurso junto com a
+> ação, como o `requireModule` do PHP (`comView()`; a guarda
+> `exigirViewNaEscrita` recusa subir uma rota de ação sem ele, fora as de
+> setores e categorias, que no PHP só pedem a ação); as listas que o PHP
+> mostra inteiras e as leituras pesadas (Indicadores, ANVISA) passam por
+> teto de linhas e de bytes e por vaga (`listas.ts`, DM114: 503 com
+> `Retry-After` quando lota); e a tarefa pode devolver a situação `falha`
+> (um passo com erro sem interromper os outros), que o executor do núcleo
+> trata como erro (saída 1, `porte-nucleo.md`).
 
 - **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
   catálogo gerado — o module.php continua sendo a fonte enquanto o PHP existir;

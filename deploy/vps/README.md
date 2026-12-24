@@ -1721,7 +1721,13 @@ na fila. Duas rodadas ao mesmo tempo não dobram OS (o `GET_LOCK` e a
 reivindicação), duas em seguida não dobram avisos nem e-mails. Nenhum
 arquivo: a rotina não tem `ReadWritePaths`. O journal e o registro só têm
 contagens (`atrasos`, `os`, `calibracoes`, `estoque`, `notificacoesApagadas`,
-`codigos`, `restam`). O passo 4 apaga no máximo 500 000 lidas por rodada (o
+`codigos`, `restam`) e `comErro`, a lista dos passos que tiveram erro (nomes
+fixos: `atrasos`, `preventivas`, `calibracao`, `estoque`, `notificacoes`,
+`codigos`, `auditoria`; nunca a mensagem do erro). Um passo com erro, inclusive o de um
+plano ou de um gestor só, não interrompe os seguintes: a rodada termina,
+grava a auditoria `cron_run` com as contagens parciais e o registro com
+situação `falha`, e o comando sai com **1** (a unit fica em `failed` e o
+`OnFailure=` avisa; achado carga2-04 da revisão 2). O passo 4 apaga no máximo 500 000 lidas por rodada (o
 teto da limpeza do núcleo); passando disso, a linha do passo diz quantas
 restam para a próxima (achado carga1-04). Nenhum passo lê a lista inteira de
 uma vez: planos, calibrações, peças e equipamentos vêm em páginas de 500 pela

@@ -4659,3 +4659,83 @@ pulados de propósito: as medições, só com `MEDIR_*`); `pnpm e2e
 web1-03 entre eles); `verificar:permkeys` em dia (8 módulos, 248
 permissões); `php tests/caracterizacao/verificar.php` com os 7 alvos
 idênticos ao golden (346 divergências aprovadas em `excecoes.json`).
+
+### 18.20 Conferência final (fechamento, parte b)
+
+Crítica de completude: as 11 páginas da parte (b) e os passos 0 a 4 do
+`cron/run.php` × MA201..MA272 × código × testes × documentação. Nenhuma
+divergência sem registro nem requisito sem código; faltavam testes em três
+pontos e a documentação estava atrás das revisões em quatro arquivos. O que
+foi feito:
+
+1. **Recusas dos formulários sem comparação com o PHP.** Das mensagens de
+   `MENSAGENS_GESTAO_MANUTENCAO`, 27 não apareciam em teste nenhum, e entre
+   elas estavam os avisos de validação de todos os formulários da parte (b)
+   (MA211–MA213, MA229, MA238–MA240, MA244, MA247, MA250, MA254, MA256): os
+   diferenciais de fluxo só percorriam os caminhos que gravam. A edição de
+   peça (MA239, "Peça atualizada!") e a de rota (MA254, "Rota atualizada.")
+   não tinham diferencial. Novo `manutencao-gestao-validacoes.test.ts` (10
+   casos, PHP vivo no mesmo banco): em cada recusa o PHP mostra o aviso
+   vermelho com o texto exato e o app responde 422 com o mesmo texto, sem
+   auditoria nos dois e com as 10 tabelas `man_*` tocadas idênticas antes e
+   depois (MD5 de cada uma). Cobre: plano novo e editado (obrigatórios, 30/02,
+   ano 0027, 2101, data em formato brasileiro), "Gerar OS" sem data e além de
+   31/12/2100 (D9); calibração (obrigatórios, a ordem das duas mensagens,
+   1899-12-31 e data inexistente); peça sem nome, movimentação fora do ENUM;
+   técnico sem nome (novo e editado); checklist sem título, com itens em
+   branco e editado sem itens; limpeza sem responsável; rota sem título,
+   inspeção sem rota ou sem executor, rota inexistente. E as duas edições:
+   mesmas linhas nos dois lados (a peça com o status inativo; a rota com os
+   bytes do JSON dos locais), a mesma auditoria (`update|parts|`,
+   `update|inspection_routes|`) e o mesmo aviso. O app já igualava o PHP:
+   nenhum código mudou. Prova ao contrário, com três mutantes em
+   `rotasGestao.ts` (status da peça forçado para ativo; as mensagens da
+   calibração em ordem trocada; sem a recusa do plano sem data): cada um
+   reprova um caso; restaurado, 10 de 10.
+2. **Tetos das colunas que o PHP não confere** (MA229, MA238–MA240): o custo
+   até 9 999 999 999,99 e as quantidades até 2 147 483 647 não tinham teste.
+   Novo caso em `manutencao-gestao-rotas`: calibração com custo acima do teto
+   nos dois sinais e em `1e300` → 422 "O custo passou do valor máximo…" no
+   campo `custo`, nada gravado, e o próprio teto (`9999999999,99`) grava;
+   peça nova com custo, mínimo ou quantidade acima → 422, nada gravado; na
+   peça existente, a edição e as movimentações (entrada que passaria do teto
+   somada ao saldo, entrada e ajuste acima sozinhos) → 422 no campo
+   `quantidade`, saldo e movimentações intactos; a entrada que chega
+   exatamente ao teto passa. Sem a conferência do custo da calibração, sem a
+   da soma da entrada ou sem a do mínimo, o banco recusa e o pedido dá 500:
+   cada mutante reprova o caso.
+3. **Avisos de lista cortada sem teste na tela.** O servidor já era testado
+   (o `cortada` e o `total` nas integrações das revisões), mas nenhum e2e via
+   o aviso. Novo `manutencao-listas-cortadas.spec.ts` (7 casos): a resposta
+   verdadeira da API passa pelo navegador com `cortada: true` e um total
+   maior; Planos, Calibração, Checklists e Rotas mostram "Mostrando N de T …
+   (o limite de tamanho da lista)…" com os números da resposta (e nada sem o
+   corte); as execuções de Limpeza e as Inspeções mostram "Mostrando as 200
+   mais recentes…"; as três listas do ANVISA avisam cada uma com os seus
+   números. Prova com build próprio: com o aviso sempre visível, os quatro
+   casos das listas reprovam; com o aviso das Inspeções desligado, o caso
+   dele reprova.
+4. **Documentação atrás das revisões:** o README do webapp (84 casos no e2e
+   da Manutenção; a medição da parte (b) e o comando com
+   `manutencao-medicoes-b.test.ts`); `arquitetura.md` §7 (o que as revisões
+   mudaram no módulo: `comView()`, `exigirViewNaEscrita`, as vagas em
+   `listas.ts`, o 503 com `Retry-After` da DM114 e a situação `falha` da
+   tarefa); `migracao-total.md` (a linha do aviso "Manutenção Atrasada" na
+   §4.2 e o padrão da 7b no item 23 da §10); `deploy/vps/README.md` (o
+   `comErro` do registro da rotina, com os nomes fixos dos passos e a saída
+   1, pendente desde o carga2-04).
+
+Ficam sem teste do texto, de propósito: os 404 de técnico, execução,
+inspeção e arquivo (o XM106 tem diferencial nos planos e nas calibrações, e a
+matriz de permissões usa ids inexistentes em todas as rotas, conferindo o
+status), as falhas do banco ao gravar rota e inspeção (o mesmo caminho do
+`calibracaoErro`, testado com gatilho) e o teto do título e dos nomes (o do
+plano tem teste; os outros usam a mesma função `primeiroTeto`).
+
+Os itens de fechamento do plano (`migracao-total.md` §5) já estavam feitos
+nas etapas anteriores: o tradutor dos endereços da parte (b) (§18.16.4, com
+teste), o roteiro dos testadores (MAN-01 a MAN-03, MAN-11 a MAN-21 e
+MAN-31, §18.16.3), a lista de colunas (§18.16.5, conferida contra os
+privilégios de produção em `usuario-do-banco`) e a rotina com diferencial
+contra o cron do PHP (§18.16.2, passos 0 a 5 num banco semeado, com o
+executor trocado).
