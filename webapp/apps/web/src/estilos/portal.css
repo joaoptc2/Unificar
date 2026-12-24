@@ -1303,6 +1303,43 @@ label.btn:has(input:focus-visible) {
 .portal-body .text-secondary-emphasis:not([class*='bg-']) {
   color: color-mix(in srgb, var(--portal-muted) 60%, var(--portal-camada-texto)) !important;
 }
+/* Junção da etapa 5: as telas da Enfermagem trouxeram texto de estado dentro
+   de cartões e de alertas claros e um cabeçalho de cartão com o fundo claro
+   do Bootstrap.
+   - No tema escuro o --portal-<estado>-text é calculado contra o fundo da
+     página, e o vermelho e o verde caíam abaixo de 4,5:1 sobre o cartão e
+     sobre o alerta claro (o "Avisar CCIH" do painel a 3,41:1, o aviso de
+     sigilo do roteiro a 2,77:1): só na paleta escura, o texto de estado fora
+     de um fundo de cor puxa para o texto do tema, como os botões contornados.
+     O --portal-alerta-texto só tem valor na paleta escura (bloco do app na
+     folha da marca); na clara as variáveis abaixo ficam sem valor e vale o
+     --portal-<estado>-text de antes, sem mudança.
+   - O fundo claro do Bootstrap (bg-*-subtle) continua claro no tema escuro
+     (o app não usa data-bs-theme): sem cor própria, o texto herdava o claro
+     do tema (o cabeçalho "Avaliação da CCIH" da ficha a 1,06:1). */
+.portal-body {
+  --portal-danger-camada-escura: color-mix(in srgb, var(--portal-danger) 45%, var(--portal-alerta-texto));
+  --portal-success-camada-escura: color-mix(in srgb, var(--portal-success) 45%, var(--portal-alerta-texto));
+}
+.portal-body .text-danger:not([class*='bg-']) {
+  color: var(--portal-danger-camada-escura, var(--portal-danger-text, var(--portal-danger))) !important;
+}
+.portal-body .text-success:not([class*='bg-']) {
+  color: var(--portal-success-camada-escura, var(--portal-success-text, var(--portal-success))) !important;
+}
+.portal-body
+  :is(
+    .bg-primary-subtle,
+    .bg-secondary-subtle,
+    .bg-success-subtle,
+    .bg-info-subtle,
+    .bg-warning-subtle,
+    .bg-danger-subtle,
+    .bg-light-subtle
+  ):not([class*='text-']) {
+  --portal-camada-texto: #1f2328;
+  color: #1f2328;
+}
 body.portal-bare .portal-bare-card a:not(.btn) {
   color: color-mix(
     in srgb,
