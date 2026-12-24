@@ -25,13 +25,29 @@ test.describe.configure({ mode: 'serial' });
 const banco = abrirBanco();
 const TELA = { width: 1400, height: 1000 };
 
+/** OSs a mais (cópias da OS em andamento) para a lista ter duas páginas (20 por página, MA20). */
+const PREFIXO_OS = 'E2E-J4-';
+
 test.beforeAll(async () => {
   await guardarAparencia(banco.pool);
   await marcaPadrao(banco.pool);
+  // A paginação da lista de OS também é medida (o link da página 2 ficava em
+  // 4,2:1 no tema escuro): com 21 cópias a lista passa de uma página.
+  const base = await idDaOs(banco.pool, MAN.os.emAndamento);
+  await banco.pool.query(
+    `INSERT INTO man_service_orders
+       (hospital_id, equipment_id, os_number, type, priority, status, title, created_by, created_at)
+     SELECT o.hospital_id, o.equipment_id, CONCAT(?, s.seq), o.type, o.priority, o.status,
+            CONCAT('E2E junção, página ', s.seq), o.created_by, NOW()
+       FROM man_service_orders o JOIN seq_1_to_21 s
+      WHERE o.id = ?`,
+    [PREFIXO_OS, base],
+  );
 });
 
 test.afterAll(async () => {
   try {
+    await banco.pool.query('DELETE FROM man_service_orders WHERE os_number LIKE ?', [`${PREFIXO_OS}%`]);
     await devolverAparencia(banco.pool);
   } finally {
     await banco.encerrar();
@@ -160,6 +176,9 @@ for (const { modo, aparelho, esquema } of MODOS) {
     for (const caminho of await telasDaManutencao()) {
       falhas.push(...(await medirTela(page, caminho, 'main')));
       expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+      if (caminho === '/app/manutencao/os') {
+        await expect(page.locator('.man-paginacao a', { hasText: /^2$/ })).toBeVisible();
+      }
     }
     // A página pública do QR (sem sessão, corpo man-publico).
     const publico = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });

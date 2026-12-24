@@ -1347,7 +1347,7 @@ body.pde-focus.plan-tela-cheia #portal-conteudo {
      (o app não usa data-bs-theme), sob o text-muted claro do tema (1,9:1):
      passa à segunda superfície do tema, que no claro é o mesmo cinza-claro;
    - o "Salvo (vN)" do editor, verde do tema sobre a barra, em 3,4:1. */
-.plan-modulo a:not(.btn, .dropdown-item, .list-group-item-action, .nav-link.active) {
+.plan-modulo a:where(:not(.btn, .dropdown-item, .list-group-item-action, .nav-link.active)) {
   color: color-mix(
     in srgb,
     var(--portal-camada-link, var(--bs-link-color)) 60%,

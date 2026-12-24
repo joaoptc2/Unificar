@@ -1460,10 +1460,10 @@ fundo, o texto, os cartões e a linha do rastreio passam aos tokens do tema
 (com o valor do PHP como reserva). Para nenhum texto ficar abaixo de 4,5:1
 no escuro: os selos `badge-<valor>` e o botão primário das públicas tomam o
 texto pela luminância do fundo (cor relativa, como a camada de contraste da
-Aparência); o cabeçalho de coluna das tabelas, o link do histórico e da
-notificação puxam para o texto do tema; a notificação não lida usa o fundo
-suave da primária; o cabeçalho branco do cartão público vai à superfície do
-tema. Prova: `e2e/aparencia-juncao.spec.ts` (8 telas do módulo e 3 públicas
+Aparência); o cabeçalho de coluna das tabelas, o link do histórico, da
+notificação e da paginação puxam para o texto do tema; a notificação não
+lida usa o fundo suave da primária; o cabeçalho branco do cartão público vai
+à superfície do tema. Prova: `e2e/aparencia-juncao.spec.ts` (8 telas do módulo e 3 públicas
 em claro, escuro e automático com o aparelho escuro).
 
 **Tetos das colunas (XM9)** — o PHP não confere e, com o `sql_mode` estrito

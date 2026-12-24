@@ -536,14 +536,15 @@ body.man-publico .card {
    claro no tema escuro (o app não usa data-bs-theme), com o texto e o link
    claros do tema por cima (1,5:1 e 2,4:1); e o link do tema escuro sobre a
    caixa do histórico (--portal-surface-2) ficava em 3,2:1. A notificação não
-   lida vai para o fundo suave da primária e o texto do tema; o link puxa para
-   o texto do tema, como o link-botão da camada de contraste (portal.css). */
+   lida vai para o fundo suave da primária e o texto do tema; o link (e o da
+   paginação, 4,2:1 sobre o cartão) puxa para o texto do tema, como o
+   link-botão da camada de contraste (portal.css). */
 .man-modulo .list-group-item-primary {
   --bs-list-group-color: var(--portal-text);
   --bs-list-group-bg: var(--portal-primary-soft);
   --bs-list-group-border-color: var(--portal-border);
 }
-.man-modulo :is(.man-timeline-body, .list-group-item) a:not(.btn) {
+.man-modulo :is(.man-timeline-body, .list-group-item, .man-paginacao) a:not(.btn, .active) {
   color: color-mix(
     in srgb,
     var(--portal-camada-link, var(--bs-link-color)) 60%,
