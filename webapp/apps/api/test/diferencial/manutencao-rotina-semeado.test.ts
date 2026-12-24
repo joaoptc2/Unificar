@@ -12,16 +12,18 @@
  * Comparados, por id, TODAS as tabelas man_*, notifications, mail_queue,
  * audit_log e settings:
  *
- *  - o passo 5 (o único desta parte) muda as MESMAS linhas, só na coluna do
- *    código, com a mesma linha de saída; o código inválido e o válido ficam;
- *  - o que o PHP faz a mais (os passos 1–4 e a auditoria cron_run, da parte b)
- *    é só o aviso de estoque baixo do fusível e a auditoria — o teste lista
- *    os dois, e o Node não grava nada disso;
- *  - os e-mails do PHP (o mail() nativo, capturado por um sendmail de teste,
- *    nunca enviado) contra o que o adaptador da parte (b) — notificarComEmail,
- *    MA105 — põe na FILA do núcleo para o mesmo aviso: os mesmos
+ *  - o passo 5 muda as MESMAS linhas, só na coluna do código, com a mesma
+ *    linha de saída; o código inválido e o válido ficam;
+ *  - os passos 1–4 (parte b) fazem o mesmo dos dois lados nesta base: o aviso
+ *    de estoque baixo do fusível, para as mesmas pessoas, e a mesma auditoria
+ *    cron_run (o diferencial com casos de borda de cada passo é o
+ *    manutencao-rotina-gestao.test.ts);
+ *  - o e-mail fica desligado no ambiente: o mail() do PHP manda assim mesmo
+ *    (PDM22) e o Node não enfileira nada (MA222); numa terceira cópia com o
+ *    e-mail ligado, os e-mails do PHP (o mail() nativo, capturado por um
+ *    sendmail de teste, nunca enviado) contra a FILA do núcleo: os mesmos
  *    destinatários, o mesmo assunto e o mesmo corpo HTML (decodificados),
- *    um por usuário por alerta (DM2), e as mesmas notificações.
+ *    um por usuário com e-mail por alerta (DM2, DM106).
  *
  * O executor trocado no meio (§8.5 do plano, numa terceira cópia com mais de
  * 5 000 equipamentos sem código): com o executor PHP a tarefa não faz nada;
@@ -40,7 +42,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { manEquipment, type Banco } from '@unificar/db';
 import { Manutencao, Nucleo } from '@unificar/shared';
-import { gestoresDoAviso, notificarComEmail } from '../../src/modulos/manutencao/avisos';
+import { gestoresDoAviso } from '../../src/modulos/manutencao/avisos';
 import {
   apagarBanco,
   bancoDaCopia,
@@ -56,7 +58,8 @@ const SEMEADO = nomeDaCopia('mansem');
 const COPIA_PHP = nomeDaCopia('mansem_php');
 const COPIA_NODE = nomeDaCopia('mansem_node');
 const COPIA_TROCA = nomeDaCopia('mansem_troca');
-const BANCOS = [SEMEADO, COPIA_PHP, COPIA_NODE, COPIA_TROCA];
+const COPIA_EMAIL = nomeDaCopia('mansem_email');
+const BANCOS = [SEMEADO, COPIA_PHP, COPIA_NODE, COPIA_TROCA, COPIA_EMAIL];
 const EXTRAS_TROCA = 5003;
 const CODIGO_INVALIDO = '123';
 const CODIGO_VALIDO = '100000000008';
@@ -241,6 +244,7 @@ beforeAll(async () => {
   ]);
   copiarBanco(COPIA_PHP, SEMEADO);
   copiarBanco(COPIA_NODE, SEMEADO);
+  copiarBanco(COPIA_EMAIL, SEMEADO);
   // A terceira cópia, para a troca do executor: mais de um lote de 5 000.
   const extras = Array.from({ length: EXTRAS_TROCA }, (_, i) => ({ hospitalId: 1, name: `${P}eq ${i}` }));
   for (let i = 0; i < extras.length; i += 1000)
@@ -297,34 +301,28 @@ describe('rotina da Manutenção no banco do ambiente de testes: PHP × Node', (
       Object.keys(d).filter((t) => t.startsWith('man_') && t !== 'man_equipment');
     expect(outrasMan(dPhp)).toEqual([]);
     expect(outrasMan(dNode)).toEqual([]);
-    // Fila: o PHP usa o mail() nativo (nada na mail_queue); o Node, nesta parte, não manda e-mail.
-    expect(dPhp.mail_queue).toBeUndefined();
-    expect(dNode.mail_queue).toBeUndefined();
-    // O Node só grava o registro da execução (contagens) e nada mais.
-    expect(Object.keys(dNode).sort()).toEqual(['man_equipment', 'settings']);
+    // A rotina inteira dos dois lados (parte b): as mesmas tabelas mudaram.
+    expect(Object.keys(dNode).sort()).toEqual(Object.keys(dPhp).sort());
+    expect(Object.keys(dPhp).sort()).toEqual(['audit_log', 'man_equipment', 'notifications', 'settings']);
+    // Em settings, o Node grava só o registro da execução; o PHP, só as marcas do cron.php do núcleo.
     expect(dNode.settings!.inseridas.concat(Object.keys(dNode.settings!.alteradas))).toEqual([
       Nucleo.chaveExecucao('manutencao-rotina'),
     ]);
-    const [reg] = await linhas<{ v: string }>(
-      node,
-      `SELECT setting_value AS v FROM settings WHERE setting_key = '${Nucleo.chaveExecucao('manutencao-rotina')}'`,
-    );
-    expect(JSON.parse(reg!.v).contagens).toEqual({ codigos: 6, restam: 0 });
-    expect(reg!.v + r.saida).not.toMatch(/Fusível|Monitor|Gerador|@|mt7s_/);
-
-    // O que o PHP fez a mais — a parte (b): o aviso de estoque baixo do fusível
-    // (passo 3) e a auditoria cron_run; em settings, só as marcas do cron.php
-    // do núcleo (o equivalente do registro da execução do Node). Nada além.
-    expect(Object.keys(dPhp).sort()).toEqual(['audit_log', 'man_equipment', 'notifications', 'settings']);
     for (const k of dPhp.settings!.inseridas.concat(Object.keys(dPhp.settings!.alteradas)))
       expect(k).toMatch(/^cron\./);
-    const auditoria = await linhas<{ action: string; details: string; module: string }>(
-      php,
-      `SELECT action, details, module FROM audit_log WHERE id IN (${dPhp.audit_log!.inseridas.join(',')})`,
-    );
-    expect(auditoria).toEqual([
+    // A auditoria cron_run: a mesma linha (só números) dos dois lados.
+    const auditoria = async (b: typeof php, ids: string[]) =>
+      linhas<{ action: string; details: string; module: string }>(
+        b,
+        `SELECT action, details, module FROM audit_log WHERE id IN (${ids.join(',')})`,
+      );
+    expect(await auditoria(php, dPhp.audit_log!.inseridas)).toEqual([
       { action: 'cron_run', details: 'os=0 calib=0 stock=1 codes=6', module: 'manutencao' },
     ]);
+    expect(await auditoria(node, dNode.audit_log!.inseridas)).toEqual(
+      await auditoria(php, dPhp.audit_log!.inseridas),
+    );
+    // O aviso de estoque baixo do fusível (passo 3): as mesmas notificações, para as mesmas pessoas.
     const [fusivel] = await linhas<{ id: number; q: number; m: number }>(
       php,
       "SELECT id, quantity AS q, min_quantity AS m FROM man_parts WHERE code = 'FUS-10'",
@@ -340,31 +338,53 @@ describe('rotina da Manutenção no banco do ambiente de testes: PHP × Node', (
     expect(new Set(doPhp.map((n) => `${n.ty}|${n.ti}|${n.me}|${n.li}`))).toEqual(
       new Set([`${aviso.tipo}|${aviso.titulo}|${aviso.mensagem}|${aviso.link}`]),
     );
-    const emailsPhp = esvaziarCaixa();
-
-    // O adaptador da parte (b), no lado do Node, para o MESMO aviso: os mesmos
-    // destinatários (manModuleManagers('stock.edit')), as mesmas notificações
-    // e, na fila, o mesmo e-mail que o mail() do PHP levaria — um por pessoa.
+    expect(await notificacoesDoModulo(node)).toEqual(doPhp);
+    expect(dNode.notifications!.apagadas).toEqual(dPhp.notifications!.apagadas);
     const gestores = await gestoresDoAviso(node.db, 'stock.edit', { comEmail: true });
     expect(gestores.map((g) => g.id).sort((a, b) => a - b)).toEqual(
       [...new Set(doPhp.map((n) => n.u))].sort((a, b) => a - b),
     );
-    const filaAntes = await retratar(node);
-    const contagem = await notificarComEmail(node.db, aviso, 'stock.edit');
-    expect(await notificacoesDoModulo(node)).toEqual(doPhp);
-    const fila = await linhas<{ para: string; assunto: string; html: string; ref: string; modulo: string }>(
+    // E-mail desligado no ambiente (mail.enabled = 0): o mail() do PHP manda assim mesmo
+    // (PDM22); o Node grava as notificações e não põe nada na fila (MA222, DM106).
+    const emailsPhp = esvaziarCaixa();
+    expect(emailsPhp.length).toBeGreaterThan(0);
+    expect(dNode.mail_queue).toBeUndefined();
+    expect(dPhp.mail_queue).toBeUndefined();
+    const [reg] = await linhas<{ v: string }>(
       node,
-      `SELECT to_email AS para, subject AS assunto, body_html AS html, ref_type AS ref, module AS modulo FROM mail_queue WHERE id IN (${diferenca(filaAntes, await retratar(node)).mail_queue!.inseridas.join(',')}) ORDER BY to_email`,
+      `SELECT setting_value AS v FROM settings WHERE setting_key = '${Nucleo.chaveExecucao('manutencao-rotina')}'`,
+    );
+    expect(JSON.parse(reg!.v).contagens).toEqual({
+      atrasos: 0,
+      os: 0,
+      calibracoes: 0,
+      estoque: 1,
+      notificacoesApagadas: dPhp.notifications!.apagadas.length,
+      codigos: 6,
+      restam: 0,
+    });
+    expect(reg!.v + r.saida).not.toMatch(/Fusível|Monitor|Gerador|@|mt7s_/);
+
+    // Com o e-mail ligado (numa terceira cópia do mesmo banco), a fila do núcleo leva
+    // exatamente o que o mail() do PHP levou: os mesmos destinatários, o mesmo assunto e o
+    // mesmo corpo HTML (decodificados), um por pessoa com e-mail por alerta novo (DM2, DM106).
+    const comEmail = abrir(COPIA_EMAIL);
+    await definirSettings(comEmail.db, {
+      [Nucleo.CHAVE_EXECUTOR]: Nucleo.EXECUTOR_NODE,
+      'mail.enabled': '1',
+    });
+    const antesEmail = await retratar(comEmail);
+    const r2 = await rodarComandoDasTarefas(['manutencao-rotina'], COPIA_EMAIL);
+    expect(r2.codigo, r2.saida).toBe(0);
+    const dEmail = diferenca(antesEmail, await retratar(comEmail));
+    const fila = await linhas<{ para: string; assunto: string; html: string; ref: string; modulo: string }>(
+      comEmail,
+      `SELECT to_email AS para, subject AS assunto, body_html AS html, ref_type AS ref, module AS modulo FROM mail_queue WHERE id IN (${dEmail.mail_queue!.inseridas.join(',')}) ORDER BY to_email`,
     );
     expect(fila.map((f) => ({ para: f.para, assunto: f.assunto, html: f.html }))).toEqual(emailsPhp);
     expect(new Set(fila.map((f) => `${f.modulo}|${f.ref}`))).toEqual(new Set(['manutencao|stock_low']));
-    // DM2: um e-mail por usuário (com e-mail) por alerta.
-    expect(contagem).toEqual({
-      notificacoes: gestores.length,
-      emails: gestores.filter((g) => g.email && g.email.trim() !== '').length,
-    });
-    expect(emailsPhp.length).toBe(contagem.emails);
-    expect(emailsPhp.length).toBeGreaterThan(0);
+    expect(await notificacoesDoModulo(comEmail)).toEqual(doPhp);
+    expect(fila.length).toBe(gestores.filter((g) => g.email && g.email.trim() !== '').length);
   }, 180_000);
 
   it('executor trocado no meio: nenhum código refeito, nenhum aviso nem e-mail em dobro', async () => {

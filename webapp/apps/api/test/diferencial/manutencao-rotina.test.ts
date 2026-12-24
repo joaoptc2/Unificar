@@ -1,5 +1,6 @@
 /**
- * A rotina da Manutenção, parte (a): o passo 5 (códigos em lote) do
+ * A rotina da Manutenção, o passo 5 (códigos em lote; os passos 0 a 4 da
+ * parte b estão em manutencao-rotina-semeado.test.ts) do
  * `php cron.php --module=manutencao` contra a tarefa `manutencao-rotina` do
  * comando de tarefas, cada um numa cópia do MESMO banco
  * (docs/porte-manutencao.md §7.1; MA45, MA99, MA104).
@@ -113,7 +114,15 @@ describe('passo 5 da rotina: PHP x Node na mesma base', () => {
     expect(await semCodigo(php)).toBe(semCodigoAntes);
     const s = await rodarComandoDasTarefas(['manutencao-rotina', '--simular'], COPIA_NODE);
     expect(s.codigo, s.saida).toBe(0);
-    expect(s.saida).toContain(`manutencao-rotina (simulação): ${semCodigoAntes} equipamento(s) sem código.`);
+    // Com os passos 0 a 4 da parte (b) na mesma linha (as contagens deles dependem do que os
+    // outros testes deixaram no banco; o passo 5 é o desta base).
+    expect(s.saida).toMatch(
+      new RegExp(
+        'manutencao-rotina \\(simulação\\): \\d+ plano\\(s\\) atrasado\\(s\\), \\d+ plano\\(s\\) a executar, ' +
+          '\\d+ calibração\\(ões\\) na janela, \\d+ peça\\(s\\) no mínimo, \\d+ notificação\\(ões\\) a apagar, ' +
+          `${semCodigoAntes} equipamento\\(s\\) sem código\\.`,
+      ),
+    );
     expect(await semCodigo(node)).toBe(semCodigoAntes);
   });
 
@@ -148,7 +157,15 @@ describe('passo 5 da rotina: PHP x Node na mesma base', () => {
       )) as unknown as [{ v: string }[]]
     )[0];
     const execucao = JSON.parse(reg!.v) as { contagens: Record<string, number> };
-    expect(execucao.contagens).toEqual({ codigos: 5000, restam });
+    // Os nomes fixos de MA223, só números (os passos 0 a 4 da parte b dependem do resto do banco).
+    expect(Object.keys(execucao.contagens).sort()).toEqual(
+      ['atrasos', 'calibracoes', 'codigos', 'estoque', 'notificacoesApagadas', 'os', 'restam'].sort(),
+    );
+    for (const v of Object.values(execucao.contagens)) expect(Number.isInteger(v)).toBe(true);
+    expect({ codigos: execucao.contagens.codigos, restam: execucao.contagens.restam }).toEqual({
+      codigos: 5000,
+      restam,
+    });
     expect(reg!.v).not.toContain(P);
     expect(r1.saida).not.toContain(P);
 

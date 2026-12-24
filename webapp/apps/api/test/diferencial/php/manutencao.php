@@ -96,6 +96,61 @@ foreach ($entrada['consultas'] as $c) {
             );
             break;
 
+        // Parte (b), §18.7.1.
+        case 'calcNextDate':
+            $saida[] = array_map(static fn (array $e): mixed => man_harness_tentar(
+                static fn () => calcNextDate((string) $e[0], (string) $e[1])
+            ), (array) $c['casos']);
+            break;
+
+        case 'calibStatus':
+            // A função é da página (M/pages/calibration.php): o texto dela, sem a página.
+            if (!function_exists('calibStatus')) {
+                $fonte = (string) file_get_contents($raiz . '/modules/manutencao/pages/calibration.php');
+                if (!preg_match('/^function calibStatus\(.*?^\}$/ms', $fonte, $m)) {
+                    throw new RuntimeException('calibStatus não encontrada');
+                }
+                eval($m[0]);
+            }
+            $saida[] = array_map(
+                static fn (array $e): string => calibStatus((string) $e[0], new DateTime((string) $e[1]))['label'],
+                (array) $c['casos']
+            );
+            break;
+
+        case 'strimwidth':
+            $saida[] = array_map(static fn (array $e): array => [
+                'cortado' => mb_strimwidth((string) $e[0], 0, (int) $e[1], '...'),
+                'largura' => mb_strwidth((string) $e[0]),
+            ], (array) $c['casos']);
+            break;
+
+        case 'round':
+            // Os percentuais das telas: round($a * 100 / $b, $casas), com $a e $b inteiros.
+            $saida[] = array_map(
+                static fn (array $e): float => round(((int) $e[0]) * 100 / ((int) $e[1]), (int) $e[2]),
+                (array) $c['casos']
+            );
+            break;
+
+        case 'roundFloat':
+            $saida[] = array_map(
+                static fn (array $e): float => round((float) $e[0], (int) $e[1]),
+                (array) $c['casos']
+            );
+            break;
+
+        case 'jsonEncode':
+            $saida[] = array_map(
+                static fn ($v): string => (string) json_encode($v, JSON_UNESCAPED_UNICODE),
+                (array) $c['valores']
+            );
+            break;
+
+        case 'versao':
+            $saida[] = PHP_VERSION;
+            break;
+
         default:
             $saida[] = ['erro' => 'tipo desconhecido'];
     }

@@ -140,6 +140,33 @@ export async function limparManutencao(db: Db, prefixo: string): Promise<void> {
   );
 }
 
+/**
+ * Apaga o que os testes da parte (b) criaram com o prefixo (planos e as OS
+ * deles, calibrações dos equipamentos do prefixo, técnicos, checklists e
+ * execuções, rotas e inspeções). Chamar antes do limparManutencao, que
+ * apaga os equipamentos, as peças e os setores.
+ */
+export async function limparGestao(db: Db, prefixo: string): Promise<void> {
+  const l = `${prefixo}%`;
+  await db.execute(
+    sql`DELETE FROM man_service_orders WHERE title LIKE ${`Manutenção: ${l}`} OR title LIKE ${`[Preventiva] ${l}`}`,
+  );
+  await db.execute(sql`DELETE FROM man_maintenance_plans WHERE title LIKE ${l}`);
+  await db.execute(
+    sql`DELETE FROM man_equipment_calibrations WHERE equipment_id IN (SELECT id FROM man_equipment WHERE name LIKE ${l})`,
+  );
+  await db.execute(sql`DELETE FROM man_technicians WHERE name LIKE ${l}`);
+  await db.execute(
+    sql`DELETE FROM man_cleaning_executions WHERE schedule_id IN (SELECT id FROM man_cleaning_schedules WHERE title LIKE ${l})
+        OR sector_id IN (SELECT id FROM man_sectors WHERE name LIKE ${l})`,
+  );
+  await db.execute(sql`DELETE FROM man_cleaning_schedules WHERE title LIKE ${l}`);
+  await db.execute(
+    sql`DELETE FROM man_inspection_executions WHERE route_id IN (SELECT id FROM man_inspection_routes WHERE title LIKE ${l})`,
+  );
+  await db.execute(sql`DELETE FROM man_inspection_routes WHERE title LIKE ${l}`);
+}
+
 /** Uma pasta de dados temporária (uploads e storage) para as fotos. */
 export function pastasDeTeste(): { raiz: string; uploads: string; storage: string; apagar: () => void } {
   const raiz = mkdtempSync(join(tmpdir(), 'man7-'));

@@ -9,12 +9,12 @@
  *    gravada pelo `notificar` (todos ou nenhum);
  *  - emailDoAviso / notificarComEmail: o e-mail do módulo (assunto e corpo
  *    exatos do PHP) pela FILA do núcleo, no lugar do mail() nativo — um
- *    e-mail por usuário por alerta (DM2, padrão a confirmar pelo dono).
- *    Nenhuma tela desta parte envia e-mail: a rotina da parte (b) usa;
+ *    e-mail por usuário por alerta (DM2, DM106, padrão a confirmar pelo
+ *    dono). Nenhuma tela envia e-mail: só a rotina (passos 0 a 3, rotina.ts);
  *  - destaquesDoModulo: o que o GET da tela de notificações GRAVAVA no PHP
  *    ("Manutenção Atrasada", "Estoque Baixo") vira só um destaque na tela,
- *    sem gravar nada (DM1, padrão a confirmar pelo dono). A parte (b)
- *    decide se o de plano atrasado passa para a rotina.
+ *    sem gravar nada (DM1). O de plano atrasado passou para a rotina (passo
+ *    0, DM101, padrão a confirmar pelo dono).
  *
  * Nada aqui loga destinatário, título, mensagem ou e-mail (LGPD).
  */
@@ -171,36 +171,54 @@ export async function notificarComEmail(
   const aviso = caberNoAviso(avisoInteiro);
   let notificacoes = 0;
   let emails = 0;
-  const { assunto, html } = emailDoAviso(aviso.titulo, aviso.mensagem);
   for (const g of gestores) {
-    // Um INSERT por pessoa (como o PHP), pelo notificar do núcleo, na mesma
-    // conexão da leitura do id (a transação): o id vai no ref_id do e-mail.
-    const idNotificacao = await db.transaction(async (tx) => {
-      await notificar(tx, {
-        destinatarios: [g.id],
-        modulo: SLUG,
-        tipo: aviso.tipo,
-        titulo: aviso.titulo,
-        mensagem: aviso.mensagem,
-        link: aviso.link,
-      });
-      const [linhas] = await tx.execute(sql`SELECT LAST_INSERT_ID() AS id`);
-      return Number((linhas as unknown as { id: number }[])[0]?.id ?? 0) || null;
-    });
+    const r = await notificarUmComEmail(db, aviso, g);
     notificacoes++;
-    if (g.email && g.email.trim() !== '') {
-      const id = await enfileirar(db, {
-        para: g.email,
-        assunto,
-        html,
-        modulo: SLUG,
-        refTipo: aviso.tipo,
-        refId: idNotificacao,
-      });
-      if (id > 0) emails++;
-    }
+    if (r.email) emails++;
   }
   return { notificacoes, emails };
+}
+
+/**
+ * Uma notificação para UM gestor e, se ele tem e-mail, um e-mail pela fila
+ * (o corpo do laço do man_cron_push_notification, MA222). O aviso já vem
+ * cortado (caberNoAviso). A rotina da parte (b) confere a repetição antes
+ * (usuário × módulo × tipo × link × título × dia) e chama esta para cada
+ * gestor que ainda não tem o aviso do dia.
+ */
+export async function notificarUmComEmail(
+  db: Db,
+  aviso: AvisoDoModulo,
+  g: Gestor,
+  opcoes: { email?: boolean } = {},
+): Promise<{ idNotificacao: number | null; email: boolean }> {
+  // Um INSERT por pessoa (como o PHP), pelo notificar do núcleo, na mesma
+  // conexão da leitura do id (a transação): o id vai no ref_id do e-mail.
+  const idNotificacao = await db.transaction(async (tx) => {
+    await notificar(tx, {
+      destinatarios: [g.id],
+      modulo: SLUG,
+      tipo: aviso.tipo,
+      titulo: aviso.titulo,
+      mensagem: aviso.mensagem,
+      link: aviso.link,
+    });
+    const [linhas] = await tx.execute(sql`SELECT LAST_INSERT_ID() AS id`);
+    return Number((linhas as unknown as { id: number }[])[0]?.id ?? 0) || null;
+  });
+  // MA222/DM106: com o e-mail desligado na Administração (mail.enabled), a rotina
+  // não enfileira (o PHP mandava pelo mail() assim mesmo, PDM22); a notificação fica.
+  if (opcoes.email === false || !g.email || g.email.trim() === '') return { idNotificacao, email: false };
+  const { assunto, html } = emailDoAviso(aviso.titulo, aviso.mensagem);
+  const id = await enfileirar(db, {
+    para: g.email,
+    assunto,
+    html,
+    modulo: SLUG,
+    refTipo: aviso.tipo,
+    refId: idNotificacao,
+  });
+  return { idNotificacao, email: id > 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -217,8 +235,8 @@ export interface Destaques {
 /**
  * As mesmas frases que o PHP gravava (M/pages/notifications.php:61-101),
  * para a unidade da sessão, no máximo 50 de cada (com "e mais N"); nada é
- * gravado. O destino das preventivas e da peça é da parte (b): até lá, a
- * entrada do módulo.
+ * gravado. Destinos da parte (b) (MA268): as Preventivas com o plano e a
+ * tela da peça.
  */
 export async function destaquesDoModulo(db: Db, unidade: number): Promise<Destaques> {
   const max = L.destaquesMax;
@@ -283,13 +301,14 @@ export async function destaquesDoModulo(db: Db, unidade: number): Promise<Destaq
       titulo: M.tituloManutencaoAtrasada,
       // {$m['equip_name']} de um plano sem equipamento é "" no PHP.
       mensagem: M.manutencaoAtrasada(p.titulo, p.equipamento ?? ''),
-      destino: null,
+      // MA268: o destaque leva às Preventivas, com o plano.
+      destino: `/manutencao/preventivas?plano=${p.id}`,
     })),
     planosAtrasadosAlem: Math.max(0, (cp?.n ?? 0) - max),
     pecasBaixas: pecas.slice(0, max).map((p) => ({
       titulo: M.tituloEstoqueBaixo,
       mensagem: M.estoqueBaixo(p.nome, p.quantidade, p.minimo),
-      destino: null,
+      destino: `/manutencao/estoque/${p.id}`,
     })),
     pecasBaixasAlem: Math.max(0, (cpc?.n ?? 0) - max),
   };
