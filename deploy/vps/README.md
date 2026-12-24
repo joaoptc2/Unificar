@@ -1604,7 +1604,11 @@ backup do dia). A `rh-rotina` sai com 1 e `erro=LimpezaRh
 codigo=PASTA_SEM_ACESSO` (uma pasta de órfãos que existe e não se lê) ou
 `codigo=ORFAOS_NAO_APAGADOS` (um órfão que não saiu: disco somente leitura
 sem o `rh.conf`, ou dono errado) — depois de tratar as linhas do banco; o
-`cleanup.php` do PHP calava as duas. Diferente de 0, a unit fica em `failed` (`systemctl
+`cleanup.php` do PHP calava as duas. Também sai com **1**, situação `falha`
+no registro (o `smoke-test.sh --tarefas` mostra `FALHOU`), quando um passo
+parou por erro do banco ou a varredura de órfãos ficou suspensa (a contagem
+leva `comErro`, só com nomes fixos de passo; revisão 1 da etapa 6a,
+carga1-04 — antes saía com 0 e "ok"). Diferente de 0, a unit fica em `failed` (`systemctl
 --failed`) e o `OnFailure=` avisa. O journal só tem ids e contagens (nada de
 destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 
@@ -2024,6 +2028,26 @@ trata as linhas do banco e sai com 1 (`PASTA_SEM_ACESSO`) — ligar o executor
 `node` do RH antes da etapa 11 enche o journal de falhas de hora em hora,
 sem apagar arquivo. A mesma hora do `cron.php` do PHP, que chama o `cron`
 do módulo a cada execução.
+
+**Reenvio da senha padrão acima de 800 contas**: a tela recusa (o tempo do
+bcrypt passaria dos 300 s do Nginx); o RH pede ao suporte, que roda no
+servidor o comando do mesmo build da API (`webapp/docs/porte-rh.md` DR20, o
+porte de `scripts/senhas-reenviar.php`, que a etapa 11 arquiva). Combine com
+o RH como avisar as pessoas e faça o backup antes de `--aplicar`:
+
+```bash
+# o webapp.env é do root (0600): o systemd o lê e roda o Node como o usuário da API
+sudo systemd-run --quiet --pipe --wait --collect \
+    -p User=unificar-webapp -p EnvironmentFile=/etc/unificar/webapp.env \
+    -p WorkingDirectory=/srv/unificar/webapp/atual/api \
+    /opt/unificar/node/atual/bin/node dist/rh-senhas-reenviar.js [--todos]   # prévia (nada é gravado)
+# a mesma linha com --aplicar no fim: grava numa transação, audita e derruba as sessões
+```
+
+A regra é a da tela (mesma trava: tela e comando não rodam juntos); a saída
+e a auditoria (`employee_access.reset` por conta e `reset_bulk`, origem
+`script`, sem usuário) só têm ids e contagens. Códigos: 0 ok, 1 falhou ou
+recusado (nada gravado), 2 opção desconhecida.
 
 **Nginx**: os limites da API do RH (acima). O bloco do PHP já nega a pasta
 privada antiga; a etapa 11 ("Nginx sem PHP") tem de manter essas negações

@@ -38,17 +38,28 @@
 
 .rh-modulo .stat-card .stat-label {
   font-size: 0.78rem;
-  color: var(--portal-muted, #64748b);
+  color: color-mix(
+    in srgb,
+    var(--portal-muted, #64748b) 72%,
+    var(--portal-camada-texto, var(--portal-text, #212529))
+  );
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 /* ---- Tabelas ---- */
+/* web1-03 (revisão 1): o cinza da paleta puro, em 0,78rem, ficava abaixo de
+   4,5:1 no cartão (e no tema escuro); puxa para o texto do fundo, como o
+   .text-muted da camada de contraste (portal.css). */
 .rh-modulo .table th {
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--portal-muted, #64748b);
+  color: color-mix(
+    in srgb,
+    var(--portal-muted, #64748b) 72%,
+    var(--portal-camada-texto, var(--portal-text, #212529))
+  );
   font-weight: 600;
   border-bottom-width: 2px;
   white-space: nowrap;
@@ -63,7 +74,11 @@
    cinza fixo do Bootstrap virava uma faixa branca). */
 .rh-modulo .table > thead.table-light > tr > * {
   --bs-table-bg: var(--portal-surface-2, #f8f9fa);
-  --bs-table-color: var(--portal-muted, #64748b);
+  --bs-table-color: color-mix(
+    in srgb,
+    var(--portal-muted, #64748b) 72%,
+    var(--portal-camada-texto, var(--portal-text, #212529))
+  );
   --bs-table-border-color: var(--portal-border, #dee2e6);
 }
 
@@ -318,6 +333,8 @@ body.rh-print-corpo {
 .rh-impressao .st-afastado,
 .rh-impressao .st-proximo {
   background: #fd7e14;
+  /* web1-03: branco no laranja dava 2,9:1; o texto escuro passa de 6:1. */
+  color: #1f2937;
 }
 
 .rh-impressao .st-desligado,
@@ -423,4 +440,50 @@ body.rh-print-corpo {
  */
 .rh-modulo .table-responsive {
   position: relative;
+}
+
+/* web1-02 (revisão 1): o quadro do salário atual era bg-body-tertiary (o
+   cinza claro fixo do Bootstrap: o app não usa data-bs-theme), e no tema
+   escuro o valor saía claro sobre claro. Fica a superfície da paleta com o
+   texto do fundo, como o cabeçalho das tabelas. */
+.rh-modulo .rh-salario-atual {
+  background-color: var(--portal-surface-2, #f8f9fa);
+  color: var(--portal-camada-texto, var(--portal-text, #212529));
+}
+
+/* web1-03: as pílulas do reenvio (escopo) e o título de seção em
+   text-primary seguem a camada de contraste: a primária do tema escuro é
+   clareada e o texto branco sobre ela, ou ela sobre o cartão, caía abaixo
+   de 4,5:1. */
+.rh-modulo .nav-pills .nav-link:not(.active) {
+  color: color-mix(in srgb, var(--portal-primary) 65%, var(--portal-camada-texto, var(--portal-text)));
+}
+.rh-modulo .nav-pills .nav-link.active {
+  background-color: var(--portal-primary);
+  color: var(--portal-on-primary, #fff);
+}
+.rh-modulo .text-primary:not([class*='bg-']) {
+  color: color-mix(
+    in srgb,
+    var(--portal-primary) 65%,
+    var(--portal-camada-texto, var(--portal-text))
+  ) !important;
+}
+
+/* web1-03: os selos de situação e a pílula marcada seguem a regra dos selos
+   da camada de contraste (portal.css): o texto é preto ou branco conforme a
+   luminância da cor de estado da paleta (no tema escuro o verde, o vermelho e
+   a primária clareados davam 3,9:1 com o texto branco fixo). */
+@supports (color: oklch(from red l c h)) {
+  .rh-modulo .badge-ativo,
+  .rh-modulo .badge-valido {
+    color: oklch(from var(--portal-success, #198754) calc((0.564 - l) * 1000) 0 0);
+  }
+  .rh-modulo .badge-desligado,
+  .rh-modulo .badge-vencido {
+    color: oklch(from var(--portal-danger, #dc3545) calc((0.564 - l) * 1000) 0 0);
+  }
+  .rh-modulo .nav-pills .nav-link.active {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
 }

@@ -31,7 +31,14 @@ export interface ContextoTarefa {
 }
 
 export interface ResultadoTarefa {
-  situacao: 'ok' | 'recusada' | 'retida';
+  /**
+   * 'falha' (carga1-04 da revisão 1 da etapa 6a): a tarefa rodou até o fim,
+   * mas um passo não terminou (erro do banco num passo, varredura suspensa):
+   * o registro leva as contagens do que foi feito e o comando sai com 1,
+   * como quando a tarefa lança erro — o systemd marca a unit "failed" e o
+   * smoke-test --tarefas reprova.
+   */
+  situacao: 'ok' | 'recusada' | 'retida' | 'falha';
   motivo: Nucleo.MotivoTarefa | null;
   /**
    * Só números com nomes fixos; a limpeza acrescenta `porAlvo`, `pulados` e

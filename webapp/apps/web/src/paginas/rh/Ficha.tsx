@@ -527,7 +527,7 @@ function AbaSalario({ ficha, salario }: { ficha: Ficha; salario: NonNullable<Fic
     <>
       <div className="row g-3 align-items-stretch mb-3">
         <div className="col-md-5">
-          <div className="border rounded-3 p-3 h-100 bg-body-tertiary">
+          <div className="border rounded-3 p-3 h-100 rh-salario-atual">
             <div className="text-muted small text-uppercase fw-semibold">Salário atual</div>
             {vigente ? (
               <>

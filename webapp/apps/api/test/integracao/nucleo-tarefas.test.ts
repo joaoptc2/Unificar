@@ -413,4 +413,29 @@ describe('falha no meio (§3.4)', () => {
     )) as unknown as [{ livre: number }[]];
     expect(Number(livre[0][0]!.livre)).toBe(1);
   });
+  it('carga1-04 (etapa 6a): a tarefa que devolve "falha" (passo com erro) sai com 1 e o registro leva as contagens', async () => {
+    await definirSettings(banco.db, { 'cron.executor': 'node' });
+    const parcial = defineModule({
+      slug: 'intranet',
+      menu: () => [],
+      jobs: [
+        {
+          nome: 'intranet-parcial',
+          agenda: '*:0/5',
+          executar: async () => ({
+            situacao: 'falha' as const,
+            motivo: 'erro' as const,
+            contagens: { feitos: 3, comErro: ['passo'] },
+          }),
+        },
+      ],
+    });
+    const r = await rodar('intranet-parcial', { modulos: [parcial] });
+    expect(r.codigo).toBe(Nucleo.SAIDA_TAREFA.falha);
+    expect(await registro('intranet-parcial')).toMatchObject({
+      situacao: 'falha',
+      motivo: 'erro',
+      contagens: { feitos: 3, comErro: ['passo'] },
+    });
+  });
 });

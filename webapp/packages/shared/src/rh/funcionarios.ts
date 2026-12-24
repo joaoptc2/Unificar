@@ -15,7 +15,6 @@ import {
   CARACTERES_MAX_TEXTO,
   DataBanco,
   DataHoraBanco,
-  enumOuVazio,
   IdRegistro,
   OpcaoRh,
   Paginacao,
@@ -25,12 +24,18 @@ import {
 
 // ── Lista e exportação ─────────────────────────────────────────────────────
 
-/** Filtros da lista e do CSV (RHA24, RHA25, RHA27; o CSV do app respeita os dois filtros, XR11). */
+/**
+ * Filtros da lista e do CSV (RHA24, RHA25, RHA27; o CSV do app respeita os
+ * dois filtros, XR11). Situação e contrato vão crus para o `=` como no PHP
+ * (Sanitize::get, fid1-04 da revisão 1): um valor fora da lista não acha
+ * ninguém e 'DESLIGADO' acha os desligados (a collation não distingue caixa);
+ * antes o valor desconhecido virava '' e a lista vinha inteira.
+ */
 export const FiltroFuncionarios = z.object({
   busca: textoRh(LIMITES_RH.caracteresBusca),
-  status: enumOuVazio(STATUS_FUNCIONARIO),
+  status: textoRh(LIMITES_RH.caracteresFiltro),
   departamento: CampoInteiro,
-  contrato: enumOuVazio(CONTRATOS),
+  contrato: textoRh(LIMITES_RH.caracteresFiltro),
   p: PaginaPedida,
 });
 export type FiltroFuncionarios = z.infer<typeof FiltroFuncionarios>;

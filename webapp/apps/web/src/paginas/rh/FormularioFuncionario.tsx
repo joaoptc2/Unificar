@@ -27,6 +27,7 @@ import { RH } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
+import { useAindaNaTela } from '../../naTela';
 import { PainelDeAcesso } from './Acesso';
 import {
   avisarRh,
@@ -202,6 +203,7 @@ function Formulario({
 }) {
   const edicao = ficha !== null;
   const navegar = useNavigate();
+  const aindaAqui = useAindaNaTela();
   const cliente = useQueryClient();
   const [v, setV] = useState<Valores>(() => (ficha ? valoresDaFicha(ficha.funcionario) : NOVO));
   const [erro, setErro] = useState<string | null>(null);
@@ -288,6 +290,7 @@ function Formulario({
     if (enviando) return;
     setEnviando(true);
     setErro(null);
+    const naTela = aindaAqui();
     const dados = new FormData();
     for (const c of CAMPOS) dados.append(c, v[c]);
     if (foto) dados.append('photo', foto, foto.name);
@@ -295,14 +298,16 @@ function Formulario({
       const r = edicao
         ? await api.formulario('PUT', `/rh/funcionarios/${id}`, RespostaGravacao, dados)
         : await api.formulario('POST', '/rh/funcionarios', RespostaGravacao, dados);
-      const destino = `/rh/funcionarios/${r.id}`;
+      await cliente.invalidateQueries({ queryKey: CHAVE.raiz });
+      // web1-01: quem saiu da tela enquanto gravava fica onde está e vê o aviso lá.
+      const destino = naTela() ? `/rh/funcionarios/${r.id}` : undefined;
       // A mensagem do cadastro já traz o resultado do acesso; os avisos (acesso não criado) vão à parte.
       avisarRh('sucesso', r.mensagem, destino);
       if (!edicao) for (const a of r.avisos) avisarRh('erro', a, destino);
-      await cliente.invalidateQueries({ queryKey: CHAVE.raiz });
-      void navegar(destino);
+      if (destino) void navegar(destino);
     } catch (falha) {
-      setErro(textoDoErro(falha));
+      if (naTela()) setErro(textoDoErro(falha));
+      else avisarRh('erro', textoDoErro(falha));
     } finally {
       setEnviando(false);
     }

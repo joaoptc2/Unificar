@@ -13,6 +13,15 @@
  *    de um administrador pela data de nascimento que escolhesse. Em
  *    produção, o gravador pela visão unificar_webapp_contas também não
  *    enxerga administradores (a barreira do banco); aqui a recusa é explícita.
+ *  - DR19 (seg1-01 da revisão 1; padrão a confirmar pelo dono): vincular,
+ *    pela ficha ou pelo CPF no cadastro, só conta "comum" — ativa, sem grupos
+ *    e sem permissão além do preset `funcionario` do RH; o resto, só quem
+ *    gerencia os acessos (employee_access.manage) e com confirmação, nunca
+ *    pelo CPF. Redefinir a senha (na ficha, na aba e no reenvio em massa) recusa
+ *    a conta que tem permissão que quem age não tem, e nunca reativa a conta.
+ *    O PHP vinculava qualquer conta não administradora (inclusive desativada)
+ *    e o resetPassword gravava active = 1: quem tinha só employees.edit tomava
+ *    a conta de outra pessoa com mais permissões (PDR1).
  *  - XR6: nenhuma resposta traz a senha; os avisos dizem a regra (ddmmaaaa).
  *  - As auditorias de dentro do cadastro (employee_access.*) são juntadas e
  *    gravadas DEPOIS do commit: no PHP elas iam na mesma conexão e caíam
@@ -22,7 +31,16 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Banco, Db } from '@unificar/db';
-import { CATALOGO, RH, chavesDoModulo, expandir, Administracao } from '@unificar/shared';
+import {
+  CATALOGO,
+  RH,
+  SLUGS,
+  chavesDoModulo,
+  emailValidoPhp,
+  expandir,
+  trimPhp,
+  Administracao,
+} from '@unificar/shared';
 import { atualizarConta, type GravadorDeContas } from '../../nucleo/contas';
 import { diaValido, somarMeses } from '../../nucleo/datas';
 import { emailSubstituto } from '../../nucleo/moodle';
@@ -44,6 +62,9 @@ export interface FuncionarioParaAcesso {
   fullName: string;
   departmentId: number | null;
 }
+
+/** users.name é VARCHAR(150) (rh_employees.full_name tem 200). */
+export const TETO_NOME_DA_CONTA = 150;
 
 /** Quantos bcrypt o reenvio em massa calcula ao mesmo tempo (o pool do libuv tem 4 threads). */
 export const HASHES_SIMULTANEOS = 2;
@@ -202,18 +223,134 @@ export async function contaVinculada(db: Db, funcionarioId: number): Promise<Con
   };
 }
 
+// ---------------------------------------------------------------------------
+// Situação da conta para o RH (DR19, seg1-01 da revisão 1)
+// ---------------------------------------------------------------------------
+
+/** O preset `funcionario` do RH, expandido: o que o RH dá a toda conta de funcionário. */
+function chavesDoPresetFuncionario(): Set<string> {
+  return new Set(expandir('rh', CATALOGO.rh.presets.funcionario.chaves));
+}
+
+/** O que o RH precisa saber de uma conta antes de vincular ou redefinir a senha. */
+export interface SituacaoDaConta {
+  id: number;
+  ativa: boolean;
+  admin: boolean;
+  grupos: number;
+  /**
+   * As chaves efetivas além do preset `funcionario` do RH, como
+   * "módulo:chave" (os módulos de uso pessoal, que todos têm, não contam).
+   * Para administrador, ['*'].
+   */
+  alemDoPreset: string[];
+}
+
+/** Conta "comum": ativa, não administradora, sem grupos e sem permissão além do preset funcionario. */
+export function contaComum(s: SituacaoDaConta): boolean {
+  return s.ativa && !s.admin && s.grupos === 0 && s.alemDoPreset.length === 0;
+}
+
+/** As situações de várias contas (quatro consultas por lote de 1 000, Permissoes.carregarVarias). */
+export async function situacoesDasContas(
+  db: Db,
+  ids: readonly number[],
+  p: Permissoes = new Permissoes(db),
+): Promise<Map<number, SituacaoDaConta>> {
+  const mapa = new Map<number, SituacaoDaConta>();
+  const unicos = [...new Set(ids)].filter((i) => i > 0);
+  const preset = chavesDoPresetFuncionario();
+  for (let i = 0; i < unicos.length; i += 1000) {
+    const lote = unicos.slice(i, i + 1000);
+    const contas = linhas<{ id: number; active: number; is_admin: number }>(
+      await db.execute(
+        sql`SELECT id, active, is_admin FROM users WHERE id IN (${sql.join(
+          lote.map((x) => sql`${x}`),
+          sql`, `,
+        )})`,
+      ),
+    );
+    await p.carregarVarias(contas.map((c) => ({ id: Number(c.id), admin: Number(c.is_admin) !== 0 })));
+    for (const c of contas) {
+      const id = Number(c.id);
+      const admin = Number(c.is_admin) !== 0;
+      const alem: string[] = [];
+      if (admin) alem.push('*');
+      else {
+        for (const m of SLUGS) {
+          if (CATALOGO[m].todos) continue;
+          for (const k of await p.efetivas(id, m)) if (!(m === 'rh' && preset.has(k))) alem.push(`${m}:${k}`);
+        }
+      }
+      mapa.set(id, {
+        id,
+        ativa: Number(c.active) === 1,
+        admin,
+        grupos: (await p.gruposDe(id)).length,
+        alemDoPreset: alem.sort(),
+      });
+    }
+  }
+  return mapa;
+}
+
+export async function situacaoDaConta(db: Db, id: number): Promise<SituacaoDaConta | null> {
+  return (await situacoesDasContas(db, [id])).get(id) ?? null;
+}
+
+/**
+ * As chaves da conta além do preset que quem age NÃO tem (DR19): vazio =
+ * quem age já tem tudo o que a conta daria. Quem age sem conta (o comando
+ * do servidor) passa `null` e não é conferido.
+ */
+export async function permissoesQueFaltam(
+  p: Permissoes,
+  por: number | null,
+  alvo: SituacaoDaConta,
+): Promise<string[]> {
+  if (por === null) return [];
+  const faltam: string[] = [];
+  const doQueAge = new Map<string, Set<string>>();
+  for (const chave of alvo.alemDoPreset) {
+    const i = chave.indexOf(':');
+    if (i < 0) {
+      faltam.push(chave);
+      continue;
+    }
+    const m = chave.slice(0, i);
+    let s = doQueAge.get(m);
+    if (!s) doQueAge.set(m, (s = await p.efetivas(por, m)));
+    if (!s.has(chave.slice(i + 1))) faltam.push(chave);
+  }
+  return faltam;
+}
+
 /**
  * EmployeeAccess::unlinkedUsers, sem administradores (XR10): contas ativas
  * ainda sem funcionário vinculado, em ordem de nome. Só id, nome e login.
+ * DR19: quem não gerencia os acessos só vê as contas comuns; quem gerencia vê
+ * todas, com as que pedem confirmação marcadas.
  */
-export async function contasLivres(db: Db): Promise<{ id: number; nome: string; login: string }[]> {
-  return linhas<{ id: number; name: string; username: string }>(
+export async function contasLivres(db: Db, podeConfirmar: boolean): Promise<RH.ContasLivres['contas']> {
+  const contas = linhas<{ id: number; name: string; username: string }>(
     await db.execute(sql`
       SELECT u.id, u.name, u.username FROM users u
         LEFT JOIN rh_user_profile p ON p.user_id = u.id
        WHERE u.active = 1 AND u.is_admin = 0 AND (p.user_id IS NULL OR p.employee_id IS NULL)
        ORDER BY u.name, u.id LIMIT 5000`),
-  ).map((u) => ({ id: Number(u.id), nome: u.name, login: u.username }));
+  );
+  const situacoes = await situacoesDasContas(
+    db,
+    contas.map((u) => Number(u.id)),
+  );
+  const saida: RH.ContasLivres['contas'] = [];
+  for (const u of contas) {
+    const s = situacoes.get(Number(u.id));
+    const exigeConfirmacao = !s || !contaComum(s);
+    if (exigeConfirmacao && !podeConfirmar) continue;
+    saida.push({ id: Number(u.id), nome: u.name, login: u.username, exigeConfirmacao });
+  }
+  return saida;
 }
 
 /**
@@ -266,10 +403,14 @@ export async function vincular(
   await aplicarPresetFuncionario(db, userId, por);
 }
 
-/** EmployeeAccess::availableEmail: o e-mail válido e livre (como e-mail e como login), senão o substituto. */
+/**
+ * EmployeeAccess::availableEmail: o e-mail válido (o filter_var do PHP,
+ * emailValidoPhp — fid1-01) e livre (como e-mail e como login), senão o
+ * substituto.
+ */
 async function emailDisponivel(db: Db, email: string | null, cpf: string): Promise<string> {
-  const e = (email ?? '').trim().toLowerCase();
-  if (e !== '' && RH.CampoEmail.parse(e) === e) {
+  const e = trimPhp(email ?? '').toLowerCase();
+  if (e !== '' && emailValidoPhp(e)) {
     const [dup] = linhas<{ id: number }>(
       await db.execute(sql`SELECT id FROM users WHERE email = ${e} OR username = ${e} LIMIT 1`),
     );
@@ -347,6 +488,22 @@ export async function garantirAcesso(c: ContextoAcesso, f: FuncionarioParaAcesso
       });
       return { status: 'error', userId: uid, login: cpf, mensagem: M.contaAdministrador };
     }
+    // DR19: pelo CPF, só a conta comum. A conta com permissões ou grupos além
+    // do perfil de funcionário, ou desativada, fica para quem gerencia os
+    // acessos vincular pela ficha, com confirmação.
+    const situacao = await situacaoDaConta(db, uid);
+    if (!situacao || !contaComum(situacao)) {
+      await c.auditar({
+        acao: 'employee_access.link_refused',
+        entidade: 'users',
+        id: uid,
+        detalhes: {
+          employee_id: f.id,
+          motivo: situacao && !situacao.ativa ? 'conta_inativa' : 'conta_com_permissoes',
+        },
+      });
+      return { status: 'error', userId: uid, login: cpf, mensagem: M.acessoVinculoRecusadoPermissoes(cpf) };
+    }
     await vincular(db, f.id, uid, f.departmentId, c.por);
     await c.auditar({
       acao: 'employee_access.link',
@@ -367,9 +524,14 @@ export async function garantirAcesso(c: ContextoAcesso, f: FuncionarioParaAcesso
   const email = await emailDisponivel(db, f.email, cpf);
   // INSERT só com as colunas concedidas ao Node (is_admin fica no padrão 0);
   // password_changed_at = NOW() é o Auth::stampPwdChange do PHP.
+  // users.name é VARCHAR(150) e rh_employees.full_name, 200: o nome da conta
+  // é cortado em 150 caracteres (o INSERT estourava no modo estrito e o
+  // "criar para todos" morria no meio, seg1-05/carga1-02 da revisão 1; o PHP
+  // também falha nesse cadastro).
+  const nomeDaConta = [...f.fullName].slice(0, TETO_NOME_DA_CONTA).join('');
   const r = await db.execute(sql`
     INSERT INTO users (name, username, email, password_hash, active, force_password_change, password_changed_at)
-    VALUES (${f.fullName}, ${cpf}, ${email}, ${hash}, 1, 1, NOW())`);
+    VALUES (${nomeDaConta}, ${cpf}, ${email}, ${hash}, 1, 1, NOW())`);
   const userId = Number((r as unknown as [{ insertId: number }])[0].insertId);
   await vincular(db, f.id, userId, f.departmentId, c.por);
   await c.auditar({
@@ -383,21 +545,28 @@ export async function garantirAcesso(c: ContextoAcesso, f: FuncionarioParaAcesso
 
 /**
  * EmployeeAccess::resetPassword (uma pessoa, pela ficha ou pela aba): senha
- * padrão, troca obrigatória, conta reativada e época carimbada (derruba as
- * sessões). XR10: administrador recusado. Devolve 'sem_acesso', 'admin' ou o
- * id da conta redefinida.
+ * padrão, troca obrigatória e época carimbada (derruba as sessões). XR10:
+ * administrador recusado. DR19: a conta com permissão que quem age não tem é
+ * recusada, e a conta desativada continua desativada (o PHP gravava
+ * active = 1 e reativava a conta bloqueada). Devolve 'sem_acesso', 'admin',
+ * 'permissoes' ou o id da conta redefinida.
  */
 export async function redefinirSenhaPadrao(
   c: ContextoAcesso,
   f: FuncionarioParaAcesso,
-): Promise<{ ok: true; userId: number } | { ok: false; motivo: 'sem_acesso' | 'admin' }> {
+): Promise<{ ok: true; userId: number } | { ok: false; motivo: 'sem_acesso' | 'admin' | 'permissoes' }> {
   const ligado = await contaVinculada(c.db, f.id);
   if (!ligado) return { ok: false, motivo: 'sem_acesso' };
   if (ligado.isAdmin || !c.gravador.alcanca({ isAdmin: ligado.isAdmin }))
     return { ok: false, motivo: 'admin' };
+  const p = new Permissoes(c.db);
+  const situacao = (await situacoesDasContas(c.db, [ligado.id], p)).get(ligado.id);
+  if (!situacao || (await permissoesQueFaltam(p, c.por, situacao)).length > 0) {
+    return { ok: false, motivo: 'permissoes' };
+  }
   const hash = await gerarHashSenha(senhaPadrao(f));
   const n = await atualizarConta(c.db, c.gravador, ligado.id, {
-    campos: { password_hash: hash, force_password_change: 1, active: 1 },
+    campos: { password_hash: hash, force_password_change: 1 },
     marcarEpoca: true,
   });
   if (n === 0) return { ok: false, motivo: 'admin' };
@@ -412,13 +581,16 @@ export async function redefinirSenhaPadrao(
 
 /**
  * EmployeeAccess::linkExisting (RHA71), com a recusa de administrador
- * (XR10): conta escolhida na ficha, ainda sem funcionário.
+ * (XR10): conta escolhida na ficha, ainda sem funcionário. DR19: a conta que
+ * não é comum (permissões ou grupos além do perfil de funcionário, ou
+ * desativada) só com `podeConfirmar` (employee_access.manage) e `confirmado`.
  */
 export async function vincularContaExistente(
   c: ContextoAcesso,
   f: FuncionarioParaAcesso,
   userId: number,
-): Promise<{ ok: boolean; mensagem: string; status: number }> {
+  opcoes: { podeConfirmar: boolean; confirmado: boolean } = { podeConfirmar: false, confirmado: false },
+): Promise<{ ok: boolean; mensagem: string; status: number; exigeConfirmacao?: boolean }> {
   if (userId <= 0) return { ok: false, mensagem: M.selecioneUsuario, status: 422 };
   if (await contaVinculada(c.db, f.id)) return { ok: false, mensagem: M.jaPossuiUsuario, status: 422 };
   const [u] = linhas<{ id: number; name: string; username: string; is_admin: number }>(
@@ -432,12 +604,20 @@ export async function vincularContaExistente(
     ),
   );
   if (outro) return { ok: false, mensagem: M.usuarioDeOutro, status: 422 };
+  const situacao = await situacaoDaConta(c.db, userId);
+  if (!situacao || !contaComum(situacao)) {
+    if (!opcoes.podeConfirmar) return { ok: false, mensagem: M.contaComPermissoesSemGerencia, status: 403 };
+    if (!opcoes.confirmado) {
+      return { ok: false, mensagem: M.contaComPermissoesConfirmar, status: 409, exigeConfirmacao: true };
+    }
+  }
   await vincular(c.db, f.id, userId, f.departmentId, c.por);
   await c.auditar({
     acao: 'employee_access.link',
     entidade: 'users',
     id: userId,
-    detalhes: { employee_id: f.id },
+    detalhes:
+      situacao && contaComum(situacao) ? { employee_id: f.id } : { employee_id: f.id, confirmado: true },
   });
   return { ok: true, mensagem: M.usuarioVinculado(u.name, u.username), status: 200 };
 }
@@ -465,6 +645,15 @@ export async function ativarContaVinculada(
 ): Promise<string | null> {
   const ligado = await contaVinculada(c.db, funcionarioId);
   if (!ligado || ligado.active === ativo) return null;
+  if (ativo) {
+    // XR31 (seg1-04): a conta de um funcionário anonimizado nunca volta a valer.
+    const [e] = linhas<{ anon: number }>(
+      await c.db.execute(
+        sql`SELECT anonymized_at IS NOT NULL AS anon FROM rh_employees WHERE id = ${funcionarioId} LIMIT 1`,
+      ),
+    );
+    if (Number(e?.anon ?? 0) !== 0) return null;
+  }
   if (ligado.isAdmin && !ativo) {
     return `O usuário vinculado (${ligado.username}) é administrador global e NÃO foi desativado automaticamente — revise na administração central.`;
   }
@@ -580,19 +769,44 @@ async function contasParaReenvio(db: Db, travar: boolean): Promise<ContaParaReen
 export interface PlanoReenvio {
   todos: boolean;
   redefinir: ContaParaReenvio[];
-  fora: Partial<Record<RH.MotivoForaDoReenvio, ContaParaReenvio[]>>;
+  fora: Partial<Record<RH.MotivoDaPrevia, ContaParaReenvio[]>>;
   semVinculoFormatoAntigo: number;
 }
 
-/** EmployeeAccess::planoReenvio: o que o reenvio faria agora, sem gravar. */
-export async function planoReenvio(db: Db, todos: boolean, travar = false): Promise<PlanoReenvio> {
-  const redefinir: ContaParaReenvio[] = [];
+/**
+ * EmployeeAccess::planoReenvio: o que o reenvio faria agora, sem gravar. Com
+ * `por` (quem executa pela tela), as contas com permissão além do perfil de
+ * funcionário que quem executa não tem ficam de fora com o motivo do app
+ * (DR19); o comando do servidor passa `null`.
+ */
+export async function planoReenvio(
+  db: Db,
+  todos: boolean,
+  travar = false,
+  por: number | null = null,
+): Promise<PlanoReenvio> {
+  const candidatas: ContaParaReenvio[] = [];
   const fora: PlanoReenvio['fora'] = {};
   const dia = hoje();
   for (const c of await contasParaReenvio(db, travar)) {
     const motivo = motivoForaDoReenvio(c, todos, dia);
-    if (motivo === null) redefinir.push(c);
+    if (motivo === null) candidatas.push(c);
     else (fora[motivo] ??= []).push(c);
+  }
+  let redefinir = candidatas;
+  if (por !== null && candidatas.length > 0) {
+    const p = new Permissoes(db);
+    const situacoes = await situacoesDasContas(
+      db,
+      candidatas.map((c) => c.user_id),
+      p,
+    );
+    redefinir = [];
+    for (const c of candidatas) {
+      const s = situacoes.get(c.user_id);
+      if (s && (await permissoesQueFaltam(p, por, s)).length === 0) redefinir.push(c);
+      else (fora.permissoes_alem_de_quem_age ??= []).push(c);
+    }
   }
   const [s] = linhas<{ n: number }>(
     await db.execute(sql`
@@ -614,7 +828,7 @@ export class ReenvioRecusado extends Error {
 
 export interface ResultadoReenvio {
   redefinidas: number;
-  fora: Partial<Record<RH.MotivoForaDoReenvio, number>>;
+  fora: Partial<Record<RH.MotivoDaPrevia, number>>;
   todos: boolean;
   propriaConta: boolean;
   /** As contas redefinidas (para derrubar as sessões). */
@@ -643,7 +857,7 @@ export async function reenviarSenhaPadrao(
     if (Number((l as { ok: number | null }[])[0]?.ok) !== 1) throw new ReenvioRecusado('em_andamento');
     try {
       const { db } = banco;
-      const plano = await planoReenvio(db, todos);
+      const plano = await planoReenvio(db, todos, false, por);
       if (esperado !== null && plano.redefinir.length !== esperado) throw new ReenvioRecusado('mudou');
       const hashes = new Map<number, { employeeId: number; nascimento: string | null; hash: string }>();
       // Medição (porte-rh.md §17.6): 800 contas em série eram ~190 s (bcrypt
@@ -660,7 +874,7 @@ export async function reenviarSenhaPadrao(
       return await db.transaction(async (tx) => {
         const t = tx as unknown as Db;
         const auditorias: AuditoriaPendente[] = [];
-        const refeito = await planoReenvio(t, todos, true);
+        const refeito = await planoReenvio(t, todos, true, por);
         let n = 0;
         let propria = false;
         const contas: number[] = [];
@@ -691,8 +905,8 @@ export async function reenviarSenhaPadrao(
             detalhes: { employee_id: c.employee_id, origem: 'reenvio_em_massa' },
           });
         }
-        const fora: Partial<Record<RH.MotivoForaDoReenvio, number>> = {};
-        for (const m of RH.MOTIVOS_EM_ORDEM) {
+        const fora: Partial<Record<RH.MotivoDaPrevia, number>> = {};
+        for (const m of RH.MOTIVOS_DA_PREVIA) {
           const lista = refeito.fora[m];
           if (lista && lista.length > 0) fora[m] = lista.length;
         }

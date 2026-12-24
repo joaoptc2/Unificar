@@ -702,8 +702,14 @@ a subida. Nenhum é segredo.
 - **DR15 — Preenchimento pelo CEP só no vazio (XR23)** e conselho fora da
   lista marcado inválido (XR24) — padrão a confirmar pelo dono; trocar é um
   `if` em `FormularioFuncionario.tsx` (`preencher`).
-- **DR16 — Login da conta, não o CPF, na lista de acessos (XR25)** — padrão
-  a confirmar pelo dono; a coluna é uma linha em `Configuracao.tsx`.
+- **DR16 — Login da conta na lista de acessos, mascarado quando é o CPF
+  (XR25, XR33)** — padrão a confirmar pelo dono. _Correção da revisão 1
+  (seg1-06):_ o texto antigo dizia "não o CPF", mas o login que o RH cria
+  é o próprio CPF, e a coluna mostrava o CPF inteiro de cada funcionário com
+  conta. Agora o login igual ao CPF do funcionário sai mascarado como o CPF
+  da lista (`***.***.*NN-NN`, XR7); outro login sai como está. **Oferecido
+  ao dono:** mascarar também o login que não é CPF, ou tirar a coluna; é
+  uma linha em `rotasConfiguracao.ts` (`login:` da aba).
 - **DR17 — Partes (b) e (c) fora das telas da parte (a)**: a aba Vacinas da
   ficha, "Novo Vencimento", a edição de vencimento, o checklist e as abas
   Aniversários e Vacinas da Administração só aparecem quando as partes (b) e
@@ -749,39 +755,66 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
 - **DR14 — Redefinir a senha pelo RH derruba as sessões da conta** (a
   redefinição individual e o reenvio em massa), como a troca de senha da
   etapa 3. O PHP mantinha a sessão aberta com a senha antiga.
+- **DR19 — Vínculo e senha só em "conta comum" (revisão 1, seg1-01)** —
+  padrão a confirmar pelo dono. Conta comum: ativa, não administradora, sem
+  grupos e sem chaves efetivas além do perfil `funcionario` (as chaves de
+  uso pessoal do módulo `todos` não contam; `moodle.default_access` conta).
+  O vínculo automático pelo CPF (cadastro e "criar para todos") só liga
+  conta comum; a outra fica de fora com aviso ("NÃO foi vinculado"). Pela
+  ficha, só quem tem `employee_access.manage` vê e vincula conta que não é
+  comum, com confirmação (409 `confirmar` → `confirmar: true`). Redefinir a
+  senha (ficha e aba) recusa conta com chave que quem age não tem (403) e
+  nunca reativa a conta (`active` fica como está). Uma conta com o perfil
+  de outro módulo (a comissão de denúncias da parte c, por exemplo) não é
+  comum: o RH não a liga nem lhe redefine a senha.
+- **DR20 — Reenvio acima de 800 contas por comando do Node (revisão 1,
+  carga1-05)**: `dist/rh-senhas-reenviar.js` (porte do
+  `scripts/senhas-reenviar.php`, que não existe depois da virada): sem
+  opção mostra a prévia (só ids e contagens), `--aplicar` grava, derruba as
+  sessões e audita (origem `script`); `--todos` muda o escopo. Códigos 0/1/2.
+  Passo a passo no `deploy/vps/README.md` §20 ("RH no servidor").
 
 ## 5. Divergências deliberadas
 
-| XR       | O que muda                                                                                                                                                                                         | Por quê                                   | Teste que prova                                                      |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo                           | decisão do dono (23/12/2026); PDR9        | integração: editar sem mexer mantém; trocar por inativo dá 422       |
-| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                                                       | LGPD (dado de saúde fora da ficha)        | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID   |
-| **XR3**  | Avisos não levam a senha                                                                                                                                                                           | segurança                                 | integração: corpo das respostas sem a data de nascimento             |
-| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                                                      | LGPD; DR2                                 | integração: `employees.view` sem os campos; download 403             |
-| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                                              | o PHP ignora e grava sem arquivo (PDR5)   | integração com arquivo inválido: 422 e nenhuma linha nova            |
-| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                                                       | segurança (PDR10)                         | integração e e2e: nenhuma senha no HTML/JSON                         |
-| **XR7**  | CPF mascarado na lista                                                                                                                                                                             | LGPD; DR8                                 | contrato e e2e: lista com `000.***.***-00`                           |
-| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                                                 | teto explícito                            | integração: 101 caracteres → 422                                     |
-| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                                                  | PDR7, PDR11                               | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo |
-| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                                                      | **PDR1** (tomada de conta)                | integração: vincular/redefinir admin → 403; visão de contas não vê   |
-| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                                                       | PDR4                                      | integração: filtro e célula `=1+1` saem neutras                      |
-| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                                                   | XSS refletido no aviso                    | e2e: nome com `<b>` aparece como texto                               |
-| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                                                        | o PHP dava 500 no modo estrito            | integração: cada teto → 422                                          |
-| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                                              | o PHP dava 500                            | integração                                                           |
-| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                                                  | PDR8                                      | integração                                                           |
-| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                                                      | PDR2, PDR3                                | integração                                                           |
-| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                                                     | U2/LGPD                                   | fluxo: `audit_log.details` só com `campos`                           |
-| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                                                 | sem disco compartilhado                   | integração: chave some no prazo; cadastro invalida                   |
-| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                                           | PDR6 (perda de foto)                      | fluxo com falha forçada: nada muda e a foto antiga existe            |
-| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                                                    | PDR18                                     | integração: editar sem departamento não grava "Departamento: → 0"    |
-| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                                             | a foto é mostrada na ficha                | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto  |
-| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                                           | nada do canal antes da parte (c)          | diferencial do tradutor (`rh-tradutor.test.ts`)                      |
-| **XR23** | O CEP preenche só o campo vazio ou o que o próprio CEP pôs e ninguém mexeu (rua, bairro, cidade); a UF vem sempre                                                                                  | **PDR16** (o PHP sobrescrevia o digitado) | e2e `rh-funcionarios` (CEP com resposta simulada)                    |
-| **XR24** | Conselho gravado fora da lista aparece selecionado e marcado inválido, em vez de "N/A" e de perder o valor ao salvar                                                                               | **PDR16** (select de conselho)            | `FormularioFuncionario.tsx` (`conselhoInvalido`)                     |
-| **XR25** | A coluna "Login (CPF)" da aba de acessos mostra o login da conta e "—" sem conta (o PHP repetia o CPF inteiro de todos numa lista)                                                                 | LGPD (CPF só onde a tela mostra)          | e2e `rh-configuracao` (acessos)                                      |
-| **XR26** | A foto do funcionário vem pela rota autenticada e entra na tela como `data:` (a CSP não deixa `<img>` da API); não há endereço público                                                             | **PDR17**                                 | e2e `rh-funcionarios` (cadastro com foto)                            |
-| **XR27** | Erro de validação (422) fica no formulário com o que foi digitado; arquivo acima de 5 MB é recusado antes do envio com "Erro no upload: ..." e o resto do formulário continua                      | XR5                                       | e2e `rh-ficha` (arquivo grande demais)                               |
-| **XR28** | A rotina sai com erro (código 1, `LimpezaRh` `PASTA_SEM_ACESSO` ou `ORFAOS_NAO_APAGADOS`) quando uma pasta de órfãos existe e não se lê ou um órfão não sai; as linhas do banco são tratadas antes | **PDR19** (o PHP calava)                  | unidade `rh-limpeza-pastas.test.ts`; ensaio `tarefas` (passos b e c) |
+| XR       | O que muda                                                                                                                                                                                                                                                                                        | Por quê                                   | Teste que prova                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **XR1**  | Departamento/cargo inativo já gravado continua aceito e aparece "(inativo)"; escolher outro inativo é recusado ("Departamento inativo: ...") — no funcionário e no cargo                                                                                                                          | decisão do dono (23/12/2026); PDR9        | integração: editar sem mexer mantém; trocar por inativo dá 422                                        |
+| **XR2**  | Alerta ao gravar o CID: o histórico e a agenda não levam CID                                                                                                                                                                                                                                      | LGPD (dado de saúde fora da ficha)        | fluxo: atestado → `rh_employee_records` e `rh_schedules` sem o CID                                    |
+| **XR3**  | Avisos não levam a senha                                                                                                                                                                                                                                                                          | segurança                                 | integração: corpo das respostas sem a data de nascimento                                              |
+| **XR4**  | CID, médico, CRM e arquivo do atestado só com `certificates.view`; histórico e agenda sem CID                                                                                                                                                                                                     | LGPD; DR2                                 | integração: `employees.view` sem os campos; download 403                                              |
+| **XR5**  | Falha no envio (foto, atestado, treinamento, advertência) é erro 422 e nada é gravado                                                                                                                                                                                                             | o PHP ignora e grava sem arquivo (PDR5)   | integração com arquivo inválido: 422 e nenhuma linha nova                                             |
+| **XR6**  | A tela e as respostas nunca mostram a senha padrão; dizem a regra (ddmmaaaa)                                                                                                                                                                                                                      | segurança (PDR10)                         | integração e e2e: nenhuma senha no HTML/JSON                                                          |
+| **XR7**  | CPF mascarado na lista                                                                                                                                                                                                                                                                            | LGPD; DR8                                 | contrato e e2e: lista com `000.***.***-00`                                                            |
+| **XR8**  | Busca e filtros limitados (texto da busca até 100)                                                                                                                                                                                                                                                | teto explícito                            | integração: 101 caracteres → 422                                                                      |
+| **XR9**  | Anonimização com marcador de CPF que não colide (`ANON<id>`, cabe em 14, não é CPF válido) e estendida (DR10), na mesma transação                                                                                                                                                                 | PDR7, PDR11                               | fluxo: ids 5 e 1005 anonimizados sem erro; atacante não acha resíduo                                  |
+| **XR10** | Conta de administrador global não é listada, vinculada nem redefinida pelo RH                                                                                                                                                                                                                     | **PDR1** (tomada de conta)                | integração: vincular/redefinir admin → 403; visão de contas não vê                                    |
+| **XR11** | CSV respeita situação **e** departamento e neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR)                                                                                                                                                                                                      | PDR4                                      | integração: filtro e célula `=1+1` saem neutras                                                       |
+| **XR12** | Avisos em texto, sem HTML cru (`<code>`, `<br>`)                                                                                                                                                                                                                                                  | XSS refletido no aviso                    | e2e: nome com `<b>` aparece como texto                                                                |
+| **XR13** | Tetos com mensagem: textos pelas colunas, dias do atestado ≤ 365, validade ≤ 600 meses, CSV ≤ 20 000 linhas                                                                                                                                                                                       | o PHP dava 500 no modo estrito            | integração: cada teto → 422                                                                           |
+| **XR14** | ENUM fora da lista → 422 com mensagem                                                                                                                                                                                                                                                             | o PHP dava 500                            | integração                                                                                            |
+| **XR15** | Id inexistente → 404; título do cargo obrigatório                                                                                                                                                                                                                                                 | PDR8                                      | integração                                                                                            |
+| **XR16** | Assinatura não volta ao `Referer`; a verificação não devolve IP nem navegador                                                                                                                                                                                                                     | PDR2, PDR3                                | integração                                                                                            |
+| **XR17** | Auditoria do atestado só com ids e nomes de campos (sem datas)                                                                                                                                                                                                                                    | U2/LGPD                                   | fluxo: `audit_log.details` só com `campos`                                                            |
+| **XR18** | Cache do painel no Redis com prazo (prefixo `rh:`), não em arquivo                                                                                                                                                                                                                                | sem disco compartilhado                   | integração: chave some no prazo; cadastro invalida                                                    |
+| **XR19** | Atualização do funcionário numa transação; a foto antiga só é apagada depois do `COMMIT`                                                                                                                                                                                                          | PDR6 (perda de foto)                      | fluxo com falha forçada: nada muda e a foto antiga existe                                             |
+| **XR20** | No registro `alteracao`, departamento e cargo vazios (NULL no banco, 0 no formulário) contam como o mesmo valor                                                                                                                                                                                   | PDR18                                     | integração: editar sem departamento não grava "Departamento: → 0"                                     |
+| **XR21** | Foto do funcionário só `jpg`, `jpeg` e `png` (o PHP aceitava as extensões de imagem do `Upload` geral)                                                                                                                                                                                            | a foto é mostrada na ficha                | integração: `.gif` → 422; `.png` aceito e servido pela rota da foto                                   |
+| **XR22** | Tradutor: as páginas do canal de denúncias (`complaints`, `complaint_track`) não têm destino (`null`); as das partes (b) e (c) caem em `/rh` (não exato)                                                                                                                                          | nada do canal antes da parte (c)          | diferencial do tradutor (`rh-tradutor.test.ts`)                                                       |
+| **XR23** | O CEP preenche só o campo vazio ou o que o próprio CEP pôs e ninguém mexeu (rua, bairro, cidade); a UF vem sempre                                                                                                                                                                                 | **PDR16** (o PHP sobrescrevia o digitado) | e2e `rh-funcionarios` (CEP com resposta simulada)                                                     |
+| **XR24** | Conselho gravado fora da lista aparece selecionado e marcado inválido, em vez de "N/A" e de perder o valor ao salvar                                                                                                                                                                              | **PDR16** (select de conselho)            | `FormularioFuncionario.tsx` (`conselhoInvalido`)                                                      |
+| **XR25** | A coluna "Login (CPF)" da aba de acessos mostra o login da conta e "—" sem conta; o login que é o CPF sai mascarado (XR33)                                                                                                                                                                        | LGPD (CPF só onde a tela mostra)          | e2e `rh-configuracao` (acessos); `rh-revisao1` (seg1-06)                                              |
+| **XR26** | A foto do funcionário vem pela rota autenticada e entra na tela como `data:` (a CSP não deixa `<img>` da API); não há endereço público                                                                                                                                                            | **PDR17**                                 | e2e `rh-funcionarios` (cadastro com foto)                                                             |
+| **XR27** | Erro de validação (422) fica no formulário com o que foi digitado; arquivo acima de 5 MB é recusado antes do envio com "Erro no upload: ..." e o resto do formulário continua                                                                                                                     | XR5                                       | e2e `rh-ficha` (arquivo grande demais)                                                                |
+| **XR28** | A rotina sai com erro (código 1, `LimpezaRh` `PASTA_SEM_ACESSO` ou `ORFAOS_NAO_APAGADOS`) quando uma pasta de órfãos existe e não se lê ou um órfão não sai; as linhas do banco são tratadas antes                                                                                                | **PDR19** (o PHP calava)                  | unidade `rh-limpeza-pastas.test.ts`; ensaio `tarefas` (passos b e c)                                  |
+| **XR29** | O CID que o PHP gravou no histórico (`afastamento`) e na agenda (`Retorno de afastamento`) não aparece na ficha nem na impressão de quem não tem `certificates.view`; a migração do D (`webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql`) tira o CID dessas linhas | LGPD (dado de saúde); PDR2                | `rh-revisao1` (seg1-02, ficha, impressão e migração); fluxo `rh-fluxos` (atestado do PHP lido no app) |
+| **XR30** | A anonimização zera também a conta ligada: telefone, foto (o arquivo é apagado se ninguém mais usa), cargo, setor, segredo do 2FA, senha, Moodle e origem                                                                                                                                         | LGPD; **PDR20**                           | `rh-revisao1` (seg1-03, inclusive a busca do atacante)                                                |
+| **XR31** | Funcionário anonimizado não volta: editar dá 409, redefinir a senha e vincular dão 409, criar acesso dá 422; a conta continua inativa e sem senha                                                                                                                                                 | LGPD; **PDR22**                           | `rh-revisao1` (seg1-04)                                                                               |
+| **XR32** | "Criar acessos para todos": um de cada vez com `GET_LOCK` (o segundo pedido dá 409), a falha de um não para os outros (vai ao log do servidor só com o id), auditoria por conta depois do `COMMIT`, nome cortado em 150                                                                           | carga1-02/03; seg1-05                     | `rh-revisao1` (criar-todos)                                                                           |
+| **XR33** | Login igual ao CPF mascarado na aba de acessos (DR16)                                                                                                                                                                                                                                             | LGPD                                      | `rh-revisao1` (seg1-06)                                                                               |
+| **XR34** | A busca da lista é literal: `%`, `_` e `\` são escapados no `LIKE` (o PHP os tomava por curinga)                                                                                                                                                                                                  | **PDR21**                                 | `rh-revisao1` (fid1-03)                                                                               |
+| **XR35** | A prévia do reenvio não traz o login (o CPF) de ninguém; "a sua conta está na lista" vem do servidor (`propriaConta`)                                                                                                                                                                             | LGPD                                      | `rh-revisao1` (web1-04)                                                                               |
+| **XR36** | O CSV da lista sai em fluxo, em lotes de 500 por chave, com uma exportação por pessoa (429) e poucas no servidor (`RH_CSV_SIMULTANEOS`, fila `RH_CSV_FILA`, espera `RH_CSV_ESPERA_MS`; 503), as duas com `Retry-After: 5`                                                                         | carga1-01                                 | `rh-revisao1` (carga1-01) e a medição de §17.6                                                        |
+| **XR37** | A rotina `rh-rotina` sai com código 1 (situação `falha`) quando um passo teve erro de banco ou a varredura de órfãos foi suspensa                                                                                                                                                                 | carga1-04                                 | `nucleo-tarefas`, `rh-rotina` (diferencial)                                                           |
 
 (XR2 e XR3 detalham partes de XR4 e XR6 e ficam para referência das telas.)
 
@@ -876,6 +909,27 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
   currículos) ficam no disco sem ninguém saber (`R/cron/cleanup.php:48-91`).
   Não é urgente (nada vaza nem se perde); corrigido só no app (XR28).
 
+- **PDR1 — extensão (revisão 1).** O caminho continua aberto no PHP para
+  conta que **não** é administradora: `linkExisting` aceita qualquer id
+  (não só os que `unlinkedUsers` lista) e `resetPassword` grava
+  `active=1`. Quem tem `employees.edit` liga a conta de um gestor (com
+  grupos e permissões) a um funcionário, redefine a senha para a data de
+  nascimento do funcionário e entra como o gestor — inclusive numa conta
+  desativada. No app: DR19.
+- **PDR20 — Anonimização deixa a conta com dados da pessoa (LGPD).** O
+  `anonymize` do PHP só troca nome, e-mail e login da conta: telefone,
+  foto (`avatar`), `job_title`, `sector`, `two_factor_secret` e
+  `password_hash` ficam. A busca por telefone ou cargo reencontra a
+  pessoa; a foto continua servida. Corrigido só no app (XR30).
+- **PDR21 — Busca da lista com curinga.** `LIKE '%...%'` sem escapar `%` e
+  `_`: buscar "%" traz todos; "_" casa qualquer caractere. Não é urgente;
+  corrigido só no app (XR34).
+- **PDR22 — Anonimizado volta a ter conta ativa (LGPD; lido no código).**
+  `EmployeeController::update` com a situação de "desligado" para "ativo"
+  chama `setLinkedUserActive`, que reativa a conta da pessoa anonimizada
+  (com o login `anon_…`); a edição de um anonimizado não é barrada.
+  Corrigido só no app (XR31).
+
 Os defeitos que são regra de negócio (PDR9, PDR15) seguem a decisão do dono
 (XR1, DR6); os demais são corrigidos só no app.
 
@@ -894,12 +948,16 @@ do salário (`str_replace`).
 
 O mesmo banco recriado duas vezes (`unificar_rh6a_*`), o mesmo gesto pelo
 PHP (127.0.0.1:8882) e pelo app; compara as linhas gravadas (sem ids e
-horários): cadastro (funcionário, registro `admissao`, vencimentos, agenda,
-conta, vínculo, permissões, auditoria), edição com troca de situação e
-departamento, atestado (exceto o CID — XR4), documento, salário, pontos,
+horários) em `test/diferencial/rh-fluxos.test.ts`: departamento, cargo,
+cadastro (funcionário, registro `admissao`, vencimentos, agenda, conta,
+vínculo, permissões, auditoria), cadastro e edição com e-mail de caractere
+raro (`a&b@…`, `o'brien@…`) — mesma linha, mesmo histórico `alteracao`
+(menos o "Departamento: → 0" do PHP, XR20) e mesma auditoria —, atestado
+(exceto o CID — XR4) e o atestado gravado pelo PHP lido no app sem o CID
+(XR29). _Correção da revisão 1 (fid1-02):_ documento, salário, pontos,
 elogio, catálogo e conclusão de treinamento, criar para todos e o reenvio
-(contagens, prefixo `$2y$12$`, `force_password_change`,
-`password_changed_at`). Já existem e continuam:
+**não** têm diferencial contra o PHP; estão cobertos só pelos testes de
+integração (§7.4, `rh-rotas`, `rh-revisao1`). Já existem e continuam:
 `apps/api/test/diferencial/php-rh-limpeza-orfaos.test.ts`,
 `php-rh-auditoria.test.ts`.
 
@@ -1037,6 +1095,10 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   públicas **não podem** gravar IP, `user_id` nem auditoria para
   `complaint_*`; a pasta `complaints/` só para a comissão (o serviço de
   arquivos já recusa o token).
+- **Contas de outros perfis (DR19)**: a conta com o perfil da comissão de
+  denúncias (c), ou de qualquer módulo, não é "conta comum": o RH não a
+  vincula pelo CPF nem lhe redefine a senha; só quem gerencia os acessos a
+  vincula pela ficha, com confirmação.
 - **Faixas**: RHB*/XR101–XR199/PDR101–PDR199/DR101–DR199 para (b) e
   RHC*/XR201–XR299/PDR201–PDR299/DR201–DR299 para (c).
 
@@ -1057,6 +1119,16 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   Nginx (`/uploads/rh/` fora das imagens públicas, `/storage/`).
 - A anonimização estendida (DR10) depende dos limpadores das partes (b) e
   (c) para fechar o teste de atacante.
+- **Etapa 11 (revisão 1, seg1-02):** a migração do D
+  `webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql`
+  (XR29) vai para `sql/migrations/node/` (a pasta do plano; esta frente não
+  escreve fora de `webapp/` e `deploy/vps/`) e entra na lista fechada do
+  `migracao-total.md` (§8.1); idempotente, só as
+  linhas `afastamento` e `Retorno de afastamento`. Enquanto o PHP estiver no
+  ar, ele continua gravando o CID nessas linhas (a leitura do app já o
+  esconde).
+- **Para o dono (revisão 1):** DR16 (mascarar também o login que não é CPF,
+  ou tirar a coluna), DR19 (o critério de "conta comum") e DR20.
 
 ## 14. Estado no servidor (etapa 6a — API)
 
@@ -1373,6 +1445,13 @@ limites da produção (256 MB, 120 s).
 - As respostas do app são menores que as páginas do PHP (a lista, 6 KB contra
   81 KB; a visão dos acessos, 1,5 MB de JSON contra 13 MB de HTML).
 
+**CSV em fluxo (revisão 1, carga1-01, XR36).** `rh-revisao1.test.ts` com
+2 000 funcionários e `RH_CSV_POR_PESSOA=1`, `RH_CSV_SIMULTANEOS=2`,
+`RH_CSV_FILA=2`, `RH_CSV_ESPERA_MS=300`: 60 pedidos ao mesmo tempo, de 6
+pessoas → 4 exportações completas, 16 recusas por pessoa (429) e 40 por
+lotação (503), todas com `Retry-After: 5`, em 182 ms; o pico de memória do
+processo subiu 14 MB. O CSV completo das 2 000 linhas sai inteiro.
+
 ### 17.7 Achados e correções desta etapa
 
 - **XRI1 — teste do CEP instável.** `rh-rotas.test.ts` procurava os CEPs no log
@@ -1414,10 +1493,59 @@ limites da produção (256 MB, 120 s).
   final; não é do RH.
 
 Estado dos requisitos: RHA1–RHA108 como em §14 (API) e §15 (web) — os da parte
-(a) implementados e cobertos pelos testes de §7 e pelo roteiro (§17.3); os das
+(a) implementados e cobertos pelos testes de §7 e pelo roteiro (§17.3) — com
+diferencial contra o PHP só os fluxos que §7.2 lista; os demais por integração
+e e2e (a redação anterior dava todos por diferenciais; corrigida na revisão,
+§17.9, fid1-02); os das
 partes (b) e (c) pendentes, com o encaixe da §12. Mudaram nesta etapa só os de
 acesso ao portal (RHA68–RHA73: o reenvio calcula os bcrypt dois de cada vez; a
 rota "criar acessos para todos" tem 300 s no Nginx). Para a parte (b), o
 diferencial de §17.2 já mostra o que o cron do PHP grava e envia (notificações,
 e-mails de vencimento, marcas `notified_*`, pedidos de vacina) e que a rotina do
 Node terá de igualar, com a entrega pela `mail_queue`.
+
+### 17.9 Revisão, rodada 1
+
+Achados confirmados da revisão adversarial (segurança, fidelidade, web e
+carga/publicação), cada um com o teste de regressão que falha com o defeito
+e passa com a correção. A prova foi feita reintroduzindo cada defeito: 20 de
+20 mutantes do servidor derrubados por `test/integracao/rh-revisao1.test.ts`;
+os diferenciais (`rh-funcoes`, `rh-fluxos`), o teste do comentário do Nginx
+(`implantacao.test.ts`) e os dois e2e novos falharam com o código anterior e
+passaram com a correção (os e2e, num build com o defeito de volta).
+
+| Id                            | O que mudou                                                                                                                                                                                                                                                                                    | Teste                                                                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| seg1-01                       | DR19: vínculo pelo CPF e pela ficha só com "conta comum"; conta com permissões ou grupos só por quem tem `employee_access.manage`, com confirmação (a tela pergunta e repete com `confirmar: true`); redefinir a senha recusa conta com chave que quem age não tem (403) e não reativa a conta | `rh-revisao1` (seg1-01 A, A2, A3)                                                                                                      |
+| seg1-02                       | XR29: `historicoSemCid` na ficha e na impressão para o CID que o PHP gravou; migração do D `webapp/packages/db/migracoes-do-d/001_…` (vai para `sql/migrations/node/` na etapa 11)                                                                                                             | `rh-revisao1` (seg1-02, ficha/impressão e migração idempotente); `rh-fluxos` (atestado do PHP lido no app)                             |
+| seg1-03                       | XR30: anonimização zera telefone, foto (arquivo apagado depois do `COMMIT`, se ninguém mais o usa), cargo, setor, 2FA, senha, Moodle e origem da conta; a visão `webapp_users` ganhou `avatar`, `job_title`, `sector` (privilégios em `deploy/vps/mariadb`)                                    | `rh-revisao1` (seg1-03, inclusive a busca do atacante)                                                                                 |
+| seg1-04                       | XR31: anonimizado não é editado (409) nem recebe senha, vínculo ou acesso                                                                                                                                                                                                                      | `rh-revisao1` (seg1-04)                                                                                                                |
+| seg1-05, carga1-02, carga1-03 | XR32: criar para todos com `GET_LOCK`, falha por funcionário isolada (log só com o id), auditoria por conta depois do `COMMIT`, nome cortado em 150                                                                                                                                            | `rh-revisao1` (criar-todos: gatilho que derruba uma conta, nome de 176, trava ocupada → 409)                                           |
+| seg1-06                       | DR16 corrigida, XR33: login igual ao CPF mascarado; mascarar tudo oferecido ao dono                                                                                                                                                                                                            | `rh-revisao1` (seg1-06)                                                                                                                |
+| fid1-01                       | `CampoEmail` usa `emailValidoPhp` (o `FILTER_VALIDATE_EMAIL` do PHP; o app gravava vazio o `a&b@…`); `packages/shared/src/emailPhp.ts`                                                                                                                                                         | `rh-funcoes` (lote de caracteres raros); `rh-fluxos` (cadastro e edição com `a&b@…`/`o'brien@…`)                                       |
+| fid1-02                       | §7.2 corrigida: o que tem e o que não tem diferencial; casos de edição e de e-mail acrescentados ao `rh-fluxos`                                                                                                                                                                                | `rh-fluxos`                                                                                                                            |
+| fid1-03                       | XR34 (PDR21): `likeContendo` escapa `\`, `%` e `_`                                                                                                                                                                                                                                             | `rh-revisao1` (fid1-03)                                                                                                                |
+| fid1-04                       | Situação e contrato desconhecidos filtram como o PHP (`= ?` com o valor cru: nenhuma linha; CSV só com o cabeçalho)                                                                                                                                                                            | `rh-revisao1` (fid1-04)                                                                                                                |
+| web1-01                       | Gravar e sair da tela: o pedido continua, a tela não puxa a pessoa de volta e o resultado vira aviso onde ela está (`useAindaNaTela`, em `FormularioFuncionario`, departamento, cargo e reenvio)                                                                                               | e2e `rh-revisao1.spec.ts`                                                                                                              |
+| web1-02                       | Quadro do salário atual na superfície da paleta (`.rh-salario-atual`, era `bg-body-tertiary`: 1,17:1 no escuro)                                                                                                                                                                                | e2e `aparencia-rh.spec.ts` (3 modos)                                                                                                   |
+| web1-03                       | `rh.css`: cabeçalho de tabela e rótulos pela camada de contraste, selos e pílula marcada com o texto pela luminância da cor, `text-primary` puxado para o texto do fundo, `.st-proximo` da impressão com texto escuro (era 2,57:1)                                                             | e2e `aparencia-rh.spec.ts` (lista, ficha, impressão, treinamentos, abas da Administração, reenvio; claro, escuro, "seguir o aparelho") |
+| web1-04                       | XR35: a prévia do reenvio devolve `{funcionarioId, nome, propriaConta}`                                                                                                                                                                                                                        | `rh-revisao1` (web1-04)                                                                                                                |
+| carga1-01                     | XR36: CSV em fluxo com `RH_CSV_POR_PESSOA`, `RH_CSV_SIMULTANEOS`, `RH_CSV_FILA`, `RH_CSV_ESPERA_MS` (no `webapp.env.modelo` e no `.env.example`); medição em §17.6                                                                                                                             | `rh-revisao1` (carga1-01); `implantacao.test.ts` (variáveis no modelo)                                                                 |
+| carga1-04                     | XR37: situação `falha` no núcleo das tarefas (código 1); a rotina do RH a usa                                                                                                                                                                                                                  | `nucleo-tarefas`; `rh-rotina` (varredura suspensa → código 1)                                                                          |
+| carga1-05                     | DR20: comando `dist/rh-senhas-reenviar.js` e o texto da tela e da recusa apontando para ele                                                                                                                                                                                                    | `rh-revisao1` (carga1-05: opção inválida 2, prévia 0, `--aplicar`, sessões, auditoria sem dado pessoal)                                |
+| carga1-06                     | Comentário do Nginx: o reenvio redefine dentro do pedido e não envia nem enfileira e-mail                                                                                                                                                                                                      | `implantacao.test.ts` (carga1-06)                                                                                                      |
+
+**Núcleo tocado:** `nucleo/email/enderecos.ts` (reexporta `emailValidoPhp`),
+`nucleo/contas.ts` (colunas da conta zeradas na anonimização),
+`nucleo/tarefas/tipos.ts` e `nucleo/tarefas/executor.ts` (situação `falha`).
+
+**Estado final dos requisitos afetados:** RHA24 (busca literal, XR34), RHA25
+(filtro desconhecido como o PHP), RHA27–RHA29 (CSV em fluxo com tetos,
+XR36), RHA30 e RHA57 (sem o CID antigo, XR29), RHA44 (e-mail como o PHP),
+RHA70–RHA72 (DR19), RHA92 (XR32), RHA93 (XR35), RHA97 (XR30, XR31) e
+RHA107 (XR37) — implementados e cobertos pelos testes acima. Os demais
+continuam como em §17.8.
+
+**Defeitos do PHP registrados nesta rodada:** extensão do PDR1, PDR20,
+PDR21 e PDR22 (§6). Nenhum foi corrigido no PHP (fora do escopo desta
+frente).

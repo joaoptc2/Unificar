@@ -8,8 +8,9 @@
  * (`employees.view` para a página employees) E a da ação (core_require no
  * método) — `{ todas: [...] }`.
  */
+import { Readable } from 'node:stream';
 import multipart from '@fastify/multipart';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -30,6 +31,7 @@ import {
   raizesDaConfig,
 } from '../../nucleo/arquivos';
 import { nomeDaMarca } from '../../nucleo/marca';
+import { liberarNoFim, Lotado, PorChave, Vagas, type Liberar } from '../../nucleo/documentos/carga';
 import { epocaDaSenha } from '../../nucleo/autenticacao';
 import {
   ativarContaVinculada,
@@ -67,6 +69,7 @@ import {
   esquecerPainel,
   falhou,
   formatarDataPhp,
+  historicoSemCid,
   hoje,
   likeContendo,
   linhas,
@@ -297,7 +300,12 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
 
   /** O WHERE da lista e do CSV (RHA24, RHA25; XR11: o CSV respeita situação e departamento). */
   function filtroDaLista(f: RH.FiltroFuncionarios) {
-    const partes = [];
+    const partes = partesDoFiltro(f);
+    return partes.length > 0 ? sql`WHERE ${sql.join(partes, sql` AND `)}` : sql``;
+  }
+
+  function partesDoFiltro(f: RH.FiltroFuncionarios): SQL[] {
+    const partes: SQL[] = [];
     if (f.busca !== '') {
       const digitos = f.busca.replace(/\D+/g, '');
       const l = likeContendo(f.busca);
@@ -307,13 +315,49 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
           : sql`(e.full_name LIKE ${l} OR e.cpf LIKE ${l} OR e.email LIKE ${l})`,
       );
     }
-    if (f.status !== '') partes.push(sql`e.status = ${f.status}`);
+    // `if ($status)` do PHP: '' e '0' não filtram; o resto vai cru para o `=`
+    // (valor fora da lista não acha ninguém; a collation iguala a caixa, fid1-04).
+    if (f.status !== '' && f.status !== '0') partes.push(sql`e.status = ${f.status}`);
     if (f.departamento) partes.push(sql`e.department_id = ${f.departamento}`);
-    if (f.contrato !== '') partes.push(sql`e.contract_type = ${f.contrato}`);
-    return partes.length > 0 ? sql`WHERE ${sql.join(partes, sql` AND `)}` : sql``;
+    if (f.contrato !== '' && f.contrato !== '0') partes.push(sql`e.contract_type = ${f.contrato}`);
+    return partes;
   }
 
   // ---------------------------------------------------------------- CSV (RHA27–RHA29)
+  /**
+   * carga1-01 da revisão 1 (XR36): o CSV sai em fluxo, lido em lotes pela
+   * chave da ordenação (nome, id), com no máximo LOTE_CSV linhas na memória;
+   * antes ia inteiro para a memória (até 20 mil linhas, várias vezes copiadas)
+   * e 60 pedidos ao mesmo tempo derrubavam o processo. E só entra quem tem
+   * vaga: um por pessoa (o segundo recebe 429) e RH_CSV_SIMULTANEOS no
+   * processo, com fila curta (lotado ou espera demais: 503), como as
+   * exportações dos Documentos (carga-01 da etapa de Documentos).
+   */
+  const csvPorPessoa = new PorChave(config.RH_CSV_POR_PESSOA);
+  const csvVagas = new Vagas(config.RH_CSV_SIMULTANEOS, config.RH_CSV_FILA, config.RH_CSV_ESPERA_MS);
+
+  async function vagaDoCsv(req: FastifyRequest, reply: FastifyReply): Promise<Liberar | null> {
+    const daPessoa = csvPorPessoa.tentar(`pessoa:${autenticado(req).usuario.id}`);
+    if (!daPessoa) {
+      await reply.code(429).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.csvOcupado });
+      return null;
+    }
+    let vaga: Liberar;
+    try {
+      vaga = await csvVagas.entrar();
+    } catch (e) {
+      daPessoa();
+      if (!(e instanceof Lotado)) throw e;
+      req.log.warn({ ...csvVagas.estado() }, 'rh: exportação recusada (lotado)');
+      await reply.code(503).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.csvOcupado });
+      return null;
+    }
+    return liberarNoFim(reply.raw, () => {
+      vaga();
+      daPessoa();
+    });
+  }
+
   app.get(
     '/funcionarios/exportar.csv',
     {
@@ -321,77 +365,81 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       schema: { querystring: RH.FiltroFuncionarios },
     },
     async (req, reply) => {
-      const f = { ...req.query, busca: '', contrato: '' as const };
-      const cond = filtroDaLista(f);
-      const [c] = linhas<{ n: number }>(
-        await db.execute(sql`SELECT COUNT(*) AS n FROM rh_employees e ${cond}`),
-      );
-      const teto = config.RH_CSV_MAX_LINHAS;
-      if (Number(c?.n ?? 0) > teto) return recusar(reply, M.csvGrande(teto), 413);
-      const rows = linhas<{
-        full_name: string;
-        cpf: string;
-        birth_date: string | null;
-        gender: string;
-        phone: string | null;
-        email: string | null;
-        position_title: string | null;
-        department_name: string | null;
-        admission_date: string | null;
-        contract_type: string;
-        status: string;
-      }>(
-        await db.execute(sql`
-          SELECT e.full_name, e.cpf, ${data('e.birth_date', 'birth_date')}, e.gender, e.phone, e.email,
-                 j.title AS position_title, d.name AS department_name, ${data('e.admission_date', 'admission_date')},
-                 e.contract_type, e.status
-            FROM rh_employees e
-            LEFT JOIN rh_departments d ON e.department_id = d.id
-            LEFT JOIN rh_job_positions j ON e.job_position_id = j.id
-            ${cond}
-           ORDER BY e.full_name, e.id
-           LIMIT ${teto}`),
-      );
-      const cabecalho = [
-        'Nome',
-        'CPF',
-        'Nascimento',
-        'Sexo',
-        'Telefone',
-        'E-mail',
-        'Cargo',
-        'Departamento',
-        'Admissão',
-        'Contrato',
-        'Status',
-      ];
-      const corpo = rows.map((e) =>
-        linhaCsv(
-          [
-            e.full_name,
-            RH.formatarCpf(e.cpf),
-            formatarDataPhp(e.birth_date),
-            e.gender,
-            e.phone,
-            e.email,
-            e.position_title ?? '-',
-            e.department_name ?? '-',
-            formatarDataPhp(e.admission_date),
-            e.contract_type,
-            e.status,
-          ].map((v) => (v === null ? null : celulaSegura(v))),
-        ),
-      );
-      await autenticado(req).auditar('export', 'employees', null);
-      const texto = `\uFEFF${[linhaCsv(cabecalho), ...corpo].join('\n')}\n`;
-      return reply
-        .type('text/csv; charset=utf-8')
-        .header('content-disposition', `attachment; filename="funcionarios_${hoje()}.csv"`)
-        .header('cache-control', 'no-store')
-        .header('x-content-type-options', 'nosniff')
-        .send(texto);
+      const trabalhoFeito = await vagaDoCsv(req, reply);
+      if (!trabalhoFeito) return reply;
+      let entregue = false;
+      try {
+        // Desistiu enquanto esperava a vaga: nada a consultar.
+        if (reply.raw.destroyed) return reply;
+        // O CSV do PHP filtra só pela situação e pelo departamento.
+        const partes = partesDoFiltro({ ...req.query, busca: '', contrato: '' });
+        const [c] = linhas<{ n: number }>(
+          await db.execute(sql`SELECT COUNT(*) AS n FROM rh_employees e ${onde(partes)}`),
+        );
+        const teto = config.RH_CSV_MAX_LINHAS;
+        if (Number(c?.n ?? 0) > teto) return recusar(reply, M.csvGrande(teto), 413);
+        await autenticado(req).auditar('export', 'employees', null);
+        const corpo = Readable.from(linhasDoCsv(partes, teto, trabalhoFeito, req));
+        entregue = true;
+        return reply
+          .type('text/csv; charset=utf-8')
+          .header('content-disposition', `attachment; filename="funcionarios_${hoje()}.csv"`)
+          .header('cache-control', 'no-store')
+          .header('x-content-type-options', 'nosniff')
+          .send(corpo);
+      } finally {
+        // Com o fluxo entregue, quem solta o trabalho é o fim do gerador.
+        if (!entregue) trabalhoFeito();
+      }
     },
   );
+
+  /**
+   * As linhas do CSV em lotes (keyset por nome e id, a mesma ordem do PHP:
+   * ORDER BY full_name, id); o BOM e o cabeçalho primeiro. O teto continua
+   * valendo (o COUNT acima recusa antes; aqui é só a garantia).
+   */
+  async function* linhasDoCsv(
+    partes: SQL[],
+    teto: number,
+    trabalhoFeito: Liberar,
+    req: FastifyRequest,
+  ): AsyncGenerator<string> {
+    try {
+      yield `\uFEFF${linhaCsv(CABECALHO_CSV)}\n`;
+      let ultimo: { nome: string; id: number } | null = null;
+      let enviadas = 0;
+      while (enviadas < teto) {
+        const depois: SQL[] = ultimo
+          ? [sql`(e.full_name > ${ultimo.nome} OR (e.full_name = ${ultimo.nome} AND e.id > ${ultimo.id}))`]
+          : [];
+        const lote: LinhaCsv[] = linhas<LinhaCsv>(
+          await db.execute(sql`
+            SELECT e.id, e.full_name, e.cpf, ${data('e.birth_date', 'birth_date')}, e.gender, e.phone, e.email,
+                   j.title AS position_title, d.name AS department_name, ${data('e.admission_date', 'admission_date')},
+                   e.contract_type, e.status
+              FROM rh_employees e
+              LEFT JOIN rh_departments d ON e.department_id = d.id
+              LEFT JOIN rh_job_positions j ON e.job_position_id = j.id
+              ${onde([...partes, ...depois])}
+             ORDER BY e.full_name, e.id
+             LIMIT ${Math.min(LOTE_CSV, teto - enviadas)}`),
+        );
+        if (lote.length === 0) break;
+        enviadas += lote.length;
+        const fim: LinhaCsv = lote[lote.length - 1]!;
+        ultimo = { nome: fim.full_name, id: Number(fim.id) };
+        yield `${lote.map(linhaDoFuncionario).join('\n')}\n`;
+        if (lote.length < LOTE_CSV) break;
+      }
+    } catch (e) {
+      const x = e as { name?: string; code?: string };
+      req.log.error({ tipo: x?.name ?? 'Error', codigo: x?.code ?? null }, 'rh: exportação falhou no meio');
+      throw e;
+    } finally {
+      trabalhoFeito();
+    }
+  }
 
   // ---------------------------------------------------------------- opções do formulário
   app.get(
@@ -711,7 +759,8 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       historico: historico.map((x) => ({
         id: Number(x.id),
         tipo: x.record_type,
-        descricao: x.description,
+        // XR29: o CID que o PHP gravava no registro de afastamento não sai.
+        descricao: historicoSemCid(x.record_type, x.description),
         data: x.record_date,
         autor: x.user_name,
       })),
@@ -745,6 +794,12 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       if (grande) return grande;
       const antigo = await buscarFuncionario(db, req.params.id);
       if (!antigo) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+      // XR31 (seg1-04): o anonimizado não volta a receber nome e CPF nem
+      // reativa a conta anon_* (o PHP deixava editar e reativava).
+      if (antigo.anonymized_at) {
+        reply.header('connection', 'close');
+        return recusar(reply, M.anonimizadoNaoEdita, 409);
+      }
       const lido = await lerFuncionario(req, reply);
       if ('resposta' in lido) return lido.resposta;
       const { dados, form } = lido;
@@ -938,13 +993,16 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const f = await buscarFuncionario(db, req.params.id);
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+      // XR31: anonimizado não tem a senha redefinida (o PHP gravava 01011900 e reativava a conta).
+      if (f.anonymized_at) return recusar(reply, M.anonimizadoSemRedefinir, 409);
       const pendentes: AuditoriaPendente[] = [];
       const r = await redefinirSenhaPadrao(contextoDeAcesso(req, db, pendentes), paraAcesso(f));
       await gravarAuditorias(req, pendentes);
-      if (!r.ok)
-        return r.motivo === 'admin'
-          ? recusar(reply, M.contaAdministrador, 403)
-          : recusar(reply, M.semAcessoAinda);
+      if (!r.ok) {
+        if (r.motivo === 'admin') return recusar(reply, M.contaAdministrador, 403);
+        if (r.motivo === 'permissoes') return recusar(reply, M.contaComPermissoesAlem, 403);
+        return recusar(reply, M.semAcessoAinda);
+      }
       await derrubarSessoes(req, [r.userId]);
       return sucesso(M.senhaRedefinida);
     },
@@ -956,8 +1014,9 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const f = await buscarFuncionario(db, req.params.id);
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
-      if (await contaVinculada(db, f.id)) return { contas: [] };
-      return { contas: await contasLivres(db) };
+      const podeConfirmar = await pode(req, 'employee_access.manage');
+      if (f.anonymized_at || (await contaVinculada(db, f.id))) return { contas: [], podeConfirmar };
+      return { contas: await contasLivres(db, podeConfirmar), podeConfirmar } satisfies RH.ContasLivres;
     },
   );
 
@@ -970,16 +1029,32 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const f = await buscarFuncionario(db, req.params.id);
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+      if (f.anonymized_at) return recusar(reply, M.anonimizadoSemRedefinir, 409);
+      const opcoes = {
+        podeConfirmar: await pode(req, 'employee_access.manage'),
+        confirmado: req.body.confirmar,
+      };
       const pendentes: AuditoriaPendente[] = [];
       const r = await db.transaction(async (tx) =>
         vincularContaExistente(
           contextoDeAcesso(req, tx as unknown as Db, pendentes),
           paraAcesso(f),
           req.body.user_id,
+          opcoes,
         ),
       );
       await gravarAuditorias(req, pendentes);
-      if (!r.ok) return recusar(reply, r.mensagem, r.status);
+      if (!r.ok) {
+        if (r.exigeConfirmacao) {
+          return reply.code(409).send({
+            erro: 'confirmar',
+            mensagem: r.mensagem,
+            erros: [r.mensagem],
+            exigeConfirmacao: true,
+          });
+        }
+        return recusar(reply, r.mensagem, r.status);
+      }
       return sucesso(r.mensagem);
     },
   );
@@ -1003,6 +1078,62 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
 };
 
 /** date('Y-m-d', strtotime("$emissao +$dias days")). */
+/** O WHERE de uma lista de condições (nenhuma: sem WHERE). */
+function onde(partes: SQL[]): SQL {
+  return partes.length > 0 ? sql`WHERE ${sql.join(partes, sql` AND `)}` : sql``;
+}
+
+/** Linhas do CSV por consulta (XR36): o que fica na memória por exportação. */
+export const LOTE_CSV = 500;
+
+const CABECALHO_CSV = [
+  'Nome',
+  'CPF',
+  'Nascimento',
+  'Sexo',
+  'Telefone',
+  'E-mail',
+  'Cargo',
+  'Departamento',
+  'Admissão',
+  'Contrato',
+  'Status',
+];
+
+interface LinhaCsv {
+  id: number;
+  full_name: string;
+  cpf: string;
+  birth_date: string | null;
+  gender: string;
+  phone: string | null;
+  email: string | null;
+  position_title: string | null;
+  department_name: string | null;
+  admission_date: string | null;
+  contract_type: string;
+  status: string;
+}
+
+/** Uma linha do CSV como o export() do PHP (CPF formatado, datas d/m/Y, '-' sem cargo/departamento). */
+function linhaDoFuncionario(e: LinhaCsv): string {
+  return linhaCsv(
+    [
+      e.full_name,
+      RH.formatarCpf(e.cpf),
+      formatarDataPhp(e.birth_date),
+      e.gender,
+      e.phone,
+      e.email,
+      e.position_title ?? '-',
+      e.department_name ?? '-',
+      formatarDataPhp(e.admission_date),
+      e.contract_type,
+      e.status,
+    ].map((v) => (v === null ? null : celulaSegura(v))),
+  );
+}
+
 export function somarDias(iso: string, dias: number): string {
   const [a, m, d] = iso.split('-').map(Number) as [number, number, number];
   const t = Date.UTC(a, m - 1, d) + dias * 86_400_000;

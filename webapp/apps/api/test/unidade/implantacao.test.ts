@@ -460,6 +460,14 @@ describe('Nginx × API do RH (parte a, etapa 6a)', () => {
     expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
   });
 
+  it('carga1-06 (revisão 1): o comentário do reenvio não diz que ele enfileira e-mails', () => {
+    const bloco = conf.slice(conf.indexOf('# ---- RH'), conf.indexOf('location /app/api/rh/ {'));
+    expect(bloco).toMatch(/reenvio em massa/);
+    expect(bloco).not.toMatch(/enfileira os e-mails|e-mails DENTRO/);
+    expect(bloco).toMatch(/nenhum e-mail é enviado nem enfileirado/);
+    expect(bloco).toMatch(/rh-senhas-reenviar/);
+  });
+
   it('DR9: o reenvio em massa tem 300 s de resposta só na rota dele (que a API registra)', async () => {
     expect(reenvio[1]!.replace(/^=\s*/, '').trim()).toBe('/app/api/rh/config/acessos/reenvio');
     expect(reenvio[2]).toMatch(/proxy_read_timeout 300s;/);
@@ -579,6 +587,17 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     );
     expect(Number(env.DOCUMENTOS_CSV_FILA)).toBeGreaterThanOrEqual(0);
     expect(Number(env.DOCUMENTOS_CSV_ESPERA_MS)).toBeGreaterThan(0);
+  });
+
+  it('RH (carga1-01, XR36): o modelo e o .env.example levam as vagas do CSV de funcionários', () => {
+    const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
+    const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
+    for (const k of ['RH_CSV_MAX_LINHAS', 'RH_CSV_POR_PESSOA', 'RH_CSV_SIMULTANEOS', 'RH_CSV_ESPERA_MS']) {
+      expect(Number(env[k]), k).toBeGreaterThan(0);
+      expect(exemplo[k], k).toBe(env[k]);
+    }
+    expect(Number(env.RH_CSV_FILA)).toBeGreaterThanOrEqual(0);
+    expect(Number(env.RH_CSV_SIMULTANEOS)).toBeGreaterThanOrEqual(Number(env.RH_CSV_POR_PESSOA));
   });
 
   it('Manutenção (parte a): o modelo e o .env.example levam os limites das páginas públicas e o teto do CSV', () => {

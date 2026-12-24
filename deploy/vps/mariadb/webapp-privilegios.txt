@@ -52,7 +52,7 @@
 # dados, o papel e a ativação de um administrador são do comando do
 # operador (unificar-contas, conta própria, mariadb/contas-privilegios.txt).
 users                     SELECT,INSERT(name,username,email,password_hash,active,auth_source,moodle_user_id,force_password_change,password_changed_at),UPDATE(last_login_at) drizzle
-unificar_webapp_contas    SELECT,UPDATE(password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email,username,phone,two_factor_secret,two_factor_enabled,active) visao
+unificar_webapp_contas    SELECT,UPDATE(password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email,username,phone,two_factor_secret,two_factor_enabled,active,avatar,job_title,sector) visao
 # Grupos, filiações e micropermissões (etapa 3): a tela de grupos cria,
 # renomeia e apaga grupos (as filiações e as permissões do grupo vão junto
 # pelo ON DELETE CASCADE, que não pede privilégio nas filhas); a ficha da
@@ -283,7 +283,9 @@ brand_themes              -                              drizzle
 # A criação, a redefinição, a renomeação e a anonimização da conta do
 # funcionário usam o que a etapa 3 já concedeu (users, a visão
 # unificar_webapp_contas — que não enxerga administradores: XR10/DR12 — e
-# permission_grants); o percurso não precisou de nenhuma coluna nova nelas.
+# permission_grants); na revisão 1 (seg1-03, XR30) a anonimização passou a
+# zerar também o avatar, o cargo e o setor da conta — as três colunas
+# entraram na visão e no UPDATE dela (acima), e só nela.
 # O INSERT do Drizzle cita todas as colunas que o código passa; id,
 # created_at e updated_at ficam com o padrão do banco. A exclusão do
 # funcionário leva a ficha pelas chaves estrangeiras (ON DELETE CASCADE), que

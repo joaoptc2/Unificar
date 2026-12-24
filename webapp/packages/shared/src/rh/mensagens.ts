@@ -80,6 +80,29 @@ export const MENSAGENS_RH = {
   usuarioNaoEncontrado: 'Usuário não encontrado.',
   usuarioDeOutro: 'Este usuário já está vinculado a outro funcionário.',
   usuarioVinculado: (nome: string, login: string) => `Usuário ${nome} (${login}) vinculado ao funcionário.`,
+  /**
+   * app (DR19, seg1-01): conta com permissões ou grupos além do perfil de
+   * funcionário, ou desativada — vincular só quem gerencia os acessos, com
+   * confirmação; nunca pelo CPF, no cadastro.
+   */
+  contaComPermissoesSemGerencia:
+    'Este usuário tem permissões ou grupos além do perfil de funcionário, ou está desativado: só quem gerencia os acessos dos funcionários pode vinculá-lo, com confirmação.',
+  contaComPermissoesConfirmar:
+    'Este usuário tem permissões ou grupos além do perfil de funcionário, ou está desativado. Confirme para vinculá-lo mesmo assim.',
+  acessoVinculoRecusadoPermissoes: (cpf: string) =>
+    `Já existe um usuário com o CPF ${formatarCpf(cpf)} com permissões ou grupos além do perfil de funcionário, ou desativado, e ele NÃO foi vinculado ao funcionário. ` +
+    'Quem gerencia os acessos dos funcionários pode vinculá-lo pela ficha ("Vincular usuário existente"), com confirmação.',
+  /** app (DR19): redefinir a senha de quem tem permissões que quem age não tem. */
+  contaComPermissoesAlem:
+    'Este usuário tem permissões que você não tem: a senha não foi redefinida. Quem tem essas permissões (ou o administrador) pode redefini-la.',
+  /** app (XR31): o anonimizado não volta a ser editado nem recebe senha. */
+  anonimizadoNaoEdita: 'Funcionário anonimizado não pode ser editado.',
+  anonimizadoSemRedefinir: 'Funcionário anonimizado: o acesso dele não pode ser redefinido nem vinculado.',
+  /** app (carga1-03): a trava do "criar para todos". */
+  criarTodosEmAndamento:
+    'Já há uma criação de acessos para todos em andamento. Aguarde terminar e confira de novo.',
+  /** app (carga1-02): a falha de um funcionário não para os outros; a causa vai só para o registro do servidor. */
+  criarTodosFalhaGravar: 'falha ao gravar (o erro foi registrado no log do servidor).',
   /** app (XR10): conta de administrador global não é vinculada nem redefinida pelo RH. */
   contaAdministrador: 'Conta de administrador global não pode ser vinculada nem redefinida pelo RH.',
   criarTodos: (criados: number, vinculados: number, falhas: number) =>
@@ -89,8 +112,9 @@ export const MENSAGENS_RH = {
   // ── Reenvio em massa (RHA93-RHA96) ────────────────────────────────────
   reenvioConfirmacaoErrada:
     'Confirmação incorreta: digite REENVIAR para confirmar. Nenhuma senha foi alterada.',
+  /** app (carga1-05): o PHP aponta o scripts/senhas-reenviar.php, que não existe depois da virada. */
   reenvioDemais:
-    'São contas demais para redefinir pela tela de uma vez: use o script scripts/senhas-reenviar.php (docs/correcoes-login-producao.md, §5). Nenhuma senha foi alterada.',
+    'São contas demais para redefinir pela tela de uma vez: peça ao suporte o comando do servidor rh-senhas-reenviar (deploy/vps/README.md, §20, "RH no servidor"). Nenhuma senha foi alterada.',
   reenvioEmAndamento:
     'Já há um reenvio da senha padrão em andamento. Aguarde terminar e confira de novo. Nenhuma senha foi alterada.',
   reenvioMudou:
@@ -115,6 +139,8 @@ export const MENSAGENS_RH = {
   /** app (XR13): teto do CSV. */
   csvGrande: (max: number) =>
     `A exportação passaria de ${max} linhas: filtre por situação ou departamento antes de exportar.`,
+  /** app (XR36): sem vaga para exportar agora (uma por pessoa; poucas no servidor). */
+  csvOcupado: 'Há uma exportação em andamento. Aguarde alguns segundos e tente de novo.',
   /** app (DR1): consulta do CEP pelo servidor. */
   cepInvalido: 'CEP inválido: informe os 8 dígitos.',
   cepNaoEncontrado: 'CEP não encontrado.',

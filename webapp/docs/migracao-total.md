@@ -1822,7 +1822,13 @@ código PHP existir no repositório.
 - Ensaio geral feito (§8.9) com os tempos anotados, inclusive o das migrações
   do D e o da contingência R2 (o roteiro no nível 2; a restauração sobre o
   volume real no nível 3).
-- Lista das migrações do D fechada (as que o PHP não tolera, §2, item 1),
+- Lista das migrações do D fechada (as que o PHP não tolera, §2, item 1).
+  Já escrita, à espera em `webapp/packages/db/migracoes-do-d/` até esta
+  etapa levá-la para `sql/migrations/node/` (as frentes de porte não
+  escrevem fora de `webapp/` e `deploy/vps/`):
+  `001_rh_cid_fora_do_historico_e_da_agenda.sql` (RH, `porte-rh.md` XR29:
+  tira o CID do histórico e da agenda gravados pelo PHP; idempotente). Cada
+  uma
   com o tempo de cada uma medido no ensaio sobre o volume real (nível 3),
   rodadas com a mesma conta de DDL da produção, e o caminho do
   `schema-confere` no servidor definido e cronometrado (§8.11, passo 10).

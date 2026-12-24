@@ -329,7 +329,13 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
         nome: r.full_name,
         email: emailDeVerdade(r.user_email),
         departamento: r.department_name,
-        login: r.username,
+        // seg1-06 (DR16): o login criado pelo RH é o CPF; o que é igual ao CPF
+        // do funcionário sai mascarado como o CPF da lista (XR7). O login
+        // inteiro continua na ficha.
+        login:
+          r.username !== null && r.username === RH.cpfDigitos(r.cpf)
+            ? RH.mascararCpf(r.username)
+            : r.username,
         contaAtiva: r.user_active === null ? null : Number(r.user_active) === 1,
         ultimoAcesso: r.last_login_at,
         trocaObrigatoria: r.force_password_change === null ? null : Number(r.force_password_change) === 1,
@@ -340,43 +346,87 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
     } satisfies RH.VisaoGeralAcessos;
   });
 
-  app.post('/acessos/criar-todos', { config: { perm: permGerenciar } }, async (req) => {
-    let criados = 0;
-    let vinculados = 0;
-    let falhas = 0;
-    const mensagens: string[] = [];
-    const pendentes: AuditoriaPendente[] = [];
-    for (const r of await visaoGeral(db)) {
-      if (r.user_id) continue;
-      const res = await db.transaction(async (tx) =>
-        garantirAcesso(contextoDeAcesso(req, tx as unknown as Db, pendentes), {
-          id: Number(r.id),
-          cpf: r.cpf,
-          birthDate: r.birth_date,
-          email: r.email,
-          fullName: r.full_name,
-          departmentId: r.department_id === null ? null : Number(r.department_id),
-        }),
-      );
-      if (res.status === 'created') criados++;
-      else if (res.status === 'linked') vinculados++;
-      else if (res.status === 'error') {
-        falhas++;
-        if (mensagens.length < 5) mensagens.push(`${r.full_name}: ${res.mensagem}`);
+  /**
+   * Criar para todos (RHA92), com as correções da revisão 1:
+   *  - trava GET_LOCK própria (carga1-03): o segundo pedido, de outra aba ou
+   *    de outra pessoa, recebe 409 em vez de disputar os mesmos funcionários e
+   *    morrer com ER_DUP_ENTRY;
+   *  - a auditoria de cada conta vai logo depois do COMMIT daquele
+   *    funcionário, e a de create_all num finally com as contagens parciais
+   *    (seg1-05/carga1-02: antes, uma falha no meio descartava as auditorias
+   *    das contas já criadas; o PHP audita cada uma);
+   *  - a falha de um funcionário conta em "Falhas" e o laço segue (só a
+   *    classe e o código do erro vão para o log).
+   */
+  app.post('/acessos/criar-todos', { config: { perm: permGerenciar } }, async (req, reply) => {
+    const conexao = await req.server.deps.banco.pool.getConnection();
+    const nomeTrava = "CONCAT('unificar.rh_criar_acessos.', MD5(DATABASE()))";
+    try {
+      const [l] = await conexao.query(`SELECT GET_LOCK(${nomeTrava}, 0) AS ok`);
+      if (Number((l as { ok: number | null }[])[0]?.ok) !== 1) {
+        return recusar(reply, M.criarTodosEmAndamento, 409);
       }
+      let criados = 0;
+      let vinculados = 0;
+      let falhas = 0;
+      const mensagens: string[] = [];
+      try {
+        // Lida dentro da trava: quem já ganhou conta num pedido anterior fica de fora.
+        for (const r of await visaoGeral(db)) {
+          if (r.user_id) continue;
+          const pendentes: AuditoriaPendente[] = [];
+          let res;
+          try {
+            res = await db.transaction(async (tx) =>
+              garantirAcesso(contextoDeAcesso(req, tx as unknown as Db, pendentes), {
+                id: Number(r.id),
+                cpf: r.cpf,
+                birthDate: r.birth_date,
+                email: r.email,
+                fullName: r.full_name,
+                departmentId: r.department_id === null ? null : Number(r.department_id),
+              }),
+            );
+          } catch (e) {
+            const x = e as { name?: string; code?: string; errno?: number };
+            req.log.error(
+              { tipo: x?.name ?? 'Error', codigo: x?.code ?? null, errno: x?.errno ?? null },
+              'rh: criar acesso falhou',
+            );
+            falhas++;
+            if (mensagens.length < 5) mensagens.push(`${r.full_name}: ${M.criarTodosFalhaGravar}`);
+            continue;
+          }
+          // DR13: depois do COMMIT deste funcionário, não do laço inteiro.
+          await gravarAuditorias(req, pendentes);
+          if (res.status === 'created') criados++;
+          else if (res.status === 'linked') vinculados++;
+          else if (res.status === 'error') {
+            falhas++;
+            if (mensagens.length < 5) mensagens.push(`${r.full_name}: ${res.mensagem}`);
+          }
+        }
+      } finally {
+        // Só as contagens (o PHP gravava em details.new), também quando o laço quebra.
+        await autenticado(req).auditar('employee_access.create_all', 'users', null, {
+          new: { created: criados, linked: vinculados, errors: falhas },
+        });
+      }
+      let mensagem = `Acessos criados: ${criados}. Usuários existentes vinculados: ${vinculados}.`;
+      if (falhas) mensagem += ` Falhas: ${falhas}.`;
+      if (criados) mensagem += M.criarTodosSenha;
+      return {
+        ...sucesso(mensagem),
+        resultado: { criados, vinculados, falhas, mensagens } satisfies RH.ResultadoCriarTodos,
+      };
+    } finally {
+      try {
+        await conexao.query(`SELECT RELEASE_LOCK(${nomeTrava})`);
+      } catch {
+        // conexão perdida: o banco solta a trava junto com a conexão
+      }
+      conexao.release();
     }
-    await gravarAuditorias(req, pendentes);
-    // Só as contagens (o PHP gravava em details.new).
-    await autenticado(req).auditar('employee_access.create_all', 'users', null, {
-      new: { created: criados, linked: vinculados, errors: falhas },
-    });
-    let mensagem = `Acessos criados: ${criados}. Usuários existentes vinculados: ${vinculados}.`;
-    if (falhas) mensagem += ` Falhas: ${falhas}.`;
-    if (criados) mensagem += M.criarTodosSenha;
-    return {
-      ...sucesso(mensagem),
-      resultado: { criados, vinculados, falhas, mensagens } satisfies RH.ResultadoCriarTodos,
-    };
   });
 
   app.post(
@@ -401,13 +451,15 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const f = await buscarFuncionario(db, req.params.id);
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+      // XR31: anonimizado não tem a senha redefinida (o PHP gravava 01011900 e reativava a conta).
+      if (f.anonymized_at) return recusar(reply, M.anonimizadoSemRedefinir, 409);
       const pendentes: AuditoriaPendente[] = [];
       const r = await redefinirSenhaPadrao(contextoDeAcesso(req, db, pendentes), paraAcesso(f));
       await gravarAuditorias(req, pendentes);
       if (!r.ok) {
-        return r.motivo === 'admin'
-          ? recusar(reply, M.contaAdministrador, 403)
-          : recusar(reply, M.semAcessoCrieAntes);
+        if (r.motivo === 'admin') return recusar(reply, M.contaAdministrador, 403);
+        if (r.motivo === 'permissoes') return recusar(reply, M.contaComPermissoesAlem, 403);
+        return recusar(reply, M.semAcessoCrieAntes);
       }
       await derrubarSessoes(req, [r.userId]);
       return sucesso(M.senhaRedefinida);
@@ -423,7 +475,8 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const todos = req.query.escopo === 'todos';
-      const plano = await planoReenvio(db, todos);
+      const eu = autenticado(req).usuario.id;
+      const plano = await planoReenvio(db, todos, false, eu);
       const gerencia = await pode(req, 'employee_access.manage');
       // Os nomes (para avisar as pessoas) só para quem pode executar, como a tela do PHP.
       const pessoa = (c: { employee_id: number; full_name: string }) => ({
@@ -432,10 +485,11 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
       });
       return {
         escopo: todos ? 'todos' : 'padrao',
-        seraoRedefinidas: plano.redefinir.map((c) => ({ ...pessoa(c), login: gerencia ? c.username : '' })),
-        fora: RH.MOTIVOS_EM_ORDEM.filter((m) => (plano.fora[m]?.length ?? 0) > 0).map((m) => ({
+        // web1-04: sem o login (o CPF); a própria conta vem calculada pela sessão.
+        seraoRedefinidas: plano.redefinir.map((c) => ({ ...pessoa(c), propriaConta: c.user_id === eu })),
+        fora: RH.MOTIVOS_DA_PREVIA.filter((m) => (plano.fora[m]?.length ?? 0) > 0).map((m) => ({
           motivo: m,
-          texto: RH.MOTIVOS_FORA_DO_REENVIO[m],
+          texto: RH.TEXTOS_DA_PREVIA[m],
           pessoas: (plano.fora[m] ?? []).map(pessoa),
         })),
         semVinculoFormatoAntigo: plano.semVinculoFormatoAntigo,

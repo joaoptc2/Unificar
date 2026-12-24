@@ -13,7 +13,10 @@
  * execução do cron.php (de hora em hora, aos :05, no unificar-cron.timer).
  *
  * O registro e a saída levam só contagens; o motivo de uma suspensão é um
- * nome fixo (`comErro: ['orfaos']`).
+ * nome fixo (`comErro: ['orfaos']`). Com algum `comErro` (um passo que
+ * parou por erro do banco, a varredura de órfãos suspensa), a situação é
+ * 'falha' e o comando sai com 1 (carga1-04 da revisão 1): antes saía com 0
+ * e "ok", e nem o systemd nem o smoke-test --tarefas viam a rotina parada.
  *
  * Pasta de órfãos que existe mas não se lê, ou órfão que não sai (etapa 6a,
  * Deploy): o resto do passo roda, a saída leva as contagens e a tarefa sai
@@ -64,6 +67,7 @@ export const tarefaRhRotina: DeclaracaoTarefa = {
     // leva as contagens): a falha de pasta não fica em silêncio.
     if (relatorio.orfaosPastasSemAcesso > 0) throw new FalhaDaLimpezaRh('PASTA_SEM_ACESSO');
     if (relatorio.orfaosNaoApagados > 0) throw new FalhaDaLimpezaRh('ORFAOS_NAO_APAGADOS');
-    return { situacao: 'ok', motivo: erro ? 'erro' : null, contagens };
+    if (comErro.length) return { situacao: 'falha', motivo: 'erro', contagens };
+    return { situacao: 'ok', motivo: null, contagens };
   },
 };

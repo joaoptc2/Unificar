@@ -7,18 +7,18 @@
  * A senha inicial não aparece na tela nem nos avisos (padrão a confirmar
  * pelo dono, docs/porte-rh.md XR6): a regra é conhecida e é a que se mostra
  * — "data de nascimento (ddmmaaaa)". O PHP escrevia a senha calculada.
+ *
+ * DR19 (seg1-01): a lista de "Vincular a um usuário existente…" só traz conta
+ * com permissões ou grupos além do perfil de funcionário (ou desativada) para
+ * quem gerencia os acessos; ela vem marcada e o vínculo pede confirmação (o
+ * servidor responde 409 "confirmar" e a tela repete com confirmar: true).
  */
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 import { RH } from '@unificar/shared';
-import { api } from '../../api';
+import { api, ErroDaApi } from '../../api';
 import { avisarRh, CHAVE, dataHoraBr, textoDoErro, useRh } from './comum';
-
-const ContasLivres = z.object({
-  contas: z.array(z.object({ id: z.number().int(), nome: z.string(), login: z.string() })),
-});
 
 export function PainelDeAcesso({
   funcionarioId,
@@ -42,15 +42,17 @@ export function PainelDeAcesso({
 
   const livres = useQuery({
     queryKey: [...CHAVE.ficha(funcionarioId), 'contas-livres'],
-    queryFn: () => api.get(`/rh/funcionarios/${funcionarioId}/acesso/contas-livres`, ContasLivres),
+    queryFn: () => api.get(`/rh/funcionarios/${funcionarioId}/acesso/contas-livres`, RH.ContasLivres),
     enabled: podeAgir && acesso === null,
   });
 
-  async function agir(fazer: () => Promise<{ mensagem: string }>) {
+  /** fazer devolve null quando a pessoa desistiu na confirmação: nada a avisar. */
+  async function agir(fazer: () => Promise<{ mensagem: string } | null>) {
     if (ocupado) return;
     setOcupado(true);
     try {
       const r = await fazer();
+      if (r === null) return;
       avisarRh('sucesso', r.mensagem);
       setConta('');
     } catch (falha) {
@@ -73,11 +75,22 @@ export function PainelDeAcesso({
   function vincular(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (conta === '') return;
-    void agir(() =>
+    const enviar = (confirmar: boolean) =>
       api.post(`/rh/funcionarios/${funcionarioId}/acesso/vincular`, RH.MensagemResposta, {
         user_id: Number(conta),
-      }),
-    );
+        confirmar,
+      });
+    void agir(async () => {
+      try {
+        return await enviar(false);
+      } catch (falha) {
+        // DR19: conta com permissões além do perfil de funcionário — confirma e repete.
+        if (!(falha instanceof ErroDaApi) || falha.status !== 409 || falha.codigo !== 'confirmar')
+          throw falha;
+        if (!window.confirm(`${falha.message}\n\nVincular mesmo assim?`)) return null;
+        return enviar(true);
+      }
+    });
   }
 
   return (
@@ -212,8 +225,13 @@ export function PainelDeAcesso({
                     >
                       <option value="">Vincular a um usuário existente…</option>
                       {livres.data?.contas.map((u) => (
-                        <option key={u.id} value={String(u.id)}>
+                        <option
+                          key={u.id}
+                          value={String(u.id)}
+                          data-confirmar={u.exigeConfirmacao || undefined}
+                        >
                           {u.nome} ({u.login})
+                          {u.exigeConfirmacao ? ' — com permissões além de funcionário' : ''}
                         </option>
                       ))}
                     </select>
@@ -226,7 +244,9 @@ export function PainelDeAcesso({
                     </button>
                   </form>
                   <small className="text-muted d-block mt-2">
-                    Somente usuários ativos ainda sem vínculo com funcionário.
+                    {livres.data?.podeConfirmar
+                      ? 'Usuários ainda sem vínculo com funcionário; os que têm permissões além de funcionário pedem confirmação.'
+                      : 'Somente usuários ativos, sem permissões além de funcionário e ainda sem vínculo.'}
                   </small>
                 </div>
               </div>

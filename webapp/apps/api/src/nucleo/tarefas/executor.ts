@@ -162,7 +162,12 @@ export async function executarTarefa(nome: string, o: OpcoesExecucao): Promise<n
     };
     try {
       resultado = await entrada.tarefa.executar(ctx);
-      codigo = resultado.situacao === 'recusada' ? T.SAIDA_TAREFA.recusada : T.SAIDA_TAREFA.ok;
+      codigo =
+        resultado.situacao === 'recusada'
+          ? T.SAIDA_TAREFA.recusada
+          : resultado.situacao === 'falha'
+            ? T.SAIDA_TAREFA.falha
+            : T.SAIDA_TAREFA.ok;
     } catch (e) {
       // Só a classe do erro e o código do banco: a mensagem pode ter valores.
       const erro = e as { name?: string; code?: string; cause?: { code?: string } };

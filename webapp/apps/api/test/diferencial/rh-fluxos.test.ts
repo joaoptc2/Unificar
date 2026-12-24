@@ -16,6 +16,14 @@
  *    histórico e a agenda de retorno — iguais menos o CID, que o PHP põe no
  *    histórico e na agenda e o app não (XR4, decisão do dono).
  *
+ * Revisão 1 (porte-rh.md, "Revisão, rodada 1"):
+ *  - fid1-01: cadastro e edição com e-mail de caractere raro
+ *    (a&b@example.com, o'brien@example.com) aceitos e gravados iguais nos
+ *    dois lados (o CampoEmail era o z.email() e recusava);
+ *  - edição: a mesma linha, o mesmo histórico de alteração e a mesma auditoria;
+ *  - seg1-02 (XR29): o atestado gravado pelo PHP, lido no app por quem só vê
+ *    a ficha: o histórico e a impressão sem o CID.
+ *
  * Interoperação: o funcionário cadastrado no PHP abre no app (ficha e
  * histórico) e o do app abre no PHP (a página do funcionário). Dados
  * fictícios (prefixo rh6f_, CPF 000.000.0XX-XX, e-mails @example.com).
@@ -340,6 +348,73 @@ describe('funcionário', () => {
     expect(rt.json().mensagem).toBe(avisoPhp(rp));
   });
 
+  it('fid1-01 e edição: e-mail de caractere raro aceito nos dois lados; mesma linha, histórico e auditoria', async () => {
+    // cadastro com a&b@example.com: o PHP aceita (FILTER_VALIDATE_EMAIL); o app também
+    const cPhp = { ...campos(63, 'RaroPhp'), email: 'a&b.php@example.com' };
+    const rp = await cliente.postar(`${PHP_RH}employees&action=store`, cPhp);
+    const [ePhp] = await q(sql`SELECT * FROM rh_employees WHERE cpf = ${cPhp.cpf}`);
+    expect(ePhp, avisoPhp(rp)).toBeDefined();
+    const cApp = { ...campos(64, 'RaroApp'), email: 'a&b.app@example.com' };
+    const rt = await app('POST', '/funcionarios', cApp);
+    expect(rt.statusCode, rt.body).toBe(200);
+    const idPhp = Number(ePhp!.id);
+    const idApp = Number(rt.json().id);
+    const [eApp] = await q(sql`SELECT * FROM rh_employees WHERE id = ${idApp}`);
+    expect(ePhp!.email).toBe('a&b.php@example.com');
+    expect(eApp!.email).toBe('a&b.app@example.com');
+    const emailDaConta = async (e: number) =>
+      (
+        await q(
+          sql`SELECT u.email FROM rh_user_profile p JOIN users u ON u.id = p.user_id WHERE p.employee_id = ${e}`,
+        )
+      )[0]?.email;
+    expect(await emailDaConta(idPhp)).toBe('a&b.php@example.com');
+    expect(await emailDaConta(idApp)).toBe('a&b.app@example.com');
+
+    // edição: troca o e-mail (apóstrofo) e o telefone; mesma linha, mesmo histórico, mesma auditoria
+    let desde = await ultimoAudit();
+    const rpe = await cliente.postar(`${PHP_RH}employees&action=update`, {
+      ...cPhp,
+      id: String(idPhp),
+      email: "o'brien.php@example.com",
+      phone: '(11) 3000-0001',
+    });
+    const auditPhp = await auditoriaDesde(desde, { emp: idPhp });
+    desde = await ultimoAudit();
+    const rte = await app('PUT', `/funcionarios/${idApp}`, {
+      ...cApp,
+      email: "o'brien.app@example.com",
+      phone: '(11) 3000-0001',
+    });
+    expect(rte.statusCode, rte.body).toBe(200);
+    const auditApp = await auditoriaDesde(desde, { emp: idApp });
+    const [ePhp2] = await q(sql`SELECT * FROM rh_employees WHERE id = ${idPhp}`);
+    const [eApp2] = await q(sql`SELECT * FROM rh_employees WHERE id = ${idApp}`);
+    expect(ePhp2!.email, avisoPhp(rpe)).toBe("o'brien.php@example.com");
+    expect(eApp2!.email).toBe("o'brien.app@example.com");
+    expect(sem(eApp2, ['full_name', 'cpf', 'email'])).toEqual(sem(ePhp2, ['full_name', 'cpf', 'email']));
+    const alteracoes = async (e: number) =>
+      (
+        await q(
+          sql`SELECT record_type, description FROM rh_employee_records WHERE employee_id = ${e} AND record_type = 'alteracao' ORDER BY id`,
+        )
+      ).map((l) =>
+        `${String(l.record_type)}|${String(l.description)}`
+          // XR20: o PHP grava "Departamento:  → 0" / "Cargo:  → 0" quando o campo vazio vira 0 no formulário
+          .split('; ')
+          .filter((parte) => !/^(Departamento|Cargo): {2}→ 0$/.test(parte.replace(/^alteracao\|/, '')))
+          .join('; ')
+          // cada lado tem o seu e-mail; o resto do texto tem de ser igual
+          .replace(/\.(php|app)@example\.com/g, '.LADO@example.com'),
+      );
+    const hApp = await alteracoes(idApp);
+    expect(hApp).toHaveLength(1);
+    expect(hApp[0]).toContain("E-mail: a&b.LADO@example.com → o'brien.LADO@example.com");
+    expect(hApp).toEqual(await alteracoes(idPhp));
+    expect(auditApp).toEqual(auditPhp);
+    expect(rte.json().mensagem.startsWith(M.atualizado)).toBe(true);
+  });
+
   it('atestado: mesmas linhas menos o CID no histórico e na agenda (XR4)', async () => {
     const atestado = (emp: number) => ({
       employee_id: String(emp),
@@ -395,5 +470,28 @@ describe('funcionário', () => {
     expect(aApp.map((l) => ({ ...l, description: semCid(l.description) }))).toEqual(
       aPhp.map((l) => ({ ...l, description: semCid(l.description) })),
     );
+  });
+  it('seg1-02 (XR29): o atestado gravado pelo PHP, lido no app por quem só vê a ficha, sem o CID', async () => {
+    // o atestado do PHP do teste anterior está no histórico do empPhp com " (CID J11.1)"
+    const [h] = await q(
+      sql`SELECT description FROM rh_employee_records WHERE employee_id = ${empPhp} AND record_type = 'afastamento'`,
+    );
+    expect(String(h?.description)).toContain('(CID J11.1)');
+    const login = `${P}soficha`;
+    const leitor = await criarUsuario(db(), {
+      username: login,
+      hash: await gerarHashSenha(SENHA),
+      nome: 'Só a ficha',
+      email: `${login}@example.com`,
+    });
+    await conceder(db(), 'user', leitor, 'rh', ['employees.view']);
+    await limparTentativas(amb.deps);
+    const sessao = (await entrar(amb.app, login, SENHA)).sessao!;
+    for (const url of [`/funcionarios/${empPhp}`, `/funcionarios/${empPhp}/impressao`]) {
+      const r = await amb.app.inject({ method: 'GET', url: `${RHAPI}${url}`, ...comSessao(sessao) });
+      expect(r.statusCode, url).toBe(200);
+      expect(r.body, url).not.toContain('J11.1');
+      expect(r.body, url).toContain(String(h?.description).replace(' (CID J11.1)', ''));
+    }
   });
 });

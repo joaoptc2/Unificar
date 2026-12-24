@@ -24,6 +24,27 @@ export const MOTIVOS_FORA_DO_REENVIO = {
 export type MotivoForaDoReenvio = keyof typeof MOTIVOS_FORA_DO_REENVIO;
 export const MOTIVOS_EM_ORDEM = Object.keys(MOTIVOS_FORA_DO_REENVIO) as MotivoForaDoReenvio[];
 
+/**
+ * app (seg1-01 da revisão 1, DR19): o motivo que só o app tem, depois dos do
+ * PHP — a conta tem permissões além do perfil de funcionário que quem executa
+ * o reenvio não tem (redefinir a senha dela entregaria essas permissões a
+ * quem sabe a data de nascimento).
+ */
+export const MOTIVO_FORA_SO_DO_APP = {
+  permissoes_alem_de_quem_age:
+    'Contas com permissões que você não tem (quem tem essas permissões, ou o administrador, redefine na ficha)',
+} as const;
+export type MotivoDaPrevia = MotivoForaDoReenvio | keyof typeof MOTIVO_FORA_SO_DO_APP;
+/** Os motivos da prévia, na ordem: os do PHP e o do app por último. */
+export const MOTIVOS_DA_PREVIA = [
+  ...MOTIVOS_EM_ORDEM,
+  ...(Object.keys(MOTIVO_FORA_SO_DO_APP) as (keyof typeof MOTIVO_FORA_SO_DO_APP)[]),
+] as MotivoDaPrevia[];
+export const TEXTOS_DA_PREVIA: Record<MotivoDaPrevia, string> = {
+  ...MOTIVOS_FORA_DO_REENVIO,
+  ...MOTIVO_FORA_SO_DO_APP,
+};
+
 /** Palavra digitada para confirmar (REENVIO_CONFIRMACAO); conferida com trim + maiúsculas do PHP. */
 export const CONFIRMACAO_REENVIO = 'REENVIAR';
 
@@ -37,11 +58,33 @@ export const ResultadoAcesso = z.object({
 });
 export type ResultadoAcesso = z.infer<typeof ResultadoAcesso>;
 
-/** Vincular conta existente (link_user): o select lista só contas não administradoras (XR10). */
+/**
+ * Vincular conta existente (link_user): o select lista só contas não
+ * administradoras (XR10). `confirmar` (app, seg1-01/DR19): a conta com
+ * permissões ou grupos além do perfil de funcionário, ou desativada, só é
+ * vinculada por quem gerencia os acessos e com a confirmação.
+ */
 export const VincularUsuarioEntrada = z.object({
   user_id: z.coerce.number().int().nonnegative().max(4294967295),
+  confirmar: z.boolean().optional().default(false),
 });
 export type VincularUsuarioEntrada = z.infer<typeof VincularUsuarioEntrada>;
+
+/** As contas que a ficha oferece para vincular (unlinkedUsers, sem administradores: XR10). */
+export const ContasLivres = z.object({
+  contas: z.array(
+    z.object({
+      id: IdRegistro,
+      nome: z.string(),
+      login: z.string(),
+      /** app (DR19): conta com permissões ou grupos além do perfil de funcionário. */
+      exigeConfirmacao: z.boolean(),
+    }),
+  ),
+  /** Quem pede gerencia os acessos (employee_access.manage) e pode confirmar o vínculo. */
+  podeConfirmar: z.boolean(),
+});
+export type ContasLivres = z.infer<typeof ContasLivres>;
 
 /** Linha da aba (overview, EmployeeAccess.php:655-669): funcionários ativos e não anonimizados. */
 export const LinhaAcesso = z.object({
@@ -50,6 +93,7 @@ export const LinhaAcesso = z.object({
   /** O e-mail da conta embaixo do nome (o substituto não aparece). */
   email: z.string().nullable(),
   departamento: z.string().nullable(),
+  /** O login da conta; o login que é o CPF sai mascarado como o CPF da lista (seg1-06, DR16). */
   login: z.string().nullable(),
   contaAtiva: z.boolean().nullable(),
   ultimoAcesso: z.string().nullable(),
@@ -80,10 +124,13 @@ export type EscopoReenvio = z.infer<typeof EscopoReenvio>;
 /** Prévia (GET reenvio): o que será redefinido e o que fica de fora, por motivo, na ordem. */
 export const PreviaReenvio = z.object({
   escopo: EscopoReenvio,
-  seraoRedefinidas: z.array(z.object({ funcionarioId: IdRegistro, nome: z.string(), login: z.string() })),
+  /** Sem o login (que é o CPF): `propriaConta` vem calculado pela sessão (web1-04). */
+  seraoRedefinidas: z.array(
+    z.object({ funcionarioId: IdRegistro, nome: z.string(), propriaConta: z.boolean() }),
+  ),
   fora: z.array(
     z.object({
-      motivo: z.enum(MOTIVOS_EM_ORDEM as [MotivoForaDoReenvio, ...MotivoForaDoReenvio[]]),
+      motivo: z.enum(MOTIVOS_DA_PREVIA as [MotivoDaPrevia, ...MotivoDaPrevia[]]),
       texto: z.string(),
       pessoas: z.array(z.object({ funcionarioId: IdRegistro.nullable(), nome: z.string() })),
     }),

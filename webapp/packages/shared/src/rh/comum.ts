@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import { ErroApi } from '../esquemas';
+import { emailValidoPhp } from '../emailPhp';
 import { trimPhp } from '../login';
 import { DataBanco, MensagemResposta, Paginacao, PaginaPedida, TipoAviso } from '../documentos/comum';
 import { DataHoraBanco, IdRegistro, ParamId } from '../intranet/comum';
@@ -126,14 +127,16 @@ export function dataRh(valor: string | null | undefined): string | null {
 export const CampoData = Campo.transform((v) => dataRh(comoTexto(v)));
 
 /**
- * Sanitize::email: aparado, minúsculo e válido; inválido vira ''. A
- * validação é a do FILTER_VALIDATE_EMAIL simplificada (o diferencial da
- * etapa API compara com o PHP num lote de entradas).
+ * Sanitize::email: aparado, minúsculo e aceito pelo FILTER_VALIDATE_EMAIL do
+ * PHP (emailValidoPhp, o mesmo porte que o e-mail do núcleo usa); inválido
+ * vira ''. Antes era o z.email(), que recusava endereços que o PHP aceita
+ * (a&b@, x=y@, pessoa@[127.0.0.1]...) e apagava o e-mail na edição de quem o
+ * PHP cadastrou (fid1-01 da revisão 1).
  */
 export const CampoEmail = Campo.transform((v) => {
   const t = trimPhp(comoTexto(v)).toLowerCase();
   if (t === '') return '';
-  return z.email().safeParse(t).success ? t : '';
+  return emailValidoPhp(t) ? t : '';
 });
 
 /** Sanitize::phone: só dígitos, parênteses, hífen, espaços e +. */

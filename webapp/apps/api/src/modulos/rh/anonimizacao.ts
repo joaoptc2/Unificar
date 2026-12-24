@@ -12,6 +12,10 @@
  *    assinaturas, os elogios, os motivos dos pontos, as notas e o
  *    certificado dos treinamentos e o anexo e a descrição dos vencimentos
  *    (PDR11);
+ *  - a conta vinculada perde também o telefone do perfil, o avatar, o cargo
+ *    e o setor, o 2FA, o hash da senha e o vínculo pelo Moodle (XR30, seg1-03
+ *    da revisão 1; o PHP só trocava nome, login e e-mail, PDR20): sem senha e
+ *    desativada, ela não volta a valer nem se o funcionário for editado;
  *  - tudo numa transação; os arquivos só são apagados depois do commit.
  *
  * Os dados de estatística ficam (datas de trabalho, tipos, dias de atestado,
@@ -19,10 +23,12 @@
  * tabelas (férias, escalas, onboarding, pesquisas, resgates, candidaturas:
  * §12 de docs/porte-rh.md); o teste de atacante completo é condição da virada.
  */
+import { realpath, unlink } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import type { Config } from '../../config';
-import { atualizarConta, type GravadorDeContas } from '../../nucleo/contas';
+import { atualizarConta, invalidarPedidosDeRedefinicao, type GravadorDeContas } from '../../nucleo/contas';
 import type { AuditoriaPendente } from './acessos';
 import { DOMINIO_SEM_EMAIL } from './acessos';
 import { apagarArquivoRh } from './arquivos';
@@ -223,6 +229,37 @@ export const LIMPADORES: Limpador[] = [
   },
 ];
 
+/**
+ * O avatar da conta anonimizada, se nenhuma outra conta usa o mesmo arquivo
+ * (um avatar padrão compartilhado nunca sai) e se ele mora em
+ * UPLOADS_DIR/avatars (o token 'uploads/avatars/<nome>' do PHP). Sem escrita
+ * nessa pasta (o Node antes da etapa 11), fica para a varredura de órfãos —
+ * a coluna já foi zerada e o arquivo não leva mais à pessoa.
+ */
+export async function apagarAvatarSemUso(
+  db: Db,
+  config: Pick<Config, 'UPLOADS_DIR'>,
+  token: string | null,
+): Promise<boolean> {
+  const m = /^\/?uploads\/avatars\/([A-Za-z0-9][A-Za-z0-9._-]{0,200})$/.exec(token ?? '');
+  if (!m || m[1]!.includes('..') || !config.UPLOADS_DIR) return false;
+  const [uso] = linhas<{ n: number }>(
+    await db.execute(
+      sql`SELECT COUNT(*) AS n FROM users WHERE avatar IN (${`uploads/avatars/${m[1]}`}, ${`/uploads/avatars/${m[1]}`})`,
+    ),
+  );
+  if (Number(uso?.n ?? 0) > 0) return false;
+  try {
+    const pasta = await realpath(join(config.UPLOADS_DIR, 'avatars'));
+    const real = await realpath(join(pasta, m[1]!));
+    if (!real.startsWith(pasta + sep)) return false;
+    await unlink(real);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface ResultadoAnonimizacao {
   ok: boolean;
   /** A conta vinculada anonimizada (não administradora), para a auditoria employee_access.anonymize. */
@@ -269,13 +306,15 @@ export async function anonimizarFuncionario(
     for (const limpar of LIMPADORES)
       arquivos.push(...(await limpar(t, { id: funcionarioId, nome: emp.full_name })));
 
-    // A conta vinculada (não administradora): desativada e anonimizada.
-    const [u] = linhas<{ id: number; is_admin: number }>(
+    // A conta vinculada (não administradora): desativada e anonimizada, sem
+    // nada que identifique a pessoa nem credencial que volte a valer (XR30).
+    const [u] = linhas<{ id: number; is_admin: number; avatar: string | null }>(
       await t.execute(sql`
-        SELECT u.id, u.is_admin FROM rh_user_profile p JOIN users u ON u.id = p.user_id
+        SELECT u.id, u.is_admin, u.avatar FROM rh_user_profile p JOIN users u ON u.id = p.user_id
          WHERE p.employee_id = ${funcionarioId} LIMIT 1`),
     );
     let conta: number | null = null;
+    let avatar: string | null = null;
     if (u && Number(u.is_admin) === 0 && gravador.alcanca({ isAdmin: false })) {
       const login = `anon_${funcionarioId}_${Number(u.id)}`;
       await atualizarConta(t, gravador, Number(u.id), {
@@ -285,14 +324,28 @@ export async function anonimizarFuncionario(
           username: login,
           email: `${login}${DOMINIO_SEM_EMAIL}`,
           force_password_change: 1,
+          phone: null,
+          avatar: null,
+          job_title: null,
+          sector: null,
+          two_factor_secret: null,
+          two_factor_enabled: 0,
+          password_hash: null,
+          moodle_user_id: null,
+          auth_source: 'local',
         },
+        // A época nova derruba qualquer sessão que tenha sobrado.
+        marcarEpoca: true,
       });
+      await invalidarPedidosDeRedefinicao(t, Number(u.id));
       conta = Number(u.id);
+      avatar = u.avatar;
     }
-    return { arquivos, conta };
+    return { arquivos, conta, avatar };
   });
 
   for (const token of resultado.arquivos) await apagarArquivoRh(config, token);
+  if (resultado.avatar) await apagarAvatarSemUso(db, config, resultado.avatar);
 
   const auditorias: AuditoriaPendente[] = [];
   if (resultado.conta !== null) {

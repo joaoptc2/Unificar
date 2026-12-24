@@ -466,7 +466,22 @@ export async function percorrerRh(p: PercursoRh): Promise<{ funcionario: number;
       termination_date: '2026-02-28',
     }),
   );
+  // a conta vinculada com o perfil preenchido: a anonimização zera tudo pela
+  // visão de contas, com SÓ os privilégios de produção (XR30, seg1-03)
+  await raiz.execute(sql`
+    UPDATE users u JOIN rh_user_profile p ON p.user_id = u.id
+       SET u.phone = '(00) 0000-0000', u.avatar = 'uploads/avatars/rh-banco-ficticio.png',
+           u.job_title = 'Cargo fictício', u.sector = 'Setor fictício',
+           u.two_factor_secret = 'JBSWY3DPEHPK3PXP', u.two_factor_enabled = 1
+     WHERE p.employee_id = ${emp}`);
   await pedir('POST', `/funcionarios/${emp}/anonimizar`, {});
+  expect(
+    await um(sql`
+      SELECT COUNT(*) AS id FROM users u JOIN rh_user_profile p ON p.user_id = u.id
+       WHERE p.employee_id = ${emp} AND u.phone IS NULL AND u.avatar IS NULL AND u.job_title IS NULL
+         AND u.sector IS NULL AND u.two_factor_secret IS NULL AND u.two_factor_enabled = 0
+         AND u.password_hash IS NULL AND u.active = 0`),
+  ).toBe(1);
   await pedir('GET', `/funcionarios/${emp}`);
   await pedir('DELETE', `/funcionarios/${semConta}`);
   // cargo e departamento sem ninguém saem

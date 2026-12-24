@@ -111,6 +111,26 @@ const EMAILS = [
   'pessoa.ficticia+rh@example.com',
   '',
   '<x>@example.com',
+  // fid1-01 (revisão 1): os caracteres raros que o FILTER_VALIDATE_EMAIL aceita
+  // ou recusa e o z.email() decidia diferente
+  'a&b@example.com',
+  "o'brien@example.com",
+  'a!b#c$d%e@example.com',
+  'x*y=z?^_`{|}~@example.com',
+  'abc.@example.com',
+  '.abc@example.com',
+  'a..b@example.com',
+  '"aspas"@example.com',
+  'a@exa_mple.com',
+  'a@-example.com',
+  'a@example',
+  'a@[127.0.0.1]',
+  'ção@example.com',
+  'a b@example.com',
+  `${'l'.repeat(64)}@example.com`,
+  `${'l'.repeat(65)}@example.com`,
+  `a@${'d'.repeat(63)}.example.com`,
+  `a@${'d'.repeat(64)}.example.com`,
 ];
 const FONES = ['(11) 9999-0000 ramal', '+55 11 90000-0000', 'abc', '', '1a2b3c'];
 const INTS = ['R$ 1.234', '12abc3', '-5', '--5', '5-3', '', 'abc', ' 42 ', '1e3', '0x1A', '9999999999'];

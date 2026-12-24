@@ -402,7 +402,9 @@ describe('rotina do RH (limpeza): PHP x Node na mesma base e nas mesmas pastas',
     try {
       const linhasPhp = linhasDaLimpeza(limpezaPhp());
       const r = await rodarComandoDasTarefas(['rh-rotina'], COPIA_NODE, ambienteNode());
-      expect(r.codigo, r.saida).toBe(0);
+      // carga1-04 da revisão 1: a varredura suspensa não é "ok" — sai com 1
+      // (a unit fica "failed") e o registro diz "falha" (o smoke-test --tarefas reprova).
+      expect(r.codigo, r.saida).toBe(1);
       expect(linhasDaLimpeza(r.saida)).toEqual(linhasPhp);
       expect(linhasPhp).toContain(
         '  Arquivos órfãos: limpeza de órfãos suspensa — não foi possível ler rh_warnings.file_path; nada foi apagado',
@@ -414,7 +416,8 @@ describe('rotina do RH (limpeza): PHP x Node na mesma base e nas mesmas pastas',
         node,
         sql`SELECT setting_value AS v FROM settings WHERE setting_key = 'tarefas.rh-rotina.ultima_execucao'`,
       );
-      const execucao = JSON.parse(String(reg!.v)) as { contagens: Record<string, unknown> };
+      const execucao = JSON.parse(String(reg!.v)) as { situacao: string; contagens: Record<string, unknown> };
+      expect(execucao.situacao).toBe('falha');
       expect(execucao.contagens.comErro).toEqual(['orfaos']);
       expect(execucao.contagens.orfaosRemovidos).toBe(0);
     } finally {

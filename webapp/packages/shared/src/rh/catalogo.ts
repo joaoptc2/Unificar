@@ -231,6 +231,8 @@ export const LIMITES_RH = {
   linhasCsv: 20_000,
   /** app (XR13): teto do texto da busca. */
   caracteresBusca: 100,
+  /** Situação e contrato do filtro da lista (app, teto explícito; fid1-04): a coluna maior tem 20. */
+  caracteresFiltro: 50,
   /** app (XR13): teto de dias de um atestado (o PHP aceita qualquer inteiro). */
   diasAtestado: 365,
   /** app (XR13): validade de treinamento em meses (coluna INT; o PHP não limita). */

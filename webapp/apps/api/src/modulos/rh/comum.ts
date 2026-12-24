@@ -89,7 +89,10 @@ export function paginar(total: number, pedida: string | number) {
   return { total, pagina, paginas, porPagina, deslocamento: (pagina - 1) * porPagina };
 }
 
-/** `%texto%` com os curingas do LIKE escapados (o PHP não escapava: "%" casava com tudo). */
+/**
+ * `%texto%` com os curingas do LIKE escapados: a busca é literal (XR34; o PHP
+ * não escapava e "%" ou "_" casavam com tudo, PDR21).
+ */
 export function likeContendo(texto: string): string {
   return `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
@@ -184,4 +187,23 @@ export function chaveDuplicada(erro: unknown, chave: string): boolean {
     atual = e.cause;
   }
   return false;
+}
+
+/**
+ * O registro `afastamento` que o PHP gravava com o CID ("Afastado por
+ * atestado médico de N dia(s) (CID X). Retorno previsto: dd/mm/aaaa.",
+ * CertificateController.php:96-108) sai sem o CID (XR29, seg1-02 da revisão
+ * 1): a ficha e a impressão mostram o histórico a quem tem só
+ * employees.view, e o app já não grava o CID (XR2). Até a virada o PHP de
+ * produção continua gravando; a migração do dia da virada
+ * (webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql,
+ * que a etapa 11 leva para sql/migrations/node/) limpa o que ficou no banco
+ * com a mesma expressão.
+ */
+const AFASTAMENTO_COM_CID =
+  /^(Afastado por atestado médico de \d+ dia\(s\)) \(CID .*\)(\. Retorno previsto: \d{2}\/\d{2}\/\d{4}\.)$/s;
+
+export function historicoSemCid(tipo: string, descricao: string): string {
+  if (tipo !== 'afastamento') return descricao;
+  return descricao.replace(AFASTAMENTO_COM_CID, '$1$2');
 }

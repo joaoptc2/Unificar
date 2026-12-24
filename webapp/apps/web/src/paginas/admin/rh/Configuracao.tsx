@@ -9,8 +9,11 @@
  *  - XR1: o departamento inativo já gravado no cargo aparece com "(inativo)"
  *    e continua aceito; um inativo novo não aparece para escolher.
  *  - XR15: o cargo exige o título ("Título é obrigatório.").
- *  - XR25: a coluna "Login (CPF)" da aba de acessos mostra o login da conta
- *    (o PHP repetia o CPF inteiro do funcionário numa lista; sem conta, "—").
+ *  - XR25/XR33: a coluna "Login (CPF)" da aba de acessos mostra o login da
+ *    conta; o login igual ao CPF do funcionário vem mascarado do servidor
+ *    como o CPF da lista (o PHP repetia o CPF inteiro; sem conta, "—").
+ *  - XR35: a prévia do reenvio não traz login; "a sua conta está na lista"
+ *    vem do servidor (propriaConta).
  *  - A senha inicial não aparece em confirmação nem em aviso (XR6): a regra
  *    "data de nascimento (ddmmaaaa)" é a que se mostra.
  *  - A recusa do servidor (nome repetido, 409 com funcionários) fica no
@@ -24,6 +27,7 @@ import { RH } from '@unificar/shared';
 import { api, ErroDaApi } from '../../../api';
 import { Carregando, FalhaAoCarregar, PaginaDeErro, SEM_PERMISSAO } from '../../../componentes/Estados';
 import { useTituloDaTela } from '../../../titulo';
+import { useAindaNaTela } from '../../../naTela';
 import {
   avisarRh,
   CarregandoNoCartao,
@@ -259,6 +263,7 @@ function CamposDoDepartamento({
 }) {
   const edicao = id !== null;
   const navegar = useNavigate();
+  const aindaAqui = useAindaNaTela();
   const cliente = useQueryClient();
   const [nome, setNome] = useState(inicial?.nome ?? '');
   const [descricao, setDescricao] = useState(inicial?.descricao ?? '');
@@ -271,16 +276,21 @@ function CamposDoDepartamento({
     if (ocupado) return;
     setOcupado(true);
     setErro(null);
+    const naTela = aindaAqui();
     const corpo = { name: nome, description: descricao, active: ativo ? '1' : '' };
     try {
       const r = edicao
         ? await api.put(`/rh/config/departamentos/${id}`, RH.MensagemResposta, corpo)
         : await api.post('/rh/config/departamentos', RH.MensagemResposta, corpo);
-      avisarRh('sucesso', r.mensagem, '/admin/rh/departamentos');
       await cliente.invalidateQueries({ queryKey: ['rh'] });
-      void navegar('/admin/rh/departamentos');
+      // web1-01: quem saiu da tela enquanto gravava fica onde está e vê o aviso lá.
+      if (naTela()) {
+        avisarRh('sucesso', r.mensagem, '/admin/rh/departamentos');
+        void navegar('/admin/rh/departamentos');
+      } else avisarRh('sucesso', r.mensagem);
     } catch (falha) {
-      setErro(textoDoErro(falha));
+      if (naTela()) setErro(textoDoErro(falha));
+      else avisarRh('erro', textoDoErro(falha));
     } finally {
       setOcupado(false);
     }
@@ -512,6 +522,7 @@ function CamposDoCargo({
 }) {
   const edicao = id !== null;
   const navegar = useNavigate();
+  const aindaAqui = useAindaNaTela();
   const cliente = useQueryClient();
   const [titulo, setTitulo] = useState(inicial?.titulo ?? '');
   const [departamento, setDepartamento] = useState(
@@ -527,6 +538,7 @@ function CamposDoCargo({
     if (ocupado) return;
     setOcupado(true);
     setErro(null);
+    const naTela = aindaAqui();
     const corpo = {
       title: titulo,
       department_id: departamento,
@@ -537,11 +549,15 @@ function CamposDoCargo({
       const r = edicao
         ? await api.put(`/rh/config/cargos/${id}`, RH.MensagemResposta, corpo)
         : await api.post('/rh/config/cargos', RH.MensagemResposta, corpo);
-      avisarRh('sucesso', r.mensagem, '/admin/rh/cargos');
       await cliente.invalidateQueries({ queryKey: ['rh'] });
-      void navegar('/admin/rh/cargos');
+      // web1-01: quem saiu da tela enquanto gravava fica onde está e vê o aviso lá.
+      if (naTela()) {
+        avisarRh('sucesso', r.mensagem, '/admin/rh/cargos');
+        void navegar('/admin/rh/cargos');
+      } else avisarRh('sucesso', r.mensagem);
     } catch (falha) {
-      setErro(textoDoErro(falha));
+      if (naTela()) setErro(textoDoErro(falha));
+      else avisarRh('erro', textoDoErro(falha));
     } finally {
       setOcupado(false);
     }
@@ -862,11 +878,12 @@ function Nomes({ pessoas }: { pessoas: { nome: string }[] }) {
 }
 
 export function AbaReenvio() {
-  const { pode, me } = usePainelRh();
+  const { pode } = usePainelRh();
   useTituloDaTela('Reenviar a senha padrão');
   const [params] = useSearchParams();
   const todos = params.get('escopo') === 'todos';
   const navegar = useNavigate();
+  const aindaAqui = useAindaNaTela();
   const cliente = useQueryClient();
   const previa = useQuery({
     queryKey: [...CHAVE_CONFIG, 'reenvio', todos],
@@ -882,25 +899,34 @@ export function AbaReenvio() {
   const p = previa.data;
   const nRedefinir = p?.seraoRedefinidas.length ?? 0;
   const nFora = p ? p.fora.reduce((t, f) => t + f.pessoas.length, 0) : 0;
-  const minhaConta = p?.seraoRedefinidas.some((c) => c.login === me.usuario.usuario) ?? false;
+  // O servidor diz qual linha é a conta de quem está na tela (sem mandar o login de ninguém).
+  const minhaConta = p?.seraoRedefinidas.some((c) => c.propriaConta) ?? false;
 
   async function reenviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (ocupado) return;
     setOcupado(true);
     setErro(null);
+    const naTela = aindaAqui();
     try {
       const r = await api.post('/rh/config/acessos/reenvio', RH.ReenvioResposta, {
         escopo: todos ? 'todos' : 'padrao',
         confirmacao,
         esperado: String(nRedefinir),
       });
-      avisarRh('sucesso', r.mensagem, '/admin/rh/acessos');
       await cliente.invalidateQueries({ queryKey: CHAVE_CONFIG });
       // A própria conta foi redefinida: o /me pede a senha nova na hora.
       if (r.propriaConta) await cliente.invalidateQueries({ queryKey: ['me'] });
-      void navegar('/admin/rh/acessos');
+      // web1-01: quem saiu da tela enquanto o reenvio corria fica onde está e vê o aviso lá.
+      if (naTela()) {
+        avisarRh('sucesso', r.mensagem, '/admin/rh/acessos');
+        void navegar('/admin/rh/acessos');
+      } else avisarRh('sucesso', r.mensagem);
     } catch (falha) {
+      if (!naTela()) {
+        avisarRh('erro', textoDoErro(falha));
+        return;
+      }
       setErro(textoDoErro(falha));
       await previa.refetch();
     } finally {
@@ -1025,9 +1051,9 @@ export function AbaReenvio() {
                 <div className="alert alert-info small py-2">Nenhuma conta para redefinir neste escopo.</div>
               ) : nRedefinir > p!.limiteTela ? (
                 <div className="alert alert-danger small py-2">
-                  São {nRedefinir} contas: mais do que a tela redefine de uma vez ({p!.limiteTela}). Use o
-                  script <code>php scripts/senhas-reenviar.php</code> (passo a passo em
-                  docs/correcoes-login-producao.md, §5).
+                  São {nRedefinir} contas: mais do que a tela redefine de uma vez ({p!.limiteTela}). Peça ao
+                  suporte o comando do servidor <code>rh-senhas-reenviar</code> (deploy/vps/README.md, §20,
+                  &quot;RH no servidor&quot;).
                 </div>
               ) : (
                 <form
