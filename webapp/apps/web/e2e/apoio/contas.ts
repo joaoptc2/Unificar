@@ -560,6 +560,15 @@ export const CONTAS = {
     nome: 'Saulo Sem Acesso',
     concessoes: { chat: ['chat.view'] },
   },
+  /**
+   * Nenhuma permissão em módulo nenhum: o Início vazio (AP28). A semAcesso tem
+   * chat.view desde o piloto e, com as telas da Comunicação, vê o chat.
+   */
+  semModulo: {
+    usuario: 'e2e_sem_modulo',
+    nome: 'Sílvio Sem Módulo',
+    concessoes: {},
+  },
 } satisfies Record<string, Conta>;
 
 export type NomeConta = keyof typeof CONTAS;

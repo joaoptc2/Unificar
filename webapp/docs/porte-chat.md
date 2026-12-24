@@ -2909,3 +2909,8 @@ O merge em `integra/10` acertou o que a §19.8 listava:
   foram regravadas no projeto `exclusivos`: o menu ganhou "Comunicação" no
   topo e na lateral (a galeria escura passava de 0,3% de pixels diferentes);
   conferidas na tela, o resto é o que o principal já desenhava.
+- **Início vazio** (AP28 da Aparência): a conta `semAcesso` do e2e tem
+  `chat.view` desde o piloto e, com as telas da Comunicação, passou a ver o
+  chat no Início; o caso "sem nenhum módulo" do `aparencia.spec.ts` usa a
+  conta nova `semModulo` (sem concessão nenhuma). Os outros arquivos que
+  usam a `semAcesso` olham só os próprios módulos.

@@ -719,8 +719,9 @@ test('sem ser administrador global: nem o item nem as telas; a API recusa', asyn
   leitor.vigia.conferir();
   await leitor.contexto.close();
 
-  // Sem nenhum módulo do app: o Início avisa, sem cartões (AP28).
-  const vazio = await abrir(browser, 'semAcesso');
+  // Sem nenhum módulo do app: o Início avisa, sem cartões (AP28). Não a
+  // semAcesso: ela tem chat.view e, com as telas da Comunicação, vê o chat.
+  const vazio = await abrir(browser, 'semModulo');
   await expect(vazio.page.getByText('Você ainda não tem acesso a nenhum módulo.')).toBeVisible();
   await expect(vazio.page.locator('.portal-module-card')).toHaveCount(0);
   vazio.vigia.conferir();
