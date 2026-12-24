@@ -724,31 +724,79 @@ describe('carga2-01: o polling de uma conversa parada não lê o tráfego dos ou
   });
 });
 
+/**
+ * carga2-02 sem corrida: segura chat_messages numa conexão à parte (LOCK
+ * TABLES ... WRITE), e cada busca que passou pelos tetos fica parada no
+ * SELECT, ocupando a vaga, até soltarmos. Antes, os app.inject do Promise.all
+ * só se sobrepunham por sorte do agendador; com a máquina carregada, a
+ * primeira busca terminava antes de a segunda chegar ([200, 200]). Os termos
+ * são únicos para contar só as buscas deste teste na lista de processos.
+ */
+async function segurarBuscas() {
+  const banco = umaConexao();
+  await banco.db.execute(sql`LOCK TABLES chat_messages WRITE`);
+  let solta = false;
+  return {
+    async esperar(termos: readonly string[]): Promise<void> {
+      const limite = Date.now() + 10_000;
+      while (Date.now() < limite) {
+        const ls = await uma<{ info: string }>(
+          sql`SELECT INFO AS info FROM information_schema.PROCESSLIST
+               WHERE DB = DATABASE() AND COMMAND = 'Query' AND ID <> CONNECTION_ID()
+                 AND INFO LIKE '%FROM chat_messages m%'`,
+        );
+        if (termos.every((t) => ls.some((l) => String(l.info).includes(t)))) return;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error('as buscas não chegaram à tabela segurada em 10 s');
+    },
+    async soltar(): Promise<void> {
+      if (solta) return;
+      solta = true;
+      try {
+        await banco.db.execute(sql`UNLOCK TABLES`);
+      } finally {
+        await banco.encerrar();
+      }
+    },
+  };
+}
+
 describe('carga2-02: tetos da busca', () => {
   it('a segunda busca da mesma pessoa, com a primeira em andamento, recebe 429 com Retry-After', async () => {
-    const [a, b] = await Promise.all([
-      pedir('ana', 'GET', `/busca?q=${encodeURIComponent('qualquer')}`),
-      pedir('ana', 'GET', `/busca?q=${encodeURIComponent('outra')}`),
-    ]);
-    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 429]);
-    const recusada = a.statusCode === 429 ? a : b;
-    expect(recusada.headers['retry-after']).toBe('2');
-    expect(recusada.json<{ mensagem: string }>().mensagem).toBe(Chat.MENSAGENS_CHAT.buscaEmAndamento);
+    const trava = await segurarBuscas();
+    try {
+      const primeira = pedir('ana', 'GET', '/busca?q=carga2segura1');
+      await trava.esperar(['carga2segura1']);
+      const recusada = await pedir('ana', 'GET', '/busca?q=carga2segura2');
+      expect(recusada.statusCode).toBe(429);
+      expect(recusada.headers['retry-after']).toBe('2');
+      expect(recusada.json<{ mensagem: string }>().mensagem).toBe(Chat.MENSAGENS_CHAT.buscaEmAndamento);
+      await trava.soltar();
+      expect((await primeira).statusCode).toBe(200);
+    } finally {
+      await trava.soltar();
+    }
     // Depois que a primeira termina, a pessoa busca de novo.
     expect((await pedir('ana', 'GET', '/busca?q=qualquer')).statusCode).toBe(200);
   });
 
   it('acima do teto do processo (2 por padrão): 429 para quem chega', async () => {
-    const r = await Promise.all([
-      pedir('ana', 'GET', '/busca?q=um'),
-      pedir('bia', 'GET', '/busca?q=dois'),
-      pedir('caio', 'GET', '/busca?q=tres'),
-    ]);
-    const status = r.map((x) => x.statusCode).sort();
-    expect(status).toEqual([200, 200, 429]);
-    expect(r.find((x) => x.statusCode === 429)!.json<{ mensagem: string }>().mensagem).toBe(
-      Chat.MENSAGENS_CHAT.buscasDemais,
-    );
+    const trava = await segurarBuscas();
+    try {
+      const andamento = [
+        pedir('ana', 'GET', '/busca?q=carga2tetoum'),
+        pedir('bia', 'GET', '/busca?q=carga2tetodois'),
+      ];
+      await trava.esperar(['carga2tetoum', 'carga2tetodois']);
+      const recusada = await pedir('caio', 'GET', '/busca?q=carga2tetotres');
+      expect(recusada.statusCode).toBe(429);
+      expect(recusada.json<{ mensagem: string }>().mensagem).toBe(Chat.MENSAGENS_CHAT.buscasDemais);
+      await trava.soltar();
+      expect((await Promise.all(andamento)).map((x) => x.statusCode)).toEqual([200, 200]);
+    } finally {
+      await trava.soltar();
+    }
   });
 
   it('a consulta que passa do tempo máximo é interrompida pelo MariaDB: 422 "refine o termo"', async () => {
