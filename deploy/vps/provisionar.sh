@@ -500,7 +500,8 @@ webapp_env() {
             DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$db_senha" DB_NOME="$DB_NOME" \
             REDIS_URL="redis://:$redis_senha@127.0.0.1:6379" REDIS_PREFIXO="unificar:" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 \
-            WEBAPP_ATUAL="$WEBAPP_ATUAL" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
+            WEBAPP_ATUAL="$WEBAPP_ATUAL" UPLOADS_DIR="$RAIZ/uploads" STORAGE_DIR="$RAIZ/storage" \
+            PW_BROWSERS="$PW_BROWSERS" \
             BACKUP_COMPROVANTE="$BACKUP_COMPROVANTE" BACKUP_ESTADO="$BACKUP_ESTADO" SMOKE_ESTADO="$SMOKE_ESTADO" \
             APP_KEY="$app_key"
     ) || true
@@ -546,6 +547,8 @@ webapp_conferir_env() {
         || lembrar "BACKUP_ESTADO=$BACKUP_ESTADO falta (ou difere) no webapp.env: a tela de status do backup mostra 'Nenhum backup registrado'. Acrescente à mão."
     [[ $(webapp_valor SMOKE_ESTADO) == "$SMOKE_ESTADO" ]] \
         || lembrar "SMOKE_ESTADO=$SMOKE_ESTADO falta (ou difere) no webapp.env: o checkup não mostra a exposição das pastas. Acrescente à mão."
+    [[ $(webapp_valor STORAGE_DIR) == "$RAIZ/storage" ]] \
+        || lembrar "STORAGE_DIR=$RAIZ/storage falta (ou difere) no webapp.env: sem ele o Node não tem a raiz privada da Manutenção e recusa as fotos de OS, de limpeza e de inspeção e os certificados de calibração (o registro é gravado sem o arquivo). Acrescente à mão e rode --somente webapp de novo (a unit ganha a pasta)."
 }
 
 webapp_apparmor() {
@@ -648,16 +651,20 @@ webapp_operador() {
 }
 
 webapp_unit() {
-    local rede mudou=0 unit=/etc/systemd/system/unificar-webapp.service
+    local rede escrita_man mudou=0 unit=/etc/systemd/system/unificar-webapp.service
     # Só a máquina, mais o servidor SMTP e o da caixa de recebimento das telas
     # de e-mail da Administração (teste de entrega, "Processar agora",
     # diagnóstico de portas, teste de recebimento rodam no processo da API);
     # com o Moodle ligado, a saída fica aberta (lib/webapp.sh).
     rede=$(webapp_rede_da_api "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
+    # A raiz privada da Manutenção, do STORAGE_DIR do webapp.env (numa
+    # atribuição: um caminho inválido para o provisionar, pelo set -e).
+    escrita_man=$(webapp_manutencao_escrita "$WEBAPP_ENV")
     if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
         UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        MANUTENCAO_ESCRITA="$escrita_man" \
         WEBAPP_MEMORIA_ALTA="$WEBAPP_MEMORIA_ALTA" WEBAPP_MEMORIA_MAX="$WEBAPP_MEMORIA_MAX" WEBAPP_REDE="$rede"; then
         mudou=1
         systemctl daemon-reload

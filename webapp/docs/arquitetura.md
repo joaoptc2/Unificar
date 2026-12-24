@@ -682,6 +682,31 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 > (o PHP da Manutenção audita, o resto não); e o perfil de arquivos
 > `manutencao` grava na raiz PRIVADA (`<STORAGE_DIR>/uploads/manutencao`,
 > lida antes da pública, que guarda as fotos antigas).
+>
+> **Manutenção (etapa 7b, parte b — porte-manutencao.md §18.13).** As rotas
+> de gestão (painel, indicadores, mapa de calor, ANVISA, calendário,
+> preventivas, calibração, estoque, técnicos, limpeza, inspeções e as
+> exportações) ficam em `rotasGestao.ts`, sobre os mesmos serviços: os
+> certificados e as fotos pela raiz privada do perfil `manutencao`
+> (`arquivosGestao.ts`, subpastas `calibrations`, `cleaning`,
+> `inspections`); os avisos da rotina pelo `notificar()` do núcleo e o
+> e-mail só pela fila (`enfileirar`), um por pessoa por aviso novo e só com
+> o e-mail ligado na Administração (`mail.enabled`), porque o `enfileirar`
+> do núcleo grava sempre e o envio é que respeita a chave. A tarefa
+> `manutencao-rotina` passa a fazer os passos 0 a 5 do `cron/run.php` com
+> a auditoria `cron_run` (`rotina.ts`), na mesma trava e com o mesmo
+> executor único. Funções que imitam o PHP e servem às duas pontas ficam em
+> `packages/shared/src/manutencao/` (a largura do `mb_strwidth` do PHP 8.4
+> em `largura.ts`, o `json_encode` em `gestao.ts`). Das revisões
+> (porte-manutencao.md §18.17 a §18.19): as escritas do módulo exigem o `.view` do recurso junto com a
+> ação, como o `requireModule` do PHP (`comView()`; a guarda
+> `exigirViewNaEscrita` recusa subir uma rota de ação sem ele, fora as de
+> setores e categorias, que no PHP só pedem a ação); as listas que o PHP
+> mostra inteiras e as leituras pesadas (Indicadores, ANVISA) passam por
+> teto de linhas e de bytes e por vaga (`listas.ts`, DM114: 503 com
+> `Retry-After` quando lota); e a tarefa pode devolver a situação `falha`
+> (um passo com erro sem interromper os outros), que o executor do núcleo
+> trata como erro (saída 1, `porte-nucleo.md`).
 
 - **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
   catálogo do `@unificar/shared`, escrito à mão desde a etapa 3 (AD119) e

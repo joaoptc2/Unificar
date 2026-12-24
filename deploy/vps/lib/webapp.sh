@@ -603,6 +603,27 @@ webapp_chat_escrita() {
     printf 'ReadWritePaths=-%s/chat/attachments\n' "${up%/}"
 }
 
+# webapp_manutencao_escrita WEBAPP_ENV — a ReadWritePaths da API para a raiz
+# privada da Manutenção, <STORAGE_DIR>/uploads/manutencao (fotos de OS, de
+# limpeza e de inspeção, certificados de calibração; webapp/docs/
+# porte-manutencao.md DM4 e DM105): só essa pasta, nunca a storage/ inteira.
+# O "-" deixa a unit subir sem a pasta (o permissoes.sh a cria com o app
+# ligado; sem ela, o envio com arquivo é recusado e o registro é gravado sem
+# o arquivo, como o uploadFile do PHP que devolve nulo). Sem STORAGE_DIR no
+# webapp.env, nenhuma pasta: o Node não tem raiz privada e recusa o arquivo.
+webapp_manutencao_escrita() {
+    local env=$1 st
+    st=$(valor_env "$env" STORAGE_DIR)
+    if [[ -z $st ]]; then
+        printf '# STORAGE_DIR vazio no webapp.env: sem raiz privada, o Node recusa as fotos e
+# os certificados da Manutenção (o registro é gravado sem o arquivo).
+'
+        return 0
+    fi
+    [[ $st =~ ^/[A-Za-z0-9._/-]+$ && $st != / && $st != *..* ]] || erro "STORAGE_DIR: caminho inválido '$st'"
+    printf 'ReadWritePaths=-%s/uploads/manutencao\n' "${st%/}"
+}
+
 # webapp_renderizar_tarefas MODELOS DESTINO CHAVE=valor...
 #
 # Grava em DESTINO (a /etc/systemd/system, ou a pasta do ensaio) a unit

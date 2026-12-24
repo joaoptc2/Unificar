@@ -285,7 +285,8 @@ export const api = {
   put: <T>(caminho: string, esquema: z.ZodType<T>, corpo: unknown) => pedir('PUT', caminho, esquema, corpo),
   /**
    * DELETE; o corpo é opcional e vai em JSON (a exclusão física do quadro pede
-   * `{confirmar: true}`, XPL17; a segunda confirmação da exclusão na Enfermagem, PE3).
+   * `{confirmar: true}`, XPL17; a segunda confirmação da exclusão na Enfermagem, PE3;
+   * a confirmação com a contagem da Manutenção, DM108).
    */
   excluir: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>
     pedir('DELETE', caminho, esquema, corpo),

@@ -175,7 +175,13 @@ uma notificação (todos fictícios); as contas são os presets do módulo (Gest
 Técnico, Limpeza, Visualizador) e uma só com QR Codes e Notificações, e os
 `manutencao-*.spec.ts` cobrem os casos MAN-04 a MAN-10 e MAN-22 a MAN-27, as
 páginas públicas do QR no celular e as decisões DM3–DM6
-(`docs/porte-manutencao.md`, §7.4 e §15). As fotos das OS vão para a raiz
+(`docs/porte-manutencao.md`, §7.4 e §15). Para a parte (b), o mesmo arquivo
+semeia (`semearParteB`) planos preventivos, calibrações, técnicos, checklists
+de limpeza (um num setor desativado), uma execução no formato do PHP e rotas de
+inspeção, e as specs `manutencao-paineis`, `manutencao-preventivas`,
+`manutencao-estoque` e `manutencao-limpeza` cobrem MA201–MA272 com as mesmas
+contas (`docs/porte-manutencao.md`, §18.14); os certificados e as fotos vão
+para a mesma raiz privada temporária. As fotos das OS vão para a raiz
 privada da API (`STORAGE_DIR`), o `storage/` ao lado do `uploads/` temporário. O
 `planejamento.spec.ts` cobre o Planejamento (`docs/porte-planejamento.md`,
 §15) com os presets Gestor, Colaborador e Leitor do módulo (contas
@@ -262,8 +268,11 @@ global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
 a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
 rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
 notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
-sem a opção, tudo vai em fila. Só os da Manutenção (45 casos, com os das
-revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
+sem a opção, tudo vai em fila. Só os da Manutenção (84 casos: os 45 da
+parte (a), com os das revisões em `manutencao-revisao2.spec.ts` e
+`manutencao-revisao3.spec.ts`; os 14 da parte (b), os 18 das revisões dela,
+em `manutencao-revisao-b1.spec.ts`, `-b2` e `-b3`, e os 7 dos avisos de lista
+cortada da conferência final, em `manutencao-listas-cortadas.spec.ts`):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
@@ -490,12 +499,16 @@ sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 Listas, histórico, etiquetas, exportação, busca, o lote de códigos e a rotina
 com 25 000 equipamentos e 60 000 OS fictícios, no app (inject) e no PHP vivo
 com os limites da produção (resultados em `docs/porte-manutencao.md`,
-§16.6). Numa cópia do banco de testes, apagada no fim; fica pulado no
-`pnpm test`. A rotina usa o `dist/tarefas.js` quando há build:
+§16.6); da parte (b), o Painel, os Indicadores, o Mapa de calor, o ANVISA,
+o calendário, as listas, os CSV e a rotina inteira com 5 000 equipamentos,
+100 000 OS, 3 000 planos e 20 000 calibrações (§18.16.6). Numa cópia do
+banco de testes, apagada no fim; fica pulado no `pnpm test`. A rotina usa o
+`dist/tarefas.js` quando há build:
 
 ```bash
 cd apps/api && MEDIR_MANUTENCAO=1 MEDIR_MANUTENCAO_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
-  [MAN_PHP_PORTA=<porta>] npx vitest run test/integracao/manutencao-medicoes.test.ts
+  [MAN_PHP_PORTA=<porta>] npx vitest run test/integracao/manutencao-medicoes.test.ts \
+  test/integracao/manutencao-medicoes-b.test.ts
 ```
 
 ### Medição de Documentos (parte 2)
@@ -702,9 +715,10 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   tarefas, arquivos e o tradutor de endereços antigos; o comando das tarefas
   em `src/tarefas.ts` — `docs/porte-nucleo.md`); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  —, Documentos parte 1 — `docs/porte-documentos.md` —, a Manutenção parte
-  (a) — `docs/porte-manutencao.md` —, a Busca Fonada da CCIH da Enfermagem
-  — `docs/porte-enfermagem.md` — e a Comunicação (chat) — `docs/porte-chat.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` —, a Manutenção, partes
+  (a) e (b) — `docs/porte-manutencao.md` —, a Busca Fonada da CCIH da
+  Enfermagem — `docs/porte-enfermagem.md` — e a Comunicação (chat) —
+  `docs/porte-chat.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -735,7 +749,12 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   `src/paginas/manutencao` (equipamentos com filtros, cadastro, edição,
   desativação, busca por código, histórico e etiquetas; ordens de serviço
   com lista, status, foto, peças, assinatura e link anônimo, CSV e
-  impressão; locais com QR; notificações; busca),
+  impressão; locais com QR; notificações; busca; e, da parte (b) — §18.14 —,
+  o Painel com os gráficos, preventivas com "Gerar OS", calibração com
+  certificado, calendário, estoque e a peça, técnicos, limpeza com
+  checklists, assinatura e foto, inspeções com rotas, indicadores, mapa de
+  calor e relatório ANVISA), o gráfico com o Chart.js empacotado
+  (`src/componentes/Grafico.tsx`),
   `src/paginas/admin/manutencao` (setores e categorias) e as três páginas
   públicas do QR em `src/paginas/publico/Manutencao.tsx`; e a
   Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca

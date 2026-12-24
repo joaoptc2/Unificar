@@ -2,7 +2,10 @@
  * Endereços antigos da Manutenção → telas do app (docs/porte-manutencao.md
  * MA100–MA103; DM7). Lidos como o roteador do PHP os lê (M/index.php:22-79,
  * M/pages/equipment.php:20-28): `page` em minúsculas só [a-z0-9-] (padrão
- * dashboard), `action` em minúsculas só [a-z_], ids pelo (int) do PHP.
+ * dashboard), ids pelo (int) do PHP. O `action` é lido como cada página o
+ * lê (fid2-01): só a de equipamentos o normaliza (minúsculas, só [a-z_],
+ * equipment.php:20); as outras comparam o valor cru (`$_GET['action'] ===
+ * 'plans'`) e qualquer outro valor mostra a lista.
  *
  * Os endereços impressos e distribuídos (QR das etiquetas já coladas, links
  * dos locais com QR e links anônimos) respondem PARA SEMPRE: o app continua
@@ -14,11 +17,12 @@
  * que só existe migrado do legado, passa como veio (aparado, até 64
  * caracteres visíveis); o código da etiqueta passa como texto (o PHP aceita
  * também o patrimonial e a série).
- * Páginas da parte (b) e as desconhecidas caem na entrada do módulo com
- * `exato: false`. Nenhum destino sai do domínio (o tradutor do núcleo monta
- * e confere o caminho).
+ * As páginas da parte (b) têm destino próprio (§18.3.4, MA267); só a
+ * página desconhecida cai na entrada do módulo com `exato: false`. Nenhum
+ * destino sai do domínio (o tradutor do núcleo monta e confere o caminho).
  */
-import { inteiroPositivoPhp, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
+import { inteiroPhp, Manutencao } from '@unificar/shared';
+import { inteiroPositivoPhp, type ConsultaAntiga, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
 
 const ENTRADA = { caminho: '/manutencao', exato: false } as const;
 
@@ -45,6 +49,26 @@ const tokenDeRastreio = (v: string | undefined): string => {
   return /^[\x21-\x7e]{1,64}$/.test(t) ? t : '';
 };
 
+/**
+ * fid1-01: o `from`/`to` da limpeza (cleaning.php:499-504). Ausente → nada
+ * (a tela usa o padrão do PHP: hoje − 30 / hoje). Presente e vazio, ou fora
+ * de AAAA-MM-DD de calendário (manDataValida) → "todas", o marcador que a
+ * tela lê como campo em branco (sem limite), como o PHP. Antes o vazio e o
+ * inválido sumiam do endereço e a tela aplicava o padrão de 30 dias.
+ * Presente como lista (`from[]=…`): o `is_string` do PHP falha e também vale
+ * "sem limite" (correção das correções; antes caía no padrão de 30 dias).
+ */
+export const SEM_LIMITE_DE_DATA = 'todas';
+const dataDaLimpeza = (q: ConsultaAntiga, nome: 'from' | 'to'): string => {
+  if (!q.tem(nome)) return '';
+  const v = q.texto(nome);
+  return v !== undefined && Manutencao.dataDigitadaValida(v) ? v : SEM_LIMITE_DE_DATA;
+};
+
+/** O filtro de situação da calibração (MA226): só os três valores; outro vale como "todas" (sem filtro). */
+const statusDeCalibracao = (v: string | undefined): string =>
+  v === 'overdue' || v === 'due_soon' || v === 'ok' ? v : '';
+
 export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
   if (via === 'admin') {
     // index.php?m=admin&a=module&slug=manutencao&tab=... (admin_panel.php)
@@ -55,7 +79,10 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
   }
 
   const pagina = (q.texto('page') ?? 'dashboard').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'dashboard';
-  const acao = (q.texto('action') ?? '').toLowerCase().replace(/[^a-z_]/g, '');
+  // fid2-01: cru, como calibration/cleaning/inspections/maintenance/stock/service_orders.php o comparam.
+  const acao = q.texto('action') ?? '';
+  // Só equipment.php normaliza: strtolower e preg_replace('/[^a-z_]/', '').
+  const acaoDeEquipamentos = acao.toLowerCase().replace(/[^a-z_]/g, '');
   const id = () => inteiroPositivoPhp(q.texto('id'));
 
   switch (pagina) {
@@ -65,7 +92,7 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
       return { caminho: '/', exato: false };
 
     case 'equipment': {
-      const a = acao === '' ? 'list' : acao;
+      const a = acaoDeEquipamentos === '' ? 'list' : acaoDeEquipamentos;
       if (a === 'lookup') {
         return {
           caminho: '/manutencao/equipamentos/buscar',
@@ -158,10 +185,153 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
 
     case 'export': {
       const tipo = (q.texto('type') ?? '').toLowerCase().replace(/[^a-z_]/g, '');
-      if (tipo !== 'service_orders') return ENTRADA;
       const formato = q.texto('format') === 'print' ? 'impressao' : 'csv';
-      return { caminho: `/api/manutencao/os/${formato}`, exato: true };
+      if (tipo === 'service_orders') return { caminho: `/api/manutencao/os/${formato}`, exato: true };
+      // MA263, MA264: só o filtro de situação vai junto (o PHP também não filtra por equipamento).
+      if (tipo === 'calibrations') {
+        return {
+          caminho: `/api/manutencao/calibracoes/${formato}`,
+          consulta: [['status', statusDeCalibracao(q.texto('status'))]],
+          exato: true,
+        };
+      }
+      if (tipo === 'cleaning') return { caminho: `/api/manutencao/limpeza/${formato}`, exato: true };
+      return ENTRADA;
     }
+
+    // ---------------------------------------------------------- parte (b), §18.3.4
+    case 'dashboard':
+      // A entrada do módulo (MA266): o Painel para quem tem dashboard.view.
+      return { caminho: '/manutencao', exato: true };
+
+    case 'maintenance': {
+      if (acao === 'add') {
+        const equipamento = inteiroPositivoPhp(q.texto('equipment_id'));
+        return {
+          caminho: '/manutencao/preventivas',
+          consulta: [
+            ['novo', '1'],
+            ['equipamento', equipamento ? String(equipamento) : ''],
+          ],
+          exato: true,
+        };
+      }
+      const plano = id();
+      return {
+        caminho: '/manutencao/preventivas',
+        consulta: [['plano', plano ? String(plano) : '']],
+        exato: acao === '' || acao === 'list',
+      };
+    }
+
+    case 'calibration': {
+      const equipamento = inteiroPositivoPhp(q.texto('equipment_id'));
+      if (acao === 'execute') {
+        return equipamento
+          ? {
+              caminho: '/manutencao/calibracao/executar',
+              consulta: [['equipamento', String(equipamento)]],
+              exato: true,
+            }
+          : { caminho: '/manutencao/calibracao', exato: false };
+      }
+      return {
+        caminho: '/manutencao/calibracao',
+        consulta: [
+          ['status', statusDeCalibracao(q.texto('status'))],
+          ['equipamento', equipamento ? String(equipamento) : ''],
+        ],
+        exato: acao === '' || acao === 'list',
+      };
+    }
+
+    case 'calendar': {
+      const mes = texto(q.texto('month'));
+      return {
+        caminho: '/manutencao/calendario',
+        consulta: [['mes', /^\d{4}-\d{2}$/.test(mes) ? mes : '']],
+        exato: true,
+      };
+    }
+
+    case 'stock': {
+      if (acao === 'edit') {
+        const n = id();
+        return n
+          ? { caminho: `/manutencao/estoque/${n}`, exato: true }
+          : { caminho: '/manutencao/estoque', exato: false };
+      }
+      const saldo = q.texto('filter_stock');
+      const pg = inteiroPositivoPhp(q.texto('pg'));
+      return {
+        caminho: '/manutencao/estoque',
+        consulta: [
+          ['busca', texto(q.texto('filter'))],
+          ['saldo', saldo === 'low' || saldo === 'ok' ? saldo : ''],
+          ['pagina', pg ? String(pg) : ''],
+        ],
+        exato: acao === '' || acao === 'list',
+      };
+    }
+
+    case 'technicians':
+      return { caminho: '/manutencao/tecnicos', exato: true };
+
+    case 'cleaning': {
+      if (acao === 'plans') return { caminho: '/manutencao/limpeza/checklists', exato: true };
+      if (acao === 'record') {
+        const checklist = inteiroPositivoPhp(q.texto('schedule_id'));
+        return {
+          caminho: '/manutencao/limpeza/registrar',
+          consulta: [['checklist', checklist ? String(checklist) : '']],
+          exato: true,
+        };
+      }
+      const setor = inteiroPositivoPhp(q.texto('sector_id'));
+      const tipo = q.texto('type') ?? '';
+      return {
+        caminho: '/manutencao/limpeza',
+        consulta: [
+          ['setor', setor ? String(setor) : ''],
+          ['tipo', ['concurrent', 'terminal', 'preparatory'].includes(tipo) ? tipo : ''],
+          ['de', dataDaLimpeza(q, 'from')],
+          ['ate', dataDaLimpeza(q, 'to')],
+        ],
+        exato: acao === '' || acao === 'list',
+      };
+    }
+
+    case 'inspections': {
+      if (acao === 'routes') return { caminho: '/manutencao/inspecoes/rotas', exato: true };
+      if (acao === 'execute') {
+        const rota = inteiroPositivoPhp(q.texto('route_id'));
+        return {
+          caminho: '/manutencao/inspecoes/executar',
+          consulta: [['rota', rota ? String(rota) : '']],
+          exato: true,
+        };
+      }
+      return { caminho: '/manutencao/inspecoes', exato: acao === '' || acao === 'list' };
+    }
+
+    case 'indicators':
+      return { caminho: '/manutencao/indicadores', exato: true };
+
+    case 'heatmap': {
+      // fid1-02: (int)($_GET['period'] ?? 30) do heatmap.php:16 — '090', '90abc',
+      // '90.5' e '9e1' valem 90; fora de 30/90/365 (e '0x5A', que é 0) vale 30,
+      // o padrão da tela (sem `periodo` no endereço).
+      const v = q.texto('period');
+      const p = v === undefined ? 0 : inteiroPhp(v);
+      return {
+        caminho: '/manutencao/mapa-de-calor',
+        consulta: [['periodo', p === 30 || p === 90 || p === 365 ? String(p) : '']],
+        exato: true,
+      };
+    }
+
+    case 'anvisa-report':
+      return { caminho: '/manutencao/anvisa', exato: true };
 
     case 'admin': {
       // pages/admin.php: tab, action ou o POST com "categor" → Categorias, senão Setores.
@@ -197,7 +367,7 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
     }
 
     default:
-      // dashboard, as páginas da parte (b) e as desconhecidas: a entrada do módulo.
+      // As páginas desconhecidas: a entrada do módulo.
       return ENTRADA;
   }
 };

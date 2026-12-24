@@ -18,7 +18,8 @@
  *    11 (herda o corpo de /app/; quem recusa acima de 6 MiB é o Node), e o
  *    porte-enfermagem.md e os comentários dizem isso (carga1-08);
  *  - a unit do Node grava só nas duas pastas de uploads (layouts e
- *    documentos);
+ *    documentos) e na raiz privada da Manutenção (<STORAGE_DIR>/uploads/
+ *    manutencao), que o unificar-permissoes deixa só do Node;
  *  - as tarefas agendadas (etapa 1 da migração total): a unit modelo tem a
  *    caixa da API, não grava pasta nenhuma e só sai para o SMTP; há um timer
  *    por tarefa do código, com a agenda do código e Persistent=true; a
@@ -105,6 +106,7 @@ describe('webapp.env.modelo (o /etc/unificar/webapp.env do VPS)', () => {
       RATE_LIMIT_PUBLICO: '120',
       WEBAPP_ATUAL: '/srv/unificar/webapp/atual',
       UPLOADS_DIR: '/srv/unificar/portal/uploads',
+      STORAGE_DIR: '/srv/unificar/portal/storage',
       PW_BROWSERS: '/opt/unificar/pw-browsers',
       BACKUP_COMPROVANTE: '/var/lib/unificar/backup-comprovante/ultimo.json',
       BACKUP_ESTADO: '/var/lib/unificar/backup-comprovante/estado.json',
@@ -390,7 +392,7 @@ describe('Nginx × API dos Documentos (porte da parte 1)', () => {
   });
 });
 
-describe('Nginx × API da Manutenção (parte a, carga1-04)', () => {
+describe('Nginx × API da Manutenção (partes a e b, carga1-04)', () => {
   const conf = ler('nginx/unificar-app.conf');
   /** O bloco de prefixo (com o aninhado) que começa em `inicio`. */
   const blocoDe = (inicio: string) => {
@@ -437,7 +439,7 @@ describe('Nginx × API da Manutenção (parte a, carga1-04)', () => {
     expect(mb(foraDoAninhado(publica))).toBe(1024 * 1024);
   });
 
-  it('OS com foto e chamado público: 6 MB, o mesmo teto do pedido na API (pedidoChamadoBytesMax)', () => {
+  it('rotas com arquivo (OS, chamado público, calibração, limpeza, inspeção): 6 MB, o mesmo teto do pedido na API (pedidoChamadoBytesMax)', () => {
     const teto = Manutencao.LIMITES_MANUTENCAO.pedidoChamadoBytesMax;
     expect(mb(aninhado(autenticada)[2]!)).toBe(teto);
     expect(mb(aninhado(publica)[2]!)).toBe(teto);
@@ -445,20 +447,40 @@ describe('Nginx × API da Manutenção (parte a, carga1-04)', () => {
     expect(teto).toBeLessThan(LIMITE_CORPO_GRAVACAO);
   });
 
-  it('as regras de 6 MB cobrem exatamente as rotas com foto (POST e PUT da OS, chamado público)', async () => {
-    const reOs = new RegExp(aninhado(autenticada)[1]!.replace(/^~\s*/, '').trim());
+  it('as regras de 6 MB cobrem exatamente as rotas que leem arquivo no Node (o hook conferirTamanho e o chamado público)', async () => {
+    const reArquivo = new RegExp(aninhado(autenticada)[1]!.replace(/^~\s*/, '').trim());
     const chamado = aninhado(publica)[1]!.replace(/^=\s*/, '').trim();
     expect(chamado).toBe('/app/api/publico/manutencao/locais/chamado');
     const rotas = await rotasDoModulo();
     expect(rotas.length).toBeGreaterThan(40);
+    // a rota da criação é '/os/' no Fastify (prefixo + '/'); o endereço da tela é sem a barra
+    const endereco = (r: RouteOptions) => `${String(r.method)} ${r.url.replace(/\/$/, '')}`;
     const comCorpo = rotas.filter((r) => ['POST', 'PUT'].includes(String(r.method)));
     const nos6 = comCorpo
-      // a rota da criação é '/os/' no Fastify (prefixo + '/'); o endereço da tela é sem a barra
-      .map((r) => ({ metodo: String(r.method), url: r.url.replace(/\/$/, '') }))
-      .filter((r) => reOs.test(r.url.replace(/:[a-zA-Z]+/g, '123')) || r.url === chamado)
-      .map((r) => `${r.metodo} ${r.url}`)
+      .filter((r) => {
+        const url = r.url.replace(/\/$/, '');
+        return reArquivo.test(url.replace(/:[a-zA-Z]+/g, '123')) || url === chamado;
+      })
+      .map(endereco)
       .sort();
+    // Quem lê arquivo no Node: toda rota autenticada com o hook do teto do
+    // pedido (conferirTamanho, 413 antes de ler o corpo), mais o chamado
+    // público (que confere o teto no próprio hook). Uma rota de envio nova
+    // sem a regra do Nginx cairia no 1 MB (o 413 em HTML do Nginx).
+    const leArquivo = comCorpo
+      .filter(
+        (r) =>
+          [r.onRequest].flat().some((f) => typeof f === 'function' && f.name === 'conferirTamanho') ||
+          r.url.replace(/\/$/, '') === chamado,
+      )
+      .map(endereco)
+      .sort();
+    expect(nos6).toEqual(leArquivo);
     expect(nos6).toEqual([
+      'POST /app/api/manutencao/calibracoes',
+      'POST /app/api/manutencao/calibracoes/:id',
+      'POST /app/api/manutencao/inspecoes',
+      'POST /app/api/manutencao/limpeza/execucoes',
       'POST /app/api/manutencao/os',
       'POST /app/api/publico/manutencao/locais/chamado',
       'PUT /app/api/manutencao/os/:id',
@@ -620,12 +642,52 @@ describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () 
 });
 
 describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', () => {
-  it('grava só em uploads/layouts e uploads/documentos', () => {
+  it('grava só em uploads/layouts, uploads/documentos e na raiz privada da Manutenção', () => {
     const unit = ler('systemd/unificar-webapp.service');
     expect(unit.match(/^ReadWritePaths=.*$/gm)).toEqual([
       'ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@',
     ]);
+    // a terceira, do STORAGE_DIR do webapp.env, na linha seguinte (webapp_manutencao_escrita)
+    expect(unit).toMatch(
+      /^ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@\n@@MANUTENCAO_ESCRITA@@$/m,
+    );
     expect(unit).toMatch(/^ProtectSystem=strict$/m);
+  });
+
+  it('a raiz privada da Manutenção: SÓ <STORAGE_DIR>/uploads/manutencao (com "-"), nenhuma sem STORAGE_DIR, caminho estranho recusado', () => {
+    const lib = (env: string) =>
+      spawnSync(
+        'bash',
+        ['-c', 'source "$1"; source "$2"; webapp_manutencao_escrita "$3"', 'bash',
+          fileURLToPath(new URL('lib/comum.sh', VPS)), fileURLToPath(new URL('lib/webapp.sh', VPS)), env], // prettier-ignore
+        { encoding: 'utf8' },
+      );
+    const dir = mkdtempSync(join(tmpdir(), 'man-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(env, 'STORAGE_DIR=/srv/unificar/portal/storage\n');
+      expect(lib(env).stdout).toBe('ReadWritePaths=-/srv/unificar/portal/storage/uploads/manutencao\n');
+      writeFileSync(env, 'STORAGE_DIR="/srv/unificar/portal/storage/"\n');
+      expect(lib(env).stdout).toBe('ReadWritePaths=-/srv/unificar/portal/storage/uploads/manutencao\n');
+      writeFileSync(env, 'STORAGE_DIR=\n');
+      expect(lib(env).stdout).not.toMatch(/^ReadWritePaths/m);
+      expect(lib(env).status).toBe(0);
+      for (const ruim of ['/', '/srv/x y', 'relativo/storage', '/srv/../etc']) {
+        writeFileSync(env, `STORAGE_DIR=${ruim}\n`);
+        expect(lib(env).status, ruim).not.toBe(0);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('o webapp.env do provisionar e do ensaio leva o STORAGE_DIR (storage/ do PHP), e o provisionar lembra quando falta', () => {
+    expect(ler('webapp/webapp.env.modelo')).toMatch(/^STORAGE_DIR=@@STORAGE_DIR@@$/m);
+    const prov = ler('provisionar.sh');
+    expect(prov).toContain('STORAGE_DIR="$RAIZ/storage"');
+    expect(prov).toMatch(/\[\[ \$\(webapp_valor STORAGE_DIR\) == "\$RAIZ\/storage" \]\]/);
+    expect(prov).toContain('MANUTENCAO_ESCRITA="$escrita_man"');
+    expect(ler('ensaio/ensaio-local.sh')).toContain('STORAGE_DIR="$RAIZ/storage"');
   });
 
   it('o modelo do webapp.env leva os tetos de envio dos Documentos', () => {
@@ -1314,6 +1376,180 @@ describe('v3-trava_deploy-07: pasta com nome de temporário não escapa do dono 
     expect(ler('publicar.sh')).toMatch(
       /sudo \/usr\/local\/sbin\/unificar-permissoes \\\n\s+\|\| erro "o acerto das pastas de dados \(unificar-permissoes, passo 5\) falhou\./,
     );
+  });
+});
+
+/**
+ * O bloco de storage/ do permissoes.sh (raiz privada da Manutenção, DM4 e
+ * DM105), de verdade, numa pasta temporária: as funções do próprio script
+ * (sem_link, pasta_app, arvore, pasta_travessia), chown e chmod trocados por
+ * registradores no PATH (o find -exec chama o executável), como_app e
+ * como_webapp neutros. "daemon" faz o papel do usuário do site e "bin" o do
+ * Node (existem em qualquer Debian/Ubuntu; o find recusa nome inexistente).
+ */
+function rodarBlocoDoStorage(manutencaoWebapp: 0 | 1, preparar: (raiz: string) => void) {
+  const script = ler('permissoes.sh');
+  const fIni = script.indexOf('# sem_link CAMINHO');
+  const fFim = script.indexOf('# ---- o app novo está ligado?');
+  const bIni = script.indexOf('if [[ $manutencao_webapp -eq 1 ]]; then\n    pasta_travessia "$RAIZ/storage"');
+  const bFim = script.indexOf('# ---- uploads/ ----', bIni);
+  const subpastas = /^MANUTENCAO_SUBPASTAS=\(.*\)$/m.exec(script)?.[0];
+  expect(fIni).toBeGreaterThan(-1);
+  expect(fFim).toBeGreaterThan(fIni);
+  expect(bIni).toBeGreaterThan(fFim);
+  expect(bFim).toBeGreaterThan(bIni);
+  expect(subpastas).toBeDefined();
+  const tmp = mkdtempSync(join(tmpdir(), 'perm-storage-'));
+  try {
+    const bin = join(tmp, 'bin');
+    const raiz = join(tmp, 'raiz');
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(raiz, { recursive: true });
+    preparar(raiz);
+    for (const cmd of ['chown', 'chmod']) {
+      writeFileSync(
+        join(bin, cmd),
+        [
+          '#!/bin/sh',
+          'alvo=',
+          'for a do',
+          '  case $a in -h|--) continue ;; esac',
+          '  if [ -z "$alvo" ]; then alvo=$a; continue; fi',
+          `  echo "${cmd} $alvo $a" >> '${tmp}/registro'`,
+          'done',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(bin, cmd), 0o755);
+    }
+    const r = spawnSync(
+      'bash',
+      [
+        '-c',
+        [
+          'set -euo pipefail',
+          'recusar() { echo "$*" >&2; exit 1; }',
+          `RAIZ='${raiz}'`,
+          `BASE='${tmp}'`,
+          `SESSOES_DIR='${tmp}/sessoes/php'`,
+          'USUARIO_APP=daemon',
+          'USUARIO_WEBAPP=bin',
+          subpastas ?? '',
+          script.slice(fIni, fFim),
+          // depois das funções do script: o usuário trocado vira chamada direta
+          'como_app() { "$@"; }',
+          'como_webapp() { "$@"; }',
+          `manutencao_webapp=${manutencaoWebapp}`,
+          `touch -d '-3 hours' '${join(raiz, 'storage/uploads/manutencao/os_photos/.envio-velho.part')}'`,
+          script.slice(bIni, bFim),
+          'echo "bloco inteiro"',
+        ].join('\n'),
+      ],
+      {
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
+    );
+    let registro = '';
+    try {
+      registro = readFileSync(join(tmp, 'registro'), 'utf8');
+    } catch {
+      // nada registrado
+    }
+    const m = join(raiz, 'storage/uploads/manutencao');
+    const existe = (p: string) => {
+      try {
+        statSync(join(m, p));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return {
+      codigo: r.status,
+      saida: r.stdout,
+      erro: r.stderr,
+      registro,
+      raiz,
+      m,
+      existe: [
+        'os_photos',
+        'calibrations',
+        'cleaning',
+        'inspections',
+        'os_photos/.envio-recente.part',
+        'os_photos/.envio-velho.part',
+      ].filter(existe),
+    };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function prepararStorage(raiz: string) {
+  const m = join(raiz, 'storage/uploads/manutencao/os_photos');
+  mkdirSync(m, { recursive: true });
+  mkdirSync(join(raiz, 'storage/uploads/rh_privado'), { recursive: true });
+  writeFileSync(join(m, 'foto_1.jpg'), 'x');
+  chmodSync(join(m, 'foto_1.jpg'), 0o644);
+  writeFileSync(join(m, '.envio-recente.part'), 'em andamento');
+  writeFileSync(join(m, '.envio-velho.part'), 'sobra de envio que caiu');
+  writeFileSync(join(raiz, 'storage/uploads/rh_privado/atestado.pdf'), 'x');
+}
+
+describe('raiz privada da Manutenção no unificar-permissoes (parte b, DM105)', () => {
+  it('com o app novo: storage/ e storage/uploads 0710 com o grupo do Node, a raiz privada e as quatro subpastas só do Node', () => {
+    const r = rodarBlocoDoStorage(1, prepararStorage);
+    expect(r.codigo, r.erro).toBe(0);
+    expect(r.saida).toContain('bloco inteiro');
+    const linhas = r.registro.split('\n');
+    for (const d of ['storage', 'storage/uploads']) {
+      const p = join(r.raiz, d);
+      // a travessia: dono o site, depois 0700, só então o grupo do Node e 0710
+      const i0700 = linhas.indexOf(`chmod 0700 ${p}`);
+      const iGrupo = linhas.indexOf(`chown :bin ${p}`);
+      const i0710 = linhas.indexOf(`chmod 0710 ${p}`);
+      expect(linhas, d).toContain(`chown daemon ${p}`);
+      expect(i0700, d).toBeGreaterThan(-1);
+      expect(iGrupo, d).toBeGreaterThan(i0700);
+      expect(i0710, d).toBeGreaterThan(iGrupo);
+      // o arvore do site não reescreve as duas (fixas): nem dono nem 0770
+      expect(linhas, d).not.toContain(`chown daemon:daemon ${p}`);
+      expect(linhas, d).not.toContain(`chmod 0770 ${p}`);
+    }
+    // as outras pastas de storage/ seguem do site
+    expect(linhas).toContain(
+      `chown daemon:daemon ${join(r.raiz, 'storage/uploads/rh_privado/atestado.pdf')}`,
+    );
+    expect(linhas).toContain(`chmod 0660 ${join(r.raiz, 'storage/uploads/rh_privado/atestado.pdf')}`);
+    // a raiz privada: do Node, 0750; nada dela passa pelo arvore do site
+    expect(linhas).toContain(`chown bin:bin ${r.m}`);
+    expect(linhas).toContain(`chmod 0750 ${r.m}`);
+    expect(r.registro).not.toMatch(/^chown daemon(:daemon)? .*\/manutencao/m);
+    expect(r.registro).not.toMatch(/^chmod 0(770|660|700|710) .*\/manutencao/m);
+    expect(linhas).toContain(`chown bin:bin ${join(r.m, 'os_photos/foto_1.jpg')}`);
+    expect(linhas).toContain(`chmod 0640 ${join(r.m, 'os_photos/foto_1.jpg')}`);
+    // as subpastas que faltavam foram criadas
+    expect(r.existe).toEqual(
+      expect.arrayContaining(['os_photos', 'calibrations', 'cleaning', 'inspections']),
+    );
+    // o envio em andamento fica com o modo dele; a sobra de 3 horas sumiu
+    expect(r.registro).not.toMatch(/^chmod \S+ .*\.envio-recente\.part$/m);
+    expect(r.existe).toContain('os_photos/.envio-recente.part');
+    expect(r.existe).not.toContain('os_photos/.envio-velho.part');
+  });
+
+  it('sem o app novo: storage/ inteira volta ao site (0770/0660), raiz privada incluída', () => {
+    const r = rodarBlocoDoStorage(0, prepararStorage);
+    expect(r.codigo, r.erro).toBe(0);
+    const linhas = r.registro.split('\n');
+    expect(linhas).toContain(`chown daemon:daemon ${join(r.raiz, 'storage')}`);
+    expect(linhas).toContain(`chmod 0770 ${join(r.raiz, 'storage/uploads')}`);
+    expect(linhas).toContain(`chown daemon:daemon ${join(r.m, 'os_photos/foto_1.jpg')}`);
+    expect(linhas).toContain(`chmod 0660 ${join(r.m, 'os_photos/foto_1.jpg')}`);
+    expect(r.registro).not.toMatch(/^chown bin/m);
+    expect(r.registro).not.toMatch(/^chmod 0710 /m);
   });
 });
 

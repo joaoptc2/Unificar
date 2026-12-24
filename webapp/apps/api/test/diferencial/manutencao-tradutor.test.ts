@@ -5,12 +5,12 @@
  *  - cada padrão do index.php?m=manutencao (telas, etiqueta, exportação,
  *    QR dos locais, links anônimo e de rastreamento, a aba da Administração)
  *    vai para a tela equivalente do app; os tokens só levam [a-f0-9];
- *  - os links que a rotina do PHP grava em notifications.link abrem a OS ou
- *    a entrada do módulo;
+ *  - os links que a rotina do PHP grava em notifications.link abrem a OS, a
+ *    calibração filtrada, a peça ou as preventivas (parte b, MA267, MA268);
  *  - o tradutor NUNCA leva para fora do domínio, nem com entradas sorteadas
  *    (barras duplas, esquemas, barra invertida, CRLF, codificação);
  *  - o menu tem as mesmas seções, itens, rótulos, ícones e chaves que o
- *    closure 'menu' do module.php para os itens desta parte, em cada
+ *    closure 'menu' do module.php (partes a e b, MA6 e MA265), em cada
  *    preset e em conjuntos parciais (a seção Configuração é do app: no PHP
  *    ela mora na Administração central).
  */
@@ -29,11 +29,131 @@ const TOKEN = 'abcdef0123456789abcdef0123456789';
 
 describe('endereços antigos da Manutenção', () => {
   const casos: [string, string | null, boolean?][] = [
-    ['m=manutencao', '/app/manutencao', false],
-    ['m=manutencao&page=dashboard', '/app/manutencao', false],
-    ['m=manutencao&page=maintenance', '/app/manutencao', false],
-    ['m=manutencao&page=stock&action=edit&id=3', '/app/manutencao', false],
-    ['m=manutencao&page[]=x', '/app/manutencao', false],
+    // Parte (b) (§18.3.4, MA267): cada página com o seu destino; o exato: false fica para a desconhecida.
+    ['m=manutencao', '/app/manutencao', true],
+    ['m=manutencao&page=dashboard', '/app/manutencao', true],
+    ['m=manutencao&page[]=x', '/app/manutencao', true],
+    ['m=manutencao&page=nao-existe', '/app/manutencao', false],
+    ['m=manutencao&page=maintenance', '/app/manutencao/preventivas', true],
+    ['m=manutencao&page=maintenance&id=7', '/app/manutencao/preventivas?plano=7', true],
+    ['m=manutencao&page=maintenance&id=-7', '/app/manutencao/preventivas', true],
+    ['m=manutencao&page=maintenance&action=add', '/app/manutencao/preventivas?novo=1', true],
+    [
+      'm=manutencao&page=maintenance&action=add&equipment_id=12',
+      '/app/manutencao/preventivas?novo=1&equipamento=12',
+      true,
+    ],
+    ['m=manutencao&page=maintenance&action=xyz&id=3', '/app/manutencao/preventivas?plano=3', false],
+    ['m=manutencao&page=calibration', '/app/manutencao/calibracao', true],
+    ['m=manutencao&page=calibration&status=overdue', '/app/manutencao/calibracao?status=overdue', true],
+    ['m=manutencao&page=calibration&status=due_soon', '/app/manutencao/calibracao?status=due_soon', true],
+    ['m=manutencao&page=calibration&status=ok', '/app/manutencao/calibracao?status=ok', true],
+    ['m=manutencao&page=calibration&status=all', '/app/manutencao/calibracao', true],
+    ['m=manutencao&page=calibration&status=%3Cx%3E', '/app/manutencao/calibracao', true],
+    [
+      'm=manutencao&page=calibration&status=overdue&equipment_id=5',
+      '/app/manutencao/calibracao?status=overdue&equipamento=5',
+      true,
+    ],
+    [
+      'm=manutencao&page=calibration&action=execute&equipment_id=5',
+      '/app/manutencao/calibracao/executar?equipamento=5',
+      true,
+    ],
+    ['m=manutencao&page=calibration&action=execute', '/app/manutencao/calibracao', false],
+    ['m=manutencao&page=calendar', '/app/manutencao/calendario', true],
+    ['m=manutencao&page=calendar&month=2027-02', '/app/manutencao/calendario?mes=2027-02', true],
+    ['m=manutencao&page=calendar&month=2027-2', '/app/manutencao/calendario', true],
+    ['m=manutencao&page=calendar&month=%2F%2Fx', '/app/manutencao/calendario', true],
+    ['m=manutencao&page=stock', '/app/manutencao/estoque', true],
+    [
+      'm=manutencao&page=stock&filter=+fus%C3%ADvel+&filter_stock=low&pg=2',
+      '/app/manutencao/estoque?busca=fus%C3%ADvel&saldo=low&pagina=2',
+      true,
+    ],
+    ['m=manutencao&page=stock&filter_stock=todas', '/app/manutencao/estoque', true],
+    ['m=manutencao&page=stock&action=edit&id=3', '/app/manutencao/estoque/3', true],
+    ['m=manutencao&page=stock&action=edit&id=0', '/app/manutencao/estoque', false],
+    ['m=manutencao&page=technicians', '/app/manutencao/tecnicos', true],
+    ['m=manutencao&page=cleaning', '/app/manutencao/limpeza', true],
+    [
+      'm=manutencao&page=cleaning&sector_id=4&type=terminal&from=2027-01-01&to=2027-01-31',
+      '/app/manutencao/limpeza?setor=4&tipo=terminal&de=2027-01-01&ate=2027-01-31',
+      true,
+    ],
+    // fid1-01: from/to presentes e vazios ou inválidos = sem limite (cleaning.php:499-504), não o padrão de 30 dias.
+    ['m=manutencao&page=cleaning&type=outro&from=31%2F01%2F2027', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&from=', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&from=&to=', '/app/manutencao/limpeza?de=todas&ate=todas', true],
+    ['m=manutencao&page=cleaning&to=2027-02-30', '/app/manutencao/limpeza?ate=todas', true],
+    ['m=manutencao&page=cleaning&from=+2027-01-01', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&from=2027-01-01', '/app/manutencao/limpeza?de=2027-01-01', true],
+    // fid1-01 (correção das correções): from/to em forma de lista — o is_string do PHP falha, sem limite.
+    ['m=manutencao&page=cleaning&from[]=2026-11-01', '/app/manutencao/limpeza?de=todas', true],
+    ['m=manutencao&page=cleaning&to[x]=2026-11-30', '/app/manutencao/limpeza?ate=todas', true],
+    [
+      'm=manutencao&page=cleaning&from[]=2026-11-01&to=2026-11-30',
+      '/app/manutencao/limpeza?de=todas&ate=2026-11-30',
+      true,
+    ],
+    // `from[` sem fechar não é lista: o PHP registra "from_" e o from fica ausente (o padrão de 30 dias).
+    ['m=manutencao&page=cleaning&from[=2026-11-01', '/app/manutencao/limpeza', true],
+    ['m=manutencao&page=cleaning&action=plans', '/app/manutencao/limpeza/checklists', true],
+    // fid2-01: as páginas da parte (b) comparam o `action` cru (só equipment.php normaliza):
+    // outra caixa ou caracteres a mais mostram a lista no PHP.
+    ['m=manutencao&page=cleaning&action=PLANS', '/app/manutencao/limpeza', false],
+    ['m=manutencao&page=cleaning&action=re-cord', '/app/manutencao/limpeza', false],
+    ['m=manutencao&page=inspections&action=Routes', '/app/manutencao/inspecoes', false],
+    ['m=manutencao&page=inspections&action=EXECUTE', '/app/manutencao/inspecoes', false],
+    [
+      'm=manutencao&page=calibration&action=EXECUTE&equipment_id=3',
+      '/app/manutencao/calibracao?equipamento=3',
+      false,
+    ],
+    ['m=manutencao&page=stock&action=EDIT&id=4', '/app/manutencao/estoque', false],
+    ['m=manutencao&page=maintenance&action=ADD', '/app/manutencao/preventivas', false],
+    ['m=manutencao&page=service-orders&action=EDIT&id=1', '/app/manutencao/os', false],
+    ['m=manutencao&page=cleaning&action=record', '/app/manutencao/limpeza/registrar', true],
+    [
+      'm=manutencao&page=cleaning&action=record&schedule_id=9',
+      '/app/manutencao/limpeza/registrar?checklist=9',
+      true,
+    ],
+    ['m=manutencao&page=inspections', '/app/manutencao/inspecoes', true],
+    ['m=manutencao&page=inspections&action=routes', '/app/manutencao/inspecoes/rotas', true],
+    ['m=manutencao&page=inspections&action=execute', '/app/manutencao/inspecoes/executar', true],
+    [
+      'm=manutencao&page=inspections&action=execute&route_id=2',
+      '/app/manutencao/inspecoes/executar?rota=2',
+      true,
+    ],
+    ['m=manutencao&page=indicators', '/app/manutencao/indicadores', true],
+    ['m=manutencao&page=heatmap', '/app/manutencao/mapa-de-calor', true],
+    ['m=manutencao&page=heatmap&period=90', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=365', '/app/manutencao/mapa-de-calor?periodo=365', true],
+    ['m=manutencao&page=heatmap&period=7', '/app/manutencao/mapa-de-calor', true],
+    // fid1-02: o (int) do PHP (heatmap.php:16).
+    ['m=manutencao&page=heatmap&period=090', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=90abc', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=90.5', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=9e1', '/app/manutencao/mapa-de-calor?periodo=90', true],
+    ['m=manutencao&page=heatmap&period=+365', '/app/manutencao/mapa-de-calor?periodo=365', true],
+    ['m=manutencao&page=heatmap&period=0x5A', '/app/manutencao/mapa-de-calor', true],
+    ['m=manutencao&page=heatmap&period=', '/app/manutencao/mapa-de-calor', true],
+    ['m=manutencao&page=anvisa-report', '/app/manutencao/anvisa', true],
+    ['m=manutencao&page=export&type=calibrations', '/app/api/manutencao/calibracoes/csv', true],
+    [
+      'm=manutencao&page=export&type=calibrations&status=overdue&format=print',
+      '/app/api/manutencao/calibracoes/impressao?status=overdue',
+      true,
+    ],
+    [
+      'm=manutencao&page=export&type=calibrations&status=xyz&equipment_id=3',
+      '/app/api/manutencao/calibracoes/csv',
+      true,
+    ],
+    ['m=manutencao&page=export&type=cleaning', '/app/api/manutencao/limpeza/csv', true],
+    ['m=manutencao&page=export&type=cleaning&format=print', '/app/api/manutencao/limpeza/impressao', true],
     ['m=manutencao&page=equipment', '/app/manutencao/equipamentos', true],
     [
       'm=manutencao&page=equipment&filter=+bomba+&filter_status=active&filter_criticality=high&filter_sector=3&filter_category=x&pg=2',
@@ -100,9 +220,20 @@ describe('endereços antigos da Manutenção', () => {
   it('os links que a rotina do PHP grava (M/cron/run.php) e os do app', () => {
     const links: [string, string | null][] = [
       ['index.php?m=manutencao&page=service-orders&action=edit&id=41', '/app/manutencao/os/41'],
-      ['index.php?m=manutencao&page=calibration&status=overdue', '/app/manutencao'],
-      ['index.php?m=manutencao&page=calibration&status=due_soon', '/app/manutencao'],
-      ['index.php?m=manutencao&page=stock&action=edit&id=7', '/app/manutencao'],
+      // Os da parte (b) (MA218–MA225, MA268): cada um na sua tela.
+      ['index.php?m=manutencao&page=calibration&status=overdue', '/app/manutencao/calibracao?status=overdue'],
+      [
+        'index.php?m=manutencao&page=calibration&status=due_soon',
+        '/app/manutencao/calibracao?status=due_soon',
+      ],
+      [
+        'index.php?m=manutencao&page=calibration&status=overdue&equipment_id=8',
+        '/app/manutencao/calibracao?status=overdue&equipamento=8',
+      ],
+      ['index.php?m=manutencao&page=stock&action=edit&id=7', '/app/manutencao/estoque/7'],
+      ['index.php?m=manutencao&page=maintenance&id=3', '/app/manutencao/preventivas?plano=3'],
+      // O link absoluto que o GET antigo de notifications.php gravava (url('maintenance')).
+      ['https://portal.exemplo.test/index.php?m=manutencao&page=maintenance', '/app/manutencao/preventivas'],
       ['/index.php?m=manutencao&page=service-orders&action=edit&id=41#x', '/app/manutencao/os/41'],
       [
         'https://portal.exemplo.test/index.php?m=manutencao&page=service-orders&action=edit&id=41',
@@ -156,6 +287,29 @@ describe('endereços antigos da Manutenção', () => {
       '9',
       'ab',
       'm=admin&a=module&slug=manutencao&tab=',
+      // parte (b)
+      'page=maintenance&',
+      'page=calibration&',
+      'page=calendar&',
+      'page=stock&',
+      'page=cleaning&',
+      'page=inspections&',
+      'page=heatmap&',
+      'action=add&',
+      'action=execute&',
+      'action=record&',
+      'action=plans&',
+      'action=routes&',
+      'type=calibrations&',
+      'type=cleaning&',
+      'status=overdue&',
+      'month=',
+      'period=',
+      'schedule_id=',
+      'route_id=',
+      'sector_id=',
+      'from=',
+      'filter_stock=',
     ];
     for (let i = 0; i < 3000; i++) {
       const e = Array.from({ length: 2 + Math.floor(r() * 8) }, () => escolher(r, pedacos)).join('');
@@ -169,20 +323,20 @@ describe('endereços antigos da Manutenção', () => {
   });
 });
 
-describe('menu da Manutenção × module.php (itens da parte a)', () => {
-  const DA_PARTE_A = new Set([
-    'equipment',
-    'service-orders',
-    'equipment-lookup',
-    'qr-locations',
-    'notifications',
-  ]);
+describe('menu da Manutenção × module.php (partes a e b, MA6 e MA265)', () => {
   const conjuntos: Record<string, string[]> = {
     nenhuma: [],
     'só equipamentos': ['equipment.view'],
     'só OS': ['service_orders.view'],
     'só QR': ['qr_locations.view'],
     'só notificações': ['notifications.view'],
+    'só painel': ['dashboard.view'],
+    'só calendário': ['calendar.view'],
+    'só estoque e técnicos': ['stock.view', 'technicians.view'],
+    'só preventivas e calibração': ['maintenance.view', 'calibration.view'],
+    'só limpeza e inspeções': ['cleaning.view', 'inspections.view'],
+    'só relatórios': ['indicators.view', 'heatmap.view', 'anvisa.view'],
+    'só ANVISA': ['anvisa.view'],
     ...Object.fromEntries(
       Object.entries(presetsDoModulo('manutencao')).map(([k, p]) => [
         `preset ${k}`,
@@ -205,10 +359,11 @@ describe('menu da Manutenção × module.php (itens da parte a)', () => {
           titulo: s.titulo,
           itens: s.itens.map((it) => ({ rotulo: it.rotulo, icone: it.icone, chave: it.chave })),
         }));
+      // Com a parte (b), o menu inteiro do closure do PHP (o filtro dos itens da parte a saiu).
       const esperado = php[i]!.map((s) => ({
         titulo: s.titulo,
-        itens: s.itens.filter((it) => DA_PARTE_A.has(it.chave)),
-      })).filter((s) => s.itens.length > 0);
+        itens: s.itens.map((it) => ({ rotulo: it.rotulo, icone: it.icone, chave: it.chave })),
+      }));
       expect(ts, n).toEqual(esperado);
     }
   });

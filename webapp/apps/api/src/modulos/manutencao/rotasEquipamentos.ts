@@ -18,6 +18,7 @@ import { paletaDeImpressao } from '../../nucleo/documentos/paleta';
 import { atribuirEmLote, codigoExiste, comCodigoNovo, contarSemCodigo, garantirCodigo } from './codigos';
 import {
   bytesUtf8,
+  comView,
   likeContendo,
   nomeDaOrganizacao,
   paginar,
@@ -250,7 +251,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/',
     {
-      config: { perm: 'manutencao:equipment.create' },
+      config: { perm: comView('manutencao:equipment.create') },
       schema: {
         body: Manutencao.EquipamentoEntrada,
         response: { 200: Manutencao.GravacaoEquipamentoResposta },
@@ -287,7 +288,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/:id/formulario',
     {
-      config: { perm: 'manutencao:equipment.edit' },
+      config: { perm: comView('manutencao:equipment.edit') },
       schema: { params: Manutencao.ParamId, response: { 200: Manutencao.EquipamentoEmEdicao } },
     },
     async (req, reply) => {
@@ -305,7 +306,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/:id',
     {
-      config: { perm: 'manutencao:equipment.edit' },
+      config: { perm: comView('manutencao:equipment.edit') },
       schema: {
         params: Manutencao.ParamId,
         body: Manutencao.EquipamentoEntrada,
@@ -355,7 +356,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/:id/desativar',
     {
-      config: { perm: 'manutencao:equipment.delete' },
+      config: { perm: comView('manutencao:equipment.delete') },
       schema: { params: Manutencao.ParamId, body: Manutencao.DesativacaoEntrada },
     },
     async (req, reply) => {
@@ -486,7 +487,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/codigos',
     {
-      config: { perm: 'manutencao:equipment.edit' },
+      config: { perm: comView('manutencao:equipment.edit') },
       schema: { response: { 200: Manutencao.LoteDeCodigosResposta } },
     },
     async (req) => {

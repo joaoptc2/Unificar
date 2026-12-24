@@ -32,7 +32,13 @@ export interface ContextoTarefa {
 }
 
 export interface ResultadoTarefa {
-  situacao: 'ok' | 'recusada' | 'retida';
+  /**
+   * falha (núcleo, manutenção carga2-04): a tarefa terminou o que pôde, mas
+   * uma parte deu erro — o registro guarda as contagens e o comando sai com 1
+   * (o OnFailure da unit); um erro que sai da tarefa também vira falha, sem
+   * contagens.
+   */
+  situacao: 'ok' | 'recusada' | 'retida' | 'falha';
   motivo: Nucleo.MotivoTarefa | null;
   /**
    * Só números com nomes fixos; a limpeza acrescenta `porAlvo`, `pulados` e

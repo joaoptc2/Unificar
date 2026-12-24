@@ -5,7 +5,10 @@
  * O admin global alcança as duas abas (tem todas as chaves do catálogo).
  *
  * Como no PHP, a recusa de CSRF desta tela NÃO é auditada (MA11): estas
- * rotas não declaram auditarRecusaDeCsrf.
+ * rotas não declaram auditarRecusaDeCsrf. As escritas exigem só a ação
+ * (sectors.* / categories.*), sem o `.view`, como o manAdminHandlePost da rota
+ * legada page=admin (vc-fid-01, ESCRITAS_SO_COM_A_ACAO em comum.ts); as listas
+ * exigem o `.view`, como o painel (admin_panel.php:24).
  */
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -163,7 +166,10 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/categorias',
-    { config: { perm: 'manutencao:categories.create' }, schema: { body: Manutencao.CategoriaEntrada } },
+    {
+      config: { perm: 'manutencao:categories.create' },
+      schema: { body: Manutencao.CategoriaEntrada },
+    },
     async (req, reply) => {
       const { nome, descricao } = req.body;
       const ruim = conferirNomeEDescricao(reply, nome, descricao, M.informeNomeCategoria, LC.nomeCategoria);

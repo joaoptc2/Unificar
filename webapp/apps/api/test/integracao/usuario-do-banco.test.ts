@@ -1652,12 +1652,11 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       });
       expect(codigo, linhas.join('\n')).toBe(Nucleo.SAIDA_TAREFA.ok);
       expect(linhas.join('\n')).toMatch(/Códigos de identificação atribuídos: \d+\./);
-      // Fora da lista: apagar equipamento, ler o qr_token, cadastrar peça.
+      // Fora da lista: apagar equipamento, ler o qr_token, ler o vínculo do técnico com a conta
+      // (cadastrar peça passou a valer com a parte b, no teste seguinte).
       await expect(conexao.query('DELETE FROM man_equipment WHERE id = 0')).rejects.toThrow(/denied/);
       await expect(conexao.query('SELECT qr_token FROM man_equipment LIMIT 1')).rejects.toThrow(/denied/);
-      await expect(
-        conexao.query("INSERT INTO man_parts (hospital_id, name) VALUES (1, 'x')"),
-      ).rejects.toThrow(/denied/);
+      await expect(conexao.query('SELECT user_id FROM man_technicians LIMIT 1')).rejects.toThrow(/denied/);
     } finally {
       await definirSettings(db, { 'cron.executor': null });
       await limparManutencao(db, nome);
@@ -2665,6 +2664,308 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         await db.execute(sql`DELETE FROM audit_log WHERE user_id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`); // prettier-ignore
       }
       if (estavaAtivo !== true) await definirModuloAtivo(db, 'chat', estavaAtivo ?? false);
+    }
+  });
+
+  it('Manutenção (parte b) com esse usuário: painel, preventivas, calibração, estoque, técnicos, limpeza, inspeções, relatórios, exportações e a rotina inteira', async () => {
+    const db = raiz.deps.banco.db;
+    const MAN = `${API}/manutencao`;
+    const [ativo] = (await db.execute(
+      sql`SELECT active FROM modules WHERE slug = 'manutencao'`,
+    )) as unknown as [{ active: number }[]];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'manutencao', true);
+    const nome = `${P}mab`;
+    try {
+      const hash = await gerarHashSenha('Senha@Forte1');
+      await criarUsuario(db, { username: `${P}mabadm`, hash, admin: true, email: `${P}mabadm@example.com` });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}mabadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        corpo?: unknown,
+        esperado = 200,
+      ) => {
+        const r = await restrito.app.inject({
+          method,
+          url,
+          ...comSessao(sessao, corpo === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(corpo === undefined ? {} : { payload: JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(esperado);
+        return r;
+      };
+      const enviar = async (url: string, campos: Record<string, string>, arquivo?: string) => {
+        const m = multipart(
+          campos,
+          arquivo ? { [arquivo]: { nome: 'a.png', tipo: 'image/png', bytes: PNG_1PX } } : {},
+        );
+        const r = await restrito.app.inject({
+          method: 'POST',
+          url,
+          payload: m.payload,
+          ...comSessao(sessao, m.headers),
+        });
+        expect(r.statusCode, `POST ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+        return r.json<{ id: number; avisos?: string[] }>();
+      };
+      const [se] = (await db.execute(
+        sql`INSERT INTO man_sectors (hospital_id, name) VALUES (1, ${`${nome} setor`})`,
+      )) as unknown as [{ insertId: number }];
+      const [eq] = (await db.execute(
+        sql`INSERT INTO man_equipment (hospital_id, name, sector_id) VALUES (1, ${`${nome} eq`}, ${se.insertId})`,
+      )) as unknown as [{ insertId: number }];
+      const eqId = eq.insertId;
+      // Painel e relatórios (só leitura).
+      for (const u of [
+        'painel',
+        'indicadores',
+        'mapa-de-calor?periodo=90',
+        'anvisa',
+        'calendario?mes=2027-02',
+      ])
+        await pedir('GET', `${MAN}/${u}`);
+      // Preventivas: criar, editar, gerar OS (reivindicação + OS), histórico, excluir.
+      const plano = (
+        await pedir('POST', `${MAN}/preventivas`, {
+          titulo: `${nome} plano`,
+          equipamentoId: eqId,
+          frequencia: 'monthly',
+          proximaData: '2027-01-31',
+          descricao: null,
+        })
+      ).json<{ id: number }>();
+      await pedir('PUT', `${MAN}/preventivas/${plano.id}`, {
+        titulo: `${nome} plano`,
+        frequencia: 'monthly',
+        proximaData: '2027-01-31',
+        descricao: 'd',
+        status: 'active',
+      });
+      await pedir('GET', `${MAN}/preventivas`);
+      // seg1-02: a descrição vem do plano aberto, não da lista.
+      expect(
+        (await pedir('GET', `${MAN}/preventivas/${plano.id}`)).json<{ plano: { descricao: string } }>().plano
+          .descricao,
+      ).toBe('d');
+      await pedir('GET', `${MAN}/preventivas/opcoes`);
+      const os = (
+        await pedir('POST', `${MAN}/preventivas/${plano.id}/executar`, { dataMostrada: '2027-01-31' })
+      ).json<{ proximaData: string }>();
+      expect(os.proximaData).toBe('2027-02-28');
+      await pedir('GET', `${MAN}/preventivas/${plano.id}/historico`);
+      // Calibração com certificado (raiz privada), edição, histórico, exportações e exclusão.
+      const cal = await enviar(
+        `${MAN}/calibracoes`,
+        {
+          equipamentoId: String(eqId),
+          dataCalibracao: '2026-01-10',
+          proximaData: '2026-02-10',
+          resultado: 'conforme',
+          custo: '12,50',
+        },
+        'certificado',
+      );
+      await enviar(`${MAN}/calibracoes/${cal.id}`, {
+        equipamentoId: String(eqId),
+        dataCalibracao: '2026-01-10',
+        proximaData: '2026-02-11',
+        resultado: 'nao_conforme',
+        custo: '1',
+      });
+      await pedir('GET', `${MAN}/calibracoes?status=overdue`);
+      await pedir('GET', `${MAN}/calibracoes/${cal.id}`);
+      await pedir('GET', `${MAN}/calibracoes/opcoes`);
+      await pedir('GET', `${MAN}/calibracoes/equipamento/${eqId}`);
+      await pedir('GET', `${MAN}/calibracoes/${cal.id}/certificado`);
+      await pedir('GET', `${MAN}/calibracoes/csv`);
+      await pedir('GET', `${MAN}/calibracoes/impressao?status=overdue`);
+      // Estoque: peça com estoque inicial, edição, as três movimentações, detalhe, exclusão.
+      const peca = (
+        await pedir('POST', `${MAN}/estoque`, {
+          nome: `${nome} peça`,
+          codigo: null,
+          unidade: 'un',
+          quantidade: 3,
+          minimo: 5,
+          custoUnitario: 1.5,
+          fornecedor: null,
+          localizacao: null,
+          descricao: null,
+        })
+      ).json<{ id: number }>();
+      await pedir('PUT', `${MAN}/estoque/${peca.id}`, {
+        nome: `${nome} peça`,
+        codigo: 'X1',
+        unidade: 'un',
+        minimo: 5,
+        custoUnitario: 2,
+        fornecedor: null,
+        localizacao: null,
+        descricao: null,
+        status: 'active',
+      });
+      for (const tipo of ['entry', 'exit', 'adjustment'])
+        await pedir('POST', `${MAN}/estoque/${peca.id}/movimentacoes`, { tipo, quantidade: 2, motivo: null });
+      await pedir('GET', `${MAN}/estoque?busca=${encodeURIComponent(nome)}&saldo=low`);
+      await pedir('GET', `${MAN}/estoque/${peca.id}`);
+      // Técnicos.
+      const tec = (
+        await pedir('POST', `${MAN}/tecnicos`, {
+          nome: `${nome} técnico`,
+          especialidade: null,
+          telefone: null,
+          email: `${P}tec@example.com`,
+          crea: null,
+        })
+      ).json<{ id: number }>();
+      await pedir('PUT', `${MAN}/tecnicos/${tec.id}`, {
+        nome: `${nome} técnico`,
+        especialidade: 'Elétrica',
+        telefone: null,
+        email: null,
+        crea: null,
+        status: 'busy',
+      });
+      await pedir('GET', `${MAN}/tecnicos`);
+      await pedir('DELETE', `${MAN}/tecnicos/${tec.id}`);
+      // Limpeza: checklist, execução com foto e assinatura, listas, detalhe, anexos, exportação.
+      const ck = (
+        await pedir('POST', `${MAN}/limpeza/checklists`, {
+          titulo: `${nome} checklist`,
+          setorId: se.insertId,
+          tipo: 'terminal',
+          frequencia: 'weekly',
+          itens: 'Piso\nJanelas/vidros',
+          instrucoes: null,
+        })
+      ).json<{ id: number }>();
+      await pedir('PUT', `${MAN}/limpeza/checklists/${ck.id}`, {
+        titulo: `${nome} checklist`,
+        setorId: se.insertId,
+        tipo: 'terminal',
+        frequencia: 'weekly',
+        itens: 'Piso\nJanelas/vidros\nLixo',
+        instrucoes: 'i',
+      });
+      const ex = await enviar(
+        `${MAN}/limpeza/execucoes`,
+        {
+          checklistId: String(ck.id),
+          responsavel: 'Pessoa da Limpeza',
+          marcados: '[0,2]',
+          assinatura: 'data:image/png;base64,AA',
+        },
+        'foto',
+      );
+      await pedir('GET', `${MAN}/limpeza/checklists`);
+      await pedir('GET', `${MAN}/limpeza/execucoes?tipo=terminal`);
+      await pedir('GET', `${MAN}/limpeza/execucoes/${ex.id}`);
+      await pedir('GET', `${MAN}/limpeza/execucoes/${ex.id}/assinatura`);
+      await pedir('GET', `${MAN}/limpeza/execucoes/${ex.id}/foto`);
+      await pedir('GET', `${MAN}/limpeza/csv`);
+      await pedir('GET', `${MAN}/limpeza/impressao`);
+      // Inspeções: rota, execução com foto, lista, detalhe, exclusão com a contagem (cascata).
+      const rota = (
+        await pedir('POST', `${MAN}/inspecoes/rotas`, {
+          titulo: `${nome} rota`,
+          descricao: null,
+          locais: 'Bloco A\nBloco B',
+        })
+      ).json<{ id: number }>();
+      await pedir('PUT', `${MAN}/inspecoes/rotas/${rota.id}`, {
+        titulo: `${nome} rota`,
+        descricao: 'd',
+        locais: 'Bloco A\nBloco B',
+        status: 'active',
+      });
+      const insp = await enviar(
+        `${MAN}/inspecoes`,
+        {
+          rotaId: String(rota.id),
+          executor: 'Pessoa Executora',
+          pontos: JSON.stringify([
+            { posicao: 0, status: 'pass', observacao: '' },
+            { posicao: 1, status: 'fail', observacao: 'x' },
+          ]),
+        },
+        'foto',
+      );
+      await pedir('GET', `${MAN}/inspecoes/rotas`);
+      await pedir('GET', `${MAN}/inspecoes`);
+      await pedir('GET', `${MAN}/inspecoes/${insp.id}`);
+      await pedir('GET', `${MAN}/inspecoes/${insp.id}/foto`);
+      await pedir('DELETE', `${MAN}/inspecoes/rotas/${rota.id}`, { execucoesConfirmadas: 1 });
+      await pedir('DELETE', `${MAN}/limpeza/checklists/${ck.id}`);
+      await pedir('DELETE', `${MAN}/calibracoes/${cal.id}`);
+      await pedir('DELETE', `${MAN}/estoque/${peca.id}`);
+      await pedir('DELETE', `${MAN}/preventivas/${plano.id}`);
+      // A rotina inteira (passos 0 a 5 e a auditoria cron_run) com esse usuário: um plano
+      // vencido vira OS, a calibração vencida e a peça baixa avisam, as lidas antigas saem.
+      await definirSettings(db, { 'cron.executor': 'node', 'cleanup.enabled': '1' });
+      await db.execute(
+        sql`INSERT INTO man_maintenance_plans (hospital_id, equipment_id, title, frequency, next_date, status)
+            VALUES (1, ${eqId}, ${`${nome} vencido`}, 'monthly', DATE_SUB(CURDATE(), INTERVAL 3 DAY), 'active')`,
+      );
+      await db.execute(
+        sql`INSERT INTO man_equipment_calibrations (hospital_id, equipment_id, calibration_date, next_date)
+            VALUES (1, ${eqId}, '2025-01-01', DATE_SUB(CURDATE(), INTERVAL 2 DAY))`,
+      );
+      await db.execute(
+        sql`INSERT INTO man_parts (hospital_id, name, quantity, min_quantity) VALUES (1, ${`${nome} baixa`}, 0, 1)`,
+      );
+      const linhas: string[] = [];
+      const codigo = await executarTarefa('manutencao-rotina', {
+        banco: restrito.deps.banco,
+        config: restrito.deps.config,
+        modulos: MODULOS,
+        saida: (l) => linhas.push(l),
+      });
+      const saida = linhas.join('\n');
+      expect(codigo, saida).toBe(Nucleo.SAIDA_TAREFA.ok);
+      expect(saida).not.toMatch(/ERRO no passo/);
+      expect(saida).toMatch(/Preventivas: [1-9]\d* OS criadas\./);
+      expect(saida).toMatch(/Calibração: [1-9]\d* notificações geradas\./);
+      expect(saida).toMatch(/Estoque: [1-9]\d* notificações geradas\./);
+      expect(saida).not.toContain(nome);
+      const [aud] = (await db.execute(
+        sql`SELECT details FROM audit_log WHERE action = 'cron_run' AND module = 'manutencao' ORDER BY id DESC LIMIT 1`,
+      )) as unknown as [{ details: string }[]];
+      expect(aud[0]!.details).toMatch(/^os=\d+ calib=\d+ stock=\d+ codes=\d+$/);
+      // Fora da lista também na parte (b): apagar execução de limpeza (só a cascata do banco
+      // apaga as de inspeção), reescrever a unidade de um plano, ler o executor da inspeção.
+      await expect(conexao.query('DELETE FROM man_cleaning_executions WHERE id = 0')).rejects.toThrow(
+        /denied/,
+      );
+      await expect(
+        conexao.query('UPDATE man_maintenance_plans SET hospital_id = 1 WHERE id = 0'),
+      ).rejects.toThrow(/denied/);
+      await expect(
+        conexao.query('SELECT executed_by FROM man_inspection_executions LIMIT 1'),
+      ).rejects.toThrow(/denied/);
+    } finally {
+      await definirSettings(db, { 'cron.executor': null, 'cleanup.enabled': null });
+      await db.execute(sql`DELETE FROM man_cleaning_executions WHERE executed_by_name = 'Pessoa da Limpeza'`);
+      await db.execute(sql`DELETE FROM man_cleaning_schedules WHERE title LIKE ${`${nome}%`}`);
+      await db.execute(sql`DELETE FROM man_inspection_routes WHERE title LIKE ${`${nome}%`}`);
+      await db.execute(sql`DELETE FROM man_technicians WHERE name LIKE ${`${nome}%`}`);
+      await db.execute(sql`DELETE FROM man_maintenance_plans WHERE title LIKE ${`${nome}%`}`);
+      await db.execute(
+        sql`DELETE FROM man_equipment_calibrations WHERE equipment_id IN (SELECT id FROM man_equipment WHERE name LIKE ${`${nome}%`})`,
+      );
+      await db.execute(
+        sql`DELETE FROM man_service_orders WHERE equipment_id IN (SELECT id FROM man_equipment WHERE name LIKE ${`${nome}%`})`,
+      );
+      await db.execute(
+        sql`DELETE FROM notifications WHERE module = 'manutencao' AND (title LIKE ${`%${nome}%`} OR message LIKE ${`%${nome}%`})`,
+      );
+      await db.execute(sql`DELETE FROM mail_queue WHERE subject LIKE ${`%${nome}%`}`);
+      await limparManutencao(db, nome);
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'manutencao' AND user_id IN (SELECT id FROM users WHERE username = ${`${P}mabadm`})`,
+      );
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'manutencao', false);
     }
   });
 });

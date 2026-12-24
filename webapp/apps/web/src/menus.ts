@@ -131,6 +131,22 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/manutencao\/os(\/|$)/.test(caminho)) return 'service-orders';
   if (/^\/manutencao\/locais-qr(\/|$)/.test(caminho)) return 'qr-locations';
   if (/^\/manutencao\/notificacoes(\/|$)/.test(caminho)) return 'notifications';
+  // Parte (b): cada tela marca o seu item (o $currentPage das páginas do PHP);
+  // a peça marca "Estoque", os checklists e o registro marcam "Limpeza".
+  const PARTE_B: [RegExp, string][] = [
+    [/^\/manutencao\/painel(\/|$)/, 'dashboard'],
+    [/^\/manutencao\/calendario(\/|$)/, 'calendar'],
+    [/^\/manutencao\/estoque(\/|$)/, 'stock'],
+    [/^\/manutencao\/preventivas(\/|$)/, 'maintenance'],
+    [/^\/manutencao\/calibracao(\/|$)/, 'calibration'],
+    [/^\/manutencao\/limpeza(\/|$)/, 'cleaning'],
+    [/^\/manutencao\/inspecoes(\/|$)/, 'inspections'],
+    [/^\/manutencao\/tecnicos(\/|$)/, 'technicians'],
+    [/^\/manutencao\/indicadores(\/|$)/, 'indicators'],
+    [/^\/manutencao\/mapa-de-calor(\/|$)/, 'heatmap'],
+    [/^\/manutencao\/anvisa(\/|$)/, 'anvisa-report'],
+  ];
+  for (const [er, chave] of PARTE_B) if (er.test(caminho)) return chave;
   if (/^\/manutencao(\/|$)/.test(caminho)) return '';
   // Busca Fonada da CCIH (o 'active' de cada página do PHP): a ficha e o
   // cadastro marcam "Pacientes"; o Painel só na própria rota (senão o link

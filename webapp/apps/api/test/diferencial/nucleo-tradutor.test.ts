@@ -455,6 +455,12 @@ describe('o que o PHP lê da query, conferido contra o PHP (NC60)', () => {
       for (const k of chaves) {
         const v = php[k];
         expect([consulta, k, node.texto(k)]).toEqual([consulta, k, typeof v === 'string' ? v : undefined]);
+        // isset($_GET[k]): veio como texto ou como lista (o `id[]=` e o `m[]=` sorteados).
+        expect([consulta, k, node.tem(k)]).toEqual([
+          consulta,
+          k,
+          Object.prototype.hasOwnProperty.call(php, k),
+        ]);
       }
     }
     const filtros = [

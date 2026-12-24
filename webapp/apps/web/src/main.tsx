@@ -89,7 +89,19 @@ import {
   EntradaDaManutencao,
   PaginaDesconhecidaDaManutencao,
 } from './paginas/manutencao/comum';
+import { Anvisa } from './paginas/manutencao/Anvisa';
 import { BuscaManutencao } from './paginas/manutencao/Busca';
+import { Calendario } from './paginas/manutencao/Calendario';
+import { Calibracao, ExecutarCalibracao } from './paginas/manutencao/Calibracao';
+import { Estoque } from './paginas/manutencao/Estoque';
+import { ExecutarInspecao, Inspecoes, RotasInspecao } from './paginas/manutencao/Inspecoes';
+import { Indicadores } from './paginas/manutencao/Indicadores';
+import { ChecklistsLimpeza, Limpeza, RegistrarLimpeza } from './paginas/manutencao/Limpeza';
+import { MapaDeCalor } from './paginas/manutencao/MapaDeCalor';
+import { Painel } from './paginas/manutencao/Painel';
+import { Peca } from './paginas/manutencao/Peca';
+import { Preventivas } from './paginas/manutencao/Preventivas';
+import { Tecnicos } from './paginas/manutencao/Tecnicos';
 import { BuscaPorCodigo } from './paginas/manutencao/BuscaPorCodigo';
 import { EditarEquipamento } from './paginas/manutencao/EditarEquipamento';
 import { Equipamentos } from './paginas/manutencao/Equipamentos';
@@ -393,8 +405,7 @@ const roteador = createBrowserRouter(
                   ],
                 },
                 {
-                  // Manutenção, parte (a) (docs/porte-manutencao.md §3.2); as telas da
-                  // parte (b) entram aqui com o porte dela.
+                  // Manutenção, partes (a) e (b) (docs/porte-manutencao.md §3.2 e §18.3.2).
                   path: 'manutencao',
                   element: <AreaDaManutencao />,
                   children: [
@@ -418,6 +429,26 @@ const roteador = createBrowserRouter(
                     { path: 'locais-qr', element: <LocaisQr /> },
                     { path: 'notificacoes', element: <NotificacoesManutencao /> },
                     { path: 'busca', element: <BuscaManutencao /> },
+                    { path: 'painel', element: <Painel /> },
+                    { path: 'preventivas', element: <Preventivas /> },
+                    { path: 'calibracao', element: <Calibracao /> },
+                    { path: 'calibracao/executar', element: <ExecutarCalibracao /> },
+                    { path: 'calendario', element: <Calendario /> },
+                    { path: 'estoque', element: <Estoque /> },
+                    {
+                      path: 'estoque/:id',
+                      element: <ComChaveDoId>{(id) => <Peca key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'tecnicos', element: <Tecnicos /> },
+                    { path: 'limpeza', element: <Limpeza /> },
+                    { path: 'limpeza/checklists', element: <ChecklistsLimpeza /> },
+                    { path: 'limpeza/registrar', element: <RegistrarLimpeza /> },
+                    { path: 'inspecoes', element: <Inspecoes /> },
+                    { path: 'inspecoes/rotas', element: <RotasInspecao /> },
+                    { path: 'inspecoes/executar', element: <ExecutarInspecao /> },
+                    { path: 'indicadores', element: <Indicadores /> },
+                    { path: 'mapa-de-calor', element: <MapaDeCalor /> },
+                    { path: 'anvisa', element: <Anvisa /> },
                     { path: '*', element: <PaginaDesconhecidaDaManutencao /> },
                   ],
                 },

@@ -20,8 +20,9 @@
  *     de um erro. O `--simular` só imprime a linha: o registro é o da última
  *     execução de verdade (ver2-carga-02).
  *
- * Códigos de saída: 0 executou (ou não era a vez), 1 falhou, 2 uso inválido,
- * 3 recusada (a limpeza sem o comprovante do backup do dia).
+ * Códigos de saída: 0 executou (ou não era a vez), 1 falhou (o erro que sai
+ * da tarefa, ou a situação "falha" que ela devolve com as contagens), 2 uso
+ * inválido, 3 recusada (a limpeza sem o comprovante do backup do dia).
  */
 import type { PoolConnection } from 'mysql2/promise';
 import type { Banco } from '@unificar/db';
@@ -162,7 +163,13 @@ export async function executarTarefa(nome: string, o: OpcoesExecucao): Promise<n
     };
     try {
       resultado = await entrada.tarefa.executar(ctx);
-      codigo = resultado.situacao === 'recusada' ? T.SAIDA_TAREFA.recusada : T.SAIDA_TAREFA.ok;
+      // A falha devolvida pela tarefa (manutenção carga2-04) sai com 1, como o erro que escapa dela.
+      codigo =
+        resultado.situacao === 'recusada'
+          ? T.SAIDA_TAREFA.recusada
+          : resultado.situacao === 'falha'
+            ? T.SAIDA_TAREFA.falha
+            : T.SAIDA_TAREFA.ok;
     } catch (e) {
       // Só a classe do erro e o código do banco: a mensagem pode ter valores.
       const erro = e as { name?: string; code?: string; cause?: { code?: string } };

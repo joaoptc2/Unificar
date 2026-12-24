@@ -8,16 +8,76 @@
  * Nada aqui loga texto de usuário: só ids e contagens (LGPD).
  */
 import { randomBytes } from 'node:crypto';
-import type { FastifyRequest } from 'fastify';
-import { Manutencao, inteiroPhp, trimPhp } from '@unificar/shared';
+import type { FastifyRequest, RouteOptions } from 'fastify';
+import { Manutencao, inteiroPhp, trimPhp, type PermKey } from '@unificar/shared';
 import type { Config } from '../../config';
 import { autenticado } from '../../contextos/autenticado';
 import { agoraSaoPaulo } from '../../nucleo/datas';
 import { nomeDaMarca } from '../../nucleo/marca';
+import { chavesDaPerm, type PermTodas } from '../../tipos';
 
 const { LIMITES_MANUTENCAO: L, normalizarCodigo } = Manutencao;
 
 export const SLUG = 'manutencao' as const;
+
+// ---------------------------------------------------------------------------
+// Permissão das escritas (MA5, seg1-01)
+// ---------------------------------------------------------------------------
+
+/** As chaves de ação do módulo (tudo o que não é `.view`). */
+export type AcaoDaManutencao = Exclude<Extract<PermKey, `manutencao:${string}`>, `manutencao:${string}.view`>;
+
+/**
+ * A permissão de uma escrita como o PHP a confere (seg1-01, MA5): cada página
+ * chama requireModule('<página>') no topo (M/config.php:103-113: o `.view` do
+ * recurso) ANTES do core_require('<recurso>.<ação>') do POST. Quem tem a ação
+ * sem o `.view` (um grupo fora dos presets, ou o preset com a negação
+ * individual do `.view` — o jeito de esconder de alguém a lista de técnicos)
+ * leva 403 nos dois.
+ */
+export function comView(acao: AcaoDaManutencao): PermTodas {
+  const recurso = acao.slice(0, acao.lastIndexOf('.'));
+  return { todas: [`${recurso}.view` as PermKey, acao] };
+}
+
+/**
+ * vc-fid-01: as escritas da configuração do módulo (setores e categorias)
+ * exigem SÓ a ação, como o PHP. A rota legada `?m=manutencao&page=admin`
+ * (pages/admin.php) só chama requireLogin() — o roteador (M/index.php) não
+ * chama requireModule para ela — e o manAdminHandlePost faz
+ * core_require('sectors.*' | 'categories.*') sem nenhum `.view`
+ * (lib/admin_actions.php); o painel da Administração (admin_panel.php:24)
+ * exige o `.view` da aba que o próprio cliente escolhe. Quem tem a ação grava
+ * no PHP; aqui também. A leitura (as listas) continua com o `.view`.
+ */
+export const ESCRITAS_SO_COM_A_ACAO: ReadonlySet<string> = new Set([
+  'manutencao:sectors.create',
+  'manutencao:sectors.edit',
+  'manutencao:sectors.delete',
+  'manutencao:categories.create',
+  'manutencao:categories.edit',
+  'manutencao:categories.delete',
+]);
+
+/**
+ * Guarda do registro (rotas.ts): uma rota do módulo que exige uma ação sem o
+ * `.view` do mesmo recurso não sobe — a escrita nova não esquece o
+ * requireModule do PHP. As de ESCRITAS_SO_COM_A_ACAO ficam de fora, como no PHP.
+ */
+export function exigirViewNaEscrita(rota: Pick<RouteOptions, 'method' | 'url' | 'config'>): void {
+  const exigidas = chavesDaPerm(rota.config?.perm);
+  if (!exigidas) return;
+  const chaves = exigidas.chaves.map(String);
+  for (const pk of chaves) {
+    if (!pk.startsWith(`${SLUG}:`) || pk.endsWith('.view') || ESCRITAS_SO_COM_A_ACAO.has(pk)) continue;
+    const view = `${pk.slice(0, pk.lastIndexOf('.'))}.view`;
+    if (exigidas.modo !== 'todas' || !chaves.includes(view)) {
+      throw new Error(
+        `Rota ${String(rota.method)} ${rota.url} exige ${pk} sem ${view}: use comView() (MA5, seg1-01).`,
+      );
+    }
+  }
+}
 
 /** hospitalId() do PHP: a unidade da sessão (MA9). */
 export function unidadeDa(req: FastifyRequest): number {
@@ -150,6 +210,19 @@ export function bytesUtf8(texto: string): number {
   return Buffer.byteLength(texto, 'utf8');
 }
 
+/**
+ * O começo de `texto` que cabe em `max` bytes UTF-8, sem partir um caractere
+ * (seg2-01: a descrição da OS gerada pela rotina na coluna TEXT).
+ */
+export function cortarEmBytes(texto: string, max: number): string {
+  const b = Buffer.from(texto, 'utf8');
+  if (b.length <= max) return texto;
+  let n = Math.max(0, max);
+  // Recua até o começo de um caractere (os bytes de continuação são 10xxxxxx).
+  while (n > 0 && (b[n]! & 0xc0) === 0x80) n--;
+  return b.subarray(0, n).toString('utf8');
+}
+
 /** O erro (do mysql2 ou embrulhado pelo Drizzle) é a violação da chave única `chave` (1062)? */
 export function chaveDuplicada(erro: unknown, chave: string): boolean {
   let atual: unknown = erro;
@@ -163,6 +236,13 @@ export function chaveDuplicada(erro: unknown, chave: string): boolean {
   }
   return false;
 }
+
+/**
+ * A verdade do PHP para um texto do banco (fid2-02): null, '' e '0' são
+ * falsos (o `$x ? … : …` do PHP); qualquer outro texto é verdadeiro.
+ */
+export const verdadePhp = (v: string | null | undefined): v is string =>
+  v !== null && v !== undefined && v !== '' && v !== '0';
 
 /** trim() do PHP sobre um campo que pode faltar. */
 export const aparar = (v: string | undefined | null): string => trimPhp(v ?? '');

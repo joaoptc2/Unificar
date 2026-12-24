@@ -43,7 +43,32 @@ export const MAN = {
   },
   locais: { ativo: 'Sala de espera (e2e)', inativo: 'Depósito desativado (e2e)' },
   notificacao: 'OS atribuída a você (e2e)',
+  // Parte (b) (docs/porte-manutencao.md §18): planos, calibrações, técnicos,
+  // checklists e execuções de limpeza, rotas e inspeções.
+  planos: {
+    atrasado: 'Plano atrasado (e2e)',
+    futuro: 'Plano futuro (e2e)',
+    corrida: 'Plano para gerar OS (e2e)',
+    excluir: 'Plano para excluir (e2e)',
+    comprido: 'Plano com o título bem comprido para cortar no calendário em vinte e cinco colunas (e2e)',
+  },
+  tecnicos: { um: 'Técnico Fictício Um (e2e)', dois: 'Técnica Fictícia Dois (e2e)' },
+  checklists: { uti: 'Checklist UTI (e2e)', inativo: 'Checklist do setor desativado (e2e)' },
+  itensUti: ['Recolher o lixo', 'Limpar as superfícies', 'Trocar a roupa de cama'],
+  rotas: {
+    ronda: 'Ronda noturna (e2e)',
+    comInspecoes: 'Rota com inspeções (e2e)',
+    inativa: 'Rota inativa (e2e)',
+  },
+  locaisRonda: ['Recepção principal', 'Corredor da UTI', 'Almoxarifado'],
 } as const;
+
+/** A data de daqui a `dias` dias ('AAAA-MM-DD', São Paulo; negativo = atrás). */
+export function diaDaqui(dias: number): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
+    new Date(Date.now() + dias * 86_400_000),
+  );
+}
 
 /** Tokens públicos fixos (só [a-f0-9], como o PHP grava). */
 export const TOKENS = {
@@ -274,6 +299,8 @@ export async function prepararManutencao(pool: Pool): Promise<void> {
     ],
   );
 
+  await semearParteB(pool, unidade, equipamento, setor, tecnico);
+
   // A notificação do módulo como o PHP grava (link relativo no formato antigo).
   const gestor = await idDoUsuario(pool, CONTAS.manGestor.usuario);
   const pdm1 = await idDaOs(pool, O.pdm1);
@@ -283,3 +310,114 @@ export async function prepararManutencao(pool: Pool): Promise<void> {
     [gestor, MAN.notificacao, `index.php?m=manutencao&page=service-orders&action=edit&id=${pdm1}`],
   );
 }
+
+/**
+ * Parte (b): o que as telas novas leem e gravam, como o PHP grava (os itens e
+ * os locais em JSON com `JSON_UNESCAPED_UNICODE`; a execução de limpeza no
+ * formato do PHP, só as marcações por posição, para o detalhe mostrar "itens
+ * conforme o checklist de hoje", DM109).
+ */
+async function semearParteB(
+  pool: Pool,
+  unidade: number,
+  equipamento: Record<string, number>,
+  setor: Record<string, number>,
+  usuario: number,
+): Promise<void> {
+  const E = MAN.equipamentos;
+  const P = MAN.planos;
+  const planos: [string, number, string, string][] = [
+    [P.atrasado, equipamento[E.gerador]!, diaDaqui(-10), 'monthly'],
+    [P.futuro, equipamento[E.ar]!, diaDaqui(20), 'quarterly'],
+    [P.corrida, equipamento[E.bomba]!, diaDaqui(5), 'monthly'],
+    [P.excluir, equipamento[E.enfermaria]!, diaDaqui(40), 'annual'],
+    [P.comprido, equipamento[E.monitor]!, diaDaqui(1), 'weekly'],
+  ];
+  for (const [titulo, eq, proxima, freq] of planos) {
+    await pool.query(
+      `INSERT INTO man_maintenance_plans (hospital_id, equipment_id, title, description, frequency, next_date, status)
+       VALUES (?, ?, ?, 'Plano fictício do e2e', ?, ?, 'active')`,
+      [unidade, eq, titulo, freq, proxima],
+    );
+  }
+  const calibracoes: [number, string, string, string][] = [
+    [equipamento[E.monitor]!, diaDaqui(-380), diaDaqui(-20), 'conforme'],
+    [equipamento[E.bomba]!, diaDaqui(-355), diaDaqui(10), 'conforme_com_ressalvas'],
+    [equipamento[E.ar]!, diaDaqui(-30), diaDaqui(200), 'nao_conforme'],
+  ];
+  for (const [eq, data, proxima, resultado] of calibracoes) {
+    await pool.query(
+      `INSERT INTO man_equipment_calibrations (hospital_id, equipment_id, calibration_date, next_date,
+         responsible_body, responsible_person, result, cost, observations, created_by)
+       VALUES (?, ?, ?, ?, 'Laboratório Fictício', 'Responsável Fictício', ?, 350.00, 'Calibração fictícia', ?)`,
+      [unidade, eq, data, proxima, resultado, usuario],
+    );
+  }
+  const T = MAN.tecnicos;
+  await pool.query(
+    `INSERT INTO man_technicians (hospital_id, name, specialty, phone, email, crea, status)
+     VALUES (?, ?, 'Eletromecânica', '(00) 0000-0001', 'tecnico.um@example.com', NULL, 'available'),
+            (?, ?, NULL, NULL, NULL, 'CREA-0000', 'busy')`,
+    [unidade, T.um, unidade, T.dois],
+  );
+  const [inativo] = (await pool.query('SELECT id FROM man_sectors WHERE name = ? AND hospital_id = ?', [
+    MAN.setorInativo,
+    unidade,
+  ])) as unknown as [{ id: number }[]];
+  const json = (l: readonly string[]) => Manutencao.jsonComoPhp(l);
+  const C = MAN.checklists;
+  const [chk] = (await pool.query(
+    `INSERT INTO man_cleaning_schedules (hospital_id, sector_id, title, type, frequency, checklist_items, instructions, status)
+     VALUES (?, ?, ?, 'concurrent', 'daily', ?, 'Usar EPI.\nSeguir o POP.', 'active')`,
+    [unidade, setor['UTI'], C.uti, json(MAN.itensUti)],
+  )) as unknown as [{ insertId: number }];
+  await pool.query(
+    `INSERT INTO man_cleaning_schedules (hospital_id, sector_id, title, type, frequency, checklist_items, status)
+     VALUES (?, ?, ?, 'terminal', 'on_demand', ?, 'active')`,
+    [unidade, inativo[0]?.id ?? null, C.inativo, json(['Desinfetar o colchão', 'Limpar o banheiro'])],
+  );
+  await pool.query(
+    `INSERT INTO man_cleaning_executions (hospital_id, schedule_id, sector_id, type, executed_by_user, executed_by_name,
+       checked_items, compliance_pct, observation, executed_at)
+     VALUES (?, ?, ?, 'concurrent', ?, 'Pessoa Fictícia (e2e)', '[1,0,1]', 67, 'Faltou roupa de cama.', NOW() - INTERVAL 2 DAY)`,
+    [unidade, chk.insertId, setor['UTI'], usuario],
+  );
+  const R = MAN.rotas;
+  await pool.query(
+    `INSERT INTO man_inspection_routes (hospital_id, title, description, locations, status)
+     VALUES (?, ?, 'Conferir portas e extintores.', ?, 'active'), (?, ?, NULL, ?, 'active'), (?, ?, NULL, ?, 'inactive')`,
+    [
+      unidade,
+      R.ronda,
+      json(MAN.locaisRonda),
+      unidade,
+      R.comInspecoes,
+      json(['Casa de máquinas', 'Telhado']),
+      unidade,
+      R.inativa,
+      json(['Garagem']),
+    ],
+  );
+  const [comInsp] = (await pool.query('SELECT id FROM man_inspection_routes WHERE title = ?', [
+    R.comInspecoes,
+  ])) as unknown as [{ id: number }[]];
+  const resultados = Manutencao.jsonComoPhp([
+    { location: 'Casa de máquinas', status: 'pass', observation: '' },
+    { location: 'Telhado', status: 'fail', observation: 'Calha entupida' },
+  ]);
+  await pool.query(
+    `INSERT INTO man_inspection_executions (hospital_id, route_id, executed_by, executed_by_name, results, observation, created_at)
+     VALUES (?, ?, ?, 'Pessoa Fictícia (e2e)', ?, 'Ronda com uma falha no telhado.', NOW() - INTERVAL 3 HOUR),
+            (?, ?, ?, 'Pessoa Fictícia (e2e)', ?, NULL, NOW() - INTERVAL 1 DAY)`,
+    [unidade, comInsp[0]!.id, usuario, resultados, unidade, comInsp[0]!.id, usuario, resultados],
+  );
+}
+
+export const idDoPlano = (pool: Pool, titulo: string) =>
+  idDe(pool, 'SELECT id FROM man_maintenance_plans WHERE title = ? ORDER BY id DESC LIMIT 1', titulo);
+export const idDaPeca = (pool: Pool, nome: string) =>
+  idDe(pool, 'SELECT id FROM man_parts WHERE name = ? ORDER BY id DESC LIMIT 1', nome);
+export const idDoChecklist = (pool: Pool, titulo: string) =>
+  idDe(pool, 'SELECT id FROM man_cleaning_schedules WHERE title = ? ORDER BY id DESC LIMIT 1', titulo);
+export const idDaRota = (pool: Pool, titulo: string) =>
+  idDe(pool, 'SELECT id FROM man_inspection_routes WHERE title = ? ORDER BY id DESC LIMIT 1', titulo);

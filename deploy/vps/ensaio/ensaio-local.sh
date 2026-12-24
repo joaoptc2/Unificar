@@ -425,6 +425,7 @@ validar_producao() {
         USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
         NODE_BIN="$(command -v node)" UPLOADS_LAYOUTS=/srv/unificar/portal/uploads/layouts \
         UPLOADS_DOCUMENTOS=/srv/unificar/portal/uploads/documentos WEBAPP_PORTA=3000 \
+        MANUTENCAO_ESCRITA='ReadWritePaths=-/srv/unificar/portal/storage/uploads/manutencao' \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
         WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$P/systemd:" systemd-analyze verify "$P"/systemd/*.service "$P"/systemd/*.timer; then
@@ -446,7 +447,8 @@ validar_producao() {
         WEBAPP_PORTA=3000 APP_URL=https://portal.exemplo.com.br DB_USUARIO_WEBAPP=unificar_webapp \
         DB_SENHA_WEBAPP=x DB_NOME=portal_unificado REDIS_URL=redis://:x@127.0.0.1:6379 REDIS_PREFIXO=unificar: \
         SESSION_SECRET=x RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 WEBAPP_ATUAL=/srv/unificar/webapp/atual \
-        UPLOADS_DIR=/srv/unificar/portal/uploads PW_BROWSERS=/opt/unificar/pw-browsers \
+        UPLOADS_DIR=/srv/unificar/portal/uploads STORAGE_DIR=/srv/unificar/portal/storage \
+        PW_BROWSERS=/opt/unificar/pw-browsers \
         BACKUP_COMPROVANTE=/var/lib/unificar/backup-comprovante/ultimo.json \
         BACKUP_ESTADO=/var/lib/unificar/backup-comprovante/estado.json \
         SMOKE_ESTADO=/var/lib/unificar/smoke/ultimo.json APP_KEY="" || true
@@ -1038,7 +1040,8 @@ SQL
             DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$(<"$senha_db")" DB_NOME="$DB" \
             REDIS_URL="redis://127.0.0.1:6379" REDIS_PREFIXO="unificar-ensaio-$(openssl rand -hex 3):" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=300 RATE_LIMIT_PUBLICO=600 \
-            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
+            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" STORAGE_DIR="$RAIZ/storage" \
+            PW_BROWSERS="$PW_BROWSERS" \
             BACKUP_COMPROVANTE="$EB/backup-comprovante/ultimo.json" \
             BACKUP_ESTADO="$EB/backup-comprovante/estado.json" SMOKE_ESTADO="$EB/smoke/ultimo.json" \
             APP_KEY=""
@@ -1072,10 +1075,13 @@ SQL
     fi
 
     msg "Unit unificar-webapp.service preenchida (para a caixa do ensaio e o systemd-analyze)"
+    local escrita_man
+    escrita_man=$(webapp_manutencao_escrita "$ETC/webapp.env")
     renderizar "$VPS/systemd/unificar-webapp.service" "$ETC/systemd/unificar-webapp.service" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
         UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        MANUTENCAO_ESCRITA="$escrita_man" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
         WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC/systemd/unificar-webapp.service"; then
@@ -1954,6 +1960,112 @@ SQL
     fi
     mariadb "$DB" -e "DELETE FROM man_equipment WHERE id = $eid_m; DELETE FROM man_hospitals WHERE id = $hid_m"
 
+    msg "4c. Manutenção: a rotina inteira (passos 0 a 4 antes dos códigos, parte b) com o executor node, pelo usuário de banco de produção"
+    # Os passos 0 a 4 do cron da Manutenção (webapp/docs/porte-manutencao.md
+    # MA218–MA225): o plano vencido vira UMA OS (reivindicação e OS na mesma
+    # transação), a calibração vencida e a peça no mínimo avisam, o atraso
+    # acumulado avisa (DM101), um e-mail por aviso novo entra na fila (o
+    # e-mail está ligado no webapp.env do ensaio, MAIL_LOCK=1), a notificação
+    # lida antiga do módulo sai (limpeza ligada) e a auditoria cron_run leva
+    # só números. Tudo fictício: um gestor @example.com (administrador, para
+    # ter as quatro chaves), uma unidade, um equipamento.
+    local cl_antes uid_r hid_r eid_r pid_r n_os n_av n_mail reg_r saida_a saida_b
+    cl_antes=$(mariadb -N -B "$DB" -e "SELECT setting_value FROM settings WHERE setting_key = 'cleanup.enabled'")
+    rotina_b_limpar() {
+        mariadb "$DB" <<SQL
+DELETE FROM mail_queue WHERE to_email = 'ensaio-rotina@example.com';
+DELETE n FROM notifications n JOIN users u ON u.id = n.user_id WHERE u.username = 'ensaio-rotina';
+DELETE o FROM man_service_orders o JOIN man_equipment e ON e.id = o.equipment_id WHERE e.name = 'Ensaio da rotina b';
+DELETE p FROM man_maintenance_plans p JOIN man_equipment e ON e.id = p.equipment_id WHERE e.name = 'Ensaio da rotina b';
+DELETE c FROM man_equipment_calibrations c JOIN man_equipment e ON e.id = c.equipment_id WHERE e.name = 'Ensaio da rotina b';
+DELETE FROM man_parts WHERE name = 'Peça do ensaio';
+DELETE FROM man_equipment WHERE name = 'Ensaio da rotina b';
+DELETE FROM man_hospitals WHERE name = 'Ensaio da rotina b';
+DELETE FROM users WHERE username = 'ensaio-rotina';
+SQL
+    }
+    rotina_b_limpar
+    uid_r=$(mariadb -N -B "$DB" -e "INSERT INTO users (username, name, email, password_hash, is_admin, active)
+        VALUES ('ensaio-rotina', 'Gestor do ensaio', 'ensaio-rotina@example.com', 'x', 1, 1); SELECT LAST_INSERT_ID()")
+    hid_r=$(mariadb -N -B "$DB" -e "INSERT INTO man_hospitals (name) VALUES ('Ensaio da rotina b'); SELECT LAST_INSERT_ID()")
+    eid_r=$(mariadb -N -B "$DB" -e "INSERT INTO man_equipment (hospital_id, name) VALUES ($hid_r, 'Ensaio da rotina b'); SELECT LAST_INSERT_ID()")
+    pid_r=$(mariadb -N -B "$DB" -e "INSERT INTO man_maintenance_plans (hospital_id, equipment_id, title, frequency, next_date, status)
+        VALUES ($hid_r, $eid_r, 'Plano do ensaio', 'monthly', CURDATE() - INTERVAL 3 DAY, 'active'); SELECT LAST_INSERT_ID()")
+    mariadb "$DB" <<SQL
+INSERT INTO man_equipment_calibrations (hospital_id, equipment_id, calibration_date, next_date)
+    VALUES ($hid_r, $eid_r, CURDATE() - INTERVAL 1 YEAR, CURDATE() - INTERVAL 2 DAY);
+INSERT INTO man_parts (hospital_id, name, quantity, min_quantity, status) VALUES ($hid_r, 'Peça do ensaio', 0, 1, 'active');
+INSERT INTO notifications (user_id, module, type, title, read_at, created_at)
+    VALUES ($uid_r, 'manutencao', 'ensaio.rotina', 'Lida antiga do ensaio', NOW() - INTERVAL 120 DAY, NOW() - INTERVAL 120 DAY);
+INSERT INTO settings (setting_key, setting_value) VALUES ('cleanup.enabled', '1')
+    ON DUPLICATE KEY UPDATE setting_value = '1';
+SQL
+    # Só o que é dos dados fictícios desta seção (o banco do ensaio pode ter
+    # planos, calibrações e peças do e2e, que também avisam o gestor): os
+    # avisos pelo nome no título ou na mensagem e os e-mails pela notificação
+    # de origem (ref_id).
+    local sel_av="SELECT id FROM notifications WHERE user_id = $uid_r AND module = 'manutencao'
+        AND (title LIKE '%Plano do ensaio%' OR message LIKE '%Plano do ensaio%'
+             OR title LIKE '%Ensaio da rotina b%' OR title LIKE '%Peça do ensaio%')"
+    contar_rotina_b() {
+        n_os=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM man_service_orders WHERE equipment_id = $eid_r AND type = 'preventive'")
+        n_av=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM ($sel_av) a")
+        n_mail=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM mail_queue WHERE to_email = 'ensaio-rotina@example.com' AND ref_id IN ($sel_av)")
+    }
+    rodar manutencao-rotina
+    contar_rotina_b
+    reg_r=$(registro manutencao-rotina)
+    if [[ $codigo -eq 0 && $n_os -eq 1 && $n_av -eq 4 && $n_mail -eq 4 && $reg_r == *'"situacao":"ok"'* \
+          && $reg_r == *'"os":'[1-9]* && $reg_r == *'"calibracoes":'[1-9]* && $reg_r == *'"estoque":'[1-9]* \
+          && $reg_r == *'"atrasos":'[1-9]* ]]; then
+        ok "saiu com 0: 1 OS do plano vencido, 4 avisos ao gestor (atraso, preventiva, calibração, estoque) e 4 e-mails na fila; registro: $(head -c 200 <<<"$reg_r")"
+    else
+        aviso "rotina (parte b): código $codigo, $n_os OS, $n_av avisos, $n_mail e-mails, registro '$(head -c 200 <<<"$reg_r")'"; rc=1
+    fi
+    if [[ $(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM notifications WHERE type = 'ensaio.rotina'") -eq 0 && $reg_r == *'"notificacoesApagadas":'[1-9]* ]]; then
+        ok "a notificação lida antiga do módulo foi apagada (passo 4, limpeza ligada), pelo DELETE da lista de privilégios"
+    else
+        aviso "a notificação lida antiga do módulo ficou (passo 4)"; rc=1
+    fi
+    if [[ $(mariadb -N -B "$DB" -e "SELECT details FROM audit_log WHERE action = 'cron_run' AND module = 'manutencao' ORDER BY id DESC LIMIT 1") =~ ^os=[0-9]+\ calib=[0-9]+\ stock=[0-9]+\ codes=[0-9]+$ ]]; then
+        ok "auditoria cron_run gravada, só com números"
+    else
+        aviso "auditoria cron_run ausente ou fora do formato"; rc=1
+    fi
+    if grep -qiE 'Plano do ensaio|Peça do ensaio|Ensaio da rotina b|Gestor do ensaio|ensaio-rotina@' <<<"$saida$reg_r"; then
+        aviso "a saída (o journal) ou o registro da rotina tem nome de plano, peça, equipamento, gestor ou e-mail"; rc=1
+    else
+        ok "o journal e o registro da rotina só com contagens (nenhum nome, nenhum e-mail)"
+    fi
+    rodar manutencao-rotina
+    contar_rotina_b
+    if [[ $codigo -eq 0 && $n_os -eq 1 && $n_av -eq 4 && $n_mail -eq 4 ]]; then
+        ok "segunda rodada em seguida: nada dobra (1 OS, 4 avisos, 4 e-mails: a reivindicação e a deduplicação do dia)"
+    else
+        aviso "segunda rodada: código $codigo, $n_os OS, $n_av avisos, $n_mail e-mails"; rc=1
+    fi
+    # Duas rodadas AO MESMO TEMPO com o plano vencido de novo: a trava do
+    # banco e a reivindicação deixam uma OS só.
+    mariadb "$DB" -e "UPDATE man_maintenance_plans SET next_date = CURDATE() - INTERVAL 3 DAY WHERE id = $pid_r"
+    saida_a=$RUN/rotina-a.txt saida_b=$RUN/rotina-b.txt
+    executar_tarefa_na_caixa manutencao-rotina >"$saida_a" 2>&1 &
+    local pa=$!
+    executar_tarefa_na_caixa manutencao-rotina >"$saida_b" 2>&1 &
+    local pb=$!
+    wait "$pa" || true
+    wait "$pb" || true
+    sed 's/^/      journal A: /' "$saida_a"
+    sed 's/^/      journal B: /' "$saida_b"
+    contar_rotina_b
+    # A OS nova tem o aviso dela (o link é o da OS) e o e-mail; o atraso do
+    # mesmo plano no mesmo dia não se repete (deduplicação).
+    if [[ $n_os -eq 2 && $n_av -eq 5 && $n_mail -eq 5 ]]; then
+        ok "duas rodadas ao mesmo tempo: uma OS nova só (2 no total), com um aviso e um e-mail$(grep -qh 'já há uma execução' "$saida_a" "$saida_b" && echo '; a segunda saiu pela trava')"
+    else
+        aviso "duas rodadas ao mesmo tempo deixaram $n_os OS, $n_av avisos e $n_mail e-mails (esperado 2, 5 e 5)"; rc=1
+    fi
+    rm -f "$saida_a" "$saida_b"
+
     tarefas_chat || rc=1
 
     msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
@@ -1999,6 +2111,26 @@ SQL
         ok "documentos-vencimentos: 'executor é o PHP', o aviso apagado não volta, o registro não mudou"
     else
         aviso "documentos-vencimentos depois do retorno: código $codigo, $(avisos_doc) aviso(s) (antes $avisos)"; rc=1
+    fi
+    # A rotina da Manutenção também não roda com o executor php: o plano
+    # vencido de novo não vira OS, nada é avisado e o registro fica.
+    mariadb "$DB" -e "UPDATE man_maintenance_plans SET next_date = CURDATE() - INTERVAL 3 DAY WHERE id = $pid_r"
+    reg_antes=$(registro manutencao-rotina)
+    contar_rotina_b
+    local os_antes=$n_os av_antes=$n_av mail_antes=$n_mail
+    rodar manutencao-rotina
+    contar_rotina_b
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $n_os -eq $os_antes && $n_av -eq $av_antes \
+          && $n_mail -eq $mail_antes && $(registro manutencao-rotina) == "$reg_antes" ]]; then
+        ok "manutencao-rotina com o executor php: saiu com 0, 'executor é o PHP', nenhuma OS, aviso ou e-mail novo, o registro não mudou"
+    else
+        aviso "manutencao-rotina com o executor php: código $codigo, $n_os OS, $n_av avisos, $n_mail e-mails (antes: $os_antes, $av_antes, $mail_antes)"; rc=1
+    fi
+    rotina_b_limpar
+    if [[ -z $cl_antes ]]; then
+        mariadb "$DB" -e "DELETE FROM settings WHERE setting_key = 'cleanup.enabled'"
+    else
+        mariadb "$DB" -e "UPDATE settings SET setting_value = '$cl_antes' WHERE setting_key = 'cleanup.enabled'"
     fi
     ex estado || true
 

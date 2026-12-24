@@ -32,10 +32,13 @@
 #                       indicadores e planos, API só com sessão, limites de
 #                       corpo do Nginx iguais aos da API — a gravação de
 #                       documento e a importação CSV — e, com --raiz, a
-#                       pasta uploads/documentos dividida com o PHP), o chat
-#                       (API e anexos só com sessão, 11 MB na mensagem com
-#                       anexo e 1 MB no resto) e, com --log-acesso, o canal
-#                       sem rastro fora do log.
+#                       pasta uploads/documentos dividida com o PHP), a
+#                       Manutenção (telas, API só com sessão, limites de
+#                       corpo das rotas com arquivo e, com --raiz, a raiz
+#                       privada storage/uploads/manutencao só do Node), o
+#                       chat (API e anexos só com sessão, 11 MB na mensagem
+#                       com anexo e 1 MB no resto) e, com --log-acesso, o
+#                       canal sem rastro fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
@@ -87,7 +90,7 @@ TAREFAS=0
 BASE=""
 
 uso() {
-    sed -n '4,59p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,62p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -1038,6 +1041,101 @@ if [[ $APP -eq 1 ]]; then
     done
     rm -f "$TMP/2mb.bin"
     negado "/uploads/manutencao/"
+
+    # ---- Manutenção (porte da parte b) ------------------------------------
+    # As telas da parte b são do shell; a API e os arquivos (certificado de
+    # calibração, fotos de limpeza e de inspeção, a assinatura) só com sessão
+    # (401 em JSON, no-store); as rotas que recebem arquivo (a calibração com
+    # o certificado, a execução de limpeza com foto e assinatura e a inspeção
+    # com foto) têm o mesmo teto de 6 MB da OS no Nginx — antes da implantação
+    # da 7b caíam no 1 MB do resto da API, e um certificado de 2 MB voltava o
+    # 413 em HTML do Nginx —, e o resto da parte b continua com 1 MB.
+    for caminho in /app/manutencao/painel /app/manutencao/preventivas /app/manutencao/calibracao \
+                   /app/manutencao/calendario /app/manutencao/estoque /app/manutencao/tecnicos \
+                   /app/manutencao/limpeza /app/manutencao/inspecoes /app/manutencao/indicadores \
+                   /app/manutencao/mapa-de-calor /app/manutencao/anvisa; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/manutencao/painel /app/api/manutencao/indicadores /app/api/manutencao/mapa-de-calor \
+                   /app/api/manutencao/anvisa '/app/api/manutencao/calendario?mes=2027-01' /app/api/manutencao/preventivas \
+                   /app/api/manutencao/calibracoes /app/api/manutencao/calibracoes/1/certificado /app/api/manutencao/calibracoes/csv \
+                   /app/api/manutencao/estoque /app/api/manutencao/tecnicos /app/api/manutencao/limpeza/checklists \
+                   /app/api/manutencao/limpeza/execucoes /app/api/manutencao/limpeza/execucoes/1/foto \
+                   /app/api/manutencao/limpeza/execucoes/1/assinatura /app/api/manutencao/limpeza/csv \
+                   /app/api/manutencao/inspecoes/rotas /app/api/manutencao/inspecoes /app/api/manutencao/inspecoes/1/foto; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    for alvo in "POST /app/api/manutencao/calibracoes" "POST /app/api/manutencao/calibracoes/1" \
+                "POST /app/api/manutencao/limpeza/execucoes" "POST /app/api/manutencao/inspecoes"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 6291457' -H 'Expect:' --data-binary ''
+        if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q '(6 MB)' "$TMP/corpo"; then
+            ok "$alvo com mais de 6 MB → 413 em JSON, com a mensagem da API"
+        else
+            falha "$alvo com mais de 6 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    for caminho in /app/api/manutencao/calibracoes /app/api/manutencao/limpeza/execucoes /app/api/manutencao/inspecoes; do
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+            ok "$caminho com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+        else
+            falha "$caminho com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+        fi
+    done
+    for caminho in /app/api/manutencao/estoque /app/api/manutencao/limpeza/checklists /app/api/manutencao/inspecoes/rotas; do
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
+    done
+    rm -f "$TMP/2mb.bin"
+
+    # Com --raiz (root, nesta máquina): a raiz privada da Manutenção, só do
+    # Node (permissoes.sh com o app ligado; DM4/DM105): storage/ e
+    # storage/uploads/ o Node só atravessa (0710, o grupo dele); a pasta e as
+    # subpastas são dele, sem nada para os outros; o Node grava em cada uma; o
+    # www-data não entra em storage/. Só com STORAGE_DIR no webapp.env (sem
+    # ele, a pasta nem existe e o Node recusa esses arquivos).
+    if [[ -n $RAIZ && -d $RAIZ/storage/uploads/manutencao ]]; then
+        USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
+        m=$RAIZ/storage/uploads/manutencao
+        for d in "$RAIZ/storage" "$RAIZ/storage/uploads"; do
+            info=$(stat -c '%G %a' "$d")
+            if [[ $info == "$USUARIO_WEBAPP 710" ]]; then ok "${d#"$RAIZ"/}: grupo $USUARIO_WEBAPP, 0710 (o Node só atravessa)"; else falha "${d#"$RAIZ"/}: '$info' (esperado '$USUARIO_WEBAPP 710': sudo unificar-permissoes)"; fi
+        done
+        info=$(stat -c '%U %a' "$m")
+        if [[ $info == "$USUARIO_WEBAPP 750" ]]; then ok "storage/uploads/manutencao: do $USUARIO_WEBAPP, 0750"; else falha "storage/uploads/manutencao: '$info' (esperado '$USUARIO_WEBAPP 750': sudo unificar-permissoes)"; fi
+        ruins=$(find "$m" \( -not -user "$USUARIO_WEBAPP" -o -perm /o=rwx \) -print 2>/dev/null | head -5 || true)
+        if [[ -z $ruins ]]; then ok "raiz privada da Manutenção: tudo do Node, nada aberto a outros"; else falha "na raiz privada da Manutenção, item de outro dono ou aberto a outros: $(tr '\n' ' ' <<<"$ruins") (sudo unificar-permissoes)"; fi
+        if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
+            for sub in os_photos calibrations cleaning inspections; do
+                t=$m/$sub/.smoke-$RANDOM
+                if setpriv --reuid="$USUARIO_WEBAPP" --regid="$USUARIO_WEBAPP" --init-groups -- touch "$t" 2>/dev/null; then
+                    rm -f -- "$t"
+                    ok "o usuário do Node grava em storage/uploads/manutencao/$sub"
+                else
+                    falha "o usuário do Node NÃO grava em storage/uploads/manutencao/$sub (sudo unificar-permissoes)"
+                fi
+            done
+            if setpriv --reuid="$USUARIO_WEBAPP" --regid="$USUARIO_WEBAPP" --init-groups -- ls "$RAIZ/storage" >/dev/null 2>&1; then
+                falha "o usuário do Node lista storage/ (devia só atravessar)"
+            else
+                ok "o usuário do Node não lista storage/ (só atravessa)"
+            fi
+        fi
+        if id www-data >/dev/null 2>&1 && setpriv --reuid=www-data --regid=www-data --init-groups -- ls "$m" >/dev/null 2>&1; then
+            falha "o www-data alcança storage/uploads/manutencao"
+        else
+            ok "o www-data não alcança storage/uploads/manutencao"
+        fi
+    fi
 
     if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
         m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')

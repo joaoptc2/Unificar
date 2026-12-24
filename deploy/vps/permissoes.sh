@@ -13,6 +13,17 @@
 #                                            regra do Nginx falhe, o disco recusa.
 #                                            É a segunda tranca que o .htaccess
 #                                            fazia na hospedagem.
+#                             unificar:<Node> 0710 (storage/ e storage/uploads/,
+#                                            só com o app novo ligado): o Node
+#                                            só ATRAVESSA, para chegar à pasta
+#                                            dele (abaixo); não lista nem lê o
+#                                            resto, que segue 0770 do site
+#      uploads/manutencao     <Node> 0750 (pastas) e 0640 (arquivos), só com o
+#                                            app novo ligado: a raiz privada da
+#                                            Manutenção (fotos de OS, de limpeza
+#                                            e de inspeção, certificados de
+#                                            calibração; DM4/DM105), só do Node
+#                                            — nem o PHP nem o www-data entram
 #    uploads/                 unificar 0755  o Nginx lê o que é público
 #      chat/attachments, documentos, rh/<privadas>
 #                             unificar 0750  só saem pelo PHP; o www-data não
@@ -89,6 +100,11 @@ GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
 
 # Subpastas do RH que o código declara públicas (Upload::$publicSubdirs).
 RH_PUBLICAS=(employees photos announcements rewards)
+# Subpastas da raiz privada da Manutenção (<STORAGE_DIR>/uploads/manutencao,
+# com STORAGE_DIR = $RAIZ/storage no webapp.env): o "subdir" do uploadFile do
+# PHP, que o token gravado no banco repete (webapp/docs/porte-manutencao.md
+# DM4 e DM105).
+MANUTENCAO_SUBPASTAS=(os_photos calibrations cleaning inspections)
 
 recusar() {
     echo "unificar-permissoes: $*" >&2
@@ -106,6 +122,9 @@ como_app() {
 }
 como_deploy() {
     setpriv --reuid="$USUARIO_DEPLOY" --regid="$USUARIO_DEPLOY" --init-groups -- "$@"
+}
+como_webapp() {
+    setpriv --reuid="$USUARIO_WEBAPP" --regid="$USUARIO_WEBAPP" --init-groups -- "$@"
 }
 
 # sem_link CAMINHO — recusa link simbólico no lugar de pasta/arquivo tratado.
@@ -146,37 +165,124 @@ pasta_app() {
 # As privadas são PULADAS em vez de "abertas e fechadas de novo": no meio do
 # caminho elas ficariam legíveis pelo Nginx, e é justamente o que se quer
 # impedir. O find nunca desce por link (-P, o padrão).
+# ARVORE_FIXOS (global): pastas que o find atravessa SEM mexer nelas (o dono
+# e o modo delas são postos à parte) — storage/ e storage/uploads/ com o app
+# novo ligado, que o Node atravessa (0710): reescrevê-las a cada passada para
+# 0770 e de volta deixaria o Node sem caminho até a pasta dele no meio de um
+# envio.
+ARVORE_FIXOS=()
 arvore() {
     local dir=$1 mp=$2 ma=$3
     shift 3
-    local poda=() p
+    local poda=() fixos=() p
     for p in "$@"; do
         poda+=(-path "$p" -prune -o)
     done
+    for p in "${ARVORE_FIXOS[@]}"; do
+        fixos+=(-path "$p" -o)
+    done
     # Dono: root, só com -h.
-    find "$dir" "${poda[@]}" \( -not -user "$USUARIO_APP" -o -not -group "$USUARIO_APP" \) \
+    find "$dir" "${poda[@]}" "${fixos[@]}" \( -not -user "$USUARIO_APP" -o -not -group "$USUARIO_APP" \) \
         -exec chown -h "$USUARIO_APP:$USUARIO_APP" {} +
     # Modo: como o usuário do site. Pastas com "\;" (uma a uma, ANTES de o
     # find entrar nelas): uma pasta sem permissão de leitura é consertada
     # antes de ser lida. Arquivos em lote.
-    como_app find "$dir" "${poda[@]}" -type d -not -perm "$mp" -exec chmod "$mp" {} \;
-    como_app find "$dir" "${poda[@]}" -type f -not -perm "$ma" -exec chmod "$ma" {} +
+    como_app find "$dir" "${poda[@]}" "${fixos[@]}" -type d -not -perm "$mp" -exec chmod "$mp" {} \;
+    como_app find "$dir" "${poda[@]}" "${fixos[@]}" -type f -not -perm "$ma" -exec chmod "$ma" {} +
 }
 
+# pasta_travessia CAMINHO — storage/ ou storage/uploads/ com o app novo
+# ligado: dono o site (que continua com tudo), grupo o do Node, 0710 — o
+# Node só atravessa, para chegar à raiz privada da Manutenção; não lista a
+# pasta nem entra nas outras (que seguem 0770 do site). Na troca, a pasta
+# passa por 0700 (nada para grupo nenhum) antes de o grupo mudar: nunca fica
+# com o modo antigo (0770) para o grupo novo. Se já está certa, nada é tocado.
+pasta_travessia() {
+    local d=$1
+    sem_link "$d"
+    if [[ ! -e $d ]]; then
+        case $(dirname -- "$d") in
+            "$RAIZ") mkdir -m 0700 -- "$d" ;;
+            *) como_app mkdir -m 0700 -- "$d" ;;
+        esac
+    fi
+    [[ -d $d && ! -L $d ]] || recusar "$d não é uma pasta"
+    [[ $(stat -c '%U:%G %a' -- "$d") == "$USUARIO_APP:$USUARIO_WEBAPP 710" ]] && return 0
+    chown -h "$USUARIO_APP" -- "$d"
+    como_app chmod 0700 -- "$d"
+    chown -h ":$USUARIO_WEBAPP" -- "$d"
+    como_app chmod 0710 -- "$d"
+}
+
+# ---- o app novo está ligado? --------------------------------------------------
+# Com WEBAPP_PUBLICAR=1 e o usuário do Node criado: uploads/layouts e
+# uploads/documentos divididos com o PHP (abaixo) e a raiz privada da
+# Manutenção do Node (logo a seguir). Desligado (o padrão), tudo fica do site.
+layouts_webapp=0
+if [[ $WEBAPP_PUBLICAR == 1 ]]; then
+    if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
+        layouts_webapp=1
+    else
+        echo "AVISO: WEBAPP_PUBLICAR=1, mas o usuário $USUARIO_WEBAPP não existe (rode o provisionar.sh --somente webapp): uploads/layouts, uploads/documentos e storage/ ficam só do site." >&2
+    fi
+fi
+manutencao_webapp=$layouts_webapp
+
 # ---- storage/ ----------------------------------------------------------------
-pasta_app "$RAIZ/storage" 0770
-# Temporários de foto de OS (.envio-<hex>.part) que o Node deixou ao cair no
-# meio de um envio (carga1-09 da Manutenção): a raiz privada da Manutenção é
-# <STORAGE_DIR>/uploads/manutencao, com STORAGE_DIR = $RAIZ/storage (etapa
-# 11). Sobra de mais de 2 horas é apagada pelo root, como em uploads/documentos.
+# Com o app novo ligado, a raiz privada da Manutenção (<STORAGE_DIR>/uploads/
+# manutencao, STORAGE_DIR = $RAIZ/storage no webapp.env; DM4 e DM105 de
+# webapp/docs/porte-manutencao.md) é do Node, e SÓ dele: nenhum grupo
+# dividido com o PHP (plano da migração, §4.5). storage/ e storage/uploads/
+# ficam do site com o grupo do Node e 0710 (o Node atravessa; não lista nem
+# entra em logs/, cache/, backups/ nem nas privadas do RH, que seguem 0770 do
+# site); a pasta da Manutenção e as subpastas, do Node, 0750/0640. O www-data
+# continua sem entrar em storage/. Desligado, tudo volta ao site (0770/0660,
+# pelo arvore abaixo, que então não poda a pasta). No modo "sem PHP" da
+# virada (etapa 11, plano §8.3), storage/uploads inteira passa ao Node.
+if [[ $manutencao_webapp -eq 1 ]]; then
+    pasta_travessia "$RAIZ/storage"
+else
+    pasta_app "$RAIZ/storage" 0770
+fi
+# Temporários de foto de OS, certificado ou foto de limpeza e inspeção
+# (.envio-<hex>.part) que o Node deixou ao cair no meio de um envio (carga1-09
+# da Manutenção). Sobra de mais de 2 horas é apagada pelo root, como em
+# uploads/documentos.
 if [[ -d "$RAIZ/storage/uploads/manutencao" ]]; then
     find "$RAIZ/storage/uploads/manutencao" -ignore_readdir_race -type f -name '.envio-*.part' \
         -mmin +120 -delete
 fi
-for sub in logs cache backups uploads; do
+for sub in logs cache backups; do
     pasta_app "$RAIZ/storage/$sub" 0770
 done
-arvore "$RAIZ/storage" 0770 0660
+if [[ $manutencao_webapp -eq 1 ]]; then
+    pasta_travessia "$RAIZ/storage/uploads"
+    ARVORE_FIXOS=("$RAIZ/storage" "$RAIZ/storage/uploads")
+    arvore "$RAIZ/storage" 0770 0660 "$RAIZ/storage/uploads/manutencao"
+    ARVORE_FIXOS=()
+    m=$RAIZ/storage/uploads/manutencao
+    sem_link "$m"
+    # A mãe (storage/uploads) é do site: quem cria é o site; o root passa a
+    # pasta ao Node só com chown -h (um link posto no lugar muda só o dono do
+    # próprio link). Dentro dela, quem cria e quem dá o modo é o Node.
+    [[ -e $m ]] || como_app mkdir -m 0700 -- "$m"
+    [[ -d $m && ! -L $m ]] || recusar "$m não é uma pasta"
+    chown -h "$USUARIO_WEBAPP:$USUARIO_WEBAPP" -- "$m"
+    como_webapp chmod 0750 -- "$m"
+    for sub in "${MANUTENCAO_SUBPASTAS[@]}"; do
+        sem_link "$m/$sub"
+        [[ -e $m/$sub ]] || como_webapp mkdir -m 0750 -- "$m/$sub"
+    done
+    find "$m" -ignore_readdir_race \( -not -user "$USUARIO_WEBAPP" -o -not -group "$USUARIO_WEBAPP" \) \
+        -exec chown -h "$USUARIO_WEBAPP:$USUARIO_WEBAPP" {} +
+    como_webapp find "$m" -ignore_readdir_race -type d -not -perm 0750 -exec chmod 0750 {} \;
+    # O temporário que o Node ainda escreve (.envio-*.part) fica como está.
+    como_webapp find "$m" -ignore_readdir_race -type f -not -name '.envio-*.part' -not -perm 0640 \
+        -exec chmod 0640 {} +
+else
+    pasta_app "$RAIZ/storage/uploads" 0770
+    arvore "$RAIZ/storage" 0770 0660
+fi
 
 # ---- uploads/ ----------------------------------------------------------------
 pasta_app "$RAIZ/uploads" 0755
@@ -208,16 +314,10 @@ mapfile -t privadas < <(printf '%s\n' "${privadas[@]}" | sort -u)
 # unificar:<usuário do Node>, sem setgid e sem sticky: cada um apaga o que
 # o outro gravou (trocar a logo de um layout criado do outro lado), e os
 # arquivos 0644 continuam legíveis pelo Nginx. O Node não ganha nada além
-# disso: storage/, as pastas privadas e o resto de uploads/ seguem do site.
+# disso: as pastas privadas e o resto de uploads/ seguem do site (de
+# storage/, só a travessia até a raiz privada da Manutenção, acima).
 # Desligado (o padrão), a pasta fica como todo o resto de uploads/.
-layouts_webapp=0
-if [[ $WEBAPP_PUBLICAR == 1 ]]; then
-    if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
-        layouts_webapp=1
-    else
-        echo "AVISO: WEBAPP_PUBLICAR=1, mas o usuário $USUARIO_WEBAPP não existe (rode o provisionar.sh --somente webapp): uploads/layouts fica só do site." >&2
-    fi
-fi
+# (O app novo ligado — layouts_webapp — é decidido antes de storage/.)
 
 # uploads/documentos com o app novo ligado (docs/porte-documentos.md §6.5 do
 # webapp): o PHP e o Node gravam e leem os MESMOS arquivos (as linhas de
@@ -234,8 +334,8 @@ fi
 #     aos outros). Aqui todos viram 0640 unificar:<grupo>;
 #   - "outros" sem nada: o www-data não atravessa a pasta (segunda tranca,
 #     além do "deny all" do Nginx em /uploads/documentos/).
-# O Node não ganha mais nada: storage/, as outras pastas privadas e o resto
-# de uploads/ seguem do site. Desligado, a pasta volta a ser privada do PHP
+# O Node não ganha mais nada: as outras pastas privadas e o resto de
+# uploads/ seguem do site (de storage/, só a raiz privada da Manutenção). Desligado, a pasta volta a ser privada do PHP
 # como as outras (0750/0640 unificar:unificar).
 documentos_webapp=0
 if [[ $layouts_webapp -eq 1 ]]; then

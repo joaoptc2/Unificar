@@ -710,6 +710,25 @@ body.portal-bare:not(.is-split) .portal-bare-footer {
   color: var(--portal-muted) !important;
 }
 
+/* Textos de estado com a cor de texto da marca (assets/core/app.css:625-628):
+   --portal-<estado>-text é a cor do estado escurecida até 4,5:1 sobre o fundo
+   suave do próprio estado. Sem isto, .text-warning/.text-info/.text-danger/
+   .text-success saíam com a cor pura do Bootstrap — o número amarelo dos
+   cartões do Painel em 1,63:1 contra 5,52:1 no PHP, o "(Atrasada)" das
+   Preventivas em 3,70:1 (web2-02 da Manutenção). */
+.text-success {
+  color: var(--portal-success-text, var(--portal-success)) !important;
+}
+.text-warning {
+  color: var(--portal-warning-text, var(--portal-warning)) !important;
+}
+.text-danger {
+  color: var(--portal-danger-text, var(--portal-danger)) !important;
+}
+.text-info {
+  color: var(--portal-info-text, var(--portal-info)) !important;
+}
+
 /* Aviso de versão nova (web-11): no canto, sem cobrir o conteúdo. */
 .portal-aviso-versao {
   position: fixed;

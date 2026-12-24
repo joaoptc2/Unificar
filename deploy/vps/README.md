@@ -1070,7 +1070,7 @@ muda e as portas comuns ficam livres). Depois:
 | `backup` | `backup.sh` dentro da caixa da unit, segundo backup incremental, ping de monitoramento, `--conferir` e `restaurar-ensaio.sh` com contagem por tabela |
 | `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone (com o app novo ligado: o passo 2b diz o que construiria; um commit sem `webapp/` é avisado) |
 | `webapp`, `webapp-testar` | o app novo: Node, pnpm e Chromium conferidos, build como `deploy`, Node na caixa da unit atrás do Nginx, e2e + smoke `--app` + sandbox, isolamento e canal sem rastro (seção 20) |
-| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; a retenção do chat só apaga com a pasta dos anexos gravável e nunca deixa arquivo para trás; trava, a `manutencao-rotina` dando o código a um equipamento fictício, `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
+| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; a retenção do chat só apaga com a pasta dos anexos gravável e nunca deixa arquivo para trás; trava, a `manutencao-rotina` dando o código a um equipamento fictício e rodando os passos 0 a 4 (OS, avisos, e-mails na fila, sem dobrar nem com duas rodadas juntas), `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
 
 `ensaio-local.sh parar` para o Nginx, o PHP-FPM e o Node do ensaio; `limpar`
 apaga a pasta e os usuários do banco.
@@ -1237,8 +1237,10 @@ do `publicar.sh`.
 | `/etc/nginx/snippets/unificar-app.conf` | root | o proxy de `/app/` |
 | `/etc/redis/unificar.conf` | root:redis 0640 | Redis só local, com a senha |
 | `/etc/apparmor.d/unificar-chromium` | root | perfil do sandbox do Chromium |
-| `/srv/unificar/portal/uploads/layouts` | `unificar:unificar-webapp` 0775 | uma das DUAS pastas em que o Node grava (as imagens dos layouts, as mesmas do PHP) |
-| `/srv/unificar/portal/uploads/documentos` | `unificar:unificar-documentos` 3770 (pastas), 0640 (arquivos) | a outra: os arquivos dos Documentos, os mesmos do PHP (grupo só dos dois usuários; o `www-data` não atravessa) |
+| `/srv/unificar/portal/uploads/layouts` | `unificar:unificar-webapp` 0775 | uma das TRÊS pastas em que o Node grava (as imagens dos layouts, as mesmas do PHP) |
+| `/srv/unificar/portal/uploads/documentos` | `unificar:unificar-documentos` 3770 (pastas), 0640 (arquivos) | a segunda: os arquivos dos Documentos, os mesmos do PHP (grupo só dos dois usuários; o `www-data` não atravessa) |
+| `/srv/unificar/portal/storage` e `storage/uploads` | `unificar:unificar-webapp` 0710 | o Node só atravessa (não lista nem entra em `logs/`, `cache/`, `backups/` nem nas privadas do RH, que seguem 0770 do PHP), para chegar à pasta de baixo |
+| `/srv/unificar/portal/storage/uploads/manutencao` (`os_photos`, `calibrations`, `cleaning`, `inspections`) | `unificar-webapp` 0750 (pastas), 0640 (arquivos) | a terceira: a raiz privada da Manutenção, só do Node — fotos de OS, de limpeza e de inspeção e certificados de calibração (DM4/DM105; seção "Manutenção" abaixo) |
 
 ### Ligar
 
@@ -1304,7 +1306,9 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
 - `ProtectSystem=strict` com `ReadWritePaths` **só** em `uploads/layouts` e
   `uploads/documentos` (as duas pastas que o PHP também grava; o grupo
   `unificar-documentos` vem do `/etc/group`, que o systemd aplica ao
-  usuário da unit);
+  usuário da unit) e em `<STORAGE_DIR>/uploads/manutencao` (a raiz privada
+  da Manutenção, só do Node; com `-`, do `STORAGE_DIR` do `webapp.env`,
+  pelo `webapp_manutencao_escrita` do `lib/webapp.sh`);
   `ProtectHome`, `PrivateTmp` (o perfil temporário do Chromium),
   `PrivateDevices`, `NoNewPrivileges`, nenhuma capability, `ProtectKernel*`,
   `ProtectProc=invisible`, `RestrictSUIDSGID`, `LockPersonality`;
@@ -1648,6 +1652,93 @@ ligado, com os acertos que o ensaio pediu:
   1 MB ou se o texto do 413 mudar de um lado só. `/uploads/chat/attachments`
   continua negado (o `location ^~ /uploads/chat/` do `unificar.conf`): o
   anexo só sai pela rota autenticada (do PHP ou do app).
+- **Manutenção** (`location /app/api/manutencao/` e
+  `/app/api/publico/manutencao/`, prefixo comum, como os Documentos): **6
+  MB** só nas rotas que recebem arquivo — a OS com foto (`POST /os`, `PUT
+  /os/<id>`), o chamado público pelo QR, a calibração com o certificado
+  (`POST /calibracoes`, `POST /calibracoes/<id>`), a execução de limpeza
+  com foto e assinatura (`POST /limpeza/execucoes`) e a inspeção com foto
+  (`POST /inspecoes`) —, o mesmo teto do pedido no Node
+  (`pedidoChamadoBytesMax`), com o mesmo 413 em JSON acima dele; **1 MB** no
+  resto. Seção "Manutenção" abaixo.
+
+### Manutenção (partes a e b)
+
+O que o porte da Manutenção (`webapp/docs/porte-manutencao.md`) pede do VPS.
+**Preparado, não ligado**: em produção o `/app` não é publicado antes da
+virada (`WEBAPP_PUBLICAR=0`) e a rotina só roda com o executor `node`.
+
+**Raiz privada dos arquivos (DM4 e DM105).** Fotos de OS, de limpeza e de
+inspeção (podem mostrar paciente) e certificados de calibração (documento
+regulatório, RDC 02/2010) novos vão para `<STORAGE_DIR>/uploads/manutencao/
+<subpasta>`, com o mesmo token do PHP (`os_photos/<nome>`, `calibrations/
+<nome>`, `cleaning/<nome>`, `inspections/<nome>`), e saem só com login e o
+`.view` do recurso; os antigos continuam lidos da pasta pública até o dia
+D. Do lado do VPS:
+
+- `STORAGE_DIR=<raiz>/storage` no `webapp.env` (o `provisionar.sh` gera; num
+  `webapp.env` antigo, que nunca é reescrito, ele lembra de acrescentar).
+  Vazio: o Node não tem raiz privada e recusa esses arquivos (o registro é
+  gravado sem eles, como o `uploadFile` do PHP que devolve nulo) — nunca os
+  grava na pasta pública;
+- a unit ganha `ReadWritePaths=-<STORAGE_DIR>/uploads/manutencao` (só essa
+  pasta, nunca a `storage/` inteira);
+- o `unificar-permissoes`, com o app ligado, dá a pasta e as quatro
+  subpastas ao Node (0750/0640) e deixa `storage/` e `storage/uploads/` com
+  o grupo do Node e 0710 (ele só atravessa). **Nenhum grupo dividido com o
+  PHP** (plano da migração, §4.5): o PHP não lê nem grava ali (os arquivos
+  dele seguem em `uploads/manutencao/`), o `www-data` continua sem entrar em
+  `storage/`. A troca do grupo de `storage/` passa por 0700, e o script não
+  regrava as duas pastas a cada passada (`ARVORE_FIXOS`): o Node nunca fica
+  sem caminho no meio de um envio. Desligado o app, tudo volta ao PHP
+  (0770/0660). Os temporários que o Node ainda escreve (`.envio-*.part`)
+  ficam como estão; os abandonados há mais de 2 h são apagados;
+- o `smoke-test.sh --app --raiz` confere dono, modos, a gravação do Node em
+  cada subpasta, que ele não lista `storage/` e que o `www-data` não chega.
+
+**Limites de corpo no Nginx**: 6 MB nas rotas com arquivo das duas partes e
+1 MB no resto (seção do Nginx, acima). Até a implantação da parte (b), a
+calibração, a limpeza e a inspeção caíam no 1 MB: um certificado de 2 MB
+voltava o 413 do Nginx em HTML. O `implantacao.test.ts` deriva a lista das
+rotas que leem arquivo no Node (o hook `conferirTamanho`) e reprova se uma
+ficar fora da regra.
+
+**Banco (por coluna).** As tabelas da parte (b) (`man_cleaning_schedules`,
+`man_cleaning_executions`, `man_inspection_routes`,
+`man_inspection_executions`) e as colunas da parte (b) de planos,
+calibrações, peças, movimentações e técnicos estão em
+`mariadb/webapp-privilegios.txt` com só o que a API lê e grava
+(`porte-manutencao.md` §18.8). Ficam de fora, de propósito: UPDATE e DELETE
+das execuções de limpeza e de inspeção (a das inspeções sai pela cascata da
+rota, que não pede privilégio na tabela filha), a leitura do `executed_by`
+da inspeção e do `user_id`/`created_at` dos técnicos, o UPDATE da unidade
+(`hospital_id`) de qualquer registro. A rotina usa os mesmos GRANT: UPDATE de
+`next_date`/`last_executed` do plano, INSERT da OS, INSERT da notificação e
+da fila, DELETE das notificações lidas antigas do módulo, INSERT da
+auditoria. Conferido pelo `usuario-do-banco.test.ts` (a parte b inteira e a
+rotina com esse usuário; o banco recusa o que ficou de fora) e, no ensaio,
+pela rotina rodando na caixa da unit com o usuário de produção.
+
+**A rotina `manutencao-rotina`** (passos 0 a 5 e a auditoria `cron_run`):
+seção "Tarefas agendadas", abaixo.
+
+**Para a etapa 11 (dia da virada)**, anotado e não feito antes (o PHP de
+produção ainda serve os arquivos públicos):
+
+- o Nginx do modo "sem PHP" nega `/uploads/manutencao/os_photos/`,
+  `/uploads/manutencao/calibrations/`, `/uploads/manutencao/cleaning/` e
+  `/uploads/manutencao/inspections/` (os arquivos antigos continuam no disco
+  e saem só pelo Node, com login; ou são copiados para a raiz privada por um
+  script, a alternativa da DM4/DM105 para o dono);
+- o modo "sem PHP" do `permissoes.sh` (plano §8.3) passa `storage/uploads`
+  inteira ao Node e a unit passa a `uploads/` e `storage/uploads`;
+- o `STORAGE_DIR` confere no `webapp.env` da produção (o lembrete do
+  `provisionar.sh`);
+- o índice `(user_id, module, type, created_at)` em `notifications`, por
+  migração: com ele, a conferência de repetição dos avisos da rotina (que
+  desde a revisão 1 da parte b procura o dia por faixa de datas, achado
+  carga1-02) cai de ~14 ms para ~0,2 ms por aviso com 15 000 notificações
+  por gestor (medida em "A rotina da Manutenção", abaixo).
 
 ### Tarefas agendadas do app novo
 
@@ -1680,7 +1771,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `TimeoutStopSec=4min` (a mensagem em voo termina depois do SIGTERM), `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
 | `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
-| `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção (parte a: os códigos de identificação em lote) |
+| `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção: passos 0 a 4 da parte (b) (aviso de atraso, preventivas, calibrações, estoque, notificações lidas antigas) e o 5 da parte (a) (códigos em lote), na ordem do PHP; abaixo |
 | `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila: a mesma unit modelo, **sem complemento** (o `dist/tarefas.js` só abre o banco, pelo socket; nada de Redis, SMTP ou HTTP — quem fala com o SMTP é a `fila-email`) |
 | `unificar-tarefa@chat-retencao.timer` | 03:40 (+ até 5 min), `Persistent=true`: depois do backup, antes da limpeza |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
@@ -1814,6 +1905,78 @@ contagens (`canais`, `respostas`, `raizes`, `anexos`, `arquivosApagados`,
 > `/app/chat`: a unit da API ainda não tem `uploads/chat/*` no
 > `ReadWritePaths` (plano §6, item 15, "No D"). Quem atende o chat até lá é
 > o PHP.
+
+**A rotina da Manutenção** (`manutencao-rotina`; `webapp/docs/porte-manutencao.md`
+MA218–MA225 e §18.15): numa rodada, na ordem do `cron/run.php` do PHP, o
+passo 0 (o aviso "Manutenção Atrasada" de cada plano vencido, DM101), o 1
+(cada plano vencido vira uma OS: reivindicação do plano e OS na mesma
+transação), o 2 (avisos de calibração vencida ou a vencer em 30 dias), o 3
+(peças no mínimo), o 4 (as notificações lidas antigas do módulo, só com a
+limpeza ligada na Administração), o 5 (os códigos de 12 dígitos em lote) e a
+auditoria `cron_run`, só com números. Os avisos têm a deduplicação do PHP
+(usuário × tipo × título × link × dia) e um e-mail por aviso novo **pela
+fila** (`mail_queue`; quem fala com o SMTP é a `fila-email`): a unit da
+rotina não fala com nada fora da máquina, e sem o e-mail ligado nada entra
+na fila. Duas rodadas ao mesmo tempo não dobram OS (o `GET_LOCK` e a
+reivindicação), duas em seguida não dobram avisos nem e-mails. Nenhum
+arquivo: a rotina não tem `ReadWritePaths`. O journal e o registro só têm
+contagens (`atrasos`, `os`, `calibracoes`, `estoque`, `notificacoesApagadas`,
+`codigos`, `restam`) e `comErro`, a lista dos passos que tiveram erro (nomes
+fixos: `atrasos`, `preventivas`, `calibracao`, `estoque`, `notificacoes`,
+`codigos`, `auditoria`; nunca a mensagem do erro). Um passo com erro, inclusive o de um
+plano ou de um gestor só, não interrompe os seguintes: a rodada termina,
+grava a auditoria `cron_run` com as contagens parciais e o registro com
+situação `falha`, e o comando sai com **1** (a unit fica em `failed` e o
+`OnFailure=` avisa; achado carga2-04 da revisão 2). O passo 4 apaga no máximo 500 000 lidas por rodada (o
+teto da limpeza do núcleo); passando disso, a linha do passo diz quantas
+restam para a próxima (achado carga1-04). Nenhum passo lê a lista inteira de
+uma vez: planos, calibrações, peças e equipamentos vêm em páginas de 500 pela
+chave, e a descrição do plano é lida dentro da transação que cria a OS
+(achado seg1-03; 4 200 planos de 65 000 caracteres com
+`--max-old-space-size=256`: 156 MB de pico, onde o código anterior esgotava
+o heap). **Tempo e memória** (medidos no contêiner, com o
+pior caso de recuperação de atraso: 5 000 planos vencidos, 2 000 calibrações
+na janela de 30 dias, 1 000 peças no mínimo, 20 000 notificações lidas
+antigas e 6 gestores com e-mail — 5 e o administrador): a primeira rodada
+levou **1 320 s (22 min)** e no máximo **139 MB** de memória, com 5 000 OS,
+77 502 avisos e 77 502 e-mails na fila (4 917 atrasos, 5 000 OS, 2 000
+calibrações e 1 000 peças, cada um para os 6), as 20 000 lidas apagadas e
+5 000 códigos; a rodada seguinte, sem nada novo, **318 s** e **138 MB** (só
+a conferência de repetição dos 18 000 avisos de calibração e estoque, 17,6 ms
+cada). Cabe no `TimeoutStartSec=55min` e no `MemoryMax=512M`
+(`--max-old-space-size=256`) da unit modelo, que ficam como estão: na
+operação normal (o PHP rodando até a virada, nenhum atraso acumulado) a
+rodada tem poucos planos e dura segundos; num atraso ainda maior, a próxima
+rodada continua de onde a anterior parou (cada plano é reivindicado com a OS
+na mesma transação). A próxima rodada do timer (de hora em hora) não começa
+enquanto uma dura (unit `oneshot`). O SIGTERM (fim do prazo,
+`systemctl stop`) para a rodada entre um item e o seguinte (um plano com a
+sua OS, uma calibração, uma peça, um lote de lidas), não começa os passos
+seguintes nem o passo 5 (os códigos ficam para a próxima rodada; a linha
+"parada pedida" no journal), grava a auditoria `cron_run` do que foi feito e
+sai com 0, motivo `interrompida` no registro (achado carga1-03). Passado o
+`TimeoutStopSec=4min`, o SIGKILL encerra no meio de um item: cada plano é
+atômico, e o aviso de uma OS já criada pode ficar sem sair (o PHP aceitava o
+mesmo). Observação para o dono e para a
+etapa 11: a conferência de repetição dos avisos lê todas as notificações do
+gestor (o índice de `notifications` é só `user_id, read_at`, como no PHP),
+então o custo de cada aviso cresce com o histórico de notificações do gestor
+(quadrático numa recuperação de atraso) e, enquanto durar uma situação
+(calibrações vencidas, peças no mínimo), toda rodada de hora em hora paga a
+conferência de novo. Até a revisão 1 a consulta procurava o dia com
+`DATE(created_at) = CURDATE()`, que nenhum índice atende; agora procura por
+faixa (`created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY`,
+o mesmo resultado; achado carga1-02). Medido em estado estável (6 gestores
+com 15 000 notificações cada nos últimos 90 dias, metade lidas, mediana de
+200 conferências de um aviso que ainda não existe): **sem o índice, 14 ms**
+com a faixa ou com o `DATE()` (o MariaDB lê as 15 000 do gestor pelo
+`user_id, read_at`); com um índice `(user_id, module, type, created_at)`,
+**3,0 ms com o `DATE()`** (o índice só serve pelo começo e a conferência lê
+todas as do mesmo tipo) e **0,16 ms com a faixa** (lê 3 linhas). O índice
+entra por migração no dia D (lista da etapa 11), sem mudar o resultado; com
+ele, a segunda rodada da medida acima (18 000 conferências) cairia de
+~318 s para poucos segundos (estimativa pela medida por conferência, não
+medida com a rotina inteira).
 
 **Registro**: cada execução grava `settings`
 `tarefas.<nome>.ultima_execucao` (início, fim, duração, situação, motivo,
@@ -2133,6 +2296,8 @@ versão publicada (e o Node e o Nginx os negam).
 | `unificar-tarefa@<nome>` em `failed` | `journalctl -u unificar-tarefa@<nome> -n 50` (só ids e contagens); saída 3 na limpeza = sem o comprovante do backup do dia: `cat /var/lib/unificar/backup-comprovante/ultimo.json` e `journalctl -u unificar-backup` |
 | fila de e-mail parada com o executor `node` | "executor é o PHP" no journal: `cron.executor` não é `node`; `codigo=CONEXAO` ou `TEMPO_ESGOTADO`: o `IPAddressAllow` do `smtp.conf` × o servidor da tela (`sudo provisionar.sh --somente webapp`); `retidos` subindo (`codigo=AUTENTICACAO`, `SEM_SERVIDOR`…): a configuração do e-mail ou o `APP_KEY` diferente da `app.key`; zeros com `esperando=N`: as mensagens esperam a próxima tentativa (60 min, XN31), não estão perdidas — a consulta em "Mensagens esperando a próxima tentativa" acima |
 | `unificar-tarefa@chat-retencao` em `failed` com `erro=RetencaoChat` | `codigo=PASTA_SEM_GRAVACAO` (com `codigo=EACCES` na linha antes): a pasta ainda é do PHP — `ls -ld /srv/unificar/portal/uploads/chat/attachments`; o dono passa ao Node só no modo sem PHP do `permissoes.sh`; `codigo=EROFS`: falta o complemento `anexos.conf` (`sudo provisionar.sh --somente webapp`); `SEM_PASTA`: `UPLOADS_DIR` vazio no `webapp.env`; nenhuma linha foi apagada |
+| certificado de calibração ou foto de limpeza, de inspeção ou de OS recusado ("não gravado") | `grep STORAGE_DIR /etc/unificar/webapp.env` (tem de ser `<raiz>/storage`); `grep ReadWritePaths /etc/systemd/system/unificar-webapp.service` (tem de ter `-<raiz>/storage/uploads/manutencao`; senão `sudo provisionar.sh --somente webapp`); `ls -ld <raiz>/storage{,/uploads,/uploads/manutencao}` (`unificar:unificar-webapp 710` nas duas primeiras, `unificar-webapp 750` na última: `sudo unificar-permissoes` e reiniciar o `unificar-webapp`, porque a pasta criada depois da partida não entra na caixa) |
+| certificado de 1 a 6 MB dá "Erro 413" em vez da mensagem | o `unificar-app.conf` instalado é anterior à parte (b) da Manutenção: `sudo provisionar.sh --somente nginx` |
 | tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK(CONCAT('unificar:tarefa:<nome>', ':', LEFT(MD5(DATABASE()), 7)))`, no banco da instalação, mostra a conexão |
 
 ### Ensaio local do app novo
@@ -2171,7 +2336,7 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 |---|---|
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações; da parte 2, o Dashboard, os indicadores, o lançamento, a importação CSV, os modelos e os planos de ação), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR) e 1 MB no resto; no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado |
 | isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
@@ -2192,9 +2357,10 @@ banco de produção:
 | trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada (a `fila-email` e a `documentos-vencimentos`) |
 | limpeza | com uma linha fictícia vencida em cada tabela (auditoria, notificação lida, fila, teste de e-mail, tentativa de login, pedido de senha): sem o comprovante do dia sai com 3, registra `recusada` e não apaga nenhuma; com o comprovante do `backup` do ensaio, apaga as seis pelo usuário de banco de produção, sem erro de privilégio |
 | retenção do chat | o complemento só com `uploads/chat/attachments`; com uma mensagem antiga num canal com prazo de 7 dias, uma recente e uma excluída (texto e anexo; arquivos fictícios gravados como o PHP): executor `php` não toca em nada; `node` com a pasta ainda do PHP sai com 1 (`EACCES`, `PASTA_SEM_GRAVACAO`) e não apaga linha; com a pasta do Node (o modo sem PHP imitado) e sem o complemento, sai com 1 (`EROFS`); com os dois, apaga a antiga e limpa a excluída (linhas e arquivos), não toca num arquivo de controle em `uploads/chat/emojis`, registro com `arquivosApagados`, journal sem texto nem nome de arquivo; o `permissoes.sh` devolve a pasta ao PHP |
+| Manutenção (rotina inteira) | com dados fictícios (um gestor `@example.com`, um plano vencido, uma calibração vencida, uma peça no mínimo, uma notificação lida antiga do módulo): 1 OS, 4 avisos e 4 e-mails na fila, a lida antiga apagada, a auditoria `cron_run` só com números, journal e registro sem nomes; a segunda rodada não dobra nada; duas rodadas ao mesmo tempo deixam 1 OS nova (com o aviso e o e-mail dela); tudo pelo usuário de banco de produção, na caixa da unit |
 | `smoke-test.sh --tarefas` | o executor único, as units (e o complemento da retenção só com a pasta dos anexos), um timer para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo `fila-email`, `limpeza`, `manutencao-rotina` e `chat-retencao`) e os registros (situação e frescor); sem url-base, só isso |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
-| `unificar-executor php` | a tarefa volta a não fazer nada (um aviso apagado da `documentos-vencimentos` não volta: quem avisaria é o `cron.php`); o `estado` fecha com "executor único: o PHP" |
+| `unificar-executor php` | a tarefa volta a não fazer nada (um aviso apagado da `documentos-vencimentos` não volta: quem avisaria é o `cron.php`; na `manutencao-rotina`, o plano vencido de novo não vira OS e nada é avisado); o `estado` fecha com "executor único: o PHP" |
 
 O que o ensaio **não** imita (não há systemd no contêiner): `MemoryMax`,
 `TasksMax`, `IPAddressDeny`, `RestrictNamespaces` e `RestrictAddressFamilies`

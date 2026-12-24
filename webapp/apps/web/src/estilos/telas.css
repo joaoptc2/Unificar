@@ -1186,3 +1186,153 @@ body.man-publico .man-cartao-manutencao {
 .table-danger .text-muted {
   color: var(--portal-alerta-texto, var(--portal-danger-text, #842029)) !important;
 }
+
+/* ---------- Manutenção, parte (b) (assets/manutencao/style.css do PHP) ---------- */
+/* Cartões de número (stat-card). */
+.man-modulo .stat-card {
+  border: none;
+  border-radius: 0.75rem;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+.man-modulo .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--portal-shadow-hover, 0 4px 15px rgba(0, 0, 0, 0.1));
+}
+.man-modulo .stat-card .stat-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+}
+.man-modulo .stat-card .stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.man-modulo .stat-card .stat-label {
+  font-size: 0.78rem;
+  color: var(--portal-muted, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+@media (max-width: 575.98px) {
+  .man-modulo .stat-card .stat-value {
+    font-size: 1.2rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .man-modulo .stat-card,
+  .man-modulo .stat-card:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Gráficos: o componente é o de Documentos parte 2 (as regras .doc-grafico*
+   estão no bloco de Documentos, parte 2, acima). */
+/* Mapa de calor: a altura cresce com os setores (max(200, n × 35) no PHP). */
+.man-grafico-setores .doc-grafico {
+  height: var(--altura, 260px);
+}
+
+/* Barras de progresso das tabelas (style="height:18px"). */
+.man-modulo .man-barra {
+  height: 18px;
+}
+.man-modulo .man-col-barra {
+  min-width: 200px;
+}
+.man-modulo .man-col-barra-larga {
+  min-width: 300px;
+}
+@media (max-width: 767.98px) {
+  .man-modulo .man-col-barra,
+  .man-modulo .man-col-barra-larga {
+    min-width: 0;
+  }
+}
+
+/* Calendário (calendar.php: td com height 90px, eventos com borda à esquerda). */
+.man-calendario {
+  table-layout: fixed;
+}
+.man-calendario th {
+  font-size: 0.78rem;
+}
+.man-calendario th abbr {
+  text-decoration: none;
+}
+.man-modulo .table td.calendar-day {
+  height: 90px;
+  vertical-align: top;
+  padding: 4px 6px;
+  font-size: 0.8rem;
+  border: 1px solid var(--portal-border, #e2e8f0);
+  overflow: hidden;
+}
+.man-modulo .calendar-day.today {
+  background: var(--portal-primary-soft, #eff6ff);
+  border-color: var(--portal-primary-light, #93c5fd);
+}
+.man-modulo .calendar-day.is-empty {
+  background: var(--portal-surface-2, #f8f9fa);
+}
+.man-modulo .calendar-event {
+  background: var(--portal-primary-light, #dbeafe);
+  padding: 2px 4px;
+  margin-bottom: 2px;
+  border-radius: 2px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.man-modulo .man-evento-primary {
+  border-left: 3px solid var(--bs-primary);
+}
+.man-modulo .man-evento-warning {
+  border-left: 3px solid var(--bs-warning);
+}
+.man-modulo .man-evento-mais {
+  font-size: 0.7rem;
+}
+@media (max-width: 575.98px) {
+  .man-modulo .table td.calendar-day {
+    height: 72px;
+    padding: 2px 3px;
+  }
+  .man-modulo .calendar-event {
+    font-size: 0.62rem;
+    padding: 1px 2px;
+  }
+}
+
+/* A linha pedida pelo link da rotina (?plano=N). */
+.man-modulo .man-linha-destacada > td {
+  box-shadow: inset 0 0 0 9999px var(--portal-primary-soft, rgba(13, 110, 253, 0.08));
+}
+.man-modulo .man-linha-destacada > td:first-child {
+  border-left: 3px solid var(--bs-primary);
+}
+
+/* Instruções do checklist e descrição da rota (nl2br do PHP). */
+.man-pre-linha {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.man-modulo .table th.man-th-linha {
+  font-size: 0.85rem;
+  text-transform: none;
+  letter-spacing: normal;
+  color: inherit;
+  background: transparent;
+  border-bottom-width: 1px;
+}
+.man-dados-peca dt {
+  font-weight: 600;
+}

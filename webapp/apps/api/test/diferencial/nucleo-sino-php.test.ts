@@ -214,18 +214,30 @@ describe('o sino do app com as notificações que o PHP grava', () => {
       for (const r of respostas) expect(r).not.toContain(g.link);
     }
 
-    // As rotinas: Documentos abre a tela do documento; a Manutenção (parte a) abre a OS e
-    // manda as telas da parte (b) para a entrada do módulo; o RH (não portado), nenhum destino.
+    // As rotinas: Documentos abre a tela do documento; a Manutenção abre a OS (parte a), a
+    // peça do estoque e a lista de calibrações na faixa do aviso (parte b, com o filtro do
+    // equipamento quando o PHP o põe no link); o RH (não portado), nenhum destino.
     const destinosDoCron = itens.filter((i) => ['documentos', 'rh', 'manutencao'].includes(i.modulo));
     for (const i of destinosDoCron) {
       const link = gravadas.find((g) => Number(g.id) === i.id)!.link!;
       const os = /^index\.php\?m=manutencao&page=service-orders&action=edit&id=(\d+)$/.exec(link);
+      const peca = /^index\.php\?m=manutencao&page=stock&action=edit&id=(\d+)$/.exec(link);
+      const calibracao =
+        /^index\.php\?m=manutencao&page=calibration&status=(overdue|due_soon)(?:&equipment_id=(\d+))?$/.exec(
+          link,
+        );
       if (link.startsWith('index.php?m=documentos&url=documents%2Fview&id=')) {
         expect(i.destino).toBe(`/app/documentos/${link.split('id=')[1]}`);
       } else if (os) {
         expect(i.destino, link).toBe(`/app/manutencao/os/${os[1]}`);
+      } else if (peca) {
+        expect(i.destino, link).toBe(`/app/manutencao/estoque/${peca[1]}`);
+      } else if (calibracao) {
+        const filtro = calibracao[2] ? `&equipamento=${calibracao[2]}` : '';
+        expect(i.destino, link).toBe(`/app/manutencao/calibracao?status=${calibracao[1]}${filtro}`);
       } else if (link.startsWith('index.php?m=manutencao&')) {
-        expect(i.destino, link).toBe('/app/manutencao');
+        // Nenhum outro formato sai da rotina da Manutenção (cron/run.php).
+        expect.fail(`link da rotina da Manutenção sem destino conferido: ${link}`);
       } else if (link.startsWith('index.php?m=rh&')) {
         expect(i.destino, link).toBeNull();
       }
