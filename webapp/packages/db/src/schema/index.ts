@@ -7,3 +7,7 @@ export * from './planejamento';
 export * from './enfermagem';
 export * from './chat';
 export * from './rh';
+// parte (c) do RH: início (docs/porte-rh-parte-c.md §10; no objeto `schema`
+// desde a etapa Deploy, com os privilégios por coluna da lista do VPS)
+export * from './rh-parte-c';
+// parte (c) do RH: fim

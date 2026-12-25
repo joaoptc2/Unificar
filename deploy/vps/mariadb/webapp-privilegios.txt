@@ -4,8 +4,8 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH que a parte (a) não usa (o canal de denúncias, férias, escalas,
-#  recrutamento...), que o PHP continua lendo com o usuário dele. Sem DDL (o
+#  as do RH que nenhuma parte portada usa ainda (férias, escalas...), que o
+#  PHP continua lendo com o usuário dele. Sem DDL (o
 #  código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
@@ -392,8 +392,8 @@ chat_presence             SELECT(status,last_seen_at),INSERT(user_id,status,last
 # PHP não reescreve (salário, advertência, dependente, documento: trocar é
 # apagar e lançar de novo); DELETE de histórico, atestado, vencimento e
 # agenda (só a anonimização os reescreve, sem o dado pessoal). O canal de
-# denúncias (rh_complaints e o que é dele) fica fora da lista inteira: o
-# usuário do Node não lê nada dele até a parte (c), que tem revisão própria.
+# denúncias (rh_complaints e o que é dele) tem bloco próprio, mais abaixo
+# (parte (c), etapa Deploy).
 rh_departments            SELECT(id,name,description,active),INSERT(name,description,active),UPDATE(name,description,active),DELETE drizzle
 rh_job_positions          SELECT(id,department_id,title,description,active),INSERT(title,department_id,description,active),UPDATE(title,department_id,description,active),DELETE drizzle
 rh_employees              SELECT(id,department_id,status,job_position_id,cpf,full_name,birth_date,gender,phone,email,address_street,address_number,address_complement,address_neighborhood,address_city,address_state,address_zip,admission_date,contract_type,termination_date,leave_date,return_date,regional_council,council_number,council_expiry,aso_admissional_date,aso_next_date,photo,notes,anonymized_at),INSERT(full_name,cpf,birth_date,gender,phone,email,address_street,address_number,address_complement,address_neighborhood,address_city,address_state,address_zip,job_position_id,department_id,admission_date,contract_type,status,termination_date,leave_date,return_date,regional_council,council_number,council_expiry,aso_admissional_date,aso_next_date,photo,notes,created_by),UPDATE(full_name,cpf,birth_date,gender,phone,email,address_street,address_number,address_complement,address_neighborhood,address_city,address_state,address_zip,job_position_id,department_id,admission_date,contract_type,status,termination_date,leave_date,return_date,regional_council,council_number,council_expiry,aso_admissional_date,aso_next_date,photo,notes,anonymized_at),DELETE drizzle
@@ -439,26 +439,43 @@ rh_employee_vaccines      SELECT(file_path,employee_id),UPDATE(file_path,file_or
 rh_vaccine_requests       SELECT(employee_id,status,closed_at),UPDATE(message,employee_note,status,closed_at) sql-opcional
 rh_requests               SELECT(employee_id),UPDATE(subject,body,response) sql-opcional
 rh_rewards                SELECT(image_path) sql-opcional
-# Parte (c) do RH (docs/porte-rh-parte-c.md §8): comunicados, pesquisas,
-# recrutamento, candidatura pública, banco de talentos e onboarding, com as
-# colunas que o código lê e grava; os limpadores da anonimização (DR205)
-# pedem o UPDATE de user_id/answer das respostas e o DELETE das leituras e das
-# candidaturas. As linhas de rh_public_submissions, rh_candidates e
-# rh_announcements que a limpeza da parte (a) já usava foram estendidas aqui.
-# O canal de denúncias (rh_complaints, rh_complaint_messages) continua fora:
-# entra na etapa Deploy desta parte, num bloco próprio, depois da revisão de
-# segurança do canal (§7.7).
-rh_announcements          SELECT(id,title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,emailed_at,notified_at,created_by,created_at),INSERT(title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,created_by),UPDATE(title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,notified_at,emailed_at),DELETE sql-opcional
-rh_announcement_reads     SELECT(announcement_id,user_id),INSERT(announcement_id,user_id),DELETE sql-opcional
-rh_surveys                SELECT(id,title,description,type,anonymous,department_id,show_in_portal,send_email,emailed_at,notified_at,status,starts_at,ends_at,created_by,created_at),INSERT(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,created_by),UPDATE(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,notified_at,emailed_at),DELETE sql-opcional
-rh_survey_questions       SELECT(id,survey_id,question,type,options,required,help_text,sort_order),INSERT(survey_id,question,type,options,required,help_text,sort_order),UPDATE(question,type,options,required,help_text,sort_order),DELETE sql-opcional
-rh_survey_responses       SELECT(id,survey_id,question_id,user_id,rating,answer),INSERT(id,survey_id,question_id,user_id,rating,answer,created_at),UPDATE(user_id,answer) sql-opcional
-rh_survey_participations  SELECT(survey_id,user_id,completed_at),INSERT(survey_id,user_id,completed_at) sql-opcional
-rh_recruitment_jobs       SELECT(id,title,description,requirements,department_id,status,created_at),INSERT(title,description,requirements,department_id,status,created_by),UPDATE(title,description,requirements,department_id,status),DELETE sql-opcional
-rh_recruitment_steps      SELECT(id,job_id,name,step_order),INSERT(job_id,name,step_order) sql-opcional
-rh_candidates             SELECT(id,job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,current_step_id,in_talent_pool,notes,created_at),INSERT(job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,lgpd_consent_at,lgpd_consent_ip),UPDATE(current_step_id,status,notes,in_talent_pool),DELETE sql-opcional
-rh_candidate_progress     SELECT(id,candidate_id,step_id,status,created_at),INSERT(candidate_id,step_id,status,notes,evaluated_by,evaluated_at) sql-opcional
-rh_public_submissions     SELECT(submitted_at,ip_address,email,job_id),INSERT(ip_address,job_id,email),DELETE sql-opcional
-rh_onboarding_templates   SELECT(id,name,type,active,department_id),INSERT(name,type,department_id,active),DELETE sql-opcional
-rh_onboarding_template_items SELECT(id,template_id,title,description,responsible_role,sort_order),INSERT(template_id,title,description,responsible_role,sort_order) sql-opcional
-rh_onboarding_progress    SELECT(id,employee_id,template_id,item_id,completed,completed_by,completed_at,notes),INSERT(employee_id,template_id,item_id),UPDATE(completed,completed_by,completed_at,notes) sql-opcional
+# ---- RH, parte (c) (etapa 6c, webapp/docs/porte-rh-parte-c.md §8 e §16) --
+# Comunicados, pesquisas, recrutamento, candidatura pública, banco de
+# talentos e onboarding, com as colunas que o código lê e grava; os
+# limpadores da anonimização (DR205) pedem o UPDATE de user_id/answer das
+# respostas e o DELETE das leituras e das candidaturas. As linhas de
+# rh_public_submissions, rh_candidates e rh_announcements que a limpeza da
+# parte (a) já usava foram estendidas aqui. Desde a etapa Deploy desta parte
+# as tabelas estão no objeto `schema` do Drizzle (origem "drizzle": o
+# usuario-do-banco.test.ts confere cada coluna citada e roda o percurso da
+# parte (c) — test/apoio/rh-banco-parte-c.ts — com SÓ estes GRANT).
+rh_announcements          SELECT(id,title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,emailed_at,notified_at,created_by,created_at),INSERT(title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,created_by),UPDATE(title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,notified_at,emailed_at),DELETE drizzle
+rh_announcement_reads     SELECT(announcement_id,user_id),INSERT(announcement_id,user_id),DELETE drizzle
+rh_surveys                SELECT(id,title,description,type,anonymous,department_id,show_in_portal,send_email,emailed_at,notified_at,status,starts_at,ends_at,created_by,created_at),INSERT(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,created_by),UPDATE(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,notified_at,emailed_at),DELETE drizzle
+rh_survey_questions       SELECT(id,survey_id,question,type,options,required,help_text,sort_order),INSERT(survey_id,question,type,options,required,help_text,sort_order),UPDATE(question,type,options,required,help_text,sort_order),DELETE drizzle
+rh_survey_responses       SELECT(id,survey_id,question_id,user_id,rating,answer),INSERT(id,survey_id,question_id,user_id,rating,answer,created_at),UPDATE(user_id,answer) drizzle
+rh_survey_participations  SELECT(survey_id,user_id,completed_at),INSERT(survey_id,user_id,completed_at) drizzle
+rh_recruitment_jobs       SELECT(id,title,description,requirements,department_id,status,created_at),INSERT(title,description,requirements,department_id,status,created_by),UPDATE(title,description,requirements,department_id,status),DELETE drizzle
+rh_recruitment_steps      SELECT(id,job_id,name,step_order),INSERT(job_id,name,step_order) drizzle
+rh_candidates             SELECT(id,job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,current_step_id,in_talent_pool,notes,created_at),INSERT(job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,lgpd_consent_at,lgpd_consent_ip),UPDATE(current_step_id,status,notes,in_talent_pool),DELETE drizzle
+rh_candidate_progress     SELECT(id,candidate_id,step_id,status,created_at),INSERT(candidate_id,step_id,status,notes,evaluated_by,evaluated_at) drizzle
+rh_public_submissions     SELECT(submitted_at,ip_address,email,job_id),INSERT(ip_address,job_id,email),DELETE drizzle
+rh_onboarding_templates   SELECT(id,name,type,active,department_id),INSERT(name,type,department_id,active),DELETE drizzle
+rh_onboarding_template_items SELECT(id,template_id,title,description,responsible_role,sort_order),INSERT(template_id,title,description,responsible_role,sort_order) drizzle
+rh_onboarding_progress    SELECT(id,employee_id,template_id,item_id,completed,completed_by,completed_at,notes),INSERT(employee_id,template_id,item_id),UPDATE(completed,completed_by,completed_at,notes) drizzle
+# O canal de denúncias (§3, §7.7 e §8; bloco próprio, revisado à parte). O
+# Node lê e grava SÓ as colunas abaixo:
+#  - rh_complaints: o INSERT da abertura (sem rastro: nenhuma coluna de IP,
+#    de navegador ou de usuário; created_at/updated_at na hora cheia); o
+#    SELECT da consulta pela chave (key_hash comparado no código, nunca
+#    devolvido), da lista e do detalhe da comissão, e do anexo; o UPDATE da
+#    apuração (situação, notas internas, conclusão, quem apura, hora da
+#    resposta e do encerramento) — o CASE do responded_at lê response e
+#    responded_at, o COALESCE lê handled_by.
+#  - rh_complaint_messages: só acrescenta (a mensagem da comissão leva o
+#    user_id de quem respondeu; a do denunciante, NULL).
+# Fica de fora, de propósito: DELETE nas duas (nem a anonimização apaga
+# denúncia: a do denunciante não tem dono; RHC84), UPDATE de qualquer coluna
+# da abertura (protocolo, chave, relato, anexo) e de qualquer mensagem.
+rh_complaints             SELECT(id,protocol,key_hash,status,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,response,internal_notes,handled_by,responded_at,closed_at,created_at),INSERT(protocol,key_hash,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,status,created_at,updated_at),UPDATE(status,internal_notes,response,handled_by,responded_at,closed_at) drizzle
+rh_complaint_messages     SELECT(id,complaint_id,author,user_id,body,created_at),INSERT(complaint_id,author,user_id,body,created_at) drizzle

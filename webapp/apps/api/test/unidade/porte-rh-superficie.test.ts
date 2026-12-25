@@ -160,14 +160,13 @@ function privilegiosRh(): Map<string, Ops> {
 }
 
 /**
- * As linhas da tabela da §8 do porte do RH unidas às da §8 da parte (c) —
- * sem o canal de denúncias, que entra no arquivo na etapa Deploy da parte
- * (c), depois da revisão própria (§7.7).
+ * As linhas da tabela da §8 do porte do RH unidas às da §8 da parte (c),
+ * com o canal de denúncias (no arquivo desde a etapa Deploy da parte c,
+ * num bloco próprio, depois da revisão do §7.7).
  */
 function tabela8(): Map<string, Ops> {
   const r = tabela8De(ESPEC);
   for (const [t, c] of tabela8De(join(RAIZ, 'webapp/docs/porte-rh-parte-c.md'))) {
-    if (t.startsWith('rh_complaint')) continue;
     const a = r.get(t);
     // As tabelas que a limpeza da parte (a) já tocava e que a parte (c) estende: a união.
     r.set(t, a ? { ops: new Set([...a.ops, ...c.ops]), update: c.update ?? a.update } : c);

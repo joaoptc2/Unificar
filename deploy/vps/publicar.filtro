@@ -17,7 +17,9 @@
 # ============================================================================
 
 # ---- 1. Fora da pasta servida ------------------------------------------------
-- /.git/
+# Sem a barra no fim: num "git worktree" o .git é um arquivo (com o caminho
+# do repositório), não uma pasta, e também não pode ir para o portal.
+- /.git
 - /.github/
 - /.gitignore
 - /.gitattributes

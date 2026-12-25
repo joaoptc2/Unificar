@@ -1191,6 +1191,15 @@ if [[ $APP -eq 1 ]]; then
         buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
         if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
     done
+    # parte (c) do RH: os tetos do comunicado (14 MB), da candidatura (10 MB) e
+    # da abertura de denúncia (6 MB), com o 413 em JSON do Node
+    truncate -s 15M "$TMP/2mb.bin"
+    for par in "/app/api/rh/comunicados|validacao" "/app/api/publico/rh/candidaturas|validacao" \
+               "/app/api/sem-rastro/rh/denuncias|grande"; do
+        caminho=${par%%|*}
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: multipart/form-data; boundary=x' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]] && grep -q "\"erro\":\"${par##*|}\"" "$TMP/corpo"; then ok "$caminho com 15 MB → 413 em JSON"; else falha "$caminho com 15 MB → HTTP $COD (esperado 413 em JSON)"; fi
+    done
     rm -f "$TMP/2mb.bin"
 
     if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
@@ -1198,10 +1207,14 @@ if [[ $APP -eq 1 ]]; then
         buscar "$BASE/app/api/sem-rastro/x" -A "smoke-semrastro-$m"
         buscar "$BASE/app/api/sem-rastro" -A "smoke-semrastro-$m"
         buscar "$BASE/app/api/sem-rastro?canal=1" -A "smoke-semrastro-$m"
+        # parte (c) do RH: o bilhete e as telas do canal também ficam fora do log
+        buscar "$BASE/app/api/rh/denuncias/bilhete" -X POST -H "Origin: $BASE" -A "smoke-semrastro-$m"
+        buscar "$BASE/app/canal/denuncia" -A "smoke-semrastro-$m"
+        buscar "$BASE/app/api/sem-rastro/rh/denuncias/consulta" -X POST -H "Origin: $BASE" -A "smoke-semrastro-$m"
         buscar "$BASE/app/api/healthz" -A "smoke-app-$m"
         sleep 1
         if grep -qF "smoke-app-$m" "$LOG_ACESSO"; then ok "pedido comum a /app/ registrado (o log certo está sendo lido)"; else falha "pedido a /app/api/healthz NÃO apareceu em $LOG_ACESSO"; fi
-        if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal sem rastro (/app/api/sem-rastro) apareceu no access log"; else ok "nenhum pedido a /app/api/sem-rastro foi registrado (com e sem a barra)"; fi
+        if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal (sem rastro, bilhete ou telas /app/canal/) apareceu no access log"; else ok "nenhum pedido do canal foi registrado (sem rastro com e sem a barra, bilhete, telas)"; fi
     fi
 fi
 

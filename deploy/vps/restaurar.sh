@@ -41,9 +41,8 @@
 #    8. limpa no Redis do app novo, sob o REDIS_PREFIX do webapp.env, as
 #       sessões, os logins pela metade (2FA), a anti-repetição do TOTP e as
 #       configurações de 2FA em andamento e o número de migrações pendentes
-#       do aviso do topo (REDIS_RESTAURACAO, abaixo; os
-#       bilhetes do canal de denúncias entram nesta lista quando o canal for
-#       portado, etapa 6);
+#       do aviso do topo e os bilhetes do canal de denúncias do RH ainda
+#       não gastos (REDIS_RESTAURACAO, abaixo);
 #    9. religa o que estava no ar.
 #
 #  Pacotes antigos do PHP (.tar.gz do Core\Backup): NÃO são deste script — só
@@ -114,7 +113,10 @@ HIGIENE=${UNIFICAR_HIGIENE:-/usr/local/lib/unificar/restaurar-higiene.sql}
 # (nucleo/totp.ts), o segredo de 2FA em configuração (nucleo/doisFatores.ts)
 # e o número de migrações pendentes guardado para o aviso do topo
 # (admin/migracoes.ts; no PHP ele morava na sessão e caía com ela).
-REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'migracoes:pendentes')
+# parte (c) do RH: o bilhete de uso único da abertura de denúncia
+# (modulos/rh/canal.ts, só o sha256 do bilhete, sem a pessoa): emitido antes
+# da restauração, não abre denúncia depois dela.
+REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'rh:canal:bilhete:*' 'migracoes:pendentes')
 
 inicio=$(date +%s)
 carimbo=$(date +%Y%m%d-%H%M%S)

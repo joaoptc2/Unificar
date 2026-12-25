@@ -2,9 +2,10 @@
  * Schema Drizzle da parte (c) do RH × information_schema
  * (docs/porte-rh-parte-c.md, §10).
  *
- * Estas tabelas ficam fora do objeto `schema` até a etapa Deploy desta parte
- * conceder os privilégios (o checkup, a lista de privilégios e o teste comum
- * percorrem `schema`), então tudo é conferido aqui: a lista das tabelas, as
+ * Estas tabelas ficaram fora do objeto `schema` até a etapa Deploy desta
+ * parte conceder os privilégios (o checkup, a lista de privilégios e o teste
+ * comum percorrem `schema`); desde então estão nele, e o teste comum as
+ * confere também. Aqui fica o que é desta parte: a lista das tabelas, as
  * colunas, os tipos e a nulidade, os padrões e o auto_increment,
  * os índices (inclusive os fk_rh_* que o MariaDB cria para as chaves
  * estrangeiras sem índice próprio), as chaves estrangeiras com as regras —
@@ -109,14 +110,14 @@ describe('RH parte (c): schema Drizzle × information_schema', () => {
     expect((linhas as { nome: string }[]).map((l) => l.nome).sort()).toEqual(nomes);
   });
 
-  it('fica fora do objeto schema (o checkup e a lista de privilégios ainda não as conhecem)', () => {
+  it('está no objeto schema desde a etapa Deploy (o checkup e a lista de privilégios as conhecem)', () => {
     const doSchema = Object.values(schema as Record<string, unknown>)
       .filter(
         (v): v is MySqlTable =>
           typeof v === 'object' && v !== null && Symbol.for('drizzle:IsDrizzleTable') in v,
       )
       .map((t) => getTableConfig(t).name);
-    for (const nome of TABELAS_RH_PARTE_C) expect(doSchema).not.toContain(nome);
+    for (const nome of TABELAS_RH_PARTE_C) expect(doSchema).toContain(nome);
   });
 
   for (const tabela of TABELAS) {

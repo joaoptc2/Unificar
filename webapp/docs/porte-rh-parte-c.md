@@ -93,6 +93,7 @@ Convenções (as de [`porte-rh.md`](porte-rh.md), com as faixas desta parte):
 13. [Pendências e riscos](#13-pendências-e-riscos)
 14. [Estado na etapa API (servidor), 25/12/2026](#14-estado-na-etapa-api-servidor-25122026)
 15. [Estado na etapa Web (telas), 25/12/2026](#15-estado-na-etapa-web-telas-25122026)
+16. [Estado na etapa Deploy, 25/12/2026](#16-estado-na-etapa-deploy-25122026)
 
 ---
 
@@ -1424,6 +1425,36 @@ min(falhas, 6)))` só na falha; acima de `RH_CANAL_FALHAS_LIMITE` (30) a
   candidatura não é anônima (o candidato se identifica e aceita a política
   com IP gravado): fica no contexto público, com o teto por IP e o log
   comum (sem o corpo e sem o token: `nucleo/logSeguro.ts`).
+- **DR221 — Os arquivos do app abertos pelas telas do canal ficam no log**
+  (etapa Deploy, 25/12/2026). Padrão a confirmar pelo dono, com prazo: a
+  etapa 11 (virada do canal para o app). As duas telas de quem denuncia
+  (`/app/canal/denuncia` e `/app/canal/acompanhar`) e o pedido do bilhete
+  saem do access log e do error log do Nginx (blocos próprios no
+  `unificar-app.conf`) e do log do Node (`logLevel: 'silent'`). Os arquivos
+  que a tela carrega não saem: `/app/assets/...`, as folhas da marca
+  (`marca.css`, `marca-sessao.css`, `tema-inicial.js`), o manifesto e o
+  `sw.js` seguem pelo bloco comum do Nginx (access log com IP e hora, sem
+  Referer: o formato `unificar_sem_args` não o grava) e pelas rotas comuns
+  do contexto estático do Node (o "incoming request" com IP e caminho). Os
+  nomes não dizem qual tela foi aberta: as duas telas estão no pacote
+  principal (`rotasParteC.tsx` as importa sem `lazy`, XR208), então não há
+  pedaço do build que só o canal pede. O que fica é a **lacuna**: numa
+  abertura completa da tela (aba nova, recarregar), aparecem as linhas dos
+  arquivos e nenhuma linha de página nem de API depois — as outras telas
+  deixam a página e as chamadas à API. Cruzada com a hora cheia da
+  denúncia, essa lacuna estreita a lista de quem pode ter denunciado. Com o
+  service worker instalado, só as folhas da marca (que revalidam) e o
+  `sw.js` aparecem; navegando dentro do app (sem recarregar), nada. É o
+  mesmo risco que o `unificar.conf` do PHP já fechou ("ESTÁTICOS": CSS, JS
+  e imagem sem access log, porque a lacuna ao lado dos estáticos aponta
+  para o canal). Proposta para a etapa 11, antes de o canal ir para o app:
+  servir os arquivos do app sem log nos dois lados — um bloco de estáticos
+  sem `access_log` (e com `error_log /dev/null`, porque a linha de um 502
+  traz o Referer) dentro do `^~ /app/`, e as rotas de arquivo do
+  `contextos/estatico.ts` em `logLevel: 'silent'`. Não entrou nesta etapa
+  porque muda o log de todo o app (não só do canal), o canal do app ainda
+  não está no ar (o PHP atende o canal até a virada) e a parte do Node é
+  código do núcleo; fica nas pendências (§16).
 
 ---
 
@@ -1757,39 +1788,41 @@ A lista que valerá é a de `deploy/vps/mariadb/webapp-privilegios.txt`,
 levantada na etapa Deploy pela captura do SQL do driver e percorrida pelo
 `usuario-do-banco.test.ts`. Resumo para essa etapa:
 
-| Tabela                                              | Lê                                                                                                                                                               | Grava                                                                                                                                                                                                     | Para quê            |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `rh_complaints`                                     | as da lista, da apuração e da consulta (`key_hash` só na consulta)                                                                                               | INSERT (sem `handled_by`, `responded_at`, `closed_at`, `response`, `internal_notes`); UPDATE(`updated_at` na abertura, `status`, `internal_notes`, `response`, `handled_by`, `responded_at`, `closed_at`) | canal (RHC13–RHC23) |
-| `rh_complaint_messages`                             | todas                                                                                                                                                            | INSERT (`complaint_id`, `author`, `user_id`, `body`, `created_at`)                                                                                                                                        | conversa            |
-| `rh_announcements`                                  | as da lista, da leitura e do formulário; `notified_at`, `emailed_at`                                                                                             | INSERT; UPDATE (as do formulário, `image_path`, `attachment_path`, `attachment_name`, `published_at`, `notified_at`, `emailed_at`); DELETE                                                                | comunicados         |
-| `rh_announcement_reads`                             | `announcement_id`, `user_id` (contagem e "lido")                                                                                                                 | INSERT IGNORE; DELETE (anonimização)                                                                                                                                                                      | leitura             |
-| `rh_surveys`                                        | as da lista, do formulário e do portal                                                                                                                           | INSERT; UPDATE (as do formulário, `status`, `notified_at`, `emailed_at`); DELETE                                                                                                                          | pesquisas           |
-| `rh_survey_questions`                               | todas                                                                                                                                                            | INSERT; UPDATE(`question`, `type`, `options`, `required`, `help_text`, `sort_order`); DELETE                                                                                                              | perguntas           |
-| `rh_survey_responses`                               | `question_id`, `rating`, `answer` (resultados); `user_id` só na anonimização                                                                                     | INSERT (com `id` explícito na anônima); UPDATE(`user_id`, `answer`) (anonimização)                                                                                                                        | respostas           |
-| `rh_survey_participations`                          | `survey_id`, `user_id`, `completed_at`                                                                                                                           | INSERT                                                                                                                                                                                                    | participação        |
-| `rh_recruitment_jobs`                               | as da lista, do processo e do formulário                                                                                                                         | INSERT; UPDATE(`title`, `description`, `requirements`, `department_id`, `status`); DELETE                                                                                                                 | vagas               |
-| `rh_recruitment_steps`                              | `id`, `job_id`, `name`, `step_order`                                                                                                                             | INSERT                                                                                                                                                                                                    | etapas              |
-| `rh_candidates`                                     | as do kanban, do banco de talentos, do CSV e do acompanhamento (`cpf` só na ficha do banco de talentos e na anonimização; `access_token` só por igualdade)       | INSERT; UPDATE(`current_step_id`, `status`, `notes`, `in_talent_pool`); DELETE                                                                                                                            | candidaturas        |
-| `rh_candidate_progress`                             | as do acompanhamento                                                                                                                                             | INSERT                                                                                                                                                                                                    | progresso           |
-| `rh_public_submissions`                             | `ip_address`, `submitted_at` (limite); `email`, `job_id` (exclusão)                                                                                              | INSERT; DELETE (exclusão pelo token e a limpeza da parte a)                                                                                                                                               | controle de envio   |
-| `rh_onboarding_templates`                           | todas                                                                                                                                                            | INSERT; DELETE                                                                                                                                                                                            | modelos             |
-| `rh_onboarding_template_items`                      | todas                                                                                                                                                            | INSERT                                                                                                                                                                                                    | itens               |
-| `rh_onboarding_progress`                            | todas                                                                                                                                                            | INSERT; UPDATE(`completed`, `completed_by`, `completed_at`, `notes`)                                                                                                                                      | progresso           |
-| `rh_employees`                                      | `id`, `full_name`, `birth_date`, `photo`, `department_id`, `job_position_id`, `status`, `anonymized_at`, `email`, `cpf` (público, aniversariantes, anonimização) | —                                                                                                                                                                                                         | leitura             |
-| `rh_user_profile`                                   | `user_id`, `employee_id`                                                                                                                                         | —                                                                                                                                                                                                         | vínculo             |
-| `rh_departments`, `rh_job_positions`                | `id`, `name`/`title`, `active`                                                                                                                                   | —                                                                                                                                                                                                         | opções e nomes      |
-| `settings`                                          | as chaves `rh.birthdays.*`                                                                                                                                       | INSERT/UPDATE das chaves `rh.birthdays.*`                                                                                                                                                                 | cartaz              |
-| `notifications`, `mail_queue`, `audit_log`, `users` | pelo núcleo                                                                                                                                                      | pelo núcleo (`notificar`, `notificarCanalDaHora`, `enfileirar`, `registrarAuditoria`)                                                                                                                     | avisos              |
+| Tabela                                              | Lê                                                                                                                                                               | Grava                                                                                                                                                                                                                          | Para quê            |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| `rh_complaints`                                     | as da lista, da apuração e da consulta (`key_hash` só na consulta)                                                                                               | INSERT (com `created_at` e `updated_at` na hora cheia; sem `handled_by`, `responded_at`, `closed_at`, `response`, `internal_notes`); UPDATE(`status`, `internal_notes`, `response`, `handled_by`, `responded_at`, `closed_at`) | canal (RHC13–RHC23) |
+| `rh_complaint_messages`                             | todas                                                                                                                                                            | INSERT (`complaint_id`, `author`, `user_id`, `body`, `created_at`)                                                                                                                                                             | conversa            |
+| `rh_announcements`                                  | as da lista, da leitura e do formulário; `notified_at`, `emailed_at`                                                                                             | INSERT; UPDATE (as do formulário, `image_path`, `attachment_path`, `attachment_name`, `published_at`, `notified_at`, `emailed_at`); DELETE                                                                                     | comunicados         |
+| `rh_announcement_reads`                             | `announcement_id`, `user_id` (contagem e "lido")                                                                                                                 | INSERT IGNORE; DELETE (anonimização)                                                                                                                                                                                           | leitura             |
+| `rh_surveys`                                        | as da lista, do formulário e do portal                                                                                                                           | INSERT; UPDATE (as do formulário, `status`, `notified_at`, `emailed_at`); DELETE                                                                                                                                               | pesquisas           |
+| `rh_survey_questions`                               | todas                                                                                                                                                            | INSERT; UPDATE(`question`, `type`, `options`, `required`, `help_text`, `sort_order`); DELETE                                                                                                                                   | perguntas           |
+| `rh_survey_responses`                               | `question_id`, `rating`, `answer` (resultados); `user_id` só na anonimização                                                                                     | INSERT (com `id` explícito na anônima); UPDATE(`user_id`, `answer`) (anonimização)                                                                                                                                             | respostas           |
+| `rh_survey_participations`                          | `survey_id`, `user_id`, `completed_at`                                                                                                                           | INSERT                                                                                                                                                                                                                         | participação        |
+| `rh_recruitment_jobs`                               | as da lista, do processo e do formulário                                                                                                                         | INSERT; UPDATE(`title`, `description`, `requirements`, `department_id`, `status`); DELETE                                                                                                                                      | vagas               |
+| `rh_recruitment_steps`                              | `id`, `job_id`, `name`, `step_order`                                                                                                                             | INSERT                                                                                                                                                                                                                         | etapas              |
+| `rh_candidates`                                     | as do kanban, do banco de talentos, do CSV e do acompanhamento (`cpf` só na ficha do banco de talentos e na anonimização; `access_token` só por igualdade)       | INSERT; UPDATE(`current_step_id`, `status`, `notes`, `in_talent_pool`); DELETE                                                                                                                                                 | candidaturas        |
+| `rh_candidate_progress`                             | as do acompanhamento                                                                                                                                             | INSERT                                                                                                                                                                                                                         | progresso           |
+| `rh_public_submissions`                             | `ip_address`, `submitted_at` (limite); `email`, `job_id` (exclusão)                                                                                              | INSERT; DELETE (exclusão pelo token e a limpeza da parte a)                                                                                                                                                                    | controle de envio   |
+| `rh_onboarding_templates`                           | todas                                                                                                                                                            | INSERT; DELETE                                                                                                                                                                                                                 | modelos             |
+| `rh_onboarding_template_items`                      | todas                                                                                                                                                            | INSERT                                                                                                                                                                                                                         | itens               |
+| `rh_onboarding_progress`                            | todas                                                                                                                                                            | INSERT; UPDATE(`completed`, `completed_by`, `completed_at`, `notes`)                                                                                                                                                           | progresso           |
+| `rh_employees`                                      | `id`, `full_name`, `birth_date`, `photo`, `department_id`, `job_position_id`, `status`, `anonymized_at`, `email`, `cpf` (público, aniversariantes, anonimização) | —                                                                                                                                                                                                                              | leitura             |
+| `rh_user_profile`                                   | `user_id`, `employee_id`                                                                                                                                         | —                                                                                                                                                                                                                              | vínculo             |
+| `rh_departments`, `rh_job_positions`                | `id`, `name`/`title`, `active`                                                                                                                                   | —                                                                                                                                                                                                                              | opções e nomes      |
+| `settings`                                          | as chaves `rh.birthdays.*`                                                                                                                                       | INSERT/UPDATE das chaves `rh.birthdays.*`                                                                                                                                                                                      | cartaz              |
+| `notifications`, `mail_queue`, `audit_log`, `users` | pelo núcleo                                                                                                                                                      | pelo núcleo (`notificar`, `notificarCanalDaHora`, `enfileirar`, `registrarAuditoria`)                                                                                                                                          | avisos              |
 
-As tabelas desta parte entram no arquivo de privilégios como `sql-opcional`
-(concedidas só se existirem), como as da (b); as linhas de
+As tabelas desta parte entraram no arquivo de privilégios como `sql-opcional`
+(concedidas só se existirem), como as da (b), e passaram a `drizzle` na
+etapa Deploy, quando entraram no objeto `schema` (§16); as linhas de
 `rh_public_submissions`, `rh_candidates` e `rh_announcements` que a limpeza
 da parte (a) já usa são estendidas, não duplicadas. O canal de denúncias
-(`rh_complaint*`) segue fora da lista (§8 de `porte-rh.md`) até a revisão de
-segurança desta parte (§7.7): as linhas dele entram na etapa Deploy desta
-parte, num bloco próprio e comentado, só com as colunas acima (nenhum
-`SELECT` de `key_hash` fora da consulta, nenhum `DELETE`). Nenhuma tabela
-desta parte precisa de `ALTER` nem de `DROP` (DR207).
+(`rh_complaint*`), que a §8 de `porte-rh.md` deixava fora da lista até a
+revisão de segurança desta parte (§7.7), entrou na etapa Deploy num bloco
+próprio e comentado, só com as colunas acima (o `key_hash` é comparado no
+código, nunca devolvido; nenhum `DELETE`; nenhum `UPDATE` da abertura nem
+das mensagens). Nenhuma tabela desta parte precisa de `ALTER` nem de `DROP`
+(DR207).
 
 ---
 
@@ -2153,9 +2186,118 @@ diferentes criadas no preparo do e2e).
   o `NavLink` com `end` não põe `aria-current="page"` quando o caminho não é o
   do link. Vale para todos os módulos com telas internas; fica para quem
   cuida do `Shell.tsx`.
-- **Deploy (§3.8, §8, §7.7):** o Nginx das telas do canal (servir o casco sem
-  log de acesso), das rotas sem rastro e do bilhete; as linhas de
-  `rh_complaint*` em `webapp-privilegios.txt`; a revisão de segurança própria
-  do canal antes da virada.
+- **Deploy (§3.8, §8, §7.7):** feito na etapa Deploy (§16): o Nginx das telas
+  do canal, das rotas sem rastro e do bilhete; as linhas de `rh_complaint*` em
+  `webapp-privilegios.txt`; a revisão de segurança própria do canal no ensaio.
 - **Integrar:** os diferenciais de fluxo contra o PHP vivo (gravar
   comunicado, pesquisa e vaga nos dois lados, linha a linha).
+
+---
+
+## 16. Estado na etapa Deploy, 25/12/2026
+
+A etapa Deploy preparou o VPS para a parte (c) **sem ligar nada em
+produção**: o executor continua `php`, o timer da `rh-rotina` só liga com
+`TAREFAS_NODE=1` (como os outros) e o `/app` só existe onde a seção 20 do
+`deploy/vps/README.md` foi seguida (subseção "RH parte (c) no servidor").
+
+| Área           | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Prova                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Banco          | As 16 tabelas da parte (c) no objeto `schema` do Drizzle (`packages/db/src/schema/index.ts`, bloco delimitado) e em `webapp-privilegios.txt` **por coluna**, com origem `drizzle` (antes `sql-opcional`), ao lado das da parte (a). O canal: `rh_complaints` com SELECT das colunas lidas, INSERT só das colunas da abertura e UPDATE só de `status`, `internal_notes`, `response`, `handled_by`, `responded_at` e `closed_at`, **sem DELETE** (RHC84); `rh_complaint_messages` só SELECT e INSERT. As chaves `rh.birthdays.*` passam pela visão `unificar_webapp_configuracoes` (já na etapa API).                 | `usuario-do-banco.test.ts` (estático: toda coluna que o código lê ou grava está na lista; dinâmico: a parte (c) inteira com um usuário só com as linhas do arquivo, e as recusas), `implantacao.test.ts`, `schema-confere*.test.ts`, `porte-rh-superficie.test.ts` (a §8 deste doc, com o canal, × o arquivo); no ensaio, o isolamento recusa apagar denúncia ou mensagem e reescrever relato ou mensagem |
+| Nginx          | `unificar-app.conf`, blocos "parte (c)": comunicados até 14 MB; `/app/api/publico/rh/` em 1 MB e a candidatura em 10 MB; a abertura sem rastro até 6 MB com o 413 em JSON da tela (`@unificar_canal_grande`, sem log); a consulta e a resposta com o endereço da conexão num cabeçalho só do canal (`X-Unificar-Canal-Origem`, DR220) e sem os demais cabeçalhos que identificam; o bilhete (`location =`) e as telas (`location ^~ /app/canal/`, só GET/HEAD) fora do `^~ /app/`, sem access log, com `error_log /dev/null` e sem cookie, Referer, navegador nem endereço. Nenhuma CSP do Nginx e nenhum host novo | `implantacao.test.ts` (tetos e textos do 413 amarrados ao código, blocos fora do `/app/`, sem log, sem cabeçalhos do cliente); smoke e ensaio (abaixo)                                                                                                                                                                                                                                                    |
+| Node           | `contextos/estatico.ts` (bloco delimitado): `/canal/*` servido por uma rota própria com `logLevel: 'silent'` (o `index.html` com `no-store`; 404 fora de `^[a-z-]{1,40}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                          | `contextos.test.ts` (as duas telas com o shell, `no-store`, sem cookie e sem linha de log no nível `trace`; arquivo, subpasta, maiúscula ou vazio → 404 sem o shell); ensaio: "o log do Node não tem pedido do canal"                                                                                                                                                                                     |
+| Service worker | sem mudança no `vite.config.ts` (a API, o sem rastro incluso, é `NetworkOnly`; as telas saem do shell do precache)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `implantacao.test.ts` (config e `dist/sw.js` sem `/canal/` nem sem rastro) e o e2e novo `rh-parte-c-canal-sw.spec.ts` (com o service worker no controle, abrir as duas telas e consultar não acrescenta chave ao cache; nenhuma chave com `/canal/` ou `/api/`)                                                                                                                                           |
+| Restauração    | `restaurar.sh` apaga também os bilhetes ainda não gastos (`rh:canal:bilhete:*` sob o `REDIS_PREFIX`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `implantacao.test.ts`                                                                                                                                                                                                                                                                                                                                                                                     |
+| Rotina         | sem mudança de unit nem de timer: a `rh-rotina` (de hora em hora aos 5 minutos, `TimeoutStartSec` de 55 minutos, `GET_LOCK` do núcleo) roda `canal` e `aniversarios` no começo (§3.6). No ensaio, a rodada inteira levou 84–146 ms; os dois passos são até 72 horas × 2 consultas indexadas e uma por aviso: cabem na hora e na trava                                                                                                                                                                                                                                                                               | ensaio, `tarefas` (abaixo); `smoke-test.sh --tarefas` exige o timer da `rh-rotina`; `prazo_da_tarefa`/`esperadas_t` mantidos                                                                                                                                                                                                                                                                              |
+| Raiz privada   | nada: `complaints/`, `announcement_files/` e `resumes/` já estavam no `permissoes.sh` (`RH_PRIVADAS`) e nas `ReadWritePaths` da unit; as pastas são do PHP até a etapa 11                                                                                                                                                                                                                                                                                                                                                                                                                                           | ensaio: complemento da unit só com as pastas de órfãos (nem `complaints/` nem as públicas)                                                                                                                                                                                                                                                                                                                |
+| Ensaio e smoke | `ensaio-local.sh`: sondas do canal (`testar_canal_rh_parte_c`), passos da parte (c) da `rh-rotina`, recusas do isolamento, `ENSAIO_E2E_ARGS` (repetir só uma parte do e2e) e o `limpar` apaga as chaves do Redis do prefixo da rodada; `smoke-test.sh --app`: o canal fora do access log e os 413 dos três tetos novos; `publicar.filtro`: `/.git` sem a barra (num `git worktree` o `.git` é um arquivo e ia para o portal)                                                                                                                                                                                        | `bash -n`, `shellcheck -x`, ensaio                                                                                                                                                                                                                                                                                                                                                                        |
+
+**Revisão de segurança do canal (§7.7), item por item:**
+
+1. **Access log**: no ensaio, nenhuma linha do bilhete, das telas, da
+   abertura, da consulta nem da resposta; e o access log do `webapp-testar`
+   inteiro (o canal aberto pelo navegador no e2e e o smoke) sem nenhum
+   caminho do canal. O controle (`/app/api/healthz` com o Node fora, com outro
+   navegador) aparece.
+2. **Error log**: 413 provocados (abertura com 7 MB → 413 com
+   `{"erro":"grande",...}`; consulta e resposta com 2 MB → 413) e 502 (Node
+   derrubado: bilhete, tela por GET e consulta → 502): nenhuma linha do canal
+   no `error_log`; o 502 do controle está lá (o log certo está sendo lido).
+3. **Log do Node**: no nível `info` do ensaio, nenhuma linha das rotas do
+   canal (só 3 linhas no log da rodada das sondas, nenhuma do canal); no
+   teste de integração, o mesmo com o log no nível `trace` (as rotas do canal
+   são silenciosas pela rota, não pelo nível).
+4. **Redis**, 5. **`AUTO_INCREMENT`** e 6. **horas cheias e `mtime`**: nos
+   testes de integração (`rh-parte-c-canal.test.ts`: "§7.7: nada do canal no
+   Redis nem no log" e o anexo com o `mtime` na hora cheia); no ensaio, a
+   denúncia fictícia aberta na hora cheia anterior foi avisada à comissão pela
+   `rh-rotina` (4 avisos, um por membro) e as rodadas seguintes não repetiram.
+5. **Backup** (DR218): a receita de proteção do arquivo de backup segue a do
+   `deploy/vps/README.md` (seção 15).
+
+**Ensaio** (`ensaio.sh` com roteiro próprio, banco `unificar_rh6c_dep`):
+
+- Rodada inteira (`subir --recriar-banco`, `validar`, `webapp`,
+  `webapp-testar`, `tarefas`, `parar`, `limpar`): `validar` sem erro (`nginx
+-t` com e sem `/app/`, `php-fpm -t`, `systemd-analyze verify`, exposição
+  3.2/2.7, shellcheck sem avisos); smoke `--app` com 327 conferências
+  passando; e2e 381 passaram, 11 falharam, 50 pulados, 101 não rodaram (as
+  faixas depois da falha). As 11 falhas: 4 envios de arquivo do RH (ficha,
+  funcionários, anexo da denúncia, currículo) — as raízes do RH são do PHP
+  até a etapa 11 e o Node recebe `EACCES` de propósito (porte-rh.md §16); 7
+  da Aparência (os exclusivos) — os privilégios de `brand_themes` e as chaves
+  da Aparência na visão entram com a Aparência do app, na etapa 11
+  (`webapp-privilegios.txt`, "Aparência"). Nenhuma é desta etapa.
+- Segunda rodada (só o e2e da parte c, `ENSAIO_E2E_ARGS="rh-parte-c"`),
+  depois de corrigir três sondas do próprio ensaio (o controle saía com o
+  navegador marcado do canal; a tela era pedida com POST, que o bloco recusa
+  com 403; a denúncia fictícia era gravada na hora do servidor e não no fuso
+  da sessão, -03:00): todas as sondas do canal passaram; candidaturas 1–3 →
+  201 e a 4ª → 429 com `X-Forwarded-For` forjado, os envios gravados com o
+  endereço da conexão; `rh-rotina` com o executor `php` sem canal nem
+  aniversários; com o `node`, `canal: 1 denúncia(s), 0 resposta(s), 4
+notificação(ões)` e `aniversarios: 1 aniversariante(s), 5 aviso(s)` antes
+  da limpeza (mesmo com ela falhando), sem `canalSemAcesso`; journal e
+  registro só com contagens. O e2e novo do service worker falhou ali porque
+  abria a tela da abertura sem entrar (a abertura pede o bilhete da sessão):
+  corrigido (entra como a funcionária) e conferido no `pnpm e2e`.
+- Terceira e quarta rodadas (a rodada inteira, com o e2e filtrado por
+  `ENSAIO_E2E_ARGS`: `--no-deps --project=rh` e os specs
+  `rh-parte-c-canal-sw`, `rh-parte-c-comunicados` e `rh-parte-c-onboarding`):
+  `validar` sem erro; os 15 testes passaram atrás do Nginx (o do service
+  worker incluso); smoke `--app` com 327 conferências; todas as sondas do canal e do teto por IP passaram;
+  `tarefas` igual à segunda rodada (smoke `--tarefas` com 102 conferências,
+  `ACCOUNT LOCK` e retorno ao PHP); `limpar` apagou as 34 chaves do Redis do
+  prefixo da rodada. Na terceira, o roteiro saiu com 1 só porque a conferência
+  do sandbox do Chromium do PDF não achou documento da Intranet (o e2e
+  filtrado não cria um): a conferência passa a ser pulada, com aviso, quando
+  `ENSAIO_E2E_ARGS` está definido e não há documento (a rodada com o e2e
+  inteiro continua conferindo). Na quarta, o roteiro saiu com 0.
+- **Observação do ambiente**: a pasta temporária da sessão volta a `0700` a
+  cada comando, e o usuário `deploy` do ensaio não a atravessa; em vez de
+  mexer nessa permissão, o roteiro roda uma cópia do worktree numa pasta
+  temporária atravessável, apagada no fim.
+
+**Decisões desta etapa:**
+
+- **DR221** (§4): os arquivos do app que as telas do canal carregam continuam
+  no access log e no log do Node; a lacuna fica registrada para a etapa 11
+  (estáticos sem log no Nginx e no Node antes da virada do canal).
+- O bilhete e as telas ficam em `location` próprios, ao lado do `^~ /app/` e
+  não dentro dele: o bloco comum (com access log e os cabeçalhos do cliente
+  repassados) não é herdado, e cada um declara o próprio `access_log off`,
+  `error_log /dev/null` e os cabeçalhos apagados.
+- A tela do canal é servida pelo Node numa rota própria silenciosa (sem o
+  "incoming request" do contexto estático e sem o limite por IP dele, que
+  guardaria o endereço no Redis), com os mesmos cabeçalhos do Node que as
+  outras telas recebem.
+
+**Pendências:**
+
+- **Etapa 11** (antes da virada do canal): DR221 (estáticos sem log); as
+  raízes do RH passam ao Node (envio de anexo, capa e currículo pelo app);
+  os privilégios da Aparência (o e2e da Aparência no ensaio).
+- **Integrar**: os diferenciais de fluxo contra o PHP vivo (§15).
+- **Junção com a parte (b)**: a §8 de `porte-rh.md` ainda diz que o canal
+  (`rh_complaint*`) fica fora da lista de privilégios; vale a §8 deste doc
+  (esta frente só mexe na §12 de `porte-rh.md`). Ajustar a frase na junção.

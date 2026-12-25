@@ -20,7 +20,9 @@
 #                                 # atrás do Nginx do ensaio em /app/
 #      ensaio-local.sh webapp-testar  # e2e do Playwright e smoke-test --app contra
 #                                 # https://portal.ensaio.test:18443/app/, mais as
-#                                 # conferências do canal sem rastro e do sandbox
+#                                 # conferências do canal sem rastro e do sandbox;
+#                                 # ENSAIO_E2E_ARGS="rh-parte-c" (opcional) roda só os
+#                                 # arquivos do e2e que casam, e o resto igual
 #      ensaio-local.sh tarefas    # as tarefas agendadas do Node (unificar-tarefa@)
 #                                 # na caixa da unit, contra o banco do ensaio com o
 #                                 # usuário de banco de produção: executor php (não
@@ -1197,7 +1199,11 @@ webapp_testar() {
         cd "$REPO/webapp"
         export E2E_URL="$URL/app/" E2E_INSEGURO=1 E2E_RESOLVER="$DOMINIO:127.0.0.1" DB_NAME="$DB"
         export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$DOMINIO" no_proxy="${no_proxy:+$no_proxy,}$DOMINIO"
-        pnpm --filter @unificar/web exec playwright test --trace off
+        # ENSAIO_E2E_ARGS: filtros a mais do playwright (arquivos, --project),
+        # para repetir só uma parte do e2e; vazio, o e2e inteiro.
+        local -a filtro_e2e=()
+        read -r -a filtro_e2e <<<"${ENSAIO_E2E_ARGS:-}"
+        pnpm --filter @unificar/web exec playwright test --trace off "${filtro_e2e[@]}"
     ) || rc=1
 
     msg "O sandbox do Chromium do PDF, nos processos do Node da caixa"
@@ -1230,6 +1236,12 @@ conferir_sandbox_chromium() {
         --data '{"login":"admin","senha":"Admin@12345"}' "$URL/app/api/auth/login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')
     [[ -n $csrf ]] || { aviso "não consegui entrar como admin pela API"; return 1; }
     doc=$(mariadb -N -B "$DB" -e "SELECT id FROM intra_documents ORDER BY id DESC LIMIT 1")
+    if [[ -z $doc && -n ${ENSAIO_E2E_ARGS:-} ]]; then
+        # O e2e filtrado (ENSAIO_E2E_ARGS) pode não criar documento da
+        # Intranet: a conferência fica para a rodada com o e2e inteiro.
+        printf '    pulado: nenhum documento da Intranet (o e2e filtrado por ENSAIO_E2E_ARGS não cria um); o e2e inteiro confere o sandbox\n'
+        return 0
+    fi
     [[ -n $doc ]] || { aviso "nenhum documento para gerar PDF (o e2e rodou?)"; return 1; }
     local renderer="" cod
     for _ in 1 2 3 4 5 6 7 8; do
@@ -1320,11 +1332,16 @@ conferir_webapp_isolamento() {
     fi
     local senha resp
     senha=$(<"$ETC/db-webapp.senha")
-    # O RH parte (a) dá SELECT por coluna em rh_employees (e o MariaDB aceita
-    # COUNT(*) com qualquer coluna concedida); o que segue fora da lista
-    # inteira é o canal de denúncias (rh_complaints, parte c).
-    resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e 'SELECT COUNT(*) FROM rh_complaints' 2>&1 || true)
-    if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: SELECT em rh_complaints recusado"; else aviso "rh_complaints: $resp"; rc=1; fi
+    # parte (c) do RH: início — o canal de denúncias tem colunas próprias
+    # (webapp-privilegios.txt); apagar denúncia ou reescrever a abertura e a
+    # mensagem continua recusado.
+    local q
+    for q in 'DELETE FROM rh_complaints WHERE id = 0' "UPDATE rh_complaints SET body = '' WHERE id = 0" \
+             "UPDATE rh_complaint_messages SET body = '' WHERE id = 0" 'DELETE FROM rh_complaint_messages WHERE id = 0'; do
+        resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$q" 2>&1 || true)
+        if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: '${q%% WHERE*}' recusado"; else aviso "canal: $q → $resp"; rc=1; fi
+    done
+    # parte (c) do RH: fim
     local cmd
     # O link das notificações o Node lê desde os serviços do núcleo (para
     # traduzi-lo); o que continua de fora: reescrevê-lo, o details da
@@ -1453,8 +1470,116 @@ testar_sem_rastro_error_log() {
     else
         ok "nem para o access log"
     fi
+    testar_canal_rh_parte_c || rc=1
     return $rc
 }
+
+# parte (c) do RH: início — as sondas do canal de denúncias da etapa Deploy
+# (webapp/docs/porte-rh-parte-c.md §7.7 e §16): o bilhete, as telas, a
+# abertura acima de 6 MB, a consulta e a resposta fora do access log e do
+# error log (413 e 502 provocados), o 413 em JSON, o Node sem linha nenhuma
+# do canal, e o teto por IP da candidatura pública atrás do Nginx (um
+# X-Forwarded-For forjado não muda o endereço). Só marcadores aleatórios.
+testar_canal_rh_parte_c() {
+    local rc=0 elog=$LOG/unificar.error.log alog=$LOG/unificar.access.log m antes corpo cod resp u
+    msg "Canal de denúncias (parte c): bilhete, telas, abertura, consulta e resposta sem log"
+    m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    antes=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -A "ua-canal-$m")
+    corpo=$RUN/canal-grande.bin
+    truncate -s 7M "$corpo"
+    resp=$("${c[@]}" -o "$RUN/canal-413.json" -w '%{http_code}' -H "Origin: $URL" -F "anexo=@$corpo" \
+        "$URL/app/api/sem-rastro/rh/denuncias?marca=den-$m" || true)
+    printf '    abertura com 7 MB (> 6m): HTTP %s %s\n' "$resp" "$(head -c 200 "$RUN/canal-413.json" 2>/dev/null)"
+    if [[ $resp != 413 ]] || ! grep -q '"erro":"grande"' "$RUN/canal-413.json"; then aviso "esperado 413 em JSON"; rc=1; fi
+    truncate -s 2M "$corpo"
+    for u in consulta resposta; do
+        cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -H "Origin: $URL" -H 'Content-Type: application/json' \
+            --data-binary "@$corpo" "$URL/app/api/sem-rastro/rh/denuncias/$u?marca=den-$m" || true)
+        printf '    %s com 2 MB (> 1m): HTTP %s\n' "$u" "$cod"
+        [[ $cod == 413 ]] || { aviso "esperado 413"; rc=1; }
+        cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -H "Origin: $URL" -H 'Content-Type: application/json' \
+            -H 'X-Unificar-Canal-Origem: 198.51.100.77' --data '{"protocolo":"X","chave":"chave-'"$m"'"}' \
+            "$URL/app/api/sem-rastro/rh/denuncias/$u?marca=den-$m" || true)
+        printf '    %s com chave errada: HTTP %s\n' "$u" "$cod"
+    done
+    rm -f "$corpo" "$RUN/canal-413.json"
+    for u in "app/canal/denuncia?marca=den-$m" "app/canal/acompanhar?marca=den-$m"; do
+        cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -H "Cookie: unificar_sessao=den-$m" "$URL/$u" || true)
+        printf '    tela /%s: HTTP %s\n' "${u%%\?*}" "$cod"
+        [[ $cod == 200 ]] || { aviso "esperado 200 (o shell)"; rc=1; }
+    done
+    cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -X POST -H "Origin: $URL" "$URL/app/api/rh/denuncias/bilhete?marca=den-$m" || true)
+    printf '    bilhete sem sessão: HTTP %s\n' "$cod"
+    # O log do Node é zerado a cada subida: confere antes de derrubá-lo.
+    if grep -qE "den-$m|chave-$m|/canal/|sem-rastro|denuncias/bilhete|denuncias/consulta|denuncias/resposta" "$LOG/webapp.log" 2>/dev/null; then
+        aviso "o log do Node tem um pedido do canal:"; grep -cE "/canal/|sem-rastro|denuncias/" "$LOG/webapp.log" >&2; rc=1
+    else
+        ok "o log do Node não tem pedido do canal ($(wc -l <"$LOG/webapp.log" 2>/dev/null || echo 0) linha(s) no log)"
+    fi
+    parar_node
+    # A tela vai com GET (o bloco só aceita GET e HEAD); o bilhete e a
+    # consulta, com POST.
+    local metodo
+    for u in "POST app/api/rh/denuncias/bilhete?marca=den-$m" "GET app/canal/denuncia?marca=den-$m" \
+             "POST app/api/sem-rastro/rh/denuncias/consulta?marca=den-$m"; do
+        metodo=${u%% *}; u=${u#* }
+        cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -X "$metodo" -H "Origin: $URL" "$URL/$u" || true)
+        printf '    Node fora, %s /%s: HTTP %s\n' "$metodo" "${u%%\?*}" "$cod"
+    done
+    # O controle com outro navegador: a linha dele vai para o access log (o
+    # @unificar_app_fora é registrado) e não pode passar por pedido do canal.
+    cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -A "ua-controle-$m" \
+        -o /dev/null -w '%{http_code}' "$URL/app/api/healthz?marca=ctl2-$m" || true)
+    printf '    Node fora, /app/api/healthz (controle): HTTP %s\n' "$cod"
+    subir_node_na_caixa
+    local novo
+    novo=$(tail -c +"$((antes + 1))" "$elog" 2>/dev/null || true)
+    if grep -q "ctl2-$m" <<<"$novo"; then ok "o 502 do controle está no error_log (o log certo está sendo lido)"; else aviso "controle ausente do error_log"; rc=1; fi
+    if grep -qE "den-$m|chave-$m|ua-canal-$m|/canal/|denuncias" <<<"$novo"; then
+        aviso "um pedido do canal apareceu no error_log:"; grep -E "den-$m|chave-$m|ua-canal-$m|/canal/|denuncias" <<<"$novo" | sed 's/^/      /' >&2; rc=1
+    else
+        ok "nenhum pedido do canal (413, 502, telas, bilhete) no error_log"
+    fi
+    if grep -qE "den-$m|ua-canal-$m" "$alog"; then
+        aviso "um pedido do canal apareceu no access log:"; grep -E "den-$m|ua-canal-$m" "$alog" | sed 's/^/      /' >&2; rc=1
+    else
+        ok "nenhum pedido do canal no access log (bilhete, telas, abertura, consulta, resposta)"
+    fi
+    # O access log foi zerado no começo do webapp-testar: tem o e2e inteiro
+    # (o canal pelo navegador, com o Nginx do ensaio na frente) e o smoke.
+    # Nenhuma linha pode ter caminho do canal, de quem quer que seja.
+    local linhas_canal
+    linhas_canal=$(grep -cE '"[A-Z]+ /app/(canal/|api/rh/denuncias/bilhete|api/sem-rastro)' "$alog" || true)
+    if [[ ${linhas_canal:-0} -eq 0 ]]; then
+        ok "o access log do webapp-testar inteiro (e2e e smoke) não tem caminho do canal"
+    else
+        aviso "o access log tem $linhas_canal linha(s) com caminho do canal"; rc=1
+    fi
+    # O teto por IP da candidatura pública (RH_CANDIDATURAS_POR_HORA=3): o
+    # X-Forwarded-For forjado não muda o endereço que o Node vê.
+    local i ip vaga
+    vaga=$(mariadb "$DB" -N -e "INSERT INTO rh_recruitment_jobs (title, status) VALUES ('Vaga de ensaio $m', 'aberta'); SELECT LAST_INSERT_ID()" 2>/dev/null || true)
+    if [[ $vaga =~ ^[0-9]+$ ]]; then
+        mariadb "$DB" -e "DELETE FROM rh_public_submissions WHERE ip_address = '127.0.0.1'" 2>/dev/null || true
+        for i in 1 2 3 4; do
+            ip="203.0.113.$((RANDOM % 200 + 1))"
+            cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -H "Origin: $URL" -H "X-Forwarded-For: $ip" \
+                -F "vagaId=$vaga" -F nome=Ficticia -F "email=cand$i-$m@example.com" -F aceite=1 \
+                -F "carimbo=$(( $(date +%s) - 30 ))" "$URL/app/api/publico/rh/candidaturas" || true)
+            printf '    candidatura %s (XFF forjado %s): HTTP %s\n' "$i" "$ip" "$cod"
+        done
+        if [[ $cod == 429 ]]; then ok "a 4ª candidatura do mesmo endereço → 429 (o XFF forjado não muda o endereço)"; else aviso "esperado 429 na 4ª candidatura"; rc=1; fi
+        local n
+        n=$(mariadb "$DB" -N -e "SELECT COUNT(*) FROM rh_public_submissions WHERE ip_address = '127.0.0.1' AND job_id = $vaga" 2>/dev/null || echo '?')
+        printf '    envios gravados com o endereço da conexão (127.0.0.1): %s\n' "$n"
+        mariadb "$DB" -e "DELETE FROM rh_public_submissions WHERE job_id = $vaga OR ip_address = '127.0.0.1'; DELETE FROM rh_candidates WHERE job_id = $vaga; DELETE FROM rh_recruitment_jobs WHERE id = $vaga" 2>/dev/null || true
+    else
+        aviso "não consegui criar a vaga de ensaio (rh_recruitment_jobs)"; rc=1
+    fi
+    return $rc
+}
+# parte (c) do RH: fim
 
 # ---------------------------------------------------------------------------
 # Tarefas agendadas do Node (unificar-tarefa@<nome>; webapp/docs/migracao-total.md
@@ -1757,11 +1882,21 @@ SQL
     }
     local intacto="1/1/1 PLHD"
     [[ $(estado_rh) == "$intacto" ]] || { aviso "dados fictícios do RH não ficaram como esperado: $(estado_rh)"; rc=1; }
+    # parte (c) do RH: início — uma denúncia fictícia aberta na hora cheia
+    # anterior (o created_at do canal é truncado à hora, DR219): o passo
+    # "canal" no começo da rotina a conta e avisa a comissão uma vez só. A
+    # hora vai no fuso da sessão do Node e do PHP (-03:00, packages/db
+    # conexao.ts; db.timezone do PHP), não no do servidor do ensaio.
+    local den
+    den=$(mariadb -N -B "$DB" -e "SET time_zone = '-03:00'; INSERT INTO rh_complaints (protocol, key_hash, category, subject, body, status, created_at, updated_at)
+        VALUES (CONCAT('ENS-', LPAD(FLOOR(RAND() * 1e9), 9, '0')), REPEAT('0', 64), 'outro', 'Ensaio', 'Ensaio', 'nova',
+                DATE_FORMAT(NOW() - INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00'), NOW()); SELECT LAST_INSERT_ID()")
+    # parte (c) do RH: fim
 
     ex php --confirmar >/dev/null || rc=1
     rodar rh-rotina
-    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(estado_rh) == "$intacto" ]]; then
-        ok "a. executor php: saiu com 0, 'executor é o PHP', nada apagado (linhas e arquivos intactos)"
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(estado_rh) == "$intacto" && $saida != *'canal:'* && $saida != *'aniversarios:'* ]]; then
+        ok "a. executor php: saiu com 0, 'executor é o PHP', nada apagado (linhas e arquivos intactos), nem o canal nem os aniversários rodaram"
     else
         aviso "a. executor php: código $codigo, estado $(estado_rh)"; rc=1
     fi
@@ -1774,6 +1909,20 @@ SQL
     else
         aviso "b. pastas do PHP: código $codigo, estado $(estado_rh), registro $(registro rh-rotina | head -c 160)"; rc=1
     fi
+    # parte (c) do RH: início — os passos da parte (c) vêm antes da limpeza e
+    # rodam mesmo com ela falhando; o canal com os privilégios do usuário de
+    # produção (sem "canalSemAcesso"), só contagens no journal.
+    local l_canal l_aniv avisos_den
+    l_canal=$(grep -o 'canal: [0-9]* denúncia(s), [0-9]* resposta(s), [0-9]* notificação(ões)' <<<"$saida" | head -1)
+    l_aniv=$(grep -o 'aniversarios: [0-9]* aniversariante(s), [0-9]* aviso(s)' <<<"$saida" | head -1)
+    avisos_den=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM notifications WHERE module = 'rh' AND link LIKE '%page=complaints&action=show&id=$den'")
+    if [[ $l_canal =~ ^canal:\ [1-9][0-9]*\ denúncia && -n $l_aniv && $(registro rh-rotina) != *canalSemAcesso* \
+        && $(registro rh-rotina) != *'"canal"'* && $(registro rh-rotina) != *'"aniversarios"'* ]]; then
+        ok "b. parte (c) no começo da rotina, com o executor node: '$l_canal' e '$l_aniv' ($avisos_den aviso(s) da comissão gravado(s) para a denúncia fictícia)"
+    else
+        aviso "b. parte (c): canal='$l_canal' aniversarios='$l_aniv' registro $(registro rh-rotina | head -c 240)"; rc=1
+    fi
+    # parte (c) do RH: fim
 
     # O modo "sem PHP" imitado: as pastas do RH do Node; storage/ e
     # storage/uploads/ o Node já atravessa (0710 do grupo dele, o permissoes.sh
@@ -1798,6 +1947,14 @@ SQL
     else
         aviso "d. com o complemento: código $codigo, estado $(estado_rh), registro $(registro rh-rotina | head -c 240)"; rc=1
     fi
+    # parte (c) do RH: repetir a rotina não repete o aviso da comissão
+    local avisos_den2
+    avisos_den2=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM notifications WHERE module = 'rh' AND link LIKE '%page=complaints&action=show&id=$den'")
+    if [[ $avisos_den2 == "$avisos_den" && $saida == *'canal: '*' 0 notificação(ões)'* ]]; then
+        ok "d. parte (c): as execuções seguintes não repetiram o aviso da denúncia ($avisos_den2 aviso(s); '$(grep -o 'canal: .*ões)' <<<"$saida" | head -1)')"
+    else
+        aviso "d. parte (c): avisos da denúncia $avisos_den → $avisos_den2; $(grep -o 'canal: .*ões)' <<<"$saida" | head -1)"; rc=1
+    fi
     # (O nome fixo da contagem, orfaosNaDuvida, pode aparecer; o arquivo
     # "ensaio-duvida.txt", a pasta e o texto fictício, nunca.)
     if grep -qiE 'fictíci|ensaio|\.pdf|\.txt|uploads/|storage/' <<<"$saida"; then
@@ -1817,6 +1974,8 @@ SQL
     rm -f -- "$f_priv" "$f_leg" "$f_hoje" "$f_duvida"
     if [[ $criou_legada -eq 1 ]]; then rmdir -- "$legada/certificates" 2>/dev/null || true; fi
     mariadb "$DB" -e "DELETE FROM notifications WHERE type = 'ensaio.rh';
+        DELETE FROM notifications WHERE module = 'rh' AND link LIKE '%page=complaints&action=show&id=$den';
+        DELETE FROM rh_complaints WHERE id = $den;
         DELETE FROM rh_employees WHERE id = $fid;
         DELETE FROM rh_public_submissions WHERE ip_address = '192.0.2.91'"
     return $rc
@@ -2536,6 +2695,16 @@ limpar() {
     parar || true
     mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_MIGRACOES_ENS'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_CONTAS_ENS'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`; DROP DATABASE IF EXISTS \`${DB}_inst\`" || true
     if id "$USUARIO_CLI" >/dev/null 2>&1 && ! pgrep -u "$USUARIO_CLI" >/dev/null; then userdel "$USUARIO_CLI" || true; fi
+    # As chaves do Redis desta rodada (o prefixo aleatório do webapp.env:
+    # sessões do e2e, bilhetes do canal, tetos): o Redis é o da máquina e
+    # ficaria com elas. Só um prefixo no formato do ensaio é apagado.
+    local prefixo n
+    prefixo=$(valor_env "$ETC/webapp.env" REDIS_PREFIX)
+    if [[ $prefixo =~ ^unificar-ensaio-[0-9a-f]{6}:$ ]]; then
+        n=$(redis-cli --scan --pattern "${prefixo}*" 2>/dev/null | wc -l)
+        redis-cli --scan --pattern "${prefixo}*" 2>/dev/null | xargs -r -n 500 redis-cli DEL >/dev/null 2>&1 || true
+        ok "Redis: $n chave(s) do prefixo desta rodada apagada(s)"
+    fi
     rm -rf -- "${EB:?}" "${EB:?}-restauro"
     ok "pasta $EB e usuário do banco removidos (o banco $DB fica: apague com DROP DATABASE se quiser)"
 }

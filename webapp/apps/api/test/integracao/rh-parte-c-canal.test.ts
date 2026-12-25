@@ -57,7 +57,9 @@ beforeAll(async () => {
     STORAGE_DIR: join(pasta, 'storage'),
     RH_CANAL_FALHAS_LIMITE: '3',
   };
-  amb = await montarAmbiente({ extra, logger: { level: 'info', stream: coletor() } });
+  // O log no nível mais verboso (§7.7, item 3: "nem com o nível de
+  // depuração"): as rotas do canal são silenciosas pela rota, não pelo nível.
+  amb = await montarAmbiente({ extra, logger: { level: 'trace', stream: coletor() } });
   ambNao = await montarAmbiente({ extra: { ...extra, RH_CANAL_ADMIN_GLOBAL: 'nao' } });
   await limparFixtures(db(), P);
   const hash = await gerarHashSenha(SENHA);

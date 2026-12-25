@@ -35,9 +35,10 @@ export async function passosDaParteC(ctx: ContextoTarefa): Promise<ResultadoDaPa
     try {
       Object.assign(r.contagens, await passoCanal({ db, config: ctx.config, simular: ctx.simular }));
     } catch (e) {
-      // Sem os privilégios do canal (as linhas de rh_complaint* entram no
-      // arquivo de privilégios na etapa Deploy da parte c): conta e segue,
-      // sem derrubar a rotina; qualquer outro erro é falha do passo.
+      // Sem os privilégios do canal (as linhas de rh_complaint* do
+      // webapp-privilegios.txt, desde a etapa Deploy da parte c, ainda não
+      // aplicadas no banco): conta e segue, sem derrubar a rotina; qualquer
+      // outro erro é falha do passo.
       if (semPrivilegio(e)) r.contagens.canalSemAcesso = 1;
       else r.comErro.push('canal');
     }

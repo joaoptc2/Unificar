@@ -77,6 +77,7 @@ import {
   planTemplates,
   schema,
   schemaMigrations,
+  TABELAS_RH_PARTE_C,
 } from '../src';
 
 const banco = criarBanco({
@@ -110,7 +111,12 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 
 describe('schema Drizzle × information_schema', () => {
   it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração, da Enfermagem, do chat e do RH (parte a)', () => {
-    const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
+    // parte (c) do RH: início (no objeto `schema` desde a etapa Deploy dela; a
+    // lista e o resto da conferência estão em schema-confere-rh-parte-c.test.ts)
+    const todas = tabelas.map((t) => getTableConfig(t).name).sort();
+    for (const t of TABELAS_RH_PARTE_C) expect(todas).toContain(t);
+    const nomes = todas.filter((n) => !(TABELAS_RH_PARTE_C as readonly string[]).includes(n));
+    // parte (c) do RH: fim
     expect(nomes).toEqual([
       'audit_log',
       'brand_themes',

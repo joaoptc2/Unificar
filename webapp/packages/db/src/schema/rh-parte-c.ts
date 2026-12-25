@@ -10,8 +10,9 @@
  * fk_rh_* que o MariaDB cria para as chaves estrangeiras sem índice próprio —
  * e chaves estrangeiras com as regras).
  *
- * Exportado por packages/db/src/index.ts e FORA do objeto `schema` até a
- * etapa Deploy desta parte conceder os privilégios do usuário do Node: o
+ * Faz parte do objeto `schema` (packages/db/src/schema/index.ts) desde a
+ * etapa Deploy desta parte, que concedeu ao usuário do Node os privilégios
+ * por coluna destas tabelas (deploy/vps/mariadb/webapp-privilegios.txt): o
  * checkup e a lista de privilégios percorrem `schema`.
  *
  * O ON UPDATE CURRENT_TIMESTAMP de updated_at fica de fora de propósito: o

@@ -38,6 +38,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import {
+  existsSync,
   chmodSync,
   mkdirSync,
   mkdtempSync,
@@ -223,12 +224,17 @@ describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
   });
 
   it('o canal sem rastro: sem a barra final, sem access log, error_log em /dev/null, sem X-Forwarded-For', () => {
-    const bloco = conf.slice(conf.indexOf('location ^~ /app/api/sem-rastro {'));
+    const inicio = conf.indexOf('location ^~ /app/api/sem-rastro {');
+    const bloco = conf.slice(inicio, conf.indexOf('location = /app/api/rh/denuncias/bilhete'));
     expect(bloco).toMatch(/access_log off;/);
     expect(bloco).toMatch(/error_log \/dev\/null;/);
     expect(bloco).toMatch(/proxy_set_header X-Forwarded-For "";/);
-    expect(bloco).not.toMatch(/\$remote_addr/);
-    // o limite padrão do Fastify (bodyLimit 1 MiB), que o contexto não muda
+    // parte (c): o endereço só chega pelo cabeçalho do canal, posto pelo Nginx
+    // na consulta e na resposta (o HMAC das falhas, XR204); nunca no XFF
+    for (const l of bloco.split('\n').filter((x) => x.includes('$remote_addr')))
+      expect(l.trim()).toBe('proxy_set_header X-Unificar-Canal-Origem $remote_addr;');
+    expect(bloco.match(/X-Unificar-Canal-Origem \$remote_addr/g)).toHaveLength(2);
+    // fora da abertura, o limite padrão do Fastify (bodyLimit 1 MiB)
     expect(bloco).toMatch(/client_max_body_size 1m;/);
   });
 
@@ -2282,3 +2288,107 @@ describe('Conta e Administração no servidor (etapa 3, porte-administracao.md "
     expect(Administracao.NOTA_INSTALACAO).toBe('instalação');
   });
 });
+
+// parte (c) do RH: início (docs/porte-rh-parte-c.md §3.8 e §16)
+describe('Nginx × parte (c) do RH: canal sem log, tetos de corpo com o 413 do Node, service worker', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  const bloco = (inicio: string) => {
+    const i = conf.indexOf(inicio);
+    expect(i, inicio).toBeGreaterThan(-1);
+    let nivel = 0;
+    for (let j = conf.indexOf('{', i); j < conf.length; j++) {
+      if (conf[j] === '{') nivel++;
+      else if (conf[j] === '}' && --nivel === 0) return conf.slice(i, j + 1);
+    }
+    throw new Error(`bloco sem fim: ${inicio}`);
+  };
+  const megas = (b: string) => Number(/client_max_body_size (\d+)m;/.exec(b)?.[1]) * 1024 * 1024;
+
+  it('abertura sem rastro: 6 MB (TETO_PEDIDO_ABERTURA), 413 em JSON sem access log nem error log', async () => {
+    const { TETO_PEDIDO_ABERTURA, MENSAGEM_ABERTURA_GRANDE, CABECALHO_ORIGEM_CANAL } =
+      await import('../../src/modulos/rh/rotasCanalSemRastro');
+    const ab = bloco('location = /app/api/sem-rastro/rh/denuncias {');
+    expect(megas(ab)).toBe(TETO_PEDIDO_ABERTURA);
+    expect(ab).toMatch(/error_page 413 = @unificar_canal_grande;/);
+    expect(ab).not.toMatch(/proxy_set_header/); // herda os cabeçalhos limpos do bloco
+    const grande = bloco('location @unificar_canal_grande {');
+    expect(grande).toMatch(/access_log off;/);
+    expect(grande).toMatch(/error_log \/dev\/null;/);
+    expect(JSON.parse(/return 413 '([^']+)'/.exec(grande)![1]!)).toEqual({
+      erro: 'grande',
+      mensagem: MENSAGEM_ABERTURA_GRANDE,
+    });
+    for (const r of ['consulta', 'resposta']) {
+      const b = bloco(`location = /app/api/sem-rastro/rh/denuncias/${r} {`);
+      expect(b.toLowerCase()).toContain(`proxy_set_header ${CABECALHO_ORIGEM_CANAL} $remote_addr;`);
+      for (const h of ['X-Forwarded-For', 'Cookie', 'Referer', 'User-Agent', 'X-Real-IP', 'Forwarded'])
+        expect(b, `${r} limpa ${h}`).toContain(`proxy_set_header ${h} "";`);
+    }
+  });
+
+  it('bilhete e telas do canal: fora do access log e do error log, telas sem cookie, Referer, navegador ou endereço', () => {
+    const bi = bloco('location = /app/api/rh/denuncias/bilhete {');
+    expect(bi).toMatch(/access_log off;/);
+    expect(bi).toMatch(/error_log \/dev\/null;/);
+    expect(bi).not.toMatch(/error_page/);
+    const telas = bloco('location ^~ /app/canal/ {');
+    expect(telas).toMatch(/access_log off;/);
+    expect(telas).toMatch(/error_log \/dev\/null;/);
+    for (const h of ['Cookie', 'Referer', 'User-Agent', 'X-Forwarded-For'])
+      expect(telas).toContain(`proxy_set_header ${h} "";`);
+    expect(telas).not.toMatch(/\$remote_addr/);
+    // os dois ficam fora do "^~ /app/" (que tem access log): no nível do servidor
+    const app = bloco('location ^~ /app/ {');
+    expect(app).not.toContain('/app/canal/');
+    expect(app).not.toContain('denuncias/bilhete');
+  });
+
+  it('comunicado (14 MB) e candidatura pública (10 MB): os tetos e o 413 em JSON do Node', async () => {
+    const { TETO_PEDIDO_COMUNICADO } = await import('../../src/modulos/rh/rotasComunicados');
+    const { TETO_PEDIDO_RH } = await import('../../src/modulos/rh/arquivos');
+    const com = bloco('location ~ ^/app/api/rh/comunicados(/[0-9]+)?$ {');
+    expect(megas(com)).toBe(TETO_PEDIDO_COMUNICADO);
+    const cand = bloco('location = /app/api/publico/rh/candidaturas {');
+    expect(megas(cand)).toBe(TETO_PEDIDO_RH); // PERFIL_RH.tetos.pedido
+    expect(megas(bloco('location /app/api/publico/rh/ {'))).toBe(1024 * 1024);
+    const msg = 'O envio passou do tamanho máximo. Escolha arquivos menores.';
+    for (const n of ['@unificar_rh_comunicado_grande', '@unificar_rh_candidatura_grande'])
+      expect(JSON.parse(/return 413 '([^']+)'/.exec(bloco(`location ${n} {`))![1]!)).toEqual({
+        erro: 'validacao',
+        mensagem: msg,
+        erros: [msg],
+      });
+    // o teto por IP da candidatura usa o X-Forwarded-For do bloco /app/ (herdado)
+    expect(bloco('location /app/api/publico/rh/ {')).not.toMatch(/proxy_set_header/);
+  });
+
+  it('nenhum CDN nem host novo: a CSP continua só no Node', () => {
+    expect(conf).not.toMatch(/Content-Security-Policy/i);
+    expect(conf).not.toMatch(/https?:\/\/(?!127\.0\.0\.1)/);
+  });
+
+  it('service worker: a API inteira (com o sem rastro) é só rede, e o shell de reserva não cobre a API', () => {
+    const vite = readFileSync(new URL('../../../web/vite.config.ts', import.meta.url), 'utf8');
+    expect(vite).toContain('urlPattern: new RegExp(`^https?://[^/]+${escapar(basePath)}/api/`)');
+    expect(vite).toMatch(/handler:\s*'NetworkOnly'/);
+    expect(vite).not.toMatch(/CacheFirst|StaleWhileRevalidate|NetworkFirst/);
+    expect(vite).toMatch(/navigateFallbackDenylist/);
+    const sw = new URL('../../../web/dist/sw.js', import.meta.url);
+    if (existsSync(sw)) {
+      const conteudo = readFileSync(sw, 'utf8');
+      // o precache só tem os arquivos do build; nenhuma resposta da API nem do canal
+      expect(conteudo).not.toMatch(/sem-rastro|denuncias\/consulta|\/canal\//);
+    }
+  });
+
+  it('o unificar-restaurar derruba os bilhetes do canal ainda não gastos (a chave do canal.ts)', () => {
+    const canal = readFileSync(new URL('../../src/modulos/rh/canal.ts', import.meta.url), 'utf8');
+    expect(canal).toContain("const PREFIXO = 'rh:canal:';");
+    expect(canal).toContain('`${PREFIXO}bilhete:${hash}`');
+    const lista = /^REDIS_RESTAURACAO=\((.*)\)$/m.exec(ler('restaurar.sh'))?.[1] ?? '';
+    expect(lista.split(' ')).toContain("'rh:canal:bilhete:*'");
+    // as outras chaves do canal (teto da hora, sal e falhas) expiram sozinhas e não abrem nada
+    expect(lista).not.toMatch(/rh:canal:(?!bilhete:)/);
+  });
+});
+// parte (c) do RH: fim
