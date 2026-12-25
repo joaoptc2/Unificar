@@ -3695,3 +3695,303 @@ essa conferência entra na lista das migrações da etapa 11.
   do `webapp-privilegios.txt` (cabeçalho), do `unificar-app.conf` (regra do
   RH), do timer da `rh-rotina` e do README: conflito trivial, manter os dois
   lados.
+
+## 32. Estado na integração (etapa 6b — Integrar)
+
+Etapa Integrar da parte (b), 25/12/2026. Nenhum defeito de comportamento
+do app foi achado: as falhas das primeiras execuções do roteiro eram do
+próprio roteiro automatizado (§32.3), e as medições (§32.6) não mostraram
+consulta repetida por linha, pedido sem teto nem rotina que avise em dobro.
+Uma ineficiência da escala mensal de um setor foi corrigida (XRI101, §32.7),
+com teste de regressão; fora ela, o código do app não mudou. A etapa
+acrescentou o roteiro da parte (b), o teste de medições e esta seção. Um
+defeito novo do PHP ficou registrado (PDR122, §32.7).
+
+### 32.1 Rodada limpa
+
+`node_modules` e `dist` apagados, bancos de teste e do e2e recriados
+(`scripts/banco-local.php --recriar`), `pnpm install --frozen-lockfile
+--offline`, `typecheck`, `lint`, `test`, `e2e --workers=2` e
+`verificar:permkeys`, tudo por `pesado.sh`. Passaram `install`, `typecheck`,
+`lint`, `test` (shared 671, db 307, documentos 82, diagramas 12; API 3 300
+passaram e 68 pulados — as medições, que só rodam com a variável própria, e
+os que pedem o que esta máquina não tem, como na §17.8) e `verificar:permkeys`
+(8 módulos, 248 permissões, 4 painéis). No `e2e`, 483 passaram, 2 falharam e
+41 não rodaram: as duas falhas foram da Enfermagem (ENF-27 e web1-02, "Já há
+uma importação em andamento"), por disputa da trava da importação com o e2e
+de outra frente no mesmo servidor MariaDB (§32.7), e os 41 são as faixas que
+o Playwright não começa depois de uma falha (`playwright.config.ts`).
+
+O `e2e` foi repetido inteiro, por `pesado.sh`, depois que o da outra frente
+terminou: 484 passaram e 1 falhou — o diagrama do Planejamento
+(`planejamento.spec.ts:439`: depois do Ctrl+Z, a tela ainda mostrava
+"Alterações não salvas" em vez de "Salvo (v2)"), que tinha passado na
+primeira rodada e passou de novo com o arquivo rodando sozinho (10 de 10);
+não é do RH. Os testes da Enfermagem passaram. As faixas que não rodaram nas
+duas vezes rodaram em seguida, cada uma à parte (`--no-deps`):
+`chromium-sozinho` 34 de 34 e `exclusivos-marcados` 7 de 7 (a
+`modulo-desligado` não tem teste hoje). Assim, todo teste do e2e passou em
+ao menos uma execução, e nenhum teste do RH falhou em nenhuma delas.
+
+### 32.2 Rotina no agendador: diferencial no banco do ambiente de testes
+
+`test/diferencial/rh-rotina-semeado.test.ts` (o mesmo da §17.2, estendido
+na etapa API com a parte b): o banco é semeado pelo
+`scripts/ambiente-testes.php`, recebe as bordas fictícias da parte (b)
+(vencimentos na janela, vencidos, já avisados, conselho com e sem o
+vencimento `conselho_regional` da mesma data, doses vencendo e vencidas,
+pedidos de vacina em aberto) e o e-mail ligado, com a entrega do PHP
+capturada por um `sendmail_path` só do teste. Duas cópias:
+
+- **PHP × Node:** `cron.php --module=rh` numa e `node dist/tarefas.js
+rh-rotina` na outra. As linhas mudadas, inseridas e apagadas batem pelo id
+  em todas as tabelas `rh_*`, em `notifications` (destinatário, tipo,
+  título, mensagem, link) e nas marcas `notified_*`, `alert_notified_at` e
+  `expired_notified_at`; os e-mails batem em destinatário, assunto e corpo —
+  os do PHP decodificados da caixa do sendmail de teste (base64 ou
+  quoted-printable), os do Node lidos da `mail_queue` (a entrega pela fila é
+  a decisão de 23/12, XR102).
+- **Executor trocado no meio:** com `cron.executor = php`, o Node não grava
+  nada; o cron do PHP avisa e marca; trocado para `node`, a rotina do Node
+  acha tudo marcado e não avisa, não enfileira e não abre pedido de novo —
+  nada em dobro. O caminho de volta (Node e depois PHP) não tem teste: a
+  contingência R2 restaura o retrato da virada (decisão de 23/12).
+- Saída e registro só com ids e contagens (decisão de 23/12, item 2).
+
+Rodado nesta etapa contra o banco de testes da etapa: 2 de 2 passaram
+(12,6 s). O agendador continua o da etapa Deploy
+(`unificar-tarefa@rh-rotina.timer`, §31.3).
+
+### 32.3 Roteiro dos testadores no ambiente de testes
+
+[`docs/roteiro-rh.md`](roteiro-rh.md#parte-b-vacinas-vencimentos-férias-escalas-e-agenda):
+os casos da parte (b) de `docs/roteiro-de-testes/rh.md` reescritos para o
+app, com os mesmos códigos (RH-14 a RH-33, RH-45, RH-51, RH-54, RH-55 e os
+passos da parte b de RH-46 e RH-47) e um caso novo da migração (RH-56: a
+notificação gravada pela rotina, com o endereço antigo, abre o vencimento
+no app). Executado passo a passo por
+`apps/web/e2e-ambiente/rh-parte-b.roteiro.ts` (configuração
+`playwright.ambiente.config.ts`), só por HTTP, contra o build na porta da
+etapa, no banco do ambiente de testes recém-zerado
+(`scripts/ambiente-testes.php --recriar`), com a rotina disparada pelo
+comando de verdade (`AMBIENTE_COMANDO_ROTINA`, a mesma variável da §17.3).
+Os casos que dependem de telas da parte (c) (Minha Área, solicitações do
+funcionário) ficam listados no fim do roteiro.
+
+Resultado: **27 de 27 casos da parte (b) passaram**, e, na mesma execução,
+os 17 da parte (a) (`rh.roteiro.ts`): 44 de 44. O log da API terminou sem
+aviso nem erro.
+
+O que mudou no roteiro em relação ao texto do PHP (anotado com ◆ no
+[`roteiro-rh.md`](roteiro-rh.md)):
+
+- A lista de vacinas não tem o botão "Limpar" (o filtro volta em "Todos").
+- RH-21 usa o Hugo e RH-27 o Bruno: o painel de vacinas só conta
+  funcionários **ativos**, como o PHP, e o Hugo está afastado no ambiente.
+- RH-54 (o bloco de férias some com a exclusão, XR109) não aprova antes de
+  editar: as férias aprovadas não têm Editar na lista, no PHP e no app; o
+  cadastro já cria o bloco na agenda.
+- RH-55 usa um intervalo de 60 dias no feed da agenda (o teto é 62, DR131).
+
+Falhas das primeiras execuções, todas do roteiro automatizado (nenhuma do
+app): a contagem das solicitações antes de a lista carregar (RH-25),
+seletores que casavam mais de um elemento ("Mês" e "Novo Compromisso",
+RH-32 e RH-33), a navegação de semanas comparando só o rótulo do intervalo
+(RH-31) e o formulário de dose atrás do botão "Registrar dose…" (RH-46).
+O RH-08 da parte (a) esperava o texto do painel de acesso de antes da
+revisão 2 da etapa 6a; o roteiro e o [`roteiro-rh.md`](roteiro-rh.md)
+passaram a ter o texto atual.
+
+### 32.4 Endereços antigos (tradutor)
+
+Os padrões da parte (b) (RHB67, §21.3) estão em `enderecosAntigos.ts` desde a
+etapa API e não mudaram: lista de vencimentos com filtros, criação com
+funcionário, edição (o link dos avisos), agenda, férias, escalas (semana,
+mensal e impressão), vacinas e solicitações, a aba Vacinas da ficha pelo
+fragmento `#tabVacinas` e o catálogo na Administração. Testes:
+`test/diferencial/rh-tradutor.test.ts` (casos da parte b e os 3 000
+endereços sorteados dentro do domínio) e, ponta a ponta, o RH-56 do roteiro:
+a notificação que a rotina gravou com
+`index.php?m=rh&page=expirations&action=edit&id=N` abre, pelo sino, o
+formulário do vencimento N no app.
+
+### 32.5 Colunas lidas e gravadas
+
+A §26 (especificação) e a §31.1 (o que a etapa Deploy levou para o
+`deploy/vps/mariadb/webapp-privilegios.txt`, por coluna também no SELECT)
+foram conferidas contra o código no fim desta etapa: nada mudou. A única
+mudança de código (XRI101) acrescenta à consulta de `rh_shifts` e à de
+`rh_vacations` da escala mensal um filtro por `employee_id`, coluna que as
+duas já liam. A prova continua nos testes que rodaram na rodada
+limpa (§32.1): o `usuario-do-banco.test.ts` percorre as rotas das partes
+(a) e (b) e a `rh-rotina` com o usuário restrito (caso "RH (parte b,
+§26)"), e o `porte-rh-superficie.test.ts` confere a §8 e as tabelas sem
+privilégio contra o arquivo.
+
+### 32.6 Medições
+
+`test/integracao/rh-medicoes-parte-b.test.ts` (só com `MEDIR_RH=1`), numa
+cópia do banco de testes, com dados fictícios: 10 000 funcionários em 40
+setores (9 000 ativos, 200 com conselho vencendo), 20 000 vencimentos (o
+teto do CSV; 3 274 vencidos), 75 120 registros de vacina e 3 030
+solicitações, 77 500 plantões no mês corrente, 6 000 compromissos em ±30 dias
+e 10 000 férias; quatro administradores recebem os avisos, com o e-mail
+ligado. App: `inject` no mesmo processo, tempo, consultas por pedido, pico
+de memória (heap) de um pedido e tamanho da resposta; PHP: `php -S` com os
+limites da produção (256 MB, 120 s), tempo e pico do próprio pedido.
+
+| Medição                                     | App (p50 / p95) | Consultas | Pico (heap) | Resposta | PHP (p50) | PHP pico | PHP resposta |
+| ------------------------------------------- | --------------- | --------- | ----------- | -------- | --------- | -------- | ------------ |
+| Vencimentos, 1ª página                      | 14 / 23 ms      | 4         | 0,4 MB      | 4 KB     | 14 ms     | 0,6 MB   | 61 KB        |
+| Vencimentos, última página (1 000ª)         | 46 / 67 ms      | 4         | 0,4 MB      | 4 KB     | 48 ms     | 0,6 MB   | 61 KB        |
+| Vencimentos, busca por nome                 | 67 / 139 ms     | 4         | 0,4 MB      | 0,5 KB   | —         | —        | —            |
+| Vencimentos, só vencidos                    | 8 / 9 ms        | 4         | 0,4 MB      | 4 KB     | —         | —        | —            |
+| CSV dos vencimentos, 20 000 linhas          | 98 / 99 ms      | 4         | 18 MB       | 1,7 MB   | 147 ms    | 49 MB    | 1,7 MB       |
+| Painel de vacinas, todos (9 000 linhas)     | 556 / 648 ms    | 16        | 54 MB       | 7,0 MB   | 1 391 ms  | 247 MB   | 10,6 MB      |
+| Painel de vacinas, só vencidas              | 528 / 609 ms    | 16        | 40 MB       | 2,1 MB   | —         | —        | —            |
+| Painel de vacinas, um setor (250 linhas)    | 21 / 26 ms      | 8         | 4,6 MB      | 199 KB   | 42 ms     | 8,0 MB   | 325 KB       |
+| Solicitações de vacina (teto de 300)        | 13 / 18 ms      | 3         | 0,9 MB      | 72 KB    | 15 ms     | 1,6 MB   | 340 KB       |
+| Aba Vacinas da ficha (120 registros)        | 96 / 101 ms     | 8         | 1,7 MB      | 53 KB    | —         | —        | —            |
+| Semana da escala, um setor (1 000 plantões) | 12 / 27 ms      | 6         | 2,4 MB      | 212 KB   | 16 ms     | 4,0 MB   | 906 KB       |
+| Escala mensal, todos (9 500 linhas)         | 339 / 420 ms    | 6         | 62 MB       | 10,1 MB  | 599 ms    | 101 MB   | 17,6 MB      |
+| Escala mensal, um setor (250 linhas)        | 29 / 33 ms      | 6         | 9,7 MB      | 487 KB   | 127 ms    | 64 MB    | 637 KB       |
+| Feed da agenda, 60 dias (2 000 de 6 000)    | 19 / 22 ms      | 3         | 5,6 MB      | 429 KB   | 30 ms     | 13 MB    | 1,7 MB       |
+| Férias, 1ª página                           | 18 / 19 ms      | 4         | 0,4 MB      | 3 KB     | 13 ms     | 0,6 MB   | 42 KB        |
+| Férias, última página                       | 32 / 35 ms      | 4         | 0,4 MB      | 3 KB     | —         | —        | —            |
+| Férias, só aprovadas                        | 8 / 10 ms       | 4         | 0,4 MB      | 3 KB     | —         | —        | —            |
+
+- **Rotina** (`dist/tarefas.js rh-rotina`, com o `--max-old-space-size=256`
+  da unit), primeira rodada: 18,9 s e pico de 183 MB do processo, com 45 345
+  notificações, 18 965 e-mails na fila, 4 793 pedidos de renovação abertos,
+  3 793 marcas de vencimento e 5 176 marcas de dose; segunda rodada (nada
+  novo): 5,4 s e 178 MB, sem nenhuma notificação, e-mail, pedido ou marca a
+  mais. O cron do PHP na cópia igual: 399 s na primeira rodada (manda cada
+  e-mail na hora, um `sendmail` por destinatário) e pico de 144 MB; 8,6 s e
+  137 MB na segunda. Cabe com folga no `TimeoutStartSec=55min` e no
+  `MemoryMax=512M` da unit (§31.3); a deduplicação do conselho sem índice
+  (§31.3) custou pouco aqui (200 conselhos, metade cobertos pelo vencimento
+  da mesma data).
+- **Consultas por pedido** não crescem com o volume em nenhuma tela: o
+  painel de vacinas lê os registros dos ativos em lotes de 1 000 ids (as 16
+  consultas são 9 lotes, o catálogo duas vezes, os funcionários, os setores e
+  o contador de "para validar"), sem consulta por funcionário.
+- **Painel de vacinas e escala mensal sem setor** são as telas mais pesadas,
+  como no PHP: as duas trazem todos os funcionários. O app usa 4 a 5 vezes
+  menos memória por pedido que o PHP (54 MB contra 247 MB no painel) e
+  responde em metade do tempo; o PHP fica a 9 MB do `memory_limit` com 9 000
+  ativos (PDR122). Com o teto de 512 MB do processo do app, cerca de oito
+  painéis completos ao mesmo tempo encostariam no limite; um hospital do
+  porte real (até ~3 000 funcionários) fica em um terço disso. Fica a
+  observação (§32.9), sem limitador próprio: o PHP também não tem.
+- **Escala mensal de um setor** (XRI101): antes da correção, 120 / 144 ms e
+  36 MB de heap por pedido para 250 linhas, porque a consulta lia os 77 500
+  plantões do mês (e todas as férias do mês) e descartava os de fora da
+  grade — o mesmo que o PHP faz (64 MB). Com o filtro pelas pessoas da
+  grade: 29 / 33 ms e 9,7 MB, com a mesma resposta (487 KB).
+- As respostas do app são menores que as páginas do PHP (o painel de
+  vacinas, 7,0 MB de JSON contra 10,6 MB de HTML; a escala mensal, 10,1 MB
+  contra 17,6 MB; o feed da agenda, 429 KB com o teto de 2 000 eventos contra
+  1,7 MB sem teto).
+
+### 32.7 Achados e correções desta etapa
+
+- **XRI101 — escala mensal de um setor lia os plantões do mês inteiro.**
+  `escalaMensal` (`apps/api/src/modulos/rh/escalas.ts`) carregava todos os
+  plantões e todas as férias do mês, de todos os setores, e só depois
+  montava as linhas do setor pedido (36 MB por pedido no banco das medições,
+  §32.6). Agora, com setor, as duas consultas leem só as pessoas da grade
+  (`employee_id IN (...)`; setor vazio não consulta); a cobertura em outro
+  setor continua na linha da pessoa (RHB50), porque o filtro é pela pessoa e
+  não pelo setor do plantão. Teste: `rh-parte-b.test.ts`, caso "mensal de um
+  setor" — as linhas do setor são iguais às mesmas linhas da grade inteira,
+  com cobertura em outro setor, dois plantões no dia (vale o de menor
+  início, DR135), plantão em dia de férias (P vence F), afastamento a partir do dia
+  15 e setor sem ninguém. Filtrar pelo setor do plantão (o erro que o teste
+  vigia) faz o caso falhar.
+- **Roteiro (§32.3): nenhum defeito do app.** As falhas do roteiro
+  automatizado foram corrigidas nele; o RH-08 da parte (a) e o texto do
+  [`roteiro-rh.md`](roteiro-rh.md) ganharam o texto atual do painel de
+  acesso.
+- **Teste de medições:** a primeira execução filtrou o painel, a semana e a
+  mensal por um setor que só tinha afastados (o primeiro dos 40, onde caem
+  os funcionários de número múltiplo de 20), e a segunda, um setor sem
+  plantão; o teste passou a medir um setor só de ativos e com plantões e a
+  conferir que o painel e a semana filtrados vêm cheios.
+- **Rodada limpa (§32.1): duas falhas do e2e fora do RH, por disputa entre
+  frentes.** O ENF-27 (`enfermagem-fluxos.spec.ts`) e o web1-02
+  (`enfermagem-revisao1.spec.ts`) receberam "Já há uma importação em
+  andamento": a trava da importação da Enfermagem
+  (`GET_LOCK('unificar:enfermagem:importacao')`, XE8) vale para o servidor
+  MariaDB inteiro, e o e2e de outra frente, com outro banco no mesmo
+  servidor, importava na mesma hora. Não é defeito do RH nem desta etapa (o
+  código da Enfermagem não mudou): o `enfermagem-fluxos.spec.ts` sozinho
+  passou, e o e2e repetido sem a outra frente rodando está na §32.1. A trava
+  e as outras do mesmo tipo ficam na §32.9.
+
+Defeito do PHP achado nesta etapa (registrado; decisão de 24/12/2026):
+
+| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                    | Como reproduzir                                                                                                                                                                            | No app                                                    |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| PDR122 | baixa     | O painel de vacinas (`index.php?m=rh&page=vaccines`, sem filtro) monta na memória a avaliação de todos os ativos e todos os registros antes de desenhar a página: com 9 000 ativos e ~8 registros cada, o pedido chega a 247 MB de 256 MB. | Banco do `rh-medicoes-parte-b.test.ts` (`MEDIR_RH=1`); abrir o painel sem filtro no `php -S` com `memory_limit=256M` e ler o pico do pedido. Com mais ativos, a página morre sem resposta. | 54 MB por pedido no mesmo banco; registros lidos em lotes |
+
+### 32.8 Resultado final e estado dos requisitos
+
+- **Rodada limpa** (§32.1): `install`, `typecheck`, `lint`, `test` e
+  `verificar:permkeys` verdes na primeira rodada. No `e2e`, as falhas foram
+  todas fora do RH: na primeira rodada, duas da Enfermagem, por disputa da
+  trava da importação com outra frente (§32.7); repetido inteiro sem a outra
+  frente, a Enfermagem passou e falhou só o diagrama do Planejamento, que
+  passou sozinho; os 41 testes das faixas que as falhas impediram passaram
+  rodando à parte. Nenhum teste do RH falhou.
+- **Rotina no agendador** (§32.2): o diferencial no banco semeado pelo
+  `scripts/ambiente-testes.php` passou (2 de 2): as mesmas linhas pelo id, as
+  mesmas notificações e os mesmos e-mails que o cron do PHP, e nada em dobro
+  com o executor trocado no meio.
+- **Roteiro** (§32.3): 44 de 44 casos passaram (27 da parte b e os 17 da parte
+  a) no banco do ambiente de testes recém-zerado, contra o build, com a rotina
+  disparada pelo comando de verdade.
+- **Medições** (§32.6): no banco de 10 000 funcionários, nenhuma tela faz
+  consulta por linha; as listas paginadas, o CSV, as solicitações e o feed da
+  agenda têm teto (o painel de vacinas e a escala mensal sem setor trazem
+  todos, como no PHP, §32.9). O app usou menos memória que o PHP em todas as
+  telas comparadas e foi mais rápido nas pesadas (CSV, painel, escalas,
+  agenda); nas listas paginadas, os tempos ficaram próximos (14 contra 14 ms
+  nos vencimentos, 18 contra 13 ms nas férias). A rotina do Node levou 18,9 s
+  na primeira rodada sobre o banco cheio, contra 399 s do cron do PHP, e 5,4 s
+  na segunda (nada a avisar), contra 8,6 s.
+- **Correção** (§32.7): só a XRI101 (escala mensal de um setor), com teste de
+  regressão que falha com o filtro errado.
+
+Estado dos requisitos: RHB1–RHB67 implementados como em §29 (servidor), §30
+(web) e §31 (publicação), cobertos pelos testes de §29.1 e §30.3, pelo roteiro
+(§32.3), pelo diferencial da rotina (§32.2) e pelas medições (§32.6). Nesta
+etapa mudou só o RHB50 (escala mensal): com setor, as consultas leem só as
+pessoas da grade, com o mesmo resultado (XRI101). Os demais não mudaram. Os
+gestos da parte (b) que só existem em tela da parte (c) continuam como
+serviços prontos (§29.3), e os defeitos do PHP desta parte são os da §24 mais
+o PDR122 (§32.7), registrados sem correção no PHP (decisão de 24/12/2026).
+
+### 32.9 Pendências
+
+- Etapa 11 (sem mudança): o índice em `notifications` para a deduplicação
+  do conselho (§31.3), o `vacation_id` da agenda (§28.2) e as raízes do RH
+  ao Node (§16).
+- Observação de carga (§32.6): o painel de vacinas e a escala mensal sem
+  setor trazem todos os funcionários, como no PHP. Se o porte real crescer
+  para perto de 10 000 ativos, cabe paginar as duas telas ou limitar quantas
+  rodam ao mesmo tempo (o `Vagas` do CSV dos funcionários, §17.6).
+- Casos do roteiro que dependem da parte (c) (Minha Área, pedidos do
+  funcionário): listados no fim do [`roteiro-rh.md`](roteiro-rh.md), para a
+  etapa 6c.
+- Travas do servidor MariaDB sem o nome do banco (achado da rodada limpa,
+  §32.7): a importação da Enfermagem (`unificar:enfermagem:importacao`), as
+  migrações (`unificar:migracoes`), o teste de e-mail
+  (`unificar:email-teste`), a Aparência (`unificar:aparencia`) e a conversa
+  direta do chat (`unificar:chat:direta:<a>-<b>`) travam todos os bancos do
+  mesmo servidor, ao contrário das tarefas (`unificar:tarefa:<nome>:<banco>`,
+  `nucleo/tarefas/executor.ts`) e das travas do RH (`MD5(DATABASE())` no
+  nome). Só pesa com mais de um banco do Unificar no mesmo servidor (as
+  frentes de teste desta máquina; na produção, um banco de testes ao lado do
+  de produção). Nenhuma é do RH: cabe ao módulo de cada uma pôr o banco no
+  nome, como o executor de tarefas faz. O PHP não usa nenhuma delas (a única
+  trava comum aos dois, a do reenvio de senhas do RH, já leva o banco).

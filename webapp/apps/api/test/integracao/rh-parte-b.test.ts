@@ -576,6 +576,53 @@ describe('escalas', () => {
       (await q(sql`SELECT employee_id AS e, status AS s FROM rh_shifts WHERE id = ${minha}`))[0],
     ).toEqual({ e: colega, s: 'trocado' });
   });
+
+  it('mensal de um setor: as linhas são as mesmas da grade inteira, com a cobertura em outro setor (XRI101, RHB50, DR135)', async () => {
+    await db().execute(sql`INSERT INTO rh_departments (name, active) VALUES (${`${P}Setor2`}, 1)`);
+    const d2 = Number((await q(sql`SELECT id FROM rh_departments WHERE name = ${`${P}Setor2`}`))[0]!.id);
+    const afastada = await funcionario('Gil Afastada', 47, { status: 'afastado', leave_date: '2026-07-15' });
+    const deFora = await funcionario('Hugo Outro Setor', 48, { department_id: d2 });
+    const plantao = (emp: number, setor: number, dia: string, ini: string, fim: string) =>
+      db().execute(
+        sql`INSERT INTO rh_shifts (employee_id, department_id, shift_date, start_time, end_time) VALUES (${emp}, ${setor}, ${dia}, ${ini}, ${fim})`,
+      );
+    // Cobertura no outro setor, dois plantões no mesmo dia (vale o de menor início),
+    // plantão em dia de férias (P vence F) e o plantão de quem é de fora.
+    await plantao(ativo, d2, '2026-07-03', '07:00', '19:00');
+    await plantao(ativo, departamento, '2026-07-08', '13:00', '19:00');
+    await plantao(ativo, departamento, '2026-07-08', '07:00', '13:00');
+    await plantao(ativo, departamento, '2026-07-21', '07:00', '19:00');
+    await plantao(deFora, d2, '2026-07-03', '19:00', '07:00');
+    await db().execute(
+      sql`INSERT INTO rh_vacations (employee_id, period_start, period_end, start_date, end_date, status) VALUES (${ativo}, '2025-01-01', '2025-12-31', '2026-07-20', '2026-07-24', 'aprovada'), (${deFora}, '2025-01-01', '2025-12-31', '2026-07-01', '2026-07-10', 'aprovada')`,
+    );
+    const ler = async (url: string) => {
+      const r = await chamar('admin', 'GET', url);
+      expect(r.statusCode, r.body).toBe(200);
+      return corpo(r) as unknown as { linhas: RH.LinhaEscalaMensal[] };
+    };
+    const todos = await ler('/escalas/mensal?mes=2026-07');
+    const doSetor = await ler(`/escalas/mensal?mes=2026-07&departamento=${departamento}`);
+    const ids = doSetor.linhas.map((l) => l.funcionarioId);
+    expect(ids).toContain(ativo);
+    expect(ids).toContain(afastada);
+    expect(ids).not.toContain(deFora);
+    expect(doSetor.linhas).toEqual(todos.linhas.filter((l) => ids.includes(l.funcionarioId)));
+    const daAna = doSetor.linhas.find((l) => l.funcionarioId === ativo)!;
+    expect(daAna.celulas[2]).toMatchObject({ tipo: 'P', inicio: '07:00', fim: '19:00' });
+    expect(daAna.celulas[7]).toMatchObject({ tipo: 'P', inicio: '07:00', fim: '13:00' });
+    expect(daAna.celulas[19]).toEqual({ tipo: 'F' });
+    expect(daAna.celulas[20]).toMatchObject({ tipo: 'P' });
+    expect(daAna.totais).toEqual({ P: 3, F: 4, A: 0 });
+    const daGil = doSetor.linhas.find((l) => l.funcionarioId === afastada)!;
+    expect(daGil.celulas[13]).toBeNull();
+    expect(daGil.celulas[14]).toEqual({ tipo: 'A' });
+    expect(daGil.totais).toEqual({ P: 0, F: 0, A: 17 });
+    // Setor sem ninguém: grade vazia, sem ler plantões.
+    await db().execute(sql`INSERT INTO rh_departments (name, active) VALUES (${`${P}Setor3`}, 1)`);
+    const d3 = Number((await q(sql`SELECT id FROM rh_departments WHERE name = ${`${P}Setor3`}`))[0]!.id);
+    expect((await ler(`/escalas/mensal?mes=2026-07&departamento=${d3}`)).linhas).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------

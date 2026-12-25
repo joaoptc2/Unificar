@@ -204,7 +204,18 @@ export async function escalaMensal(db: Db, mesPedido: unknown, departamento: num
        ORDER BY e.full_name, e.id`),
   );
   // Plantões do mês sem filtro de setor (a cobertura em outro setor aparece na linha da pessoa);
-  // com dois no dia, o de menor início (desempate pelo id) — DR135.
+  // com dois no dia, o de menor início (desempate pelo id) — DR135. Com setor, só os das pessoas
+  // da grade (XRI101: o PHP lê os do mês inteiro e descarta o resto; o resultado é o mesmo).
+  const ids = funcionarios.map((f) => Number(f.id));
+  const dasPessoas = (coluna: string) =>
+    departamento
+      ? ids.length
+        ? sql`AND ${sql.raw(coluna)} IN (${sql.join(
+            ids.map((i) => sql`${i}`),
+            sql`, `,
+          )})`
+        : sql`AND FALSE`
+      : sql``;
   const plantoes = linhas<{
     employee_id: number;
     shift_date: string;
@@ -217,7 +228,7 @@ export async function escalaMensal(db: Db, mesPedido: unknown, departamento: num
     await db.execute(sql`
       SELECT s.employee_id, s.shift_date, s.start_time, s.end_time, s.status, st.color, st.name AS template_name
         FROM rh_shifts s LEFT JOIN rh_shift_templates st ON s.template_id = st.id
-       WHERE s.shift_date BETWEEN ${primeiro} AND ${ultimo}
+       WHERE s.shift_date BETWEEN ${primeiro} AND ${ultimo} ${dasPessoas('s.employee_id')}
        ORDER BY s.employee_id, s.shift_date, s.start_time, s.id`),
   );
   const porDia = new Map<string, (typeof plantoes)[number]>();
@@ -230,7 +241,8 @@ export async function escalaMensal(db: Db, mesPedido: unknown, departamento: num
       SELECT employee_id, COALESCE(start_date, period_start) AS d0, COALESCE(end_date, period_end) AS d1
         FROM rh_vacations
        WHERE status IN ('aprovada', 'em_gozo', 'concluida')
-         AND COALESCE(start_date, period_start) <= ${ultimo} AND COALESCE(end_date, period_end) >= ${primeiro}`),
+         AND COALESCE(start_date, period_start) <= ${ultimo} AND COALESCE(end_date, period_end) >= ${primeiro}
+         ${dasPessoas('employee_id')}`),
   );
   const feriasPor = new Map<number, [string, string][]>();
   for (const v of ferias) {
