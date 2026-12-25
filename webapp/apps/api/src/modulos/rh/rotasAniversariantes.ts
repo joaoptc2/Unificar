@@ -5,6 +5,7 @@
  * papel (CSP com nonce, foto embutida) e a configuração da aba
  * "Aniversariantes (A4)" da Administração.
  */
+import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -37,6 +38,8 @@ import {
   paraTela,
   corpoDoVisual,
   cssDoVisual,
+  cssPadrao,
+  itemPadrao,
   type ConfigCartaz,
 } from './aniversariantes';
 import { opcoesDeDepartamento } from './parteC';
@@ -63,6 +66,10 @@ function filtro(q: { mes: string; ano: string; departamento: string }) {
   };
 }
 
+/** O código da prévia vale 10 minutos (o quadro da tela pede outro a cada mudança). */
+const PREVIA_SEGUNDOS = 600;
+const chavePrevia = (codigo: string) => `rh:cartaz:previa:${codigo}`;
+
 const CorpoPrevia = RH.ConfiguracaoCartaz.extend({
   mes: z.coerce.number().int().optional(),
   ano: z.coerce.number().int().optional(),
@@ -70,7 +77,7 @@ const CorpoPrevia = RH.ConfiguracaoCartaz.extend({
 });
 
 export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
-  const { config } = app.deps;
+  const { config, redis } = app.deps;
   const { db } = app.deps.banco;
   const raizes = raizesDaConfig(config);
   const tabela = tabelaDeConfiguracoes(config);
@@ -202,6 +209,8 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
       config: paraTela(c),
       padroes: RH.PADROES_VISUAIS_CARTAZ,
       gerado: { itemHtml: corpoDoVisual(c), css: cssDoVisual(c, destaque) },
+      // O "Restaurar template de exemplo" do modo avançado (BirthdayPoster::defaultItemHtml/defaultCss).
+      exemplo: { itemHtml: itemPadrao(), css: cssPadrao(valores.primary) },
       layouts: (await layoutsAtivos(db, 'page')).map((l) => ({ id: Number(l.id), rotulo: l.name })),
     };
   });
@@ -216,11 +225,44 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  // A prévia (o "preview" do PHP: POST sem gravar, aberto no quadro). O papel
+  // só abre num <iframe> por GET (a CSP do app não aceita o HTML do papel
+  // escrito pela tela), e o GET não leva o token CSRF: a tela manda os
+  // valores do formulário por POST, recebe um código de uso curto (10 min,
+  // preso à pessoa) e abre o papel com ele. Nada é gravado em settings.
   app.post(
     '/config/aniversariantes/previa',
     { config: { perm: 'rh:birthdays.configure' }, schema: { body: CorpoPrevia } },
+    async (req) => {
+      const codigo = randomBytes(24).toString('base64url');
+      const dono = autenticado(req).usuario.id;
+      await redis.set(chavePrevia(codigo), JSON.stringify({ dono, corpo: req.body }), 'EX', PREVIA_SEGUNDOS);
+      return { previa: codigo } satisfies RH.PreviaCartaz;
+    },
+  );
+
+  app.get(
+    '/config/aniversariantes/previa/:codigo',
+    {
+      config: { perm: 'rh:birthdays.configure' },
+      schema: { params: z.object({ codigo: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/) }) },
+    },
     async (req, reply) => {
-      const b = req.body;
+      const guardado = await redis.get(chavePrevia(req.params.codigo));
+      let lido: { dono?: unknown; corpo?: unknown } | null;
+      try {
+        lido = guardado ? (JSON.parse(guardado) as { dono?: unknown; corpo?: unknown }) : null;
+      } catch {
+        lido = null;
+      }
+      const corpo = CorpoPrevia.safeParse(lido?.corpo);
+      if (!lido || lido.dono !== autenticado(req).usuario.id || !corpo.success) {
+        return reply
+          .code(404)
+          .type('text/plain; charset=utf-8')
+          .send('A pré-visualização expirou. Mexa no formulário para gerar outra.');
+      }
+      const b = corpo.data;
       const f = filtro({
         mes: String(b.mes ?? ''),
         ano: String(b.ano ?? ''),

@@ -287,6 +287,22 @@ pnpm build && pnpm --filter @unificar/web exec playwright test --project=manuten
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh
 ```
 
+A parte (c) do RH (`docs/porte-rh-parte-c.md`, §15) está na mesma faixa `rh`,
+em quatro arquivos: `rh-parte-c-canal.spec.ts` (o canal de denúncias:
+abertura com anexo, recibo que não fica em lugar nenhum, acompanhamento sem
+login, comissão), `rh-parte-c-comunicados.spec.ts` (comunicados e pesquisas),
+`rh-parte-c-recrutamento.spec.ts` (vaga, candidatura pública com currículo,
+kanban, banco de talentos e CSV) e `rh-parte-c-onboarding.spec.ts`
+(onboarding, aniversariantes, cartaz, aba da Administração e o menu por
+perfil). O `e2e/apoio/rhParteC.ts` (chamado do `e2e/preparar.ts`) cria as
+contas, os departamentos e os funcionários fictícios desses arquivos e apaga
+o que uma execução anterior deixou (títulos "E2E c ...", e-mails
+`e2e.c.*@example.com`, o canal inteiro e o layout do cartaz). Só eles:
+
+```bash
+pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh e2e/rh-parte-c-
+```
+
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
 `DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
 `E2E_API_DB_PASSWORD`), só a API passa a usar essa conta, lendo as contas

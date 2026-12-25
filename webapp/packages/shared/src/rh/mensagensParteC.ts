@@ -53,6 +53,8 @@ export const MENSAGENS_RH_PARTE_C = {
   candidatoMovido: 'Candidato movido com sucesso.',
   candidatoAvaliado: 'Candidato avaliado com sucesso.',
   cpfInvalido: 'CPF inválido.',
+  /** A vaga fechada ou inexistente na candidatura pública (C/PublicRecruitmentController.php:38). */
+  vagaEncerrada: 'Vaga não encontrada ou já encerrada.',
   // Onboarding (RHC72) — sem acento, como no PHP
   modeloNaoEncontrado: 'Template nao encontrado.',
 } as const;

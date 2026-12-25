@@ -33,6 +33,9 @@
  */
 import { devolverAparencia } from './apoio/aparencia';
 import { prepararRh } from './apoio/rh';
+// parte (c): início
+import { prepararRhParteC } from './apoio/rhParteC';
+// parte (c): fim
 import { limparAdministracao } from './apoio/administracao';
 import { abrirBanco } from './apoio/banco';
 import { limparChat } from './apoio/chat';
@@ -123,6 +126,9 @@ export default async function preparar(): Promise<void> {
     await limparNucleo(pool);
     await prepararManutencao(pool);
     await prepararRh(pool);
+    // parte (c): início — depois da parte (a), que apaga funcionários e setores (apoio/rhParteC.ts).
+    await prepararRhParteC(pool);
+    // parte (c): fim
     await prepararPlanejamento(pool);
     // A marca que um e2e da Aparência cortado deixou (cor, Início, menu, temas, unidade).
     await devolverAparencia(pool);

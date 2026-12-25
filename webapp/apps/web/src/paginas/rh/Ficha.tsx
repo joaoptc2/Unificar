@@ -225,6 +225,17 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
                   <i className="bi bi-file-medical me-1" aria-hidden="true" /> Novo Atestado
                 </Link>
               )}
+              {/* parte (c): início — RHC7 (V/employees/show.php:81-84) */}
+              {pode('onboarding.view') && (
+                <Link
+                  to={`/rh/onboarding/funcionarios/${f.id}`}
+                  className="btn btn-outline-primary btn-sm w-100 mb-2"
+                >
+                  <i className="bi bi-list-check me-1" aria-hidden="true" /> Checklist de
+                  admissão/desligamento
+                </Link>
+              )}
+              {/* parte (c): fim */}
               {pode('employees.delete') && (
                 <button
                   type="button"

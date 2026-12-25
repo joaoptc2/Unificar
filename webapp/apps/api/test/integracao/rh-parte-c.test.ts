@@ -496,6 +496,27 @@ describe('pesquisas (RHC38–RHC51, U4)', () => {
     ident = r2.json<{ id: number }>().id;
   });
 
+  it('as opções da escolha voltam na leitura (coluna JSON entregue já decodificada pelo driver)', async () => {
+    const r = await chamar('gestor', 'POST', '/pesquisas', {
+      titulo: `${P}Com opções`,
+      perguntas: [
+        { question: 'Turno', type: 'choice', options: 'Manhã\nTarde' },
+        { question: 'Benefícios', type: 'multiple', options: 'Creche\nPlano' },
+        { question: 'Nota', type: 'scale' },
+      ],
+    });
+    expect(r.statusCode, r.body).toBe(201);
+    const id = r.json<{ id: number }>().id;
+    const e = await chamar('gestor', 'GET', `/pesquisas/${id}/edicao`);
+    expect(e.statusCode, e.body).toBe(200);
+    const corpo = e.json<{ perguntas: RH.PerguntaDaPesquisa[] }>();
+    expect(corpo.perguntas.map((x) => x.opcoes)).toEqual([
+      { options: ['Manhã', 'Tarde'] },
+      { options: ['Creche', 'Plano'] },
+      { min: 0, max: 10, min_label: '', max_label: '' },
+    ]);
+  });
+
   it('XR224: número fora do inteiro → "Responda corretamente"', async () => {
     const qs = await q(
       sql`SELECT id, type FROM rh_survey_questions WHERE survey_id = ${anon} ORDER BY sort_order`,
@@ -822,6 +843,39 @@ describe('aniversariantes (RHC78–RHC81)', () => {
     expect((await chamar('gestor', 'POST', '/config/aniversariantes/restaurar-visual', {})).statusCode).toBe(
       200,
     );
+  });
+
+  it('prévia: código curto preso a quem pediu, papel por GET, nada gravado (web: iframe sem CSRF)', async () => {
+    const mes = Number(new Date().toLocaleString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(5, 7));
+    const tela = (await chamar('gestor', 'GET', '/config/aniversariantes')).json<RH.TelaConfigCartaz>();
+    expect(tela.exemplo.itemHtml).toContain('{{#cada}}');
+    expect(tela.exemplo.css).toContain('.bd-card');
+    const antes = await q(sql`SELECT COUNT(*) AS n FROM settings WHERE setting_key LIKE 'rh.birthdays.%'`);
+    const p = await chamar('gestor', 'POST', '/config/aniversariantes/previa', {
+      ...tela.config,
+      titulo: `${P}Previa {{mes}}`,
+      mes,
+      ano: 2026,
+    });
+    expect(p.statusCode, p.body).toBe(200);
+    const { previa } = RH.PreviaCartaz.parse(p.json());
+    const papel = await chamar('gestor', 'GET', `/config/aniversariantes/previa/${previa}`);
+    expect(papel.statusCode, papel.body.slice(0, 300)).toBe(200);
+    expect(papel.body).toContain(`${P}Previa`);
+    expect(String(papel.headers['content-security-policy'] ?? '')).toContain('nonce-');
+    // Outra pessoa com a mesma permissão não abre a prévia de quem pediu.
+    expect((await chamar('admin', 'GET', `/config/aniversariantes/previa/${previa}`)).statusCode).toBe(404);
+    // Código inexistente (ou expirado) e código fora do formato.
+    expect(
+      (await chamar('gestor', 'GET', `/config/aniversariantes/previa/${'A'.repeat(32)}`)).statusCode,
+    ).toBe(404);
+    expect(
+      (await chamar('gestor', 'GET', '/config/aniversariantes/previa/x%2F..')).statusCode,
+    ).toBeGreaterThanOrEqual(400);
+    // Sem a permissão de configurar, nem pede nem abre.
+    expect((await chamar('func', 'GET', `/config/aniversariantes/previa/${previa}`)).statusCode).toBe(403);
+    const depois = await q(sql`SELECT COUNT(*) AS n FROM settings WHERE setting_key LIKE 'rh.birthdays.%'`);
+    expect(depois).toEqual(antes);
   });
 });
 

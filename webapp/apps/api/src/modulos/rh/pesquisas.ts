@@ -95,14 +95,20 @@ export function doPublico(p: LinhaPesquisa, departamento: number | null): boolea
   return !p.department_id || p.department_id === (departamento ?? 0);
 }
 
-/** As opções gravadas (json_decode ... true; o que não for objeto vira vazio). */
-function opcoesLidas(tipo: RH.TipoPergunta, cru: string | null): RH.OpcoesPergunta | null {
-  if (!cru) return null;
-  let v: unknown;
-  try {
-    v = JSON.parse(cru);
-  } catch {
-    return null;
+/**
+ * As opções gravadas (json_decode ... true; o que não for objeto vira vazio).
+ * A coluna é JSON no MariaDB: o driver pode entregá-la já decodificada (objeto)
+ * ou como texto, conforme a versão — os dois caminhos dão o mesmo resultado.
+ */
+function opcoesLidas(tipo: RH.TipoPergunta, cru: unknown): RH.OpcoesPergunta | null {
+  if (cru === null || cru === undefined || cru === '') return null;
+  let v: unknown = cru;
+  if (typeof cru === 'string') {
+    try {
+      v = JSON.parse(cru);
+    } catch {
+      return null;
+    }
   }
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -132,7 +138,7 @@ export async function perguntasDaPesquisa(db: Db, id: number): Promise<RH.Pergun
     id: number;
     question: string;
     type: string;
-    options: string | null;
+    options: unknown;
     required: number;
     help_text: string | null;
   }>(

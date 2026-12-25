@@ -76,11 +76,21 @@ export const TELAS_DOS_PAINEIS: Readonly<Partial<Record<Slug, TelaDoPainel>>> = 
   // Cargos e Acessos; Aniversários e Vacinas entram com as partes (c) e (b).
   rh: {
     modulo: '/rh',
-    caminhos: { departments: 'departamentos', positions: 'cargos', access: 'acessos' },
+    caminhos: {
+      departments: 'departamentos',
+      positions: 'cargos',
+      access: 'acessos',
+      // parte (c): início
+      birthdays: 'aniversariantes',
+      // parte (c): fim
+    },
     abaDoCaminho: (resto) => {
       if (/^departamentos(\/novo|\/[^/]+\/editar)?\/?$/.test(resto)) return 'departments';
       if (/^cargos(\/novo|\/[^/]+\/editar)?\/?$/.test(resto)) return 'positions';
       if (/^acessos(\/reenvio)?\/?$/.test(resto)) return 'access';
+      // parte (c): início
+      if (/^aniversariantes\/?$/.test(resto)) return 'birthdays';
+      // parte (c): fim
       return null;
     },
   },

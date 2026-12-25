@@ -167,6 +167,21 @@ export function chaveAtiva(caminho: string): string | null {
   // formulário e os envios de documento e atestado marcam "Funcionários".
   if (/^\/rh\/funcionarios(\/|$)/.test(caminho)) return 'employees';
   if (/^\/rh\/treinamentos(\/|$)/.test(caminho)) return 'trainings';
+  // parte (c): início — o 'page' de cada tela do PHP (module.php:380-389); a
+  // leitura do comunicado e a resposta da pesquisa pelo portal eram
+  // page=my&action=announcement|survey: marcam "Minha Área".
+  if (/^\/rh\/(comunicados\/\d+\/ler|pesquisas\/\d+\/responder)\/?$/.test(caminho)) return 'my';
+  const PARTE_C: [RegExp, string][] = [
+    [/^\/rh\/aniversariantes(\/|$)/, 'birthdays'],
+    [/^\/rh\/recrutamento(\/|$)/, 'recruitment'],
+    [/^\/rh\/banco-de-talentos(\/|$)/, 'talent_pool'],
+    [/^\/rh\/comunicados(\/|$)/, 'announcements'],
+    [/^\/rh\/pesquisas(\/|$)/, 'surveys'],
+    [/^\/rh\/onboarding(\/|$)/, 'onboarding'],
+    [/^\/rh\/denuncias(\/|$)/, 'complaints'],
+  ];
+  for (const [er, chave] of PARTE_C) if (er.test(caminho)) return chave;
+  // parte (c): fim
   if (/^\/rh(\/|$)/.test(caminho)) return '';
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo

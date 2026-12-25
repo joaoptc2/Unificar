@@ -27,4 +27,5 @@ export * from './pesquisas';
 export * from './recrutamento';
 export * from './onboarding';
 export * from './aniversariantes';
+export * from './respostasParteC';
 // parte (c): fim

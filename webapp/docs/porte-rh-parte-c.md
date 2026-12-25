@@ -91,6 +91,8 @@ Convenções (as de [`porte-rh.md`](porte-rh.md), com as faixas desta parte):
 11. [Dependências](#11-dependências)
 12. [Encaixe com as partes (a), (b) e (d)](#12-encaixe-com-as-partes-a-b-e-d)
 13. [Pendências e riscos](#13-pendências-e-riscos)
+14. [Estado na etapa API (servidor), 25/12/2026](#14-estado-na-etapa-api-servidor-25122026)
+15. [Estado na etapa Web (telas), 25/12/2026](#15-estado-na-etapa-web-telas-25122026)
 
 ---
 
@@ -1086,6 +1088,7 @@ transação onde o PHP grava mais de uma tabela.
 | `GET /config/aniversariantes`                              | `birthdays.configure`                                                                                                     | RHC5, RHC80         |
 | `PUT /config/aniversariantes`                              | `birthdays.configure`                                                                                                     | RHC80               |
 | `POST /config/aniversariantes/previa`                      | `birthdays.configure`                                                                                                     | RHC80               |
+| `GET /config/aniversariantes/previa/:codigo`               | `birthdays.configure` (só quem pediu a prévia; o código vale 10 min)                                                      | RHC80               |
 | `POST /config/aniversariantes/avancado`                    | `birthdays.configure`                                                                                                     | RHC80               |
 | `POST /config/aniversariantes/restaurar-visual`            | `birthdays.configure`                                                                                                     | RHC80               |
 | `GET /arquivos/:tipo/:id` (tipos novos)                    | a da parte (a) mais `announcements.view`, `recruitment.view`, `talent_pool.view` e `complaints.view` (a do tipo, na ação) | RHC6                |
@@ -2042,3 +2045,117 @@ bilhete e das telas do canal (§3.8), as linhas de `rh_complaint*` em
 `webapp-privilegios.txt` e a revisão §7.7 (Deploy); os diferenciais de fluxo
 contra o PHP vivo (os gestos de gravar comunicado, pesquisa e vaga nos dois
 lados, linha a linha) e o e2e (Integrar/Web).
+
+## 15. Estado na etapa Web (telas), 25/12/2026
+
+A etapa Web entregou **todas as telas** desta parte, com o desenho e o fluxo
+do PHP (views lidas e comparadas com o PHP rodando no mesmo banco), no menu do
+RH por permissão (RHC3). Cada grupo de requisitos abaixo está feito na web,
+com o e2e que o prova (Playwright, build de produção, contas com permissões
+diferentes criadas no preparo do e2e).
+
+| Requisitos  | Telas (`apps/web/src/...`)                                                                                                                                                                                                                                                                                                | E2E (`apps/web/e2e/...`)                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| RHC1–RHC8   | `paginas/rh/rotasParteC.tsx` (rotas do shell, de fora do shell e da Administração), `paginas/rh/telasParteC.ts` (o pedaço carregado sob demanda), `menus.ts` (item ativo, bloco delimitado), `paginas/rh/Ficha.tsx` (botão "Checklist de admissão/desligamento", RHC7), `paginas/admin/paineis.tsx` (aba Aniversariantes) | `rh-parte-c-onboarding.spec.ts` (menu por perfil, item marcado, 403), os demais             |
+| RHC9–RHC25  | `paginas/rh/canal/Canal.tsx` (abrir, recibo, acompanhar), `canal/semRastro.ts` (cliente sem cookie, sem CSRF, sem referer, sem cache), `canal/Comissao.tsx` (lista e apuração)                                                                                                                                            | `rh-parte-c-canal.spec.ts`                                                                  |
+| RHC26–RHC37 | `paginas/rh/comunicados/Comunicados.tsx` (lista, leitura, leitura no portal), `comunicados/FormularioComunicado.tsx` (editor Quill, capa, anexo), `componentes/HtmlSanitizado.tsx`                                                                                                                                        | `rh-parte-c-comunicados.spec.ts` (testes 1–3, 8)                                            |
+| RHC38–RHC52 | `paginas/rh/pesquisas/Pesquisas.tsx` (lista, responder, resultados com o `Grafico`), `pesquisas/FormularioPesquisa.tsx`, `componentes/perguntas/Perguntas.tsx` (construtor e formulário de resposta reutilizáveis)                                                                                                        | `rh-parte-c-comunicados.spec.ts` (testes 4–8)                                               |
+| RHC53–RHC70 | `paginas/rh/recrutamento/Recrutamento.tsx` (vagas, formulário, kanban com arrastar e "Mover para"), `recrutamento/BancoDeTalentos.tsx`, `paginas/publico/rh/Recrutamento.tsx` (vagas públicas, candidatura, acompanhar e excluir, política de privacidade)                                                                | `rh-parte-c-recrutamento.spec.ts`                                                           |
+| RHC71–RHC77 | `paginas/rh/onboarding/Onboarding.tsx` (painel, modelo, atribuir, checklist do funcionário)                                                                                                                                                                                                                               | `rh-parte-c-onboarding.spec.ts`                                                             |
+| RHC78–RHC81 | `paginas/rh/aniversariantes/Aniversariantes.tsx` (lista do mês e cartaz A4 no papel), `paginas/admin/rh/Aniversariantes.tsx` (aba Visual e Avançado, prévia por código)                                                                                                                                                   | `rh-parte-c-onboarding.spec.ts`                                                             |
+| RHC82–RHC86 | sem tela (rotina, anonimização, auditoria e catálogo são do servidor, §14)                                                                                                                                                                                                                                                | o canal e os comunicados conferem no banco que nada identifica quem denunciou ou leu (§7.7) |
+
+**O que os e2e fazem, com o gesto da pessoa** (27 testes, todos passando):
+
+- **Canal** (6): a funcionária abre a denúncia digitando, anexa um PDF e
+  recebe protocolo e chave; nada fica na URL, no `localStorage`, no
+  `sessionStorage` nem no cache; os pedidos sem rastro saem sem cookie, sem
+  `x-csrf-token` e sem referer; voltar e recarregar mostra o formulário sem o
+  recibo; no banco, o anexo vira `anexo.pdf`, a hora é cortada no minuto zero
+  e nenhuma auditoria de leitura é gravada. Sem login, a chave errada recusa;
+  o protocolo em minúsculas e a chave com espaços valem. A comissão baixa o
+  anexo, responde e apura; quem só tem `complaints.view` vê e não apura; o RH
+  sem a permissão recebe 403. Celular, teclado e contraste.
+- **Comunicados e pesquisas** (8): o comunicado escrito no editor (digitando,
+  Enter, Ctrl+B) é publicado para um setor; salvar três vezes sem mudar nada
+  não mexe no corpo (RH-36); a funcionária do setor abre pelo sino e a leitura
+  conta; a de outro setor recebe "Comunicado indisponível.". A pesquisa
+  anônima com os 8 tipos é criada no construtor, respondida (as obrigatórias
+  conferidas antes de enviar) e os resultados mostram as estatísticas. XR210 e
+  XR211: o item gravado com setor desativado aparece "(inativo)" e o
+  `department_id` não muda.
+- **Recrutamento** (7): a vaga nasce com as 5 etapas; a candidata abre o link
+  público sem entrar, anexa o currículo, espera os 3 s do formulário, copia o
+  código e cola no acompanhamento; a mesma pessoa de novo na vaga é recusada;
+  o RH arrasta o cartão com o mouse, move pelo teclado ("Mover para"),
+  aprova, cancela e confirma a reprovação; o reprovado vai para o banco de
+  talentos e o CSV sai com o apóstrofo antes da fórmula (XR218); a candidata
+  exclui a candidatura pelo código e ele deixa de valer; nenhuma página
+  pública pede nada fora do domínio (XR220); XR212 na vaga do setor
+  desativado; 403 de quem não tem `recruitment.view`.
+- **Onboarding, aniversariantes e menu** (6): template digitado, atribuição
+  (o desligado não aparece, XR221), item marcado com o mouse e outro com a
+  barra de espaço, o progresso fica ao recarregar; a ficha leva ao checklist;
+  a lista do mês mostra a aniversariante com a idade; o cartaz abre em outra
+  aba; na aba da Administração a prévia acompanha o título digitado, o layout
+  é salvo, vira o modo avançado e volta ao visual; o menu mostra a cada perfil
+  só o que ele alcança e marca o item da tela aberta.
+- Todas as telas: sem rolagem horizontal a 390 px, sem erro de console, sem
+  recusa de CSP e sem contraste abaixo do mínimo da Aparência
+  (`e2e/apoio/contraste.ts`).
+
+**Decisões e correções da etapa Web:**
+
+- **Pedaço sob demanda.** Com as telas desta parte o pacote principal passava
+  dos 2 MiB que o service worker aceita guardar (o build falhava). As telas
+  internas foram para um pedaço carregado sob demanda (`telasParteC.ts`,
+  ~146 KiB); as do canal (abrir e acompanhar) continuam no pacote principal,
+  para abrirem sem pedir nada além do necessário (XR208). O principal ficou
+  em ~1,89 MiB.
+- **Service worker.** Guarda só o casco (HTML, JS, CSS, ícones e fontes); a
+  API é `NetworkOnly` e a navegação para `/api/` não cai no casco, então
+  nada do canal, dos downloads ou dos currículos é guardado.
+- **Apuração da comissão.** Depois de a comissão responder, a situação passa
+  a "Em apuração" no servidor; o formulário de apuração não acompanhava (o PHP
+  recarrega a página). O formulário agora é remontado quando a situação, o
+  responsável ou o encerramento mudam (`Comissao.tsx`).
+- **Opções das perguntas.** A coluna `rh_survey_questions.options` é JSON no
+  MariaDB e o driver a entrega já decodificada; a leitura fazia `JSON.parse`
+  num objeto e perdia as opções (as perguntas de escolha apareciam sem
+  alternativas). `opcoesLidas` (`apps/api/src/modulos/rh/pesquisas.ts`) aceita
+  texto ou objeto; o teste de integração novo ("as opções da escolha voltam
+  na leitura") falha sem a correção.
+- **Item ativo do menu.** `menus.ts` (bloco delimitado da parte c) marca o
+  item de cada tela como o `page` do PHP; a leitura do comunicado e a resposta
+  da pesquisa pelo portal eram `page=my`: não marcam item do RH.
+- **Preparo do e2e** (`e2e/apoio/rhParteC.ts`, chamado em bloco delimitado do
+  `e2e/preparar.ts`): contas da funcionária, de outro setor, da comissão, de
+  quem só lê o canal e de quem só tem o portal; departamentos (um desativado),
+  funcionários fictícios (a aniversariante do dia, o desligado) e os itens
+  gravados com o setor desativado; apaga os restos de execuções anteriores e
+  o layout do cartaz (`rh.birthdays.*`).
+- **Comparação com o PHP.** As telas foram fotografadas lado a lado com o PHP
+  no mesmo banco (1280 px, escala 1): comunicados, pesquisas, processos
+  seletivos, banco de talentos, onboarding, aniversariantes, vagas públicas e
+  acompanhamento da denúncia. O desenho é o mesmo; as diferenças são as já
+  previstas (o nome da instituição no lugar de "RH Hospital" nas páginas
+  públicas, §2.F; as cores da Aparência no lugar do azul fixo do Bootstrap) e os itens das partes (a)/(b) que
+  ainda não estão no menu do app. O PHP pede Bootstrap e ícones a um CDN que
+  a máquina de testes não alcança: na captura, esses arquivos vieram das
+  cópias locais dos mesmos pacotes.
+
+**Defeitos do PHP achados nesta etapa:** nenhum novo (os do §6 continuam).
+
+**Pendências:**
+
+- **Shell (comum a todos os módulos):** nas telas internas (`/nova`,
+  `/:id/editar`, `/atribuir`...) o item do menu fica com a classe `active`, mas
+  o `NavLink` com `end` não põe `aria-current="page"` quando o caminho não é o
+  do link. Vale para todos os módulos com telas internas; fica para quem
+  cuida do `Shell.tsx`.
+- **Deploy (§3.8, §8, §7.7):** o Nginx das telas do canal (servir o casco sem
+  log de acesso), das rotas sem rastro e do bilhete; as linhas de
+  `rh_complaint*` em `webapp-privilegios.txt`; a revisão de segurança própria
+  do canal antes da virada.
+- **Integrar:** os diferenciais de fluxo contra o PHP vivo (gravar
+  comunicado, pesquisa e vaga nos dois lados, linha a linha).
