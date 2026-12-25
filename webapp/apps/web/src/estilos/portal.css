@@ -1469,3 +1469,15 @@ body.portal-bare .portal-bare-card a:not(.btn) {
     color: oklch(from var(--portal-info) calc((0.564 - l) * 1000) 0 0) !important;
   }
 }
+/* Junção da etapa 6a (RH parte a): as contas de teste do RH levaram a lista
+   de usuários da Administração a duas páginas, e o item ativo da paginação
+   ("Página 1 de 2", o texto da paleta sobre a primária) caía a 3,92:1 no
+   tema escuro (a primária clareia e o texto sobre ela continua claro): o
+   texto do item ativo é preto ou branco conforme a luminância da primária de
+   verdade, como os botões e os selos; navegador sem a cor relativa fica com
+   a cor da paleta. */
+@supports (color: oklch(from red l c h)) {
+  .portal-body .page-item.active .page-link {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+}

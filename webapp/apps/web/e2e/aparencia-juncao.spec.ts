@@ -29,6 +29,7 @@
  * devolve no fim (apoio/aparencia.ts).
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { Administracao } from '@unificar/shared';
 import { devolverAparencia, gravarChaveDaMarca, guardarAparencia, marcaPadrao } from './apoio/aparencia';
 import { abrirBanco } from './apoio/banco';
 import { acaoDaMensagem, criarCanal, idDe, limparChat } from './apoio/chat';
@@ -358,6 +359,26 @@ for (const { modo, aparelho, esquema } of MODOS) {
  * 4,5:1 (3:1 no grande).
  */
 const FILA_J3 = 'juncao3.e2e@example.com';
+/**
+ * Contas a mais (junção da etapa 6a) para a lista de usuários ter sempre duas
+ * páginas: com as contas do RH ela passou de uma página e o item ativo da
+ * paginação caiu a 3,92:1 no tema escuro; a paginação passa a ser medida
+ * sempre, com quantas contas o banco do e2e tiver.
+ */
+const PREFIXO_CONTA_J6A = 'e2e_j6a_pagina_';
+async function garantirDuasPaginasDeUsuarios(): Promise<void> {
+  const [linhas] = (await banco.pool.query('SELECT COUNT(*) AS n FROM users')) as unknown as [
+    { n: number }[],
+  ];
+  const faltam = Math.max(0, Administracao.USUARIOS_POR_PAGINA + 1 - Number(linhas[0]!.n));
+  if (faltam === 0) return;
+  await banco.pool.query(
+    `INSERT INTO users (name, username, email, active)
+     SELECT CONCAT('Conta e2e da paginação ', seq), CONCAT(?, seq), CONCAT(?, seq, '@example.com'), 1
+       FROM seq_1_to_${faltam}`,
+    [PREFIXO_CONTA_J6A, PREFIXO_CONTA_J6A],
+  );
+}
 for (const { modo, aparelho, esquema } of MODOS) {
   test(`Conta e Administração no tema ${modo} (aparelho ${aparelho}): nenhum texto abaixo de 4,5:1, inclusive as sete abas do E-mail e a recuperação de senha`, async ({
     browser,
@@ -376,6 +397,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
       { id: number }[],
     ];
     const idAdmin = admins[0]!.id;
+    await garantirDuasPaginasDeUsuarios();
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'admin');
     const falhas: string[] = [];
     try {
@@ -404,6 +426,9 @@ for (const { modo, aparelho, esquema } of MODOS) {
       ]) {
         falhas.push(...(await medirTela(page, caminho, 'main')));
         expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+        if (caminho === '/app/admin/usuarios') {
+          await expect(page.getByRole('navigation', { name: 'Páginas da lista de usuários' })).toBeVisible();
+        }
         if (caminho === '/app/admin/email/fila') {
           await expect(page.locator('[data-teste="aviso-espera"]')).toBeVisible();
           await expect(page.locator('[data-teste="linhas-fila"]')).toContainText('falhou');
@@ -426,6 +451,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
       vigia.conferir();
     } finally {
       await banco.pool.query('DELETE FROM mail_queue WHERE to_email = ?', [FILA_J3]);
+      await banco.pool.query('DELETE FROM users WHERE username LIKE ?', [`${PREFIXO_CONTA_J6A}%`]);
       await contexto.close();
     }
   });
