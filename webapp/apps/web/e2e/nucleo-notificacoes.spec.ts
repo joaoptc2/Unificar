@@ -89,7 +89,7 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
   const itens = listaDoSino(page).locator('.dropdown-item');
   await expect(itens).toHaveCount(2);
-  await expect(itens.nth(0)).toContainText(`enfermagem`);
+  await expect(itens.nth(0)).toContainText(`meu`);
   await expect(itens.nth(0)).toContainText(`Escala publicada ${MARCA}`);
   await expect(itens.nth(0)).toHaveClass(/fw-semibold/);
   await expect(itens.nth(1)).toContainText('documentos');
