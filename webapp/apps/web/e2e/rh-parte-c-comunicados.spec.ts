@@ -59,6 +59,19 @@ test('o RH publica o comunicado para um setor e salva três vezes sem mudar o co
   await form.getByLabel('Resumo').fill('Resumo fictício do comunicado.');
   const corpo = page.getByRole('textbox', { name: 'Corpo do comunicado' });
   await corpo.click();
+  // XRI204 (etapa Integrar): a barra do editor com as folhas do Quill e do
+  // editor do app mesmo quando o Comunicados é a primeira tela com editor que
+  // se abre — as listas de fonte e de tamanho começam por "Padrão" (RH-36 do
+  // roteiro) e as opções ficam fechadas até o clique.
+  const barra = page.locator('.doc-editor-wrap').filter({ has: corpo }).locator('.ql-toolbar');
+  const rotulo = (formato: string) =>
+    barra
+      .locator(`.ql-picker.ql-${formato} .ql-picker-label`)
+      .evaluate((el) => getComputedStyle(el, '::before').content.replace(/^"|"$/g, ''));
+  await expect.poll(() => rotulo('size')).toBe('Padrão');
+  expect(await rotulo('font')).toBe('Padrão');
+  await expect(barra.locator('.ql-picker.ql-size .ql-picker-options')).toBeHidden();
+  await expect(barra.getByRole('button', { name: 'Cor do texto', exact: true })).toBeVisible();
   await page.keyboard.type('Primeiro parágrafo do comunicado.');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+b');

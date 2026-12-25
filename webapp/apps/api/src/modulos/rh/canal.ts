@@ -538,11 +538,20 @@ export async function passoCanal(o: OpcoesPassoCanal): Promise<RH.RelatorioCanal
         });
       }
       const pendentes = [];
+      // XRI201 (etapa Integrar, docs/porte-rh-parte-c.md §17.7): o aviso já
+      // gravado vale até a hora cheia SEGUINTE inclusive. O pedido do PHP
+      // (Complaint::notifyCommittee/notifyReply, até a virada) grava a denúncia
+      // e o aviso cada um com a hora cheia do seu instante: o pedido que
+      // atravessa a hora deixa a denúncia na hora H e o aviso em H+1, e a
+      // conferência só em H avisava a comissão de novo depois da troca do
+      // executor.
+      const ateAHoraSeguinte = somarHoras(hora, 1);
       for (const a of avisos) {
         const [ja] = linhas<{ n: number }>(
           await o.db.execute(sql`
             SELECT COUNT(*) AS n FROM notifications
-             WHERE module = 'rh' AND title = ${a.titulo} AND link = ${a.link} AND created_at = ${hora}`),
+             WHERE module = 'rh' AND title = ${a.titulo} AND link = ${a.link}
+               AND created_at BETWEEN ${hora} AND ${ateAHoraSeguinte}`),
         );
         if (Number(ja?.n ?? 0) === 0) pendentes.push(a);
       }

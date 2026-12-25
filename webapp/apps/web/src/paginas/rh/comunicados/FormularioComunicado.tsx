@@ -10,6 +10,12 @@
  * decisão do dono de 23/12/2026). A recusa do servidor fica no formulário,
  * com o que foi digitado.
  */
+// As folhas do editor, como no formulário de Documentos: o quill.snow.css
+// ANTES do doc-editor.css (web-10). Sem elas, quando o Comunicados era a
+// primeira tela com editor aberta, a barra saía sem estilo (as listas de fonte
+// e de tamanho sem "Padrão" e abertas) — XRI204, etapa Integrar.
+import 'quill/dist/quill.snow.css';
+import '../../../estilos/doc-editor.css';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

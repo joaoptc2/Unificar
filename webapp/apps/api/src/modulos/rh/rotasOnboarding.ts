@@ -67,9 +67,11 @@ export const rotasDoOnboarding: FastifyPluginAsyncZod = async (app) => {
           for (const item of f.itens) {
             if (item.titulo === '') continue;
             ordem++;
+            // XRI202 (etapa Integrar): a descrição vazia fica '' como no PHP
+            // (C/OnboardingController.php:71, trim sem "?: null").
             await tx.execute(sql`
             INSERT INTO rh_onboarding_template_items (template_id, title, description, responsible_role, sort_order)
-            VALUES (${id}, ${item.titulo}, ${item.descricao === '' ? null : item.descricao},
+            VALUES (${id}, ${item.titulo}, ${item.descricao},
                     ${item.responsavel === '' ? null : item.responsavel}, ${ordem})`);
           }
         });
@@ -121,8 +123,9 @@ export const rotasDoOnboarding: FastifyPluginAsyncZod = async (app) => {
          AND NOT EXISTS (SELECT 1 FROM rh_onboarding_progress p WHERE p.employee_id = ${funcionarioId} AND p.item_id = i.id)
        ORDER BY i.sort_order, i.id`);
       const n = Number((r as unknown as [{ affectedRows: number }])[0].affectedRows);
+      // XRI203 (etapa Integrar): o AuditLog::log do RH só põe "old" quando
+      // há dados antigos; com null, os detalhes são só {"new":...}.
       await autenticado(req).auditar('assign', 'onboarding_progress', funcionarioId, {
-        old: null,
         new: { template_id: modeloId, items: n },
       });
       return sucesso(MO.atribuido(n), { funcionarioId });

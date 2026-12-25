@@ -188,8 +188,8 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const f = filtro(req.query);
+      // XRI203: sem "old" (C/BirthdayController.php:53 passa old = null).
       await autenticado(req).auditar('export', 'birthdays', null, {
-        old: null,
         new: { month: f.mes, year: f.ano },
       });
       return enviarCartaz(req, reply, await lerConfigCartaz(db), f, req.query.pdf === '1');
@@ -287,8 +287,8 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
       const c = daTela(await lerConfigCartaz(db), { ...req.body, modo: 'visual' });
       const gerada = await efetiva(db, c);
       await gravarConfigCartaz(db, { ...gerada, mode: 'avancado' }, tabela);
+      // XRI203: sem "old" (C/BirthdayController.php:156).
       await autenticado(req).auditar('configure', 'birthdays', null, {
-        old: null,
         new: { mode: 'avancado' },
       });
       return sucesso(MA.avancado);

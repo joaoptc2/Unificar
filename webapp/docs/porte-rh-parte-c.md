@@ -1978,7 +1978,9 @@ pronto aqui:
 - **Comunicado para o hospital inteiro**: a notificação e a fila de e-mail
   de um comunicado para todos rodam no pedido, em lote (DR208). Medir na
   etapa Integrar com milhares de contas; se passar do tempo do pedido, ir
-  para a tarefa (decisão a registrar com a medição).
+  para a tarefa (decisão a registrar com a medição). _Medido na etapa
+  Integrar (§17.8): 6 002 notificações e 8 991 e-mails em ~3 s; fica no
+  pedido._
 - **Riscos residuais do canal** (com a XR201–XR209 e a revisão §7.7): (1) o
   binlog e o log lento do MariaDB, se ligados, guardam o INSERT com a hora
   do servidor — conferir na etapa Deploy que o log geral e o lento estão
@@ -2096,7 +2098,7 @@ diferentes criadas no preparo do e2e).
 | RHC53–RHC70 | `paginas/rh/recrutamento/Recrutamento.tsx` (vagas, formulário, kanban com arrastar e "Mover para"), `recrutamento/BancoDeTalentos.tsx`, `paginas/publico/rh/Recrutamento.tsx` (vagas públicas, candidatura, acompanhar e excluir, política de privacidade)                                                                | `rh-parte-c-recrutamento.spec.ts`                                                           |
 | RHC71–RHC77 | `paginas/rh/onboarding/Onboarding.tsx` (painel, modelo, atribuir, checklist do funcionário)                                                                                                                                                                                                                               | `rh-parte-c-onboarding.spec.ts`                                                             |
 | RHC78–RHC81 | `paginas/rh/aniversariantes/Aniversariantes.tsx` (lista do mês e cartaz A4 no papel), `paginas/admin/rh/Aniversariantes.tsx` (aba Visual e Avançado, prévia por código)                                                                                                                                                   | `rh-parte-c-onboarding.spec.ts`                                                             |
-| RHC82–RHC86 | sem tela (rotina, anonimização, auditoria e catálogo são do servidor, §14)                                                                                                                                                                                                                                                | o canal e os comunicados conferem no banco que nada identifica quem denunciou ou leu (§7.7) |
+| RHC82–RHC85 | sem tela (rotina, anonimização, auditoria e catálogo são do servidor, §14)                                                                                                                                                                                                                                                | o canal e os comunicados conferem no banco que nada identifica quem denunciou ou leu (§7.7) |
 
 **O que os e2e fazem, com o gesto da pessoa** (27 testes, todos passando):
 
@@ -2190,7 +2192,8 @@ diferentes criadas no preparo do e2e).
   do canal, das rotas sem rastro e do bilhete; as linhas de `rh_complaint*` em
   `webapp-privilegios.txt`; a revisão de segurança própria do canal no ensaio.
 - **Integrar:** os diferenciais de fluxo contra o PHP vivo (gravar
-  comunicado, pesquisa e vaga nos dois lados, linha a linha).
+  comunicado, pesquisa e vaga nos dois lados, linha a linha). _Feito na etapa
+  Integrar (§17.3)._
 
 ---
 
@@ -2297,7 +2300,284 @@ notificação(ões)` e `aniversarios: 1 aniversariante(s), 5 aviso(s)` antes
 - **Etapa 11** (antes da virada do canal): DR221 (estáticos sem log); as
   raízes do RH passam ao Node (envio de anexo, capa e currículo pelo app);
   os privilégios da Aparência (o e2e da Aparência no ensaio).
-- **Integrar**: os diferenciais de fluxo contra o PHP vivo (§15).
+- **Integrar**: os diferenciais de fluxo contra o PHP vivo (§15). _Feito na
+  etapa Integrar (§17.3)._
 - **Junção com a parte (b)**: a §8 de `porte-rh.md` ainda diz que o canal
   (`rh_complaint*`) fica fora da lista de privilégios; vale a §8 deste doc
   (esta frente só mexe na §12 de `porte-rh.md`). Ajustar a frase na junção.
+
+## 17. Estado na etapa Integrar, 25/12/2026
+
+A etapa Integrar juntou as quatro etapas da parte (c) e conferiu o conjunto
+contra o PHP de verdade, no banco do ambiente de testes e com volume. Nada foi
+ligado em produção: o executor continua `php` e o PHP segue atendendo o canal,
+os comunicados, as pesquisas, o recrutamento e o cron de aniversários até a
+virada (§13).
+
+### 17.1 Rodada limpa
+
+`node_modules` e `dist` apagados, banco de testes recriado
+(`scripts/banco-local.php`), `pnpm install --frozen-lockfile --offline`,
+`typecheck`, `lint`, `test`, `e2e --workers=2` e `verificar:permkeys`, tudo por
+`pesado.sh`, duas vezes:
+
+- **Primeira rodada:** `typecheck` e `lint` acusaram tipos e regras de lint nos
+  dois testes novos desta etapa (`rh-fluxos-parte-c.test.ts` e o roteiro); a
+  suíte teve uma falha no diferencial de fluxos (§17.7, "Rodada limpa"); o
+  `e2e` teve uma falha, `web1-02` de `enfermagem-revisao1.spec.ts` (o aviso
+  "Gravando a importação…" não apareceu em 5 s com a tabela travada), e os 41
+  casos dos projetos que dependem do `chromium` não rodaram. O caso da
+  Enfermagem passa sozinho (8/8 do arquivo) e de novo na segunda rodada; nada
+  desta etapa toca a Enfermagem.
+- **Segunda rodada, depois das correções:** tudo verde. Resultado: §17.9.
+
+### 17.2 Rotina no agendador: diferencial no banco do ambiente de testes
+
+`test/diferencial/rh-parte-c-rotina-semeado.test.ts`: o banco é semeado pelo
+`scripts/ambiente-testes.php` e recebe por cima o que só os passos `canal` e
+`aniversarios` enxergam — aniversariantes do dia (ativos, um desligado, um
+afastado), uma conta da comissão (e uma desativada), denúncias e respostas do
+denunciante em horas cheias diferentes (a hora corrente e uma fora da janela de
+72 horas) e uma mensagem da comissão. Três cópias do mesmo banco:
+
+- **PHP × Node.** Na cópia do PHP, o que o portal atual faz: o aviso à comissão
+  gravado no pedido de abertura e de resposta (`Complaint::notifyCommittee` e
+  `::notifyReply`, com a hora cheia do pedido) e o `php cron.php --module=rh`
+  de verdade (o `mail()` num sendmail de teste). Na do Node, a `rh-rotina` pelo
+  comando compilado, com o executor do Node. Os avisos de aniversariantes saem
+  iguais (destinatários, título, mensagem, link e dia) e os da comissão também,
+  na **mesma hora cheia** da denúncia ou da resposta — menos o da denúncia da
+  hora corrente, que o Node só grava quando a hora acaba (XR203). Nada mais
+  muda nas tabelas desta parte nem na fila de e-mail (nenhum dos dois passos
+  manda e-mail); a saída e o registro do Node só com contagens.
+- **Executor trocado no meio** (§8.5 do plano): com `cron.executor = php`, a
+  tarefa não faz nada e o portal atual avisa (no pedido e no cron); trocado
+  para `node`, a tarefa não repete nenhum aviso e não põe nada na fila. Foi
+  aqui que apareceu a XRI201 (§17.7): a denúncia cujo pedido atravessa a hora
+  cheia era avisada de novo.
+
+O agendador continua o da etapa Deploy (`unificar-tarefa@rh-rotina.timer`, aos
+:05 de cada hora, §16), com `canal` e `aniversarios` no começo da rodada.
+
+### 17.3 Fluxos contra o PHP vivo
+
+`test/diferencial/rh-fluxos-parte-c.test.ts` (19 casos): o PHP de verdade
+(`php -S` na porta da etapa) e o app (`inject`), com as mesmas pessoas e as
+mesmas entradas, no mesmo banco; depois de cada gesto se comparam as linhas
+gravadas (menos ids e horários de gravação), a auditoria e o aviso:
+
+- **canal** (4): abrir (a linha sem protocolo nem chave, as horas na hora
+  cheia, nenhuma auditoria; o PHP avisa no pedido e o app não, XR203), a
+  resposta do denunciante sem login, a mensagem da comissão (menos a hora,
+  XR206) e a apuração (a linha, a auditoria `update` de/para e o aviso);
+- **comunicados** (2): criar já publicado (a linha, as notificações, a fila de
+  e-mail, a auditoria e o aviso) e editar (sem notificar de novo);
+- **pesquisas** (4): criar com os 8 tipos (as perguntas, com `options` em JSON
+  igual e a ordem), responder identificada, responder anônima (U4: sem conta,
+  na data da pesquisa às 00:00, id aleatório abaixo de 2^40) e os resultados
+  das linhas gravadas pelo PHP iguais aos das gravadas pelo app;
+- **recrutamento** (5): vaga com as 5 etapas, candidatura pública (o
+  candidato, o aceite LGPD e a linha de controle por IP), mover, avaliar
+  reprovado com nota e a linha do candidato no CSV do banco de talentos;
+- **onboarding** (2): modelo com itens; atribuir e marcar;
+- **aniversariantes** (2): a auditoria do cartaz e a da passagem ao modo
+  avançado.
+
+Das linhas da §7.2, ficaram **sem caso de fluxo** (cobertas por outro teste):
+o anexo da denúncia e as recusas da candidatura pública
+(`integracao/rh-parte-c-canal.test.ts` e `integracao/rh-parte-c.test.ts`), a
+lista do mês e o corpo do cartaz (`diferencial/rh-parte-c-funcoes.test.ts`,
+contra o `BirthdayPoster`, e `diferencial/rh-parte-c-aniversarios.test.ts`) e
+as chaves `rh.birthdays.*` de salvar e restaurar o visual
+(`integracao/rh-parte-c.test.ts`). Os fluxos acharam a XRI202 e a XRI203
+(§17.7).
+
+### 17.4 Roteiro dos testadores no ambiente de testes
+
+[`docs/roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md): os casos de
+`docs/roteiro-de-testes/rh.md` desta parte reescritos para o app, com os mesmos
+códigos (RH-35, RH-36, RH-41, RH-44, RH-48 e a parte das denúncias do RH-47) e
+quatro novos da migração (RH-60, pesquisa anônima; RH-61, vaga pública,
+candidatura e banco de talentos; RH-62, onboarding; RH-63, a rotina com o canal
+e os aniversários). Executado passo a passo por
+`apps/web/e2e-ambiente/rh-parte-c.roteiro.ts` (configuração
+`playwright.ambiente.config.ts`), só por HTTP, contra o build na porta da
+etapa, no banco do ambiente de testes recém-zerado, com a rotina disparada pelo
+comando de verdade (`AMBIENTE_COMANDO_ROTINA`).
+
+- **Resultado:** 10 de 10 casos passaram (42 s); o log da API terminou sem
+  nenhuma linha de aviso ou erro e sem nome, CPF, e-mail ou texto de denúncia.
+- **A "hora seguinte" do RH-63.** O aviso da comissão só sai quando a hora da
+  denúncia acaba (XR203). Com `AMBIENTE_ROTINA_HORA_SEGUINTE=1`, o roteiro
+  roda o comando depois da virada e confere a contagem (`canal: 1
+denúncia(s), 1 resposta(s), …`) e o aviso no sino do `admin`, que abre a
+  apuração com "Denunciante anônimo." e nada de quem abriu. No ensaio local, a
+  virada foi simulada recuando uma hora as horas cheias da denúncia e da
+  resposta no banco do ambiente (no fuso da sessão do app, -03:00); no VPS de
+  testes, a TI espera a hora seguinte.
+- **XRI204** (§17.7) apareceu no RH-36: a barra do editor dos comunicados sem
+  estilo quando era a primeira tela com editor aberta.
+
+### 17.5 Endereços antigos (tradutor)
+
+Os padrões da §3.5 (`enderecosAntigosParteC.ts`, chamado pelo
+`enderecosAntigos.ts` do RH num bloco delimitado) ganharam um teste próprio,
+`test/unidade/rh-tradutor-parte-c.test.ts` (101 casos): cada linha da tabela da
+§3.5 (aniversariantes, cartaz, aba da Administração, recrutamento, banco de
+talentos com busca, área e página, páginas públicas, onboarding, comunicados,
+pesquisas, denúncias e downloads); os links das notificações e os `Location`
+pelo `destinoDoLink` (inclusive o endereço absoluto do mesmo servidor e a
+recusa de outro servidor); todo destino bate com uma rota de
+`apps/web/src/paginas/rh/rotasParteC.tsx`; e 300 combinações sorteadas de
+protocolo, chave e token que nunca aparecem no destino (o acompanhamento da
+denúncia e o da candidatura caem na tela de entrada com `exato: false`).
+
+### 17.6 Colunas lidas e gravadas
+
+A §8 foi conferida contra o código no fim desta etapa: as correções desta etapa
+não mudaram coluna lida ou gravada (a XRI202 grava `''` em vez de `NULL` na
+mesma coluna; a XRI201 e a XRI203 só mudam a consulta e os detalhes da
+auditoria). Os GRANT por coluna de `deploy/vps/mariadb/webapp-privilegios.txt`
+continuam os da etapa Deploy; o `usuario-do-banco.test.ts` roda a parte (c)
+inteira com um usuário que só tem as linhas do arquivo, e o
+`porte-rh-superficie.test.ts` confere a §8 contra o arquivo.
+
+### 17.7 Achados e correções desta etapa
+
+Nenhum defeito novo do PHP (nenhum PDR) e nada urgente de segurança, LGPD ou
+perda de dados.
+
+- **XRI201 — aviso da comissão repetido na troca do executor.** O PHP grava a
+  denúncia e o aviso cada um com a hora cheia do seu instante; o pedido que
+  atravessa a hora deixa a denúncia na hora H e o aviso em H+1. O passo
+  `canal` procurava o aviso já gravado só na hora da denúncia e avisava de
+  novo depois da troca. Agora vale o aviso gravado até a hora cheia seguinte
+  inclusive (`canal.ts`). Teste: o executor trocado de
+  `rh-parte-c-rotina-semeado.test.ts` (com o pedido que atravessa a hora),
+  que falhava com a consulta anterior.
+- **XRI202 — descrição vazia do item de onboarding gravada `NULL`.** O PHP
+  grava `''` (`OnboardingController.php:71`, `trim` sem `?: null`); o app
+  gravava `NULL`. Corrigido em `rotasOnboarding.ts`. Teste: "modelo com itens"
+  de `rh-fluxos-parte-c.test.ts`.
+- **XRI203 — `"old": null` nos detalhes da auditoria.** O `AuditLog::log` do
+  RH só grava `"old"` quando há dados antigos; com `null`, os detalhes são só
+  `{"new":…}`. O app gravava `{"old":null,"new":…}` na atribuição do
+  onboarding, no cartaz e na passagem ao modo avançado
+  (`rotasOnboarding.ts`, `rotasAniversariantes.ts`). Testes: "atribuir e
+  marcar" e os dois de "aniversariantes" de `rh-fluxos-parte-c.test.ts`
+  (falham com o código anterior).
+- **XRI204 — barra do editor dos comunicados sem estilo.** O formulário dos
+  comunicados não importava as folhas do editor (`quill.snow.css` e
+  `doc-editor.css`, nessa ordem, como o de Documentos); quando os comunicados
+  eram a primeira tela com editor aberta, as listas de fonte e de tamanho saíam
+  sem "Padrão" e abertas. Corrigido em `FormularioComunicado.tsx`. Teste: o
+  primeiro caso de `e2e/rh-parte-c-comunicados.spec.ts` (as listas mostram
+  "Padrão", as opções ficam fechadas e o botão da cor do texto aparece), que
+  falhava antes.
+- **Roteiro (§17.4): nenhum outro defeito do app.** As falhas das primeiras
+  execuções eram do roteiro automatizado: o balão da resposta procurado pela
+  palavra "Denunciante" (que o próprio texto da resposta tinha), a
+  configuração do comando da rotina (faltavam `APP_URL` e um
+  `SESSION_SECRET` de 32 caracteres) e a hora cheia calculada no fuso do
+  servidor do banco e não no da sessão do app.
+- **Rodada limpa (§17.1): uma falha do próprio diferencial de fluxos.** Na
+  suíte inteira, "criar com os 8 tipos" achou duas notificações para a mesma
+  pesquisa: a consulta pegava qualquer link `page=my…id=N`, e o comunicado de
+  mesmo id também casava. Rodando o arquivo de novo, "abrir" do canal achou um
+  aviso de denúncia que ninguém deu: outros arquivos deixam no banco de teste
+  notificações com links de id fixo (o tradutor usa `…&id=5`), e o id gerado
+  coincidiu. Agora a consulta das pesquisas casa só `page=my&action=survey&id=N`
+  e as três consultas de notificação de `rh-fluxos-parte-c.test.ts` olham só o
+  que veio depois do início do arquivo. Prova: com 140 notificações de ids
+  fixos plantadas antes, o arquivo passa; sem o filtro, quatro casos falham.
+  Nenhum defeito do app.
+
+### 17.8 Medições
+
+`test/integracao/rh-parte-c-medicoes.test.ts` (só com `MEDIR_RH_PARTE_C=1`),
+numa cópia do banco de testes: 9 988 funcionários fictícios (40 departamentos;
+9 000 ativos), 6 000 contas, 3 000 comunicados e 60 000 leituras, uma pesquisa
+identificada e uma anônima com os 8 tipos de pergunta e 5 000 participantes
+cada (40 000 respostas por pesquisa), uma vaga com as 5 etapas e 3 000
+candidatos, 10 000 candidatos no banco de talentos, um modelo de onboarding com
+20 itens atribuído a 2 000 funcionários (40 000 linhas de progresso) e 2 000
+denúncias com 5 100 mensagens. App: `inject` no mesmo processo; 20 pedidos por
+medição (5 no CSV e no cartaz), consultas por pedido e o pico de memória de um
+pedido (acima do que o processo já usava).
+
+| Medição                                      | p50 / p95 (ms) | Consultas | Pico heap / RSS (MB) | Resposta |
+| -------------------------------------------- | -------------- | --------- | -------------------- | -------- |
+| Comunicados, lista da gerência               | 30 / 37        | 4         | 2,5 / 0,5            | 187 KB   |
+| Comunicados, portal de um funcionário        | 6 / 8          | 7         | 0,7 / 0              | 14 KB    |
+| Pesquisas, lista                             | 4 / 5          | 3         | 0,4 / 0              | 1 KB     |
+| Pesquisa, resultados (40 000 respostas)      | 226 / 275      | 11        | 2,9 / 0              | 83 KB    |
+| Pesquisa anônima, resultados                 | 211 / 251      | 11        | 2,9 / 0,6            | 83 KB    |
+| Processo seletivo (kanban, 3 000 candidatos) | 48 / 65        | 5         | 3,7 / 1,0            | 338 KB   |
+| Banco de talentos, 1ª página                 | 20 / 28        | 5         | 0,4 / 0              | 3 KB     |
+| Banco de talentos, última página (500ª)      | 22 / 28        | 5         | 0,4 / 0              | 3 KB     |
+| Banco de talentos, busca + área              | 31 / 53        | 5         | 0,5 / 0              | 3 KB     |
+| Banco de talentos, CSV (10 000 linhas)       | 329 / 352      | 25        | 14,6 / 2,4           | 1,1 MB   |
+| Onboarding, painel (2 000 funcionários)      | 80 / 92        | 4         | 2,8 / 0,8            | 272 KB   |
+| Onboarding, checklist de um funcionário      | 8 / 10         | 4         | 0,4 / 0              | 4 KB     |
+| Aniversariantes do mês                       | 8 / 18         | 4         | 1,4 / 0              | 86 KB    |
+| Cartaz A4 do mês                             | 18 / 21        | 13        | 5,2 / 1,8            | 191 KB   |
+| Denúncias, lista da comissão                 | 7 / 10         | 3         | 0,9 / 0              | 59 KB    |
+| Denúncia, apuração                           | 2 / 5          | 4         | 0,4 / 0              | 1 KB     |
+
+- **Despacho de um comunicado para todos** (portal e e-mail, sem
+  departamento): 6 002 notificações e 8 991 e-mails enfileirados em 3,0–3,3 s
+  dentro do pedido (três rodadas), 9 020 consultas e pico de 17–35 MB de heap.
+  As notificações vão em lotes de 500 (13 consultas); a fila de e-mail é uma
+  inserção por destinatário (o `enfileirarVarios` do núcleo, como o
+  `MailQueue::enqueue` do PHP), cerca de 0,35 ms por e-mail com o
+  `innodb_flush_log_at_trx_commit = 1`. Cabe com folga nos 60 s do Nginx; num
+  disco mais lento que o desta máquina, o tempo cresce com o de cada
+  confirmação no banco. A decisão da §13 (o despacho fica no pedido) se
+  mantém; passar a fila a lotes é do núcleo, para todos os módulos.
+- **Resposta a uma pesquisa anônima** com 5 000 participações: 40 ms e 18
+  consultas (o id sorteado abaixo de 2^40, sem colisão).
+- **Rotina** (`dist/tarefas.js rh-rotina`, executor do Node) com 300 denúncias
+  abertas e 300 respostas do denunciante na hora encerrada e 24 aniversariantes
+  do dia: 1,9–2,6 s, pico de 171–173 MB do processo (a base do Node com o
+  módulo carregado, como na parte (a), porte-rh.md §17.6); `canal: 300
+denúncia(s), 300 resposta(s), 2400 notificação(ões)` (um aviso por membro da
+  comissão) e `aniversarios: 24 aniversariante(s), 5 aviso(s)`.
+- **Consultas por pedido** constantes em todas as telas (nenhuma consulta por
+  linha); o CSV lê em blocos de 500.
+
+### 17.9 Resultado final e estado dos requisitos
+
+Rodada limpa final (§17.1, segunda rodada, 25/12/2026): `node_modules` e
+`dist` apagados, bancos de teste e do e2e recriados,
+`pnpm install --frozen-lockfile --offline` sem erro, `pnpm typecheck` e
+`pnpm lint` (ESLint e Prettier) limpos, `pnpm test` com 218 arquivos e 3 387
+casos passando na API (12 arquivos e 69 casos pulados: os que só rodam quando
+pedidos, como as medições), 378 no `db`, 668 no `shared`, 82 em `documentos`
+e 12 em `diagramas`; `pnpm e2e --workers=2` com 544 casos passando (26,4 min) e
+`verificar:permkeys` igual (8 módulos, 248 permissões, 4 painéis).
+
+Estado dos requisitos (RHC1–RHC85): todos **implementados** no servidor (§14)
+e nas telas (§15), publicados sem ligar (§16) e conferidos nesta etapa:
+
+| Requisitos  | Estado final                                                                                                                                                               |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RHC1–RHC8   | feito; endereços antigos com teste próprio (§17.5); roteiro RH-47 (as telas do RH recusadas ao funcionário)                                                                |
+| RHC9–RHC25  | feito; fluxos do canal contra o PHP (§17.3); aviso da comissão na mesma hora cheia do PHP e sem repetir na troca do executor (XRI201, §17.2); roteiro RH-44, RH-48 e RH-63 |
+| RHC26–RHC37 | feito; fluxos de comunicados (§17.3); barra do editor corrigida (XRI204); roteiro RH-36 e RH-41; despacho para 9 000 medido (§17.8)                                        |
+| RHC38–RHC52 | feito; fluxos de pesquisas, U4 inclusa (§17.3); resultados com 40 000 respostas em ~0,2 s (§17.8); roteiro RH-60                                                           |
+| RHC53–RHC70 | feito; fluxos de vaga, candidatura, kanban e CSV (§17.3); roteiro RH-61                                                                                                    |
+| RHC71–RHC77 | feito; descrição vazia do item como no PHP (XRI202) e auditoria da atribuição sem `"old"` (XRI203); roteiro RH-62                                                          |
+| RHC78–RHC81 | feito; auditoria do cartaz e do modo avançado sem `"old"` (XRI203); roteiro RH-35                                                                                          |
+| RHC82       | feito; diferencial contra o cron do PHP no banco do ambiente de testes (§17.2) e roteiro RH-63                                                                             |
+| RHC83–RHC85 | feito; sem mudança nesta etapa na anonimização; a auditoria no formato do `AuditLog::log` do RH (XRI203)                                                                   |
+
+### 17.10 Pendências
+
+- **Etapa 11** (antes da virada do canal): as de §16 (DR221, as raízes do RH
+  com o Node, os privilégios da Aparência).
+- **Núcleo**: a fila de e-mail em lotes, se o despacho de comunicados para o
+  hospital inteiro passar a pesar (§17.8).
+- **Parte (d)**: a Minha Área do funcionário (o canal pelo portal e a leitura
+  de comunicados e pesquisas, hoje pelo menu do RH e por `/app/canal/denuncia`).
+- **Junção com a parte (b)**: a frase da §8 de `porte-rh.md` sobre o canal
+  (§16).
