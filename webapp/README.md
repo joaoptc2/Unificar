@@ -418,6 +418,20 @@ cd apps/api && MEDIR_RH=1 MEDIR_RH_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco 
   [RH_PHP_PORTA=<porta>] npx vitest run test/integracao/rh-medicoes.test.ts
 ```
 
+O reenvio da senha padrão para mais contas do que a tela aceita de uma vez
+(acima de 800, DR20 em `docs/porte-rh.md`) é um comando, o porte do
+`scripts/senhas-reenviar.php`. Sem opção ele só mostra a prévia (ids e
+contagens, nada é gravado); `--aplicar` redefine numa transação, audita e
+derruba as sessões; sem `--todos` só entram as contas com senha no formato
+antigo ou sem senha, com ele todas as dos funcionários ativos. Em
+desenvolvimento roda o TypeScript; no servidor, o build
+(`dist/rh-senhas-reenviar.js`, deploy/vps/README.md):
+
+```bash
+node apps/api/scripts/rh-senhas-reenviar.mjs [--todos]            # prévia
+node apps/api/scripts/rh-senhas-reenviar.mjs [--todos] --aplicar  # grava
+```
+
 ### Planejamento: roteiro, diferenciais e medição
 
 Os casos de `docs/roteiro-planejamento.md` (PLAN-01 a PLAN-18, reescritos

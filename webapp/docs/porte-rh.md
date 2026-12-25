@@ -81,6 +81,7 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
 14. [Estado no servidor (etapa 6a — API)](#14-estado-no-servidor-etapa-6a--api)
 15. [Estado na web (etapa 6a — Web)](#15-estado-na-web-etapa-6a--web)
 16. [Estado na publicação (etapa 6a — Deploy)](#16-estado-na-publicação-etapa-6a--deploy)
+17. [Estado na integração (etapa 6a — Integrar)](#17-estado-na-integração-etapa-6a--integrar)
 
 ---
 
@@ -598,46 +599,71 @@ xls, xlsx`, MIME real conferido (`R/config/app.php`,
 
 ### 3.1 API autenticada — `{BASE_PATH}/api/rh/...`
 
-| Método e caminho                                                  | Permissão                                   | Requisitos   |
-| ----------------------------------------------------------------- | ------------------------------------------- | ------------ |
-| `GET /funcionarios`                                               | `employees.view`                            | RHA23–RHA26  |
-| `GET /funcionarios/exportar.csv`                                  | `employees.export`                          | RHA27–RHA29  |
-| `GET /funcionarios/opcoes`                                        | `employees.create` ou `employees.edit`      | RHA39, RHA52 |
-| `POST /funcionarios` (multipart)                                  | `employees.create`                          | RHA39–RHA50  |
-| `GET /funcionarios/:id`                                           | `employees.view`                            | RHA57–RHA66  |
-| `PUT /funcionarios/:id` (multipart)                               | `employees.edit`                            | RHA52–RHA54  |
-| `DELETE /funcionarios/:id`                                        | `employees.delete`                          | RHA99        |
-| `POST /funcionarios/:id/anonimizar`                               | `employees.delete`                          | RHA97, RHA98 |
-| `GET /funcionarios/:id/impressao`                                 | `employees.view`                            | RHA30        |
-| `GET /funcionarios/:id/foto`                                      | `employees.view`                            | DR5          |
-| `POST /funcionarios/:id/acesso`                                   | `employees.edit`                            | RHA71        |
-| `POST /funcionarios/:id/acesso/redefinir`                         | `employees.edit`                            | RHA71, XR10  |
-| `GET /funcionarios/:id/acesso/contas-livres`                      | `employees.edit`                            | RHA71, XR10  |
-| `POST /funcionarios/:id/acesso/vincular`                          | `employees.edit`                            | RHA71, XR10  |
-| `POST /funcionarios/:id/documentos` (multipart)                   | `employee_documents.create`                 | RHA77        |
-| `DELETE /documentos/:id`                                          | `employee_documents.delete`                 | RHA78        |
-| `POST /funcionarios/:id/atestados` (multipart)                    | `certificates.create`                       | RHA73–RHA76  |
-| `POST /funcionarios/:id/salarios`                                 | `salary_history.create`                     | RHA79        |
-| `DELETE /salarios/:id`                                            | `salary_history.delete`                     | RHA80        |
-| `POST /funcionarios/:id/pontos` · `DELETE /pontos/:id`            | `scores.create` · `scores.delete`           | RHA81        |
-| `POST /funcionarios/:id/elogios` · `DELETE /elogios/:id`          | `compliments.create` · `compliments.delete` | RHA82        |
-| `GET /treinamentos`                                               | `trainings.view`                            | RHA83        |
-| `POST /treinamentos/catalogo`                                     | `trainings.create`                          | RHA84        |
-| `POST /funcionarios/:id/treinamentos` (multipart)                 | `trainings.create`                          | RHA85, RHA86 |
-| `DELETE /treinamentos/registros/:id`                              | `trainings.delete`                          | RHA86        |
-| `POST /funcionarios/:id/advertencias` (multipart)                 | `warnings.create`                           | RHA87        |
-| `DELETE /advertencias/:id`                                        | `warnings.delete`                           | RHA87        |
-| `POST /funcionarios/:id/dependentes` · `DELETE /dependentes/:id`  | `dependents.create` · `dependents.delete`   | RHA88        |
-| `POST /assinaturas` · `GET /assinaturas/:id`                      | `signatures.create` · `signatures.view`     | RHA89, XR16  |
-| `GET /arquivos/:tipo/:id`                                         | a do tipo (RHA19)                           | RHA19–RHA22  |
-| `GET /cep?cep=`                                                   | `employees.create` ou `employees.edit`      | DR1          |
-| `GET /config/departamentos` · `POST` · `PUT /:id` · `DELETE /:id` | `departments.view/create/edit/delete`       | RHA31–RHA34  |
-| `GET /config/cargos` · `POST` · `PUT /:id` · `DELETE /:id`        | `positions.view/create/edit/delete`         | RHA35–RHA38  |
-| `GET /config/acessos`                                             | `employee_access.view`                      | RHA90        |
-| `POST /config/acessos/:funcionarioId` · `.../redefinir`           | `employee_access.manage`                    | RHA91        |
-| `POST /config/acessos/criar-todos`                                | `employee_access.manage`                    | RHA92        |
-| `GET /config/acessos/reenvio?escopo=`                             | `employee_access.view`                      | RHA93, RHA95 |
-| `POST /config/acessos/reenvio`                                    | `employee_access.manage`                    | RHA94–RHA96  |
+Uma linha por rota. A coluna "Porta" é o `config.perm` da rota, que o núcleo
+confere antes do handler: uma chave; `a` + `b` (as duas, `{ todas }`: a porta
+de rota do `R/index.php` somada à da ação, RHA2 e RHA10); `a` ou `b` (uma
+basta). Entre parênteses, o que a ação confere por dentro, como o controlador
+do PHP. _Conferência final:_ a tabela é a lista completa das rotas que o
+módulo registra, com as portas de cada uma — o
+`test/unidade/porte-rh-superficie.test.ts` falha se uma rota, um método ou uma
+chave da porta divergir do código (a versão anterior juntava rotas por linha e
+não tinha as quatro de leitura que as telas acrescentaram).
+
+| Método e caminho                                | Porta                                                                                             | Requisitos         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------ |
+| `GET /funcionarios`                             | `employees.view`                                                                                  | RHA23–RHA26        |
+| `GET /funcionarios/exportar.csv`                | `employees.view` + `employees.export`                                                             | RHA27–RHA29, XR36  |
+| `GET /funcionarios/opcoes`                      | `employees.create` ou `employees.edit`                                                            | RHA39, RHA52, XR1  |
+| `POST /funcionarios` (multipart)                | `employees.view` + `employees.create`                                                             | RHA39–RHA50        |
+| `GET /funcionarios/:id`                         | `employees.view` (abas: salário com `salary_history.*`, CID com `certificates.view`)              | RHA57–RHA66, XR4   |
+| `GET /funcionarios/:id/registros/:aba`          | `employees.view` (as mesmas portas das abas da ficha)                                             | XR39               |
+| `PUT /funcionarios/:id` (multipart)             | `employees.view` + `employees.edit`                                                               | RHA52–RHA54, XR31  |
+| `DELETE /funcionarios/:id`                      | `employees.view` + `employees.delete`                                                             | RHA99              |
+| `POST /funcionarios/:id/anonimizar`             | `employees.view` + `employees.delete`                                                             | RHA97, RHA98, XR9  |
+| `GET /funcionarios/:id/impressao`               | `employees.view` (as mesmas portas das abas da ficha)                                             | RHA30, XR39        |
+| `GET /funcionarios/:id/foto`                    | `employees.view`                                                                                  | DR5, XR26          |
+| `POST /funcionarios/:id/acesso`                 | `employees.view` + `employees.edit`                                                               | RHA71              |
+| `POST /funcionarios/:id/acesso/redefinir`       | `employees.view` + `employees.edit` (as chaves da conta, DR19)                                    | RHA71, XR10        |
+| `GET /funcionarios/:id/acesso/contas-livres`    | `employees.view` + `employees.edit` (conta não comum só com `employee_access.manage`, DR19)       | RHA71, XR10        |
+| `POST /funcionarios/:id/acesso/vincular`        | `employees.view` + `employees.edit` (conta não comum só com `employee_access.manage`, DR19)       | RHA71, XR10        |
+| `GET /cep?cep=`                                 | `employees.create` ou `employees.edit` (e `employees.view` na ação)                               | DR1                |
+| `GET /funcionarios/:id/resumo`                  | `employee_documents.create` ou `certificates.create` (o documento pede `employee_documents.view`) | RHA73, RHA77       |
+| `POST /funcionarios/:id/documentos` (multipart) | `employee_documents.view` + `employee_documents.create`                                           | RHA77              |
+| `DELETE /documentos/:id`                        | `employee_documents.view` + `employee_documents.delete`                                           | RHA78              |
+| `POST /funcionarios/:id/atestados` (multipart)  | `certificates.create`                                                                             | RHA73–RHA76        |
+| `POST /funcionarios/:id/salarios`               | `salary_history.create`                                                                           | RHA79              |
+| `DELETE /salarios/:id`                          | `salary_history.delete`                                                                           | RHA80              |
+| `POST /funcionarios/:id/pontos`                 | `scores.create`                                                                                   | RHA81              |
+| `DELETE /pontos/:id`                            | `scores.delete`                                                                                   | RHA81              |
+| `POST /funcionarios/:id/elogios`                | `compliments.create`                                                                              | RHA82              |
+| `DELETE /elogios/:id`                           | `compliments.delete`                                                                              | RHA82              |
+| `GET /treinamentos`                             | `trainings.view`                                                                                  | RHA83              |
+| `POST /treinamentos/catalogo`                   | `trainings.view` + `trainings.create`                                                             | RHA84              |
+| `POST /funcionarios/:id/treinamentos`           | `trainings.view` + `trainings.create`                                                             | RHA85, RHA86       |
+| `DELETE /treinamentos/registros/:id`            | `trainings.view` + `trainings.delete`                                                             | RHA86              |
+| `POST /funcionarios/:id/advertencias`           | `warnings.create`                                                                                 | RHA87              |
+| `DELETE /advertencias/:id`                      | `warnings.delete`                                                                                 | RHA87              |
+| `POST /funcionarios/:id/dependentes`            | `dependents.create`                                                                               | RHA88              |
+| `DELETE /dependentes/:id`                       | `dependents.delete`                                                                               | RHA88              |
+| `POST /assinaturas`                             | `signatures.create`                                                                               | RHA89, XR16        |
+| `GET /assinaturas/:id`                          | `signatures.view`                                                                                 | RHA89, XR16        |
+| `GET /arquivos/:tipo/:id`                       | `employee_documents.view` ou `certificates.view` (a do tipo, na ação)                             | RHA16, RHA19–RHA22 |
+| `GET /config/departamentos`                     | `departments.view`                                                                                | RHA31              |
+| `GET /config/departamentos/:id`                 | `departments.view` + `departments.edit`                                                           | RHA32              |
+| `POST /config/departamentos`                    | `departments.view` + `departments.create`                                                         | RHA31, RHA34       |
+| `PUT /config/departamentos/:id`                 | `departments.view` + `departments.edit`                                                           | RHA32, RHA34       |
+| `DELETE /config/departamentos/:id`              | `departments.view` + `departments.delete`                                                         | RHA33, RHA34       |
+| `GET /config/cargos`                            | `positions.view`                                                                                  | RHA35              |
+| `GET /config/cargos/:id`                        | `positions.view` + `positions.edit`                                                               | RHA36, XR1         |
+| `POST /config/cargos`                           | `positions.view` + `positions.create`                                                             | RHA35, RHA38, XR15 |
+| `PUT /config/cargos/:id`                        | `positions.view` + `positions.edit`                                                               | RHA36, RHA38, XR1  |
+| `DELETE /config/cargos/:id`                     | `positions.view` + `positions.delete`                                                             | RHA37, RHA38       |
+| `GET /config/acessos`                           | `employee_access.view`                                                                            | RHA90, XR25        |
+| `POST /config/acessos/criar-todos`              | `employee_access.view` + `employee_access.manage`                                                 | RHA92, XR32        |
+| `POST /config/acessos/:id`                      | `employee_access.view` + `employee_access.manage`                                                 | RHA91              |
+| `POST /config/acessos/:id/redefinir`            | `employee_access.view` + `employee_access.manage`                                                 | RHA91, DR19        |
+| `GET /config/acessos/reenvio?escopo=`           | `employee_access.view`                                                                            | RHA93, RHA95, XR35 |
+| `POST /config/acessos/reenvio`                  | `employee_access.view` + `employee_access.manage`                                                 | RHA94–RHA96, XR40  |
 
 Toda gravação: CSRF do núcleo, 404 para id inexistente (XR15), 422 com a
 lista de mensagens na ordem do PHP (`ErroValidacaoRh`), tetos explícitos
@@ -678,8 +704,13 @@ a subida. Nenhum é segredo.
 ### 3.5 Onde mora o código
 
 `apps/api/src/modulos/rh/` (rotas, consultas, `acessos.ts`,
-`anonimizacao.ts`, `limpeza.ts`), `apps/web/src/modulos/rh/` (telas),
+`anonimizacao.ts`, `limpeza.ts`, `arquivos.ts`, `enderecosAntigos.ts`),
+`apps/api/src/rhSenhasReenviar.ts` (o comando do reenvio pela linha de
+comando, §16), `apps/web/src/paginas/rh/` (telas do módulo),
+`apps/web/src/paginas/admin/rh/` (as abas da Administração),
 `packages/shared/src/rh/` (contratos) e `packages/db/src/schema/rh.ts`.
+(A primeira versão desta seção apontava `apps/web/src/modulos/rh/`, pasta
+que não existe; corrigido na conferência final, §17.12.)
 
 ---
 
@@ -806,7 +837,7 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
 | **XR26** | A foto do funcionário vem pela rota autenticada e entra na tela como `data:` (a CSP não deixa `<img>` da API); não há endereço público                                                                                                                                                                                                                                                                               | **PDR17**                                 | e2e `rh-funcionarios` (cadastro com foto)                                                                                                               |
 | **XR27** | Erro de validação (422) fica no formulário com o que foi digitado; arquivo acima de 5 MB é recusado antes do envio com "Erro no upload: ..." e o resto do formulário continua                                                                                                                                                                                                                                        | XR5                                       | e2e `rh-ficha` (arquivo grande demais)                                                                                                                  |
 | **XR28** | A rotina sai com erro (código 1, `LimpezaRh` `PASTA_SEM_ACESSO` ou `ORFAOS_NAO_APAGADOS`) quando uma pasta de órfãos existe e não se lê ou um órfão não sai; as linhas do banco são tratadas antes                                                                                                                                                                                                                   | **PDR19** (o PHP calava)                  | unidade `rh-limpeza-pastas.test.ts`; ensaio `tarefas` (passos b e c)                                                                                    |
-| **XR29** | O CID que o PHP gravou no histórico (`afastamento`) e na agenda (`Retorno de afastamento`) não aparece na ficha nem na impressão de quem não tem `certificates.view`; a migração do D (`webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql`) tira o CID dessas linhas                                                                                                                    | LGPD (dado de saúde); PDR2                | `rh-revisao1` (seg1-02, ficha, impressão e migração); fluxo `rh-fluxos` (atestado do PHP lido no app)                                                   |
+| **XR29** | O CID que o PHP gravou no histórico (`afastamento`) e na agenda (`Retorno de afastamento`) não aparece na ficha nem na impressão de quem não tem `certificates.view`; a migração do D (`webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql`) tira o CID dessas linhas                                                                                                                    | LGPD (dado de saúde); PDR12               | `rh-revisao1` (seg1-02, ficha, impressão e migração); fluxo `rh-fluxos` (atestado do PHP lido no app)                                                   |
 | **XR30** | A anonimização zera também a conta ligada: telefone, foto (o arquivo é apagado se ninguém mais usa), cargo, setor, segredo do 2FA, senha, Moodle e origem                                                                                                                                                                                                                                                            | LGPD; **PDR20**                           | `rh-revisao1` (seg1-03, inclusive a busca do atacante)                                                                                                  |
 | **XR31** | Funcionário anonimizado não volta: editar dá 409, redefinir a senha e vincular dão 409, criar acesso dá 422; a conta continua inativa e sem senha; desde a revisão 2, nenhuma rota que grava na ficha aceita dado novo do anonimizado (409 "Funcionário anonimizado não pode ser editado.") e a tela não mostra o botão; as rotas de conta e a edição travam a linha (`FOR UPDATE`) e reconferem dentro da transação | LGPD; **PDR22**; **PDR24**                | `rh-revisao1` (seg1-04); `rh-revisao2` (seg2-01, seg2-03); e2e `rh-revisao2.spec.ts` (XR31)                                                             |
 | **XR32** | "Criar acessos para todos": um de cada vez com `GET_LOCK` (o segundo pedido dá 409), a falha de um não para os outros (vai ao log do servidor só com o id), auditoria por conta depois do `COMMIT`, nome cortado em 150                                                                                                                                                                                              | carga1-02/03; seg1-05                     | `rh-revisao1` (criar-todos)                                                                                                                             |
@@ -1051,6 +1082,12 @@ Matriz de permissões de cada rota (§3.1) com os presets; CSRF; 404/422;
 tetos (XR13); XR1, XR4, XR5, XR6, XR10, XR11, XR16, XR19; reenvio (trava,
 "mudou", 800, confirmação com array); logs e auditoria sem dado pessoal
 (varredura do log do teste por nome, CPF, nascimento e e-mail fictícios).
+O download (`GET /rh/arquivos/:tipo/:id`, RHA16 e RHA19–RHA22) tem o seu
+arquivo, `rh-download.test.ts` (conferência final, §17.12): os dois formatos
+de token, a raiz pública antiga, os 404 sem caminho de disco, as portas de
+cada tipo e a auditoria só no sucesso. A tabela da §3.1 e a da §8 são
+conferidas contra o código e contra o arquivo de privilégios por
+`porte-rh-superficie.test.ts`.
 
 ### 7.5 E2E (Playwright, build de produção)
 
@@ -1062,47 +1099,75 @@ digitada; impressão; celular e teclado. Feito na etapa Web: §15.
 ### 7.6 Leitura de um banco gravado pelo PHP
 
 Banco do ambiente de testes gravado pelo PHP aberto pelo app: lista, ficha,
-download dos dois formatos de token, foto e impressão.
+download dos dois formatos de token, foto e impressão. Feito em duas partes:
+a lista, a ficha, a foto e a impressão sobre o banco semeado do ambiente de
+testes (`rh-rotina-semeado` e o roteiro, §17.2 e §17.3) e no fluxo "atestado
+do PHP lido no app" (§7.2); o download dos dois formatos de token — o
+`storage/uploads/...` de hoje e o `uploads/...` dos arquivos antigos, na
+raiz privada e na pública — em `rh-download.test.ts` (§17.12), com as
+linhas gravadas como o PHP grava.
 
 ## 8. Colunas que a parte (a) lê e grava, e privilégios do banco
 
-| Tabela                    | Lê                                        | Grava                                                                   |
-| ------------------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
-| `rh_departments`          | todas                                     | `name`, `description`, `active`; DELETE                                 |
-| `rh_job_positions`        | todas                                     | `title`, `department_id`, `description`, `active`; DELETE               |
-| `rh_employees`            | as da tela (§9)                           | todas as do formulário, `photo`, `created_by`, `anonymized_at`; DELETE  |
-| `rh_user_profile`         | `user_id`, `employee_id`, `department_id` | INSERT, UPDATE(`employee_id`, `department_id`), DELETE                  |
-| `rh_employee_documents`   | as da aba                                 | INSERT; UPDATE (anonimização); DELETE                                   |
-| `rh_employee_records`     | as da aba                                 | INSERT; UPDATE (anonimização)                                           |
-| `rh_medical_certificates` | as da aba                                 | INSERT; UPDATE (anonimização)                                           |
-| `rh_expirations`          | as da aba; marcas `notified_*` (limpeza)  | INSERT (automáticos); UPDATE (limpeza, anonimização); DELETE            |
-| `rh_schedules`            | —                                         | INSERT (cadastro, atestado, treinamento); UPDATE; DELETE (anonimização) |
-| `rh_employee_scores`      | as da aba                                 | INSERT; DELETE; UPDATE (`reason`, anonimização)                         |
-| `rh_employee_compliments` | as da aba                                 | INSERT; DELETE; UPDATE (anonimização)                                   |
-| `rh_training_catalog`     | as da tela                                | INSERT                                                                  |
-| `rh_training_records`     | `expiry_date` (aviso), `certificate_path` | INSERT; DELETE; UPDATE (anonimização)                                   |
-| `rh_salary_history`       | as da aba                                 | INSERT; DELETE (anonimização)                                           |
-| `rh_digital_signatures`   | as da verificação (sem IP e navegador)    | INSERT; DELETE (anonimização)                                           |
-| `rh_employee_dependents`  | —                                         | INSERT; DELETE                                                          |
-| `rh_warnings`             | `file_path`                               | INSERT; DELETE                                                          |
-| `rh_public_submissions`   | —                                         | DELETE (limpeza)                                                        |
-| colunas de arquivo (11)   | as de `H/Upload.php:51-61` (limpeza)      | —                                                                       |
-| `notifications`           | —                                         | DELETE das lidas do módulo `rh` (limpeza)                               |
+A lista que vale, coluna por coluna, é a de
+`deploy/vps/mariadb/webapp-privilegios.txt` (levantada na etapa Deploy pela
+captura do SQL do driver, §16, e percorrida pelo `usuario-do-banco.test.ts`
+com um usuário que só tem aqueles GRANT). A tabela abaixo é o resumo para o
+levantamento único da etapa 11: as operações de cada tabela e, nas que
+reescrevem pouco, as colunas do `UPDATE`. _Conferência final:_ a versão
+anterior era a da especificação e não tinha acompanhado o código (dava
+`DELETE` em vencimentos e agenda e `UPDATE` em documentos, que o código não
+faz; não tinha as tabelas das partes (b) e (c) que a anonimização e a limpeza
+já tocam; não tinha o `title` dos treinamentos da revisão 2). O
+`test/unidade/porte-rh-superficie.test.ts` confere, tabela por tabela, as
+operações e as colunas do `UPDATE` daqui contra o arquivo de privilégios.
 
-**Contas e permissões** (somadas ao que a etapa 3 já concedeu, sem novo
-privilégio): criar conta = `INSERT users(name, username, email,
-password_hash, active, force_password_change, password_changed_at)` sem
-`is_admin` (padrão 0) — já concedido; redefinir, renomear, ativar e
-anonimizar = `UPDATE` pela visão `unificar_webapp_contas` (`password_hash`,
-`force_password_change`, `password_changed_at`, `active`, `username`,
-`name`, `email`) — já concedido, e a visão não enxerga administradores
+| Tabela                    | Lê                                                             | Grava                                                                                     | Para quê                                                                        |
+| ------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `rh_departments`          | todas                                                          | INSERT; UPDATE(`name`, `description`, `active`); DELETE                                   | departamentos (RHA31–RHA34)                                                     |
+| `rh_job_positions`        | todas                                                          | INSERT; UPDATE(`title`, `department_id`, `description`, `active`); DELETE                 | cargos (RHA35–RHA38)                                                            |
+| `rh_employees`            | as da tela                                                     | INSERT; UPDATE (as do formulário, `photo`, `anonymized_at`); DELETE                       | cadastro, edição, exclusão e anonimização                                       |
+| `rh_user_profile`         | `user_id`, `employee_id`, `department_id`                      | INSERT; UPDATE(`user_id`, `employee_id`, `department_id`)                                 | vínculo conta ↔ funcionário (`ON DUPLICATE KEY UPDATE`; sai pela FK em cascata) |
+| `rh_employee_documents`   | as da aba e o arquivo                                          | INSERT; DELETE                                                                            | documentos e EPIs (trocar é apagar e enviar de novo)                            |
+| `rh_employee_records`     | as da aba                                                      | INSERT; UPDATE(`description`, `old_value`, `new_value`)                                   | histórico; o UPDATE é o da anonimização                                         |
+| `rh_medical_certificates` | as da aba (CID, médico e CRM com `certificates.view`)          | INSERT; UPDATE(`cid`, `doctor_name`, `doctor_crm`, `notes`, `file_path`)                  | atestados; o UPDATE é o da anonimização                                         |
+| `rh_expirations`          | as da aba; as marcas `notified_*` (limpeza)                    | INSERT; UPDATE(`title`, `description`, `file_path`, `notified_at`, `notified_expired_at`) | vencimentos automáticos, limpeza das marcas, anonimização                       |
+| `rh_schedules`            | `id`, `expiration_id`, `employee_id`, `title`, `description`   | INSERT; UPDATE(`title`, `description`)                                                    | agenda (cadastro, atestado, treinamento); o UPDATE é o da anonimização          |
+| `rh_employee_scores`      | as da aba                                                      | INSERT; UPDATE(`reason`, `category`); DELETE                                              | pontos; o UPDATE é o da anonimização                                            |
+| `rh_employee_compliments` | as da aba                                                      | INSERT; UPDATE(`message`, `compliment_from`); DELETE                                      | elogios; o UPDATE é o da anonimização                                           |
+| `rh_training_catalog`     | as da tela                                                     | INSERT                                                                                    | catálogo de treinamentos                                                        |
+| `rh_training_records`     | `id`, `employee_id`, `title`, `expires_at`, `certificate_path` | INSERT; UPDATE(`title`, `notes`, `certificate_path`); DELETE                              | conclusão (sem tela); o UPDATE é o da anonimização (seg2-02)                    |
+| `rh_salary_history`       | as da aba                                                      | INSERT; DELETE                                                                            | salário; a anonimização apaga                                                   |
+| `rh_digital_signatures`   | as da verificação, sem IP e navegador                          | INSERT; DELETE                                                                            | assinatura (sem tela); IP e navegador só gravados (XR16)                        |
+| `rh_employee_dependents`  | `id`, `employee_id`                                            | INSERT; DELETE                                                                            | dependentes (sem tela); a anonimização apaga                                    |
+| `rh_warnings`             | `id`, `file_path`, `employee_id`                               | INSERT; DELETE                                                                            | advertências (sem tela); a anonimização apaga                                   |
+| `rh_employee_vaccines`    | `file_path`, `employee_id`                                     | UPDATE(`file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`)     | parte (b), só a anonimização (DR10) e a referência dos órfãos (U3)              |
+| `rh_vaccine_requests`     | `employee_id`, `status`, `closed_at`                           | UPDATE(`message`, `employee_note`, `status`, `closed_at`)                                 | parte (b), só a anonimização (DR10)                                             |
+| `rh_requests`             | `employee_id`                                                  | UPDATE(`subject`, `body`, `response`)                                                     | parte (c), só a anonimização (DR10)                                             |
+| `rh_public_submissions`   | `submitted_at`                                                 | DELETE                                                                                    | limpeza dos envios públicos com mais de 30 dias (RHA104)                        |
+| `rh_candidates`           | `resume_path`                                                  | —                                                                                         | referência dos órfãos (U3)                                                      |
+| `rh_announcements`        | `attachment_path`, `image_path`                                | —                                                                                         | referência dos órfãos (U3)                                                      |
+| `rh_rewards`              | `image_path`                                                   | —                                                                                         | referência dos órfãos (U3)                                                      |
+
+As tabelas das partes (b) e (c) entram no arquivo como `sql-opcional`
+(concedidas só se a tabela existir); as da parte (a), como `drizzle`. O canal
+de denúncias (`rh_complaint*`) fica fora da lista inteira. As notificações
+lidas do módulo (RHA102) saem pelo privilégio do núcleo em `notifications`.
+
+**Contas e permissões** (somadas ao que a etapa 3 já concedeu): criar conta =
+`INSERT users(name, username, email, password_hash, active, auth_source,
+moodle_user_id, force_password_change, password_changed_at)` sem `is_admin`
+(padrão 0) — já concedido; redefinir, renomear, ativar e anonimizar =
+`UPDATE` pela visão `unificar_webapp_contas` (`password_hash`,
+`force_password_change`, `password_changed_at`, `moodle_user_id`,
+`auth_source`, `name`, `email`, `username`, `phone`, `two_factor_secret`,
+`two_factor_enabled`, `active`) — já concedido — **mais `avatar`, `job_title`
+e `sector`**, que a revisão 1 acrescentou à visão e ao UPDATE dela para a
+anonimização zerar a conta (XR30); a visão não enxerga administradores
 (barreira de XR10); preset `funcionario` = `INSERT`/`DELETE` em
-`permission_grants` — já concedido. **Novos**: os privilégios das tabelas
-`rh_*` acima, por coluna onde a tabela tem coluna sensível (IP e navegador
-de `rh_digital_signatures` só INSERT), entram em
-`deploy/vps/mariadb/webapp-privilegios.txt` — feito na etapa Deploy (§16):
-as 17 tabelas saíram do "-" e de `TABELAS_FORA_DO_NODE` do checkup
-(`apps/api/src/admin/checkup.ts`, onde só `brand_themes` continua).
+`permission_grants` — já concedido. As 17 tabelas da parte (a) saíram do "-"
+e de `TABELAS_FORA_DO_NODE` do checkup (`apps/api/src/admin/checkup.ts`, onde
+só `brand_themes` continua).
 
 ## 9. Contratos Zod
 
@@ -1149,7 +1214,11 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
 - **Rotina**: `rh-rotina` ganha os passos das partes antes da limpeza, na
   ordem do cron do PHP: aniversários (c) → vencimentos (b) → vacinas (b) →
   limpeza (a). A rotina de vencimentos da parte (b) grava no registro **só
-  ids e contagens**, com teste sobre a saída; as notificações que o cron do
+  ids e contagens**, com teste sobre a saída: o cron do PHP
+  (`R/cron/check_expirations.php:101`, `:125` e `:156`) escreve no log as
+  linhas `[ALERTA]`, `[VENCIDO]` e `[CONSELHO]` com o nome do funcionário e
+  o título do vencimento (ou o conselho regional), e o passo novo troca isso
+  pelo id do vencimento e pelas contagens; as notificações que o cron do
   PHP grava com nome de pessoa são questão da parte (b)/(c). Os passos
   entram em `apps/api/src/modulos/rh/tarefas.ts`, antes da chamada a
   `limpezaRh`; as contagens novas vão em `contagens` (números) e o motivo de
@@ -1159,9 +1228,23 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   pesquisas, resgates e candidaturas ligadas (c). O teste de atacante
   completo (nenhum resíduo do funcionário anonimizado em nenhuma tabela) é
   condição da virada.
-- **Valor inativo** (decisão do dono): na parte (c), vaga, comunicado e
-  pesquisa (departamento/cargo inativo gravado continua aceito, marcado
-  "(inativo)"; escolher novo inativo é recusado).
+- **Valor inativo** (decisão do dono, 23/12/2026): na parte (c), vaga,
+  comunicado e pesquisa seguem a regra da parte (a) (XR1, PDR9): o departamento
+  inativo já gravado continua aceito e aparece marcado "(inativo)";
+  escolher um inativo novo é recusado. No PHP os três formulários listam só
+  os departamentos ativos — vaga em `C/RecruitmentController.php:154`
+  (edição) com o `<select>` de `V/recruitment/form.php:31-34`; comunicado
+  em `C/AnnouncementController.php:51` e `V/announcements/form.php:97`;
+  pesquisa em `C/SurveyController.php:56` e `V/surveys/form.php:64` —, e a
+  gravação toma o campo vazio por "nenhum" (`C/RecruitmentController.php:171-177`,
+  `C/AnnouncementController.php:134`, `C/SurveyController.php:132`). Ao
+  editar um item cujo departamento foi desativado, o PHP grava `NULL` sem
+  aviso: a vaga perde o departamento e o comunicado e a pesquisa passam a
+  valer para **todos** os departamentos ("Todos os departamentos"). No app
+  o departamento inativo fica gravado e o público continua restrito. Cada
+  um dos três ganha, na parte (c), um XR na faixa XR201–XR299 e um teste de
+  regressão (editar o item com o departamento desativado e conferir que o
+  `department_id` não mudou).
 - **Download por tipo**: `expiration` e `vaccine` (b); `announcement`,
   `resume` e `complaint` (c) entram em `TIPOS_DOWNLOAD` com a permissão de
   cada um (RHA19).
@@ -1205,6 +1288,33 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   esconde).
 - **Para o dono (revisão 1):** DR16 (mascarar também o login que não é CPF,
   ou tirar a coluna), DR19 (o critério de "conta comum") e DR20.
+- **Lista completa das decisões a confirmar pelo dono (conferência final).**
+  Todas estão em §4, escritas para serem trocadas sem refazer o resto; as
+  que mais pesam na operação vêm primeiro:
+  - **DR19** — vínculo e redefinição de senha só em "conta comum" (ativa,
+    não administradora, sem grupos e sem chaves além do perfil
+    `funcionario`); é o que fecha o PDR1 no app.
+  - **DR12** — conta de administrador também recusada ao garantir o acesso
+    no cadastro.
+  - **DR14** — redefinir a senha pelo RH derruba as sessões da conta.
+  - **DR16** — login da conta na lista de acessos, mascarado quando é o CPF.
+  - **DR20** — reenvio acima de 800 contas pelo comando
+    `dist/rh-senhas-reenviar.js`.
+  - **DR9** — reenvio em massa roda no próprio pedido.
+  - **DR2** e **DR8** — CID e arquivo do atestado só para
+    `certificates.view`; CPF inteiro só na ficha e no formulário.
+  - **DR10** — anonimização estendida (dependentes, agenda e o resto das
+    linhas do funcionário).
+  - **DR1** e **DR15** — CEP consultado pelo servidor do app; o
+    preenchimento pelo CEP só nos campos vazios.
+  - **DR5** — foto servida por rota autenticada.
+  - **DR11** e **DR13** — rotina `rh-rotina` de hora em hora; auditoria das
+    operações de conta depois do `COMMIT`.
+  - **DR3**, **DR4**, **DR6**, **DR7**, **DR17** e **DR18** — rotas sem tela
+    continuam sem tela; aba Treinamentos da ficha com os documentos de tipo
+    treinamento; situação do vencimento pela regra da parte (b); texto do
+    registro `alteracao` e demais textos do PHP mantidos; telas das partes
+    (b) e (c) só quando forem portadas.
 
 ## 14. Estado no servidor (etapa 6a — API)
 
@@ -1213,22 +1323,22 @@ feitos no servidor**; as telas (§3.2) ficaram para a etapa seguinte (feitas:
 §15). A tabela diz onde cada grupo mora e qual teste o prova (todos os
 caminhos relativos a `webapp/apps/api/`; os testes rodam no `pnpm test`).
 
-| Requisitos    | Assunto                                                            | Código                                                                       | Teste que prova                                                                                                          |
-| ------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| RHA1–RHA12    | módulo, catálogo, roteador (portão por rota), menu                 | `src/modulos/rh/modulo.ts`, `rotas.ts`, `@unificar/shared` `RH.*`            | `integracao/rh-rotas.test.ts` (matriz), `diferencial/rh-tradutor.test.ts` (menu × PHP), `nega-por-padrao`                |
-| RHA13–RHA22   | envio e download sobre o serviço de arquivos                       | `src/modulos/rh/arquivos.ts`                                                 | `rh-rotas` (foto `.gif` 422, `.png` servida, XR5), `rh-tradutor` (`files` só com tipo conhecido)                         |
-| RHA23–RHA30   | lista, filtros, CSV, impressão                                     | `src/modulos/rh/funcionarios.ts`, `rotasFuncionarios.ts`                     | `rh-rotas` (lista com CPF mascarado, tetos, matriz)                                                                      |
-| RHA31–RHA38   | departamentos e cargos                                             | `src/modulos/rh/rotasConfiguracao.ts`                                        | `diferencial/rh-fluxos.test.ts` (departamento criado, cargo criado e editado: linha e auditoria × PHP), `rh-rotas` (XR1) |
-| RHA39–RHA56   | cadastro, edição, vencimentos automáticos                          | `src/modulos/rh/funcionarios.ts`, `rotasFuncionarios.ts`                     | `rh-fluxos` (funcionário, histórico, vencimentos, conta, permissões, auditoria × PHP), `rh-rotas` (XR13, XR14, XR20)     |
-| RHA57–RHA66   | ficha (abas, histórico, impressão)                                 | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (o do PHP abre no app e vice-versa), `rh-rotas`                                                              |
-| RHA67–RHA72   | acesso ao portal (EmployeeAccess)                                  | `src/modulos/rh/acessos.ts`                                                  | `rh-fluxos` (mesma conta, mesma senha inicial), `rh-funcoes` (senha padrão × PHP), `rh-rotas` (DR12, DR14, XR6)          |
-| RHA73–RHA76   | atestados                                                          | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (linhas × PHP menos o CID, XR4), `rh-rotas` (CID só com `certificates.view`)                                 |
-| RHA77–RHA89   | documentos, salário, pontos, elogios, treinamentos, rotas sem tela | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (salário × PHP), `rh-rotas` (matriz das gravações, 403 antes de gravar)                                      |
-| RHA90–RHA96   | aba de acessos e reenvio em massa                                  | `src/modulos/rh/acessos.ts`, `rotasConfiguracao.ts`                          | `rh-funcoes` (`motivoForaDoReenvio`, `nascimentoValido` × PHP), `rh-rotas` (422/409, sessões)                            |
-| RHA97–RHA99   | anonimização e exclusão                                            | `src/modulos/rh/anonimizacao.ts`                                             | `rh-rotas` (ids 5 e 1005, atacante sobre todas as colunas de texto de `rh_*` e `users`)                                  |
-| RHA100–RHA101 | auditoria (U2) e cache do painel                                   | `rotasFuncionarios.ts` (`detalhesU2`), Redis com prazo (XR18)                | `rh-rotas` (auditoria só com ids e nomes de campos; log sem nome, CPF, e-mail), `php-rh-auditoria`                       |
-| RHA102–RHA107 | rotina `rh-rotina` (limpeza)                                       | `src/modulos/rh/limpeza.ts`, `tarefas.ts`, timer `unificar-tarefa@rh-rotina` | `diferencial/rh-rotina.test.ts` (PHP × Node em cópias do banco e pastas iguais), `php-rh-limpeza-orfaos`, `implantacao`  |
-| RHA108        | endereços antigos (tradutor)                                       | `src/modulos/rh/enderecosAntigos.ts`                                         | `rh-tradutor` (casos, 3 000 endereços sorteados nunca saem do domínio), `nucleo-tradutor`                                |
+| Requisitos    | Assunto                                                            | Código                                                                       | Teste que prova                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RHA1–RHA12    | módulo, catálogo, roteador (portão por rota), menu                 | `src/modulos/rh/modulo.ts`, `rotas.ts`, `@unificar/shared` `RH.*`            | `integracao/rh-rotas.test.ts` (matriz), `diferencial/rh-tradutor.test.ts` (menu × PHP), `nega-por-padrao`                                                                                    |
+| RHA13–RHA22   | envio e download sobre o serviço de arquivos                       | `src/modulos/rh/arquivos.ts`                                                 | `rh-rotas` (foto `.gif` 422, `.png` servida, XR5), `rh-tradutor` (`files` só com tipo conhecido), `rh-download` (conferência final: os dois tokens, as portas por tipo, os 404, a auditoria) |
+| RHA23–RHA30   | lista, filtros, CSV, impressão                                     | `src/modulos/rh/funcionarios.ts`, `rotasFuncionarios.ts`                     | `rh-rotas` (lista com CPF mascarado, tetos, matriz)                                                                                                                                          |
+| RHA31–RHA38   | departamentos e cargos                                             | `src/modulos/rh/rotasConfiguracao.ts`                                        | `diferencial/rh-fluxos.test.ts` (departamento criado, cargo criado e editado: linha e auditoria × PHP), `rh-rotas` (XR1)                                                                     |
+| RHA39–RHA56   | cadastro, edição, vencimentos automáticos                          | `src/modulos/rh/funcionarios.ts`, `rotasFuncionarios.ts`                     | `rh-fluxos` (funcionário, histórico, vencimentos, conta, permissões, auditoria × PHP), `rh-rotas` (XR13, XR14, XR20)                                                                         |
+| RHA57–RHA66   | ficha (abas, histórico, impressão)                                 | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (o do PHP abre no app e vice-versa), `rh-rotas`                                                                                                                                  |
+| RHA67–RHA72   | acesso ao portal (EmployeeAccess)                                  | `src/modulos/rh/acessos.ts`                                                  | `rh-fluxos` (mesma conta, mesma senha inicial), `rh-funcoes` (senha padrão × PHP), `rh-rotas` (DR12, DR14, XR6)                                                                              |
+| RHA73–RHA76   | atestados                                                          | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (linhas × PHP menos o CID, XR4), `rh-rotas` (CID só com `certificates.view`)                                                                                                     |
+| RHA77–RHA89   | documentos, salário, pontos, elogios, treinamentos, rotas sem tela | `src/modulos/rh/rotasFicha.ts`                                               | `rh-fluxos` (salário × PHP), `rh-rotas` (matriz das gravações, 403 antes de gravar)                                                                                                          |
+| RHA90–RHA96   | aba de acessos e reenvio em massa                                  | `src/modulos/rh/acessos.ts`, `rotasConfiguracao.ts`                          | `rh-funcoes` (`motivoForaDoReenvio`, `nascimentoValido` × PHP), `rh-rotas` (422/409, sessões)                                                                                                |
+| RHA97–RHA99   | anonimização e exclusão                                            | `src/modulos/rh/anonimizacao.ts`                                             | `rh-rotas` (ids 5 e 1005, atacante sobre todas as colunas de texto de `rh_*` e `users`)                                                                                                      |
+| RHA100–RHA101 | auditoria (U2) e cache do painel                                   | `rotasFuncionarios.ts` (`detalhesU2`), Redis com prazo (XR18)                | `rh-rotas` (auditoria só com ids e nomes de campos; log sem nome, CPF, e-mail), `php-rh-auditoria`                                                                                           |
+| RHA102–RHA107 | rotina `rh-rotina` (limpeza)                                       | `src/modulos/rh/limpeza.ts`, `tarefas.ts`, timer `unificar-tarefa@rh-rotina` | `diferencial/rh-rotina.test.ts` (PHP × Node em cópias do banco e pastas iguais), `php-rh-limpeza-orfaos`, `implantacao`                                                                      |
+| RHA108        | endereços antigos (tradutor)                                       | `src/modulos/rh/enderecosAntigos.ts`                                         | `rh-tradutor` (casos, 3 000 endereços sorteados nunca saem do domínio), `nucleo-tradutor`                                                                                                    |
 
 **Testes novos desta etapa** (`test/`): `diferencial/rh-funcoes.test.ts`
 (com `diferencial/php/rh.php`), `diferencial/rh-tradutor.test.ts`,
@@ -1480,6 +1590,14 @@ A §8 foi conferida contra o código no fim desta etapa: nada mudou (a etapa só
 acrescentou testes, o cálculo dos bcrypt do reenvio dois de cada vez e o tempo
 do Nginx da rota "criar acessos para todos"). Os GRANT por coluna de
 `deploy/vps/mariadb/webapp-privilegios.txt` continuam os da etapa Deploy.
+
+> **Correção (conferência final, §17.12).** O código e os GRANT não mudaram,
+> mas a §8 já estava atrasada em relação aos dois: ainda era a lista do começo
+> da especificação, com `DELETE` em tabelas onde o app nunca apaga (o perfil
+> do RH, os vencimentos e a agenda), sem as colunas do `UPDATE` de cada tabela
+> e sem as tabelas das partes (b) e (c) que a limpeza lê. A §8 foi reescrita
+> numa tabela igual ao arquivo de privilégios, e o
+> `porte-rh-superficie.test.ts` passou a conferir uma contra o outro.
 
 ### 17.6 Medições
 
@@ -1787,3 +1905,23 @@ criação e edição contra o PHP) — implementados e cobertos pelos testes aci
 A exclusão do funcionário pela ficha (web2-04) não pede mais nada do apagado.
 Os demais continuam como em §17.8, §17.9 e §17.10. Nenhuma divergência nova e
 nenhum defeito do PHP novo.
+
+### 17.12 Conferência final
+
+A última etapa da parte (a) comparou de novo o PHP do módulo (telas, rotas,
+botões, campos, mensagens, permissões, casos de erro, rotina, e-mails,
+notificações e exportações) com os requisitos RHA1–RHA108, o código novo, os
+testes e os documentos, perguntando "o que está faltando?". A parte (a) não
+manda e-mail nem notificação no PHP (os controllers da parte não chamam nem o
+envio nem o sino; a rotina só apaga as notificações do módulo, RHA102); o
+resto estava coberto. O que faltava, e o que foi feito:
+
+| Lacuna                                                                                                                                                                                                                                                                                                                                                                                    | O que mudou                                                                                                                                                                                                                                                          | Teste e prova                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O download dos arquivos do RH (`GET /rh/arquivos/:tipo/:id`, RHA16 e RHA19–RHA22) não tinha teste de integração da rota de verdade: os dois formatos de token, a raiz pública antiga, os 404 sem caminho de disco, a porta de cada tipo e a auditoria só no sucesso estavam provados só em partes (serviço de arquivos do núcleo, tradutor). A §7.6 prometia o download dos dois formatos | Nenhuma mudança de código: o teste novo passou de primeira                                                                                                                                                                                                           | `test/integracao/rh-download.test.ts` (6 casos): token `storage/uploads/...` na raiz privada e na pública antiga; token `uploads/...` antigo (servido da pública, 404 se só existir na privada); sem caminho, arquivo sumido, `..` e pasta das denúncias → 404 sem auditoria; id e tipo inválidos → 400; sem sessão 401; quem só vê a ficha 403 nos dois tipos; a porta de um tipo não abre o outro. Mutante (atestado com a porta `employees.view`): 2 casos falham |
+| A tabela de rotas da §3.1 estava atrasada: faltavam quatro rotas (`GET /config/departamentos/:id`, `GET /config/cargos/:id`, `GET /funcionarios/:id/resumo` e `GET /funcionarios/:id/registros/:aba`) e várias portas não diziam se as chaves eram "todas" ou "qualquer uma"                                                                                                              | §3.1 reescrita com uma rota por linha (53) e a coluna "Porta" igual ao `config.perm` de cada rota; as conferências feitas dentro da ação ficam entre parênteses                                                                                                      | `test/unidade/porte-rh-superficie.test.ts` monta o módulo, lista as rotas registradas e confere: cada linha é uma rota e cada rota tem a sua linha; cada chave do `config.perm` está na porta, com "+" para "todas" e "ou" para "qualquer uma"; toda chave citada existe no catálogo do RH. Com a §3.1 anterior: 2 de 3 casos falham                                                                                                                                 |
+| A §8 (colunas lidas e gravadas) era a do começo da especificação: `DELETE` onde o app nunca apaga, sem as colunas do `UPDATE` e sem as tabelas das partes (b) e (c) que a limpeza lê; a §17.5 dizia que nada tinha mudado                                                                                                                                                                 | §8 reescrita numa tabela igual a `deploy/vps/mariadb/webapp-privilegios.txt` (operações e colunas do `UPDATE` de cada tabela `rh_*`); nota de correção na §17.5                                                                                                      | O mesmo `porte-rh-superficie.test.ts`, dois casos novos: as mesmas tabelas `rh_*` e as mesmas operações nos dois lados; onde a §8 lista as colunas do `UPDATE`, são as do arquivo. Com a §8 anterior: os 2 falham                                                                                                                                                                                                                                                    |
+| Documentação: a §3.5 apontava uma pasta da web que não existe (`apps/web/src/modulos/rh/`); a XR29 citava o PDR2 (redirecionamento) no lugar do PDR12 (CID); o sumário parava na §16; a §12 não registrava onde o PHP perde o departamento inativo na vaga, no comunicado e na pesquisa, nem o que o log do cron de vencimentos escreve; a §13 não juntava as decisões a confirmar        | §3.5, XR29, sumário, §7.4, §7.6, §12 (com `arquivo:linha` do PHP) e §13 (lista completa das DR) corrigidos; `arquitetura.md` (RH com telas, testes novos), `README.md` (comando `rh-senhas-reenviar`) e `migracao-total.md` (estado da etapa 6a e a medida em §11.7) | `test/unidade/docs-ancoras.test.ts` (âncoras e caminhos citados) e o `porte-rh-superficie.test.ts`                                                                                                                                                                                                                                                                                                                                                                   |
+
+Nenhum requisito mudou de estado, nenhuma divergência nova e nenhum defeito do
+PHP novo. O resultado da rodada limpa final está logo abaixo.

@@ -808,7 +808,12 @@ não no caminho, porque o log de pedido grava o caminho sem a consulta
 dado pessoal: nunca no caminho. As contas criadas pelo RH (o
 `EmployeeAccess`) usam a visão de contas do núcleo, que não alcança
 administradores (XR10, DR12), e redefinir a senha derruba as sessões da
-conta (DR14). Telas: etapa seguinte.
+conta (DR14); o vínculo e a senha só valem para "conta comum" (DR19). As
+telas vieram na etapa Web (`apps/web/src/paginas/rh/` e as abas da
+Administração em `apps/web/src/paginas/admin/rh/`; porte-rh.md §15), a
+publicação na etapa Deploy (privilégios por coluna, as duas raízes de
+arquivo, o timer; §16) e o reenvio acima de 800 contas pelo comando
+`dist/rh-senhas-reenviar.js` (DR20).
 
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
@@ -1154,8 +1159,14 @@ burndown, Painel — lido do HTML dela). O RH (etapa 6a) também:
 anonimização com atacante, log e auditoria sem dado pessoal),
 `rh-funcoes.test.ts` (harness `diferencial/php/rh.php`), `rh-tradutor.test.ts`
 (tradutor e menu × PHP), `rh-rotina.test.ts` (o `cleanup.php` × a tarefa, em
-duas cópias do banco e duas pastas iguais) e `rh-fluxos.test.ts` (PHP vivo ×
-app no mesmo banco). `PREFIXO_REDIS_TESTE` troca o prefixo
+duas cópias do banco e duas pastas iguais), `rh-rotina-semeado.test.ts` (a
+mesma comparação no banco do ambiente de testes), `rh-fluxos.test.ts` (PHP vivo ×
+app no mesmo banco), `rh-download.test.ts` (o download pela rota, com os dois
+formatos de token), `rh-medicoes.test.ts`, `rh-revisao1.test.ts` e
+`rh-revisao2.test.ts` (regressões das revisões) e dois testes que leem o
+próprio documento: `porte-rh-diferenciais.test.ts` (a §7.2 × os casos do
+`rh-fluxos`) e `porte-rh-superficie.test.ts` (a §3.1 × as rotas registradas e
+a §8 × o arquivo de privilégios). `PREFIXO_REDIS_TESTE` troca o prefixo
 das chaves do Redis nos testes (padrão `teste-webapp`), para frentes que
 rodam lado a lado na mesma máquina.
 
