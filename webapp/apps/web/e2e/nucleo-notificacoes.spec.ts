@@ -67,12 +67,13 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
     mensagem: 'Vence em 5 dias.',
     link: linkAntigoDoDocumento(pop),
   });
-  // Um módulo ainda não portado (a Enfermagem): o RH já tem endereços no app (etapa 6a).
+  // Um módulo ainda não portado (o "Minha área"): o RH (etapa 6a) e a Enfermagem
+  // (etapa 5) já têm endereços no app (junção da etapa 6a).
   const escala = await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    modulo: 'enfermagem',
+    modulo: 'meu',
     tipo: 'info',
     titulo: 'Escala publicada',
-    link: 'index.php?m=enfermagem&page=escala&action=show&id=3#hoje',
+    link: 'index.php?m=meu&page=escala&action=show&id=3#hoje',
   });
 
   await entrar(page, 'nucleoLeitora');
@@ -266,11 +267,12 @@ test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum 
       titulo: 'Vacina vencendo (PHP)',
       link: 'index.php?m=rh&page=employees&action=show&id=4#tabVacinas',
     },
-    // A Enfermagem, ainda não portada: a tela geral.
+    // Um módulo ainda não portado (o "Minha área"; a Enfermagem já está no app
+    // desde a etapa 5): a tela geral.
     {
-      modulo: 'enfermagem',
+      modulo: 'meu',
       titulo: 'Escala do plantão (PHP)',
-      link: 'index.php?m=enfermagem&page=escala&action=show&id=4#hoje',
+      link: 'index.php?m=meu&page=escala&action=show&id=4#hoje',
     },
     // O core_module_url com o host de quem fez o pedido: outro host não é nosso.
     {

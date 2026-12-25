@@ -187,10 +187,11 @@ test('web2-03: o foco fica na tela — "marcar todas" do sino, item sem endereç
   await page.goto('/app/notificacoes');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const semEndereco = await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    // Um módulo ainda não portado (o RH já tem endereços no app desde a etapa 6a).
-    modulo: 'enfermagem',
+    // Um módulo ainda não portado: o RH (etapa 6a) e a Enfermagem (etapa 5) já
+    // têm endereços no app; sobra o "Minha área" (junção da etapa 6a).
+    modulo: 'meu',
     titulo: 'Sem endereço',
-    link: 'index.php?m=enfermagem&page=escala',
+    link: 'index.php?m=meu&page=escala',
   });
   await expect(contador(page)).toHaveText('1', { timeout: 30_000 });
   await sino(page).focus();

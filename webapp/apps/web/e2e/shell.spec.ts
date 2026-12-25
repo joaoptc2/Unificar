@@ -56,8 +56,9 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   for (const href of await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
     expect(href).not.toMatch(/index\.php/);
   // Um módulo do catálogo ainda não portado: a página de não encontrado, sem
-  // falar em "migrar".
-  await page.goto('/app/enfermagem');
+  // falar em "migrar". Era o RH até a etapa 6a e a Enfermagem no ramo dela;
+  // na junção da etapa 6a os dois já estão no app e sobra o "Minha área".
+  await page.goto('/app/meu');
   await expect(page.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
   await expect(page.getByText('O endereço não existe.')).toBeVisible();
   await page.goto('/app/');
