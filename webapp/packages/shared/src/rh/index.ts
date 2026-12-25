@@ -17,3 +17,14 @@ export * from './acessos';
 export * from './configuracao';
 export * from './ficha';
 export * from './rotina';
+// parte (c): início (docs/porte-rh-parte-c.md, §9)
+export * from './parteC';
+export * from './mensagensParteC';
+export * from './canal';
+export * from './comunicados';
+export * from './perguntas';
+export * from './pesquisas';
+export * from './recrutamento';
+export * from './onboarding';
+export * from './aniversariantes';
+// parte (c): fim

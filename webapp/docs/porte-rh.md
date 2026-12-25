@@ -1223,6 +1223,24 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
 
 ## 12. Encaixe das partes (b) e (c)
 
+**Divisão da parte (c) em (c) e (d)** (etapa 6c, 25/12/2026). Para rodar
+em paralelo com a (b), a parte (c) ficou só com o que não depende dela: o
+canal de denúncias (RH8), comunicados e pesquisas (RH10), recrutamento,
+vagas públicas, banco de talentos e política de privacidade (RH11),
+onboarding e offboarding (RH12) e aniversariantes (RH13). A especificação
+dela está em [`porte-rh-parte-c.md`](porte-rh-parte-c.md) (RHC\*,
+XR201–XR299, PDR201–PDR299, DR201–DR299), com o encaixe nos arquivos comuns
+na §12 de lá. A nova **parte (d)**, depois da (b) e da (c), fica com a
+Minha Área com as abas, as solicitações ao RH, os brindes e o resgate por
+pontos, o pedido de férias e o envio do comprovante de vacina (RH9) e com o
+dashboard, a busca global e as notificações do RH (RH14). A (d) liga as
+abas "Denúncias", "Comunicados" e "Pesquisas" da Minha Área às páginas
+próprias que a (c) entrega e lê os números do dashboard e a busca de
+candidatos pelas funções dos serviços da (c) (a do canal devolve só a
+contagem). Nos itens abaixo, "solicitações" e "resgates" passam a ser da
+(d); o resto do que está marcado (c) continua na (c). As faixas da (d)
+ficam para a especificação dela.
+
 - **Rotina**: `rh-rotina` ganha os passos das partes antes da limpeza, na
   ordem do cron do PHP: aniversários (c) → vencimentos (b) → vacinas (b) →
   limpeza (a). A rotina de vencimentos da parte (b) grava no registro **só

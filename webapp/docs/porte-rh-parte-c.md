@@ -1,0 +1,1970 @@
+# Porte do RH, parte (c) — etapa 6c da migração total (especificação)
+
+Este documento é a especificação da **parte (c)** do porte do RH (etapa 6 do
+plano da migração total, [`migracao-total.md`](migracao-total.md), §3.6 e
+§5). Ele segue as convenções de [`porte-rh.md`](porte-rh.md) (a base do
+porte do RH, com as partes a e b) e fica num arquivo próprio porque a parte
+(b) escreve no `porte-rh.md` ao mesmo tempo: as duas frentes são juntadas ao
+principal separadamente.
+
+O que entra nesta parte (os itens do plano, §3.6):
+
+- **RH8 — canal de denúncias anônimo** inteiro: abertura por funcionário
+  logado sem gravar quem abriu, protocolo e chave mostrados uma vez,
+  acompanhamento público sem login, apuração pela comissão, mensagens nos
+  dois sentidos, anexo, notificações da comissão pela tarefa da hora cheia e
+  a revisão de segurança própria do canal;
+- **RH10 — comunicados** (HTML sanitizado, capa, anexo, público por setor,
+  leitura registrada, notificação e e-mail pela fila) **e pesquisas** (8
+  tipos de pergunta, anônimas ou identificadas, resposta única,
+  estatísticas, com a correção U4);
+- **RH11 — recrutamento** (vagas, etapas, kanban), **vagas públicas** com a
+  candidatura, o acompanhamento e a exclusão pelo token, **banco de
+  talentos** com CSV e a **política de privacidade**;
+- **RH12 — onboarding e offboarding** (modelos de checklist, atribuição,
+  marcar itens, progresso);
+- **RH13 — aniversariantes** (lista do mês, cartaz A4 no papel timbrado nos
+  modos visual e avançado, a aba da Administração e a rotina diária).
+
+**Divisão da antiga parte (c) em (c) e (d).** O `porte-rh.md` previa uma
+parte (c) com o portal do funcionário, as solicitações, os brindes e o
+painel. Para rodar em paralelo com a parte (b) (vencimentos, férias,
+escalas, agenda, vacinação), a parte (c) ficou só com o que **não depende**
+da (b); a **parte (d)**, depois da (b) juntada, fica com o RH9 (a Minha Área
+com as abas, as solicitações ao RH, os brindes e o resgate por pontos, o
+pedido de férias e o envio do comprovante de vacina) e o RH14 (dashboard,
+busca global e notificações do RH). Esta parte entrega as **páginas
+próprias** do funcionário (abrir e acompanhar denúncia, ler comunicado,
+responder pesquisa) para a (d) só ligar nas abas (§12).
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/rh/`, o schema Drizzle
+em `packages/db/src/schema/rh-parte-c.ts` e as dependências), construir
+(API, telas), integrar, revisar, verificar e fechar. Nada é publicado em
+produção antes do dia da virada (o deploy prepara, não liga).
+
+Convenções (as de [`porte-rh.md`](porte-rh.md), com as faixas desta parte):
+
+- **RHC**_n_ é um **requisito** da parte (c): um comportamento observável
+  do PHP atual que o porte reproduz, com a origem em `arquivo:linha`. `R/`
+  quer dizer `modules/rh/`, `C/` quer dizer `modules/rh/app/controllers/`,
+  `M/` quer dizer `modules/rh/app/models/`, `H/` quer dizer
+  `modules/rh/app/helpers/` e `V/` quer dizer `modules/rh/app/views/`. As
+  linhas são as do PHP em `31df80d` (25/12/2026).
+- **XR**_n_ (XR201–XR299) é uma **divergência deliberada** (§5): segurança,
+  LGPD, defeito do PHP corrigido no app, decisão do dono ou impossibilidade
+  técnica, cada uma justificada e com o teste que a prova.
+- **PDR**_n_ (PDR201–PDR299) é um **defeito do PHP achado neste porte**
+  (§6), com a gravidade e a receita de reprodução. Por decisão do dono de
+  24/12/2026 ([`migracao-total.md`](migracao-total.md#2-princípios), §2,
+  itens 3 e 4), o PHP de produção não é corrigido, nem quando o defeito é
+  urgente: o PDR fica no PHP até a virada e é corrigido **só no app**, com
+  teste e divergência registrada — exceto os que mudam regra de negócio, que
+  mantêm o comportamento do PHP e ficam para o dono.
+- **DR**_n_ (DR201–DR299) é uma **decisão tomada por padrão** (§4),
+  registrada como "padrão a confirmar pelo dono" e escrita para ser trocada
+  sem refazer o resto.
+- Textos entre aspas são exatos (acentos, pontuação, travessões). Os textos
+  **sem acento** do PHP ("Template nao encontrado.", "Nome e obrigatorio.")
+  ficam iguais (DR18 da parte a).
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo
+  gesto nos dois lados, não só o mesmo dado.
+- **LGPD**: dados de RH são sensíveis. Em log, journal, auditoria, registro
+  de rotina e saída de script vão **só ids e contagens**. O **canal de
+  denúncias** tem anonimato estrutural: nada pode ler, auditar, logar ou
+  anunciar em tempo real algo dele que identifique quem denunciou.
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões tomadas por padrão (a confirmar pelo dono)](#4-decisões-tomadas-por-padrão-a-confirmar-pelo-dono)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Testes](#7-testes)
+8. [Colunas que a parte (c) lê e grava, e privilégios do banco](#8-colunas-que-a-parte-c-lê-e-grava-e-privilégios-do-banco)
+9. [Contratos Zod](#9-contratos-zod)
+10. [Schema Drizzle](#10-schema-drizzle)
+11. [Dependências](#11-dependências)
+12. [Encaixe com as partes (a), (b) e (d)](#12-encaixe-com-as-partes-a-b-e-d)
+13. [Pendências e riscos](#13-pendências-e-riscos)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                                                                                                                                                                                                                                                                  | Linhas | Para quê                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -----: | --------------------------------------------------------------- |
+| `R/index.php`                                                                                                                                                                                                                                                                                            |    152 | mapa rota → permissão desta parte, `complaint_track`            |
+| `R/module.php`                                                                                                                                                                                                                                                                                           |    429 | catálogo, presets (`comissao`), menu, aba `birthdays`, cron     |
+| `R/admin_panel.php`                                                                                                                                                                                                                                                                                      |     60 | aba "Aniversariantes (A4)" e as ações permitidas                |
+| `C/ComplaintController.php`                                                                                                                                                                                                                                                                              |    295 | canal de denúncias (comissão, abertura, recibo, acompanhamento) |
+| `M/Complaint.php`                                                                                                                                                                                                                                                                                        |    215 | protocolo, chave, lista, mensagens, avisos à comissão           |
+| `C/AnnouncementController.php`                                                                                                                                                                                                                                                                           |    190 | comunicados                                                     |
+| `M/Announcement.php`                                                                                                                                                                                                                                                                                     |    199 | listas, visibilidade, leitura, público, despacho, e-mail        |
+| `C/SurveyController.php`                                                                                                                                                                                                                                                                                 |    314 | pesquisas, resultados, resposta                                 |
+| `M/Survey.php`                                                                                                                                                                                                                                                                                           |    360 | perguntas, U4, participação, estatísticas, despacho, e-mail     |
+| `C/MyController.php` (ações `announcement`, `survey`)                                                                                                                                                                                                                                                    |    129 | leitura e resposta no portal, vínculo com funcionário           |
+| `C/RecruitmentController.php`                                                                                                                                                                                                                                                                            |    288 | vagas, etapas, kanban, mover e avaliar candidato                |
+| `C/PublicRecruitmentController.php`                                                                                                                                                                                                                                                                      |    216 | vagas públicas, candidatura, acompanhamento                     |
+| `C/TalentPoolController.php`                                                                                                                                                                                                                                                                             |    129 | banco de talentos, CSV                                          |
+| `C/PrivacyController.php`                                                                                                                                                                                                                                                                                |     56 | política de privacidade, exclusão pelo token                    |
+| `M/Candidate.php`                                                                                                                                                                                                                                                                                        |     22 | modelo do candidato                                             |
+| `H/RateLimit.php`                                                                                                                                                                                                                                                                                        |     87 | IP do cliente, envios públicos, candidatura repetida            |
+| `H/Lgpd.php` (`deleteCandidate`)                                                                                                                                                                                                                                                                         |     15 | exclusão do candidato                                           |
+| `C/OnboardingController.php`                                                                                                                                                                                                                                                                             |    168 | modelos, atribuição, progresso                                  |
+| `M/OnboardingTemplate.php`                                                                                                                                                                                                                                                                               |     29 | modelo com itens e atribuições                                  |
+| `C/BirthdayController.php`                                                                                                                                                                                                                                                                               |    172 | lista, cartaz, configuração                                     |
+| `H/BirthdayPoster.php`                                                                                                                                                                                                                                                                                   |    497 | configuração, modos visual e avançado, cartaz                   |
+| `R/cron/check_birthdays.php`                                                                                                                                                                                                                                                                             |     75 | aviso diário de aniversariantes                                 |
+| `C/DownloadController.php` (tipos desta parte)                                                                                                                                                                                                                                                           |     40 | `announcement`, `resume`, `complaint`                           |
+| `H/AuditLog.php`                                                                                                                                                                                                                                                                                         |     82 | formato da auditoria do RH                                      |
+| telas (`V/complaints/*`, `V/announcements/*`, `V/surveys/*`, `V/recruitment/*`, `V/public_recruitment/*`, `V/talent_pool/*`, `V/privacy/*`, `V/onboarding/*`, `V/birthdays/*`, `V/admin/birthdays.php`, `V/my/_denuncias.php`, `V/my/complaint_receipt.php`, `V/my/announcement.php`, `V/my/survey.php`) |  2 990 | campos, rótulos, confirmações, textos                           |
+| `sql/modules/rh.sql` (tabelas desta parte) e as migrações 006, 021 e 023                                                                                                                                                                                                                                 |      — | esquema, `AUTO_INCREMENT` de 2^41                               |
+
+Também lidos: [`porte-rh.md`](porte-rh.md) inteiro (as convenções, a parte
+(a) e a §12 do encaixe), [`migracao-total.md`](migracao-total.md) (§2,
+§3.6 com RH8 a RH13, §4.2 com a tabela das rotinas, §5, §6, §7, §8.5, §10
+com o item 22 e os itens do RH), [`porte-nucleo.md`](porte-nucleo.md) (o
+contexto sem rastro, `notificar` e `notificarCanalDaHora` em §3.3 e §4.7,
+XN4, XN16, XN21 e XN29, a fila de e-mail, as tarefas, o tradutor, as
+datas), [`porte-administracao.md`](porte-administracao.md) (presets,
+perfis e a DR19 da parte a), [`piloto-intranet.md`](piloto-intranet.md) §13 e
+[`porte-documentos.md`](porte-documentos.md) §20 (sanitizador de HTML,
+editor e as regras do porte), [`porte-aparencia.md`](porte-aparencia.md) (o
+filtro de CSS e a camada de contraste), o código da parte (a) em
+`webapp/apps/api/src/modulos/rh/` e `webapp/apps/web/src/paginas/rh/`,
+`webapp/apps/api/src/contextos/semRastro.ts`, o `deploy/vps` (o
+`location ^~ /app/api/sem-rastro` de `nginx/unificar-app.conf` e as sondas do
+`ensaio/ensaio-local.sh` e do `smoke-test.sh`), o roteiro
+[`roteiro-de-testes/rh.md`](../../docs/roteiro-de-testes/rh.md) (RH-35,
+RH-36, RH-41, RH-44, RH-47 e RH-48) e as correções U2, U3, U4, U6, D10, D11 e
+as do canal de denúncias (`seguranca-lgpd-06`) em
+[`correcoes-legado.md`](../../docs/correcoes-legado.md).
+
+### 1.2 Correções já em produção que o porte não pode desfazer
+
+- **U2**: auditoria do RH só com ids e nomes de campos (`H/AuditLog.php`);
+  nesta parte nenhuma auditoria leva texto digitado (RHC85).
+- **U3**: a limpeza de órfãos da parte (a) já lê `rh_candidates.resume_path`
+  e as duas colunas de arquivo de `rh_announcements` (RHA105); esta parte
+  não muda a regra, só passa a gravar nessas colunas.
+- **U4**: pesquisa anônima sem horário nem número que liguem resposta e
+  pessoa (`M/Survey.php:117-187`, migração 023); o porte já nasce com ela
+  (RHC50, DR207).
+- **U6**: título da notificação cortado em 189 caracteres mais "…"
+  (`Notifications::caber`); no app, os avisos desta parte passam pelo mesmo
+  corte antes do `notificar` (RHC32, RHC44, RHC82).
+- **D10 e D11**: datas impossíveis e ano de 2 dígitos recusados no RH
+  (`Sanitize::date`); no app, `RH.dataRh` da parte (a).
+- **Canal de denúncias (`seguranca-lgpd-06`, 10/12/2026)**: resposta do
+  denunciante com hora truncada e mostrada só com a data; ordem da conversa
+  pelo id; "aguardando resposta" pelas mensagens depois da última da
+  comissão; contador de falhas fora da sessão (RHC21–RHC23).
+- **lgpd-06 no anonimizador da cópia** (`scripts/anonimizar-copia.php`): as
+  denúncias da cópia de testes; esta parte não muda o script (§12).
+
+### 1.3 O que já existe e é usado (não reinventar)
+
+Do núcleo: o **contexto sem rastro** (`contextos/semRastro.ts`, registro
+`rotasSemRastro`, `location ^~ /app/api/sem-rastro` sem log);
+**`notificarCanalDaHora`** (a única gravação do canal no sino; o `notificar`
+comum recusa o canal: `porte-nucleo.md` §4.7 e XN29); **`notificar`** (um
+`INSERT` de várias linhas numa transação) e a **fila de e-mail**
+(`enfileirar`/`enfileirarVarios`; a entrega respeita `mail.enabled`); o
+**serviço de arquivos** com o perfil do RH (`PERFIL_RH`, `caminhoDoToken`,
+que já recusa `complaints/`), `registrarAuditoria`, as **tarefas** (`dist/tarefas.js`,
+`GET_LOCK`, `cron.executor`), o **tradutor** de endereços antigos,
+`minusculasPhp`, `somarMeses`, o Redis. Da parte (a): a `rh-rotina`
+(`modulos/rh/tarefas.ts`), a anonimização com limpadores (`LIMPADORES`,
+`Limpador`, `PessoaAnonimizada`), `TIPOS_DOWNLOAD_RH`, o CSV em fluxo com
+neutralização de fórmulas (XR11, XR36 da parte a), `RH.dataRh`,
+`RH.stringRh`, `RH.cpfValido`, a foto pela rota autenticada (DR5). De
+Documentos e da Intranet: `sanitizarHtml` e `sanitizarCssDoLayout`
+(`@unificar/documentos`), `renderizarPapel` (o papel timbrado),
+`EditorDeDocumento` e `PaginaDoPapel` (web). Da Aparência: os tokens da
+marca e a camada de contraste dos e2e (`e2e/apoio/contraste.ts`). De
+Documentos parte 2: o `Grafico` (chart.js empacotado, `coresDoTema`). Da
+Manutenção: o corte da U6 (`caberNoAviso`, `modulos/manutencao/avisos.ts`).
+
+---
+
+## 2. Requisitos
+
+### A. Módulo, menu, roteador, abas, downloads e endereços antigos
+
+- **RHC1** — Páginas do roteador desta parte e a porta de cada uma, exigida
+  antes do despacho (`R/index.php:84-119`): `birthdays`
+  (`birthdays.view`), `recruitment` (`recruitment.view`), `talent_pool`
+  (`talent_pool.view`), `onboarding` (`onboarding.view`), `announcements`
+  (`announcements.view`), `surveys` (`surveys.view`), `public_recruitment` e
+  `privacy` (`null`, públicas), `complaints` (`null`: a ação decide) e
+  `complaint_track` (`null`, pública, com a ação forçada para `track`,
+  `R/index.php:129-132`); e as ações `announcement` e `survey` da página
+  `my` (`my.view`, `R/index.php:102`). Ação desconhecida ou não pública cai
+  em `index()` (`R/index.php:139-147`). No app, cada rota repete a porta da
+  página somada à da ação (§3).
+- **RHC2** — Rotas sem login (`R/module.php:413-415`): `public_recruitment`,
+  `privacy` e `complaint_track`. No app, as duas primeiras vão para
+  `rotasPublicas` (contexto público) e a terceira para `rotasSemRastro`
+  (contexto sem rastro).
+- **RHC3** — Menu (`R/module.php:372-392`), seção "RH", itens desta parte
+  nas posições do manifesto: "Aniversariantes" (`birthdays.view`,
+  `bi-gift`), "Processos Seletivos" (`recruitment.view`, `bi-briefcase`),
+  "Banco de Talentos" (`talent_pool.view`, `bi-star`), "Comunicados"
+  (`announcements.view`, `bi-megaphone`), "Pesquisas" (`surveys.view`,
+  `bi-clipboard-data`), "Onboarding" (`onboarding.view`, `bi-list-check`) e
+  "Denúncias" (`complaints.view`, `bi-shield-exclamation`). Os itens da (b)
+  (Vencimentos, Férias, Escalas, Agenda, Vacinas) e da (d) (Minha Área,
+  Dashboard, Solicitações, Brindes) entram nas suas posições com as suas
+  partes.
+- **RHC4** — "Configurações do módulo" (o link que o núcleo do PHP põe no
+  fim do menu, `core/src/Layout.php:57-72`) passa a valer também para quem
+  tem `birthdays.configure`.
+- **RHC5** — Aba da Administração "Aniversariantes (A4)"
+  (`birthdays.configure`, `bi-gift`; `R/module.php:408`): ações `configure`
+  (a padrão, também quando a ação é `index`), `save_config`, `preview`,
+  `to_advanced` e `reset_visual`; ação fora da lista cai em `configure`
+  (`R/admin_panel.php:39,49-51,55-57`).
+- **RHC6** — Download por tipo (`C/DownloadController.php:77-115`):
+  `announcement` (`announcements.view` e, para quem não gerencia
+  comunicados, a mesma regra da leitura, `M/Announcement.php:80-84`, senão
+  403 "Sem permissão."), `resume` (`recruitment.view` **ou**
+  `talent_pool.view`, senão 403; o nome do arquivo entregue é o nome do
+  candidato) e `complaint` (`complaints.view`). Auditoria `download` com o
+  tipo e o id (`C/DownloadController.php:44`); os erros são os da RHA20.
+- **RHC7** — Ficha do funcionário: botão "Checklist de
+  admissão/desligamento" para quem tem `onboarding.view`, que leva ao
+  progresso do funcionário (`V/employees/show.php:81-84`).
+- **RHC8** — Endereços antigos desta parte que o tradutor converte (lidos
+  como o roteador lê: `page` e `action` só aparados, ids por
+  `Sanitize::int`):
+  - `page=birthdays[&month=&year=&department=]` e
+    `page=birthdays&action=print&month=&year=[&department=][&pdf=1]`;
+    `m=admin&a=module&slug=rh&tab=birthdays[&action=...]`;
+  - `page=recruitment[&status=]`, `&action=create`, `&action=show&id=`,
+    `&action=edit&id=`;
+  - `page=talent_pool[&search=&area=&p=]`, `&action=show&id=`,
+    `&action=export`;
+  - `page=public_recruitment`, `&action=apply&job_id=`, `&action=track`
+    (com ou sem `token`), `page=privacy`;
+  - `page=onboarding`, `&action=show&id=`, `&action=create_template`,
+    `&action=assign`, `&action=progress&employee_id=`;
+  - `page=announcements`, `&action=create`, `&action=edit&id=`,
+    `&action=read&id=`; `page=my&action=announcement&id=`;
+  - `page=surveys`, `&action=create`, `&action=edit&id=`, `&action=show&id=`;
+    `page=my&action=survey&id=`;
+  - `page=complaints`, `&action=show&id=`; `page=complaint_track` (com ou
+    sem `protocol` e `key`); `page=my&tab=denuncias`;
+  - `page=files&action=get&type=announcement|resume|complaint&id=`.
+    Os links que o PHP grava nas notificações desta parte são desses formatos
+    (`index.php?m=rh&page=complaints&action=show&id=N`,
+    `index.php?m=rh&page=my&action=announcement&id=N`,
+    `index.php?m=rh&page=my&action=survey&id=N`,
+    `index.php?m=rh&page=birthdays&month=M`). Destinos em §3.5; o
+    `complaint_track` nunca leva protocolo nem chave (XR205), e o `track` do
+    recrutamento nunca leva o token (XR216).
+
+### B. Canal de denúncias anônimo (RH8)
+
+- **RHC9** — Catálogo (`M/Complaint.php:15-41`): categorias, na ordem,
+  `assedio_moral` "Assédio moral", `assedio_sexual` "Assédio sexual",
+  `discriminacao` "Discriminação", `fraude` "Fraude / desvio / corrupção",
+  `seguranca` "Segurança do paciente / do trabalho", `conduta` "Conduta
+  antiética / conflito de interesses", `outro` "Outro"; situações `nova`
+  "Nova", `em_apuracao` "Em apuração", `concluida` "Concluída", `arquivada`
+  "Arquivada"; selos `em_apuracao` `bg-info text-dark`, `concluida`
+  `bg-success`, `arquivada` `bg-secondary`, os demais `bg-warning
+text-dark`.
+- **RHC10** — Abertura: portas `my.view` + `complaints.create` + CSRF
+  (`C/ComplaintController.php:130`). **Não** exige vínculo com funcionário
+  (ao contrário da Minha Área): qualquer conta com as duas chaves abre.
+- **RHC11** — Campos e validação, nesta ordem (`C/ComplaintController.php:132-143`,
+  `V/my/_denuncias.php:11-27`): categoria fora da lista vale `outro`;
+  assunto aparado e cortado em 200, obrigatório; relato aparado e cortado em
+  20 000, com pelo menos 20 caracteres — senão "Descreva o ocorrido (assunto
+  e um relato com pelo menos 20 caracteres)."; depois o consentimento,
+  obrigatório — senão "Confirme que leu como o canal funciona antes de
+  enviar."; envolvidos (300), local (200) e contato (200) aparados e
+  cortados; data do ocorrido pelo `Sanitize::date` (no campo, de 1900 até
+  hoje); campo enviado em lista (`campo[]=`) vale vazio
+  (`C/ComplaintController.php:28-32`). Rótulos e textos de
+  `V/my/_denuncias.php` ("Abrir denúncia anônima", "Como funciona:...",
+  "Categoria", "Quando ocorreu", "Assunto", "Relato", "Local / setor",
+  "Pessoas envolvidas", "Anexo (opcional)", "O nome do arquivo é descartado;
+  só o conteúdo é guardado.", "Quer se identificar? (opcional)", "Li como o
+  canal funciona e vou guardar o protocolo e a chave.", "Enviar denúncia").
+- **RHC12** — Anexo opcional (`C/ComplaintController.php:144-166`): o envio
+  do RH (5 MB, as extensões e o tipo real do perfil do RH) na pasta
+  `complaints/` da raiz privada; erro "Anexo recusado: <erro>" (o texto de
+  erro do envio, RHA15). O nome guardado é `anexo.<ext>` (extensão em
+  minúsculas; sem extensão, `anexo`); o arquivo é renomeado para 40
+  hexadecimais aleatórios mais a extensão, e o `mtime` vai para a hora
+  truncada.
+- **RHC13** — Gravação (`M/Complaint.php:47-81`): chave de 32
+  hexadecimais (16 bytes aleatórios); protocolo `DEN-<ano>-<6 caracteres>`
+  no alfabeto `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, conferido contra os
+  existentes até 5 tentativas; `INSERT` com `key_hash = sha256(chave)`,
+  `status = 'nova'`, opcionais vazios como `NULL` e `created_at` = a hora
+  truncada; em seguida `updated_at = created_at`.
+- **RHC14** — Nada de quem abre (`C/ComplaintController.php:13-14,123-127`;
+  `M/Complaint.php:5-9`): a linha não tem `user_id`, `employee_id` nem IP; a
+  abertura não audita, não envia e-mail e não guarda nada na sessão além do
+  recibo (que o app não guarda: XR201).
+- **RHC15** — Aviso à comissão (`M/Complaint.php:172-190,208-214`): uma
+  notificação para cada conta com `complaints.view` (o
+  `Perms::usersWith` inclui os administradores globais): título "Nova
+  denúncia <protocolo>", mensagem "Categoria: <rótulo>. Abra para apurar.",
+  link `index.php?m=rh&page=complaints&action=show&id=<id>`, tipo `warning`,
+  módulo `rh`, com a hora truncada. No app, só pela tarefa da hora cheia
+  (XR203).
+- **RHC16** — Recibo (`C/ComplaintController.php:181-207`,
+  `V/my/complaint_receipt.php`): protocolo e chave mostrados uma vez, com
+  "Denúncia registrada", "Sua denúncia foi registrada **sem
+  identificação**. Guarde os dados abaixo: eles são a **única** forma de
+  acompanhar a apuração e de responder à comissão — o sistema não consegue
+  recuperá-los depois.", os campos "Protocolo" e "Chave de acompanhamento"
+  (somente leitura, selecionam ao clicar), "Copiar" (texto "Protocolo: ...
+  / Chave: ...", aviso "Copiado."), "Imprimir", "Página de acompanhamento",
+  "Voltar à Minha Área". Sem recibo, volta ao formulário. O PHP passa o
+  recibo pela sessão (PDR201); o app o devolve na resposta do POST (XR201).
+- **RHC17** — Lista da comissão (`C/ComplaintController.php:34-46`,
+  `M/Complaint.php:104-125`, `V/complaints/index.php`): `complaints.view`;
+  filtros "Status" e "Categoria" por valor exato ("Todos"/"Todas"); colunas
+  Protocolo (com o selo vermelho de balão quando há mensagem do denunciante
+  aguardando — título "Mensagem do denunciante aguardando resposta da
+  comissão" — e o clipe "Com anexo"), Categoria, Assunto (com "N
+  mensagem(ns)"), Status, Responsável ("—" sem), "Aberta em" (só a data);
+  linha em negrito quando `nova`; ordem `nova`, `em_apuracao`, `concluida`,
+  `arquivada` e, dentro, a abertura mais nova primeiro; no máximo 300
+  linhas; aviso "As denúncias são anônimas por construção: o sistema não
+  guarda quem abriu (nem usuário, nem IP)..."; link "Página pública de
+  acompanhamento"; vazio "Nenhuma denúncia.". "Aguardando" = mensagens do
+  denunciante com id maior que a última da comissão e com `created_at` a
+  partir da hora truncada de `COALESCE(responded_at, created_at)`
+  (`M/Complaint.php:113-116`).
+- **RHC18** — Apuração (`C/ComplaintController.php:48-70`,
+  `V/complaints/show.php`): `complaints.view`; inexistente → "Denúncia não
+  encontrada." e volta à lista; título "Denúncia <protocolo>" com o selo;
+  relato com Categoria, "Aberta em" (data), "Ocorreu em", "Local",
+  "Envolvidos", "Identificação voluntária:" ou "Denunciante anônimo.",
+  assunto e corpo (quebras preservadas), "Baixar anexo"; conversa pelo
+  protocolo na ordem do id (comissão: nome da conta e data e hora;
+  denunciante: "Denunciante" e só a data; vazio "Nenhuma mensagem. Use este
+  espaço para pedir detalhes ao denunciante — ele lê ao consultar o
+  protocolo."); formulário de mensagem só com `complaints.respond` e
+  denúncia não encerrada; cartão "Apuração" com Status, "Responsável atual:"
+  (o nome de `handled_by`), "Notas internas (só a comissão vê)" (10 000),
+  "Conclusão ao denunciante (visível pelo protocolo)" (5 000), "Salvar
+  apuração"; sem `complaints.respond`, os campos desabilitados e "Você pode
+  ver, mas não apurar (permissão complaints.respond)."; "Encerrada em <data
+  e hora>." quando `closed_at`.
+- **RHC19** — Salvar apuração (`C/ComplaintController.php:72-99`):
+  `complaints.respond` + CSRF; inexistente → "Denúncia não encontrada.";
+  situação fora da lista mantém a atual; notas aparadas e cortadas em 10 000
+  (vazio → `NULL`); conclusão aparada e cortada em 5 000 (vazio → `NULL`);
+  `handled_by` = quem salvou; `responded_at` = agora quando a conclusão nova
+  difere da gravada (senão fica); `closed_at` = agora se a situação é
+  `concluida` ou `arquivada`, senão `NULL`; auditoria `update` em
+  `complaints` com `{"old":{"status":...},"new":{"status":...}}` (só a
+  comissão, nada do denunciante); "Denúncia atualizada: <Situação>.".
+- **RHC20** — Mensagem da comissão (`C/ComplaintController.php:101-121`,
+  `M/Complaint.php:154-169`): `complaints.respond` + CSRF; texto aparado e
+  cortado em 5 000; vazio ou denúncia inexistente → "Escreva a mensagem.";
+  encerrada → "Denúncia encerrada: reabra (status "em apuração") para
+  conversar com o denunciante."; grava com o `user_id` de quem escreve;
+  `responded_at` = agora; denúncia `nova` passa a `em_apuracao` e
+  `handled_by` ganha quem escreveu se estava vazio; "Mensagem enviada. O
+  denunciante a verá ao consultar o protocolo.". No app, a hora da
+  mensagem é a hora cheia (XR206).
+- **RHC21** — Acompanhamento sem login (`C/ComplaintController.php:236-294`,
+  `M/Complaint.php:87-101`, `V/complaints/track.php`): protocolo aparado e
+  em maiúsculas no formato `DEN-\d{4}-[A-Z0-9]{6}`, chave aparada e em
+  minúsculas com 32 hexadecimais, comparação do hash em tempo constante;
+  achou → protocolo, situação, "Aberta em <data> · <categoria>", assunto (o
+  relato não é repetido), "Conclusão da comissão:" ou "Ainda sem conclusão.
+  Volte a consultar mais tarde." (só `nova`/`em_apuracao`), mensagens
+  ("Comissão · <data e hora>" / "Você · <data>"; "Nenhuma mensagem."),
+  formulário de resposta (não encerrada), "Consultar outro protocolo"; não
+  achou → o formulário ("Acompanhar denúncia", "Informe o protocolo e a
+  chave recebidos ao abrir a denúncia. Esta consulta não exige login e não
+  registra quem consultou.", "Consultar"); página `noindex, nofollow`.
+- **RHC22** — Falhas do acompanhamento (`C/ComplaintController.php:215-271`):
+  só a falha espera `min(3 s, 0,4 s × (1 + min(falhas, 6)))`; as falhas do
+  navegador vão no cookie `den_falhas` (15 min) e as do IP em
+  `login_attempts` como `denuncia@<ip>` (contadas nos últimos 15 min); acima
+  de 15 falhas do navegador ou 30 do IP só a mensagem muda — "Muitas
+  tentativas. Aguarde alguns minutos e tente de novo." em vez de "Protocolo
+  ou chave não conferem." —, e o acerto nunca é negado (num hospital todo
+  mundo sai pelo mesmo IP); acerto com falhas zera o cookie. No app, sem
+  cookie e sem IP em claro (XR204).
+- **RHC23** — Resposta do denunciante (`C/ComplaintController.php:273-283`,
+  `M/Complaint.php:154-161,196-206`): POST com o texto e o CSRF; aparado e
+  cortado em 5 000; com texto e denúncia não encerrada → grava (autor
+  `denunciante`, sem `user_id`, hora truncada), avisa a comissão ("Nova
+  mensagem na denúncia <protocolo>", "O denunciante respondeu.", o mesmo
+  link, tipo `info`, hora truncada) e mostra "Mensagem enviada à comissão.";
+  com texto e encerrada → "Esta denúncia já foi encerrada; não aceita novas
+  mensagens."; sem texto, nada.
+- **RHC24** — Portal: a aba "Denúncias" da Minha Área tem o formulário de
+  abertura e a consulta ("Acompanhar uma denúncia", que abre a página
+  pública em outra aba; `V/my/_denuncias.php`). Nesta parte: páginas
+  próprias com os mesmos textos (DR213); a aba é da (d).
+- **RHC25** — Comissão (`R/module.php:344-349`): o preset `comissao`
+  (`complaints.view`, `complaints.respond`) fica **fora** do preset `rh` de
+  propósito (a denúncia pode ser sobre o RH); quem só tem o perfil do RH
+  recebe 403 em `complaints` (roteiro RH-48). A conta com o perfil da
+  comissão não é "conta comum" para a DR19 da parte (a): o RH não a vincula
+  pelo CPF nem lhe redefine a senha.
+
+### C. Comunicados (RH10)
+
+- **RHC26** — Tipos (`M/Announcement.php:13`): `informativo` "Informativo",
+  `urgente` "Urgente", `celebracao` "Celebração"; selos `urgente`
+  `bg-danger`, `celebracao` `bg-success`, os demais `bg-info text-dark`.
+- **RHC27** — Lista (`C/AnnouncementController.php:18-33`,
+  `M/Announcement.php:21-49`, `V/announcements/index.php`):
+  `announcements.view`; quem gerencia (`announcements.create` ou
+  `announcements.edit`) vê tudo, rascunhos e expirados, de todos os
+  departamentos; quem não gerencia e tem `my.view` vai aos comunicados do
+  portal; os demais (sem `my.view`) veem só o publicado (`published_at` ≤
+  agora), vigente (`expires_at` vazio ou ≥ hoje), marcado para o portal e do
+  seu departamento (`EmployeeAccess::departmentOf`) ou geral. Ordem: fixos
+  primeiro, depois `COALESCE(published_at, created_at)` decrescente; sem
+  paginação. Cartão: capa, "Rascunho", "Expirado", "Fixo", o tipo, "Não
+  lido", título, autor · "criado em <data e hora>" ou a data de publicação ·
+  "Todos" ou o departamento · "válido até <data>"; para quem gerencia, "N
+  leitura(s)", "Portal", "E-mail" (com ✓ e o título "E-mails enfileirados em
+  ..." / "E-mail será enviado ao publicar") e o clipe do anexo; o resumo ou
+  os 300 primeiros caracteres do texto com "…"; "Ler completo", editar
+  (`edit`), "Publicar" (rascunho e `create`), excluir (`delete`, "Excluir
+  este comunicado?"); vazio "Nenhum comunicado publicado.". "Novo
+  comunicado" com `create`.
+- **RHC28** — Formulário (`C/AnnouncementController.php:35-62`,
+  `V/announcements/form.php`): "Novo Comunicado"/"Editar Comunicado";
+  "Título" (obrigatório, 200), "Tipo", "Resumo" (300, "Uma frase curta
+  exibida na lista, na notificação e no e-mail"), "Corpo do comunicado"
+  (editor de texto rico; sem o editor, um texto simples com "O editor de
+  texto rico não pôde ser carregado — o comunicado será salvo como texto
+  simples."), "Imagem de capa (JPG/PNG, até 5 MB)" com "Remover imagem
+  atual", "Anexo (PDF, imagem, Word ou Excel, até 5 MB)" com "Remover anexo
+  atual", "Departamento-alvo" (os ativos e "Todos os departamentos"),
+  "Validade (exibir até)", "Fixar no topo", "Exibir na Minha Área (portal)"
+  (marcado no novo), "Enviar por e-mail ao publicar" (travado depois do
+  envio, com "E-mails enfileirados em <data e hora>."; antes, "Somente
+  funcionários ativos do público-alvo com e-mail real."), publicação
+  ("Publicar agora", marcado no novo, "Desmarque para salvar como
+  rascunho."; publicado: "Publicado em ..." e "Voltar para rascunho
+  (despublicar)"); "Salvar comunicado"/"Salvar alterações", "Cancelar".
+  Editar inexistente → "Comunicado não encontrado.".
+- **RHC29** — Validação e gravação (`C/AnnouncementController.php:115-162`):
+  título aparado e cortado em 200; o HTML do editor passa pelo sanitizador
+  dos documentos (`DocLayout::sanitizeHtml`); o texto puro é derivado dele
+  (fim de `p`, `div`, `li`, `h1`–`h6` e `br` viram quebra, tags tiradas,
+  entidades decodificadas, aparado); com o HTML vazio e o texto simples
+  preenchido, vale o texto simples e o HTML vira o texto escapado com
+  `<br>`; sem título ou sem texto → "Título e corpo do comunicado são
+  obrigatórios."; tipo fora da lista → `informativo`; `published_at`: no
+  novo com "Publicar agora", agora; no existente fica, e "despublicar" o
+  zera; resumo cortado em 300 (vazio → `NULL`); departamento 0 → `NULL`;
+  validade pelo `Sanitize::date`; fixar e portal como marcas; `send_email`
+  fica o gravado depois do envio; capa só `jpg`, `jpeg` e `png`, na pasta
+  pública `announcements/` (erro "Imagem: <erro>"), trocar apaga a antiga e
+  remover zera; anexo na pasta privada `announcement_files/` com o nome
+  original cortado em 255 (erro "Anexo: <erro>"); `created_by` no novo.
+- **RHC30** — Auditoria só com o id: `create`, `update`, `publish` e
+  `delete` em `announcements` (`C/AnnouncementController.php:71,84,97,186`).
+- **RHC31** — Ao salvar (criar, editar ou publicar) um comunicado publicado
+  com `published_at` ≤ agora, o despacho (`C/AnnouncementController.php:103-112`,
+  `M/Announcement.php:126-160`): (1) se marcado para o portal e ainda sem
+  `notified_at`, uma notificação para cada pessoa do público com conta
+  vinculada — título "Comunicado: <título>" (corte da U6), mensagem o resumo
+  ou os 160 primeiros caracteres do texto, link
+  `index.php?m=rh&page=my&action=announcement&id=<id>`, tipo `warning` se
+  urgente, senão `info`, módulo `rh` —, e grava `notified_at`; (2) se
+  `send_email` e ainda sem `emailed_at`, enfileira o e-mail para cada pessoa
+  do público com e-mail real (assunto "[Comunicado] <título>", módulo `rh`,
+  `ref_type` `announcement`, `ref_id` o id) e grava `emailed_at` mesmo sem
+  destinatário. Mensagens: "Comunicado publicado." / "Comunicado salvo como
+  rascunho." (criar), "Comunicado atualizado." (editar), seguidas de " N
+  funcionário(s) notificado(s) no portal." e " N e-mail(s)
+  enfileirado(s)." quando houver. Edições depois não reenviam nada.
+- **RHC32** — Público-alvo (`M/Announcement.php:96-117`): funcionários
+  ativos e não anonimizados do departamento-alvo (ou todos), com a conta
+  vinculada por `rh_user_profile`; e-mail real = o do funcionário se válido
+  e não for o substituto `@sem-email.local`, senão o da conta ativa, em
+  minúsculas; sem e-mail real, só a notificação. O PHP notifica também a
+  conta inativa (PDR210; XR214).
+- **RHC33** — Publicar rascunho (`C/AnnouncementController.php:89-101`):
+  `announcements.create` + CSRF; inexistente → "Comunicado não
+  encontrado."; só se ainda não publicado: `published_at` = agora,
+  auditoria `publish`, despacho e "Comunicado publicado."; volta à lista.
+- **RHC34** — Leitura no módulo (`C/AnnouncementController.php:164-175`,
+  `V/announcements/show.php`): `announcements.view`; pode ler (regra de
+  `M/Announcement.php:80-84`): quem gerencia lê tudo; os demais, só o
+  marcado para o portal, publicado, vigente e do seu departamento ou geral —
+  senão "Comunicado indisponível." (volta ao portal para quem tem `my.view`
+  e não gerencia; senão à lista); registra a leitura (uma vez por conta,
+  `INSERT IGNORE`); mostra capa, "Rascunho", "Fixo", o tipo, título, resumo,
+  "Publicado em ..." ou "Criado em ...", "válido até", o corpo (o HTML
+  gravado, já sanitizado, ou o texto com quebras) e o anexo (o nome ou
+  "Anexo"); "Editar" com `edit`, "Voltar".
+- **RHC35** — Leitura no portal (`C/MyController.php:61-74,97-118`,
+  `V/my/announcement.php`): `my.view` + `announcements.view`; exige vínculo
+  com funcionário — sem vínculo, quem tem `dashboard.view` vai ao painel com
+  "Seu usuário não está vinculado a um funcionário — a Minha Área é
+  exclusiva de funcionários." e os demais à entrada com "Seu usuário ainda
+  não está vinculado a um funcionário. Procure o RH."; funcionário
+  inexistente → "Registro de funcionário não encontrado."; o comunicado tem
+  de estar no portal e visível para o departamento do funcionário, senão
+  "Comunicado indisponível."; registra a leitura; "Voltar aos comunicados".
+- **RHC36** — Excluir (`C/AnnouncementController.php:177-189`):
+  `announcements.delete` + CSRF; apaga capa e anexo, a linha (as leituras
+  saem em cascata) e audita; "Comunicado excluído." (também para id
+  inexistente: PDR211).
+- **RHC37** — E-mail (`M/Announcement.php:163-198`): só o corpo, dentro da
+  casca do portal: o rótulo do tipo em maiúsculas na cor do tipo (urgente =
+  cor de perigo da marca, celebração = cor de sucesso, senão a primária do
+  e-mail), a capa pelo endereço público do arquivo, o resumo em itálico, o
+  corpo (HTML gravado ou texto), "📎 Anexo disponível no portal: <nome>";
+  `accent` = a cor do tipo, `preheader` = 140 caracteres do resumo ou do
+  texto sem tags, botão "Abrir no portal do funcionário" com o endereço
+  absoluto da leitura no portal. No app, sem a capa (XR230).
+
+### D. Pesquisas (RH10)
+
+- **RHC38** — Tipos (`M/Survey.php:24-35`): de pesquisa `clima` "Clima",
+  `enps` "eNPS", `pulse` "Pulse", `custom` "Personalizada"; de pergunta
+  `rating` "Avaliação (1–5 estrelas)", `scale` "Escala numérica", `yes_no`
+  "Sim / Não", `choice` "Escolha única", `multiple` "Múltipla escolha",
+  `text` "Texto livre", `number` "Número", `date` "Data"; formato da
+  resposta por tipo (`M/Survey.php:6-14`): `rating` e `scale` em `rating`;
+  `yes_no` em `rating` 1/0 e `answer` `sim`/`nao`; `choice` em `answer` (o
+  texto da opção); `multiple` em `answer` como JSON sem escapar Unicode;
+  `text` em `answer`; `number` em `rating` (arredondado) e `answer` (o valor
+  com ponto); `date` em `answer` (`AAAA-MM-DD`).
+- **RHC39** — Lista (`C/SurveyController.php:18-38`, `M/Survey.php:89-99`,
+  `V/surveys/index.php`): `surveys.view`; gerencia = `surveys.create`,
+  `surveys.edit` ou `surveys.delete`; quem não gerencia e tem `my.view` vai
+  às pesquisas do portal; os demais veem a lista sem rascunhos. Ordem
+  `ativa`, `rascunho`, `encerrada` e, dentro, a criação mais nova primeiro;
+  sem paginação. Cartão: situação com a primeira letra maiúscula, tipo,
+  "Anônima", "Portal", e-mail (com ✓ depois do envio), título, "Todos" ou o
+  departamento, "N pergunta(s)", "N resposta(s)" (participações), o período;
+  "Resultados" (gerencia) ou "Aberta para respostas"/"Encerrada"; responder
+  pelo portal (aberta e `my.view`), editar (`edit`), excluir (`delete`,
+  "Excluir a pesquisa e todas as respostas?"); vazio "Nenhuma pesquisa
+  criada."; "Nova pesquisa" com `create`.
+- **RHC40** — Formulário (`C/SurveyController.php:40-61`,
+  `V/surveys/form.php`): "Nova Pesquisa"/"Editar Pesquisa"; "Título"
+  (obrigatório, 200), "Descrição / instruções", "Tipo", "Status"
+  ("Rascunho", "Ativa (publicar)", "Encerrada"), "Início", "Fim",
+  "Departamento-alvo" (os ativos e "Todos os departamentos"), "Anônima
+  (respostas sem identificação)" (marcada no novo), "Exibir na Minha Área
+  (portal)" (marcada no novo), "Enviar por e-mail ao ativar" (travado depois
+  do envio); construtor de perguntas: texto (1 000), tipo, "Texto de apoio
+  (opcional)" (255), "Obrigatória", opções ("Uma opção por linha (mínimo
+  2)"), escala (mínimo, máximo, rótulos de 60), mover para cima/baixo,
+  remover ("Remover esta pergunta?"), contador; o novo começa com uma
+  pergunta de avaliação; escolha com menos de 2 opções é barrada no
+  navegador ("Perguntas de escolha precisam de ao menos 2 opções (uma por
+  linha)."); com respostas, as perguntas ficam somente leitura ("Esta
+  pesquisa já possui respostas: as perguntas estão congeladas para
+  preservar os resultados."). Editar inexistente → "Pesquisa não
+  encontrada.".
+- **RHC41** — Normalização (`C/SurveyController.php:121-174`): tipo fora da
+  lista → `clima`; situação fora → `rascunho`; título cortado em 200;
+  descrição vazia → `NULL`; departamento 0 → `NULL`; datas pelo
+  `Sanitize::date`; `send_email` fica o gravado depois do envio; pergunta
+  sem texto é ignorada; tipo de pergunta fora → `rating`; escolha: opções
+  aparadas, sem repetidas, cortadas em 200, e com menos de 2 a pergunta é
+  descartada; escala: máximo ≤ mínimo vira 0..10 e amplitude acima de 100
+  vira mínimo + 100; rótulos em 60; apoio em 255. Sem título → "Título
+  obrigatório."; sem pergunta válida → "Adicione ao menos uma pergunta.".
+- **RHC42** — Gravar as perguntas (`M/Survey.php:58-86`): troca o conjunto:
+  a que veio com id da mesma pesquisa é atualizada, as outras são
+  inseridas, as que sumiram são apagadas; `sort_order` 1..n; `options` em
+  JSON (`{"options":[...]}` na escolha, `{"min","max","min_label","max_label"}`
+  na escala) ou `NULL`.
+- **RHC43** — Criar e editar (`C/SurveyController.php:63-108`): criar →
+  "Pesquisa criada com N pergunta(s)."; editar → "Pesquisa atualizada." e,
+  com participação, as perguntas não mudam e o aviso ganha " As perguntas
+  não foram alteradas porque já existem respostas."; auditoria `create` e
+  `update` em `surveys` só com o id.
+- **RHC44** — Ao salvar com situação `ativa`, o despacho
+  (`M/Survey.php:304-359`), com o mesmo público dos comunicados (RHC32): (1)
+  se marcada para o portal e ainda sem `notified_at`, notificação "Nova
+  pesquisa: <título>" (corte da U6), "Sua opinião é importante — responda
+  pelo portal.", link `index.php?m=rh&page=my&action=survey&id=<id>`, tipo
+  `info`, e grava `notified_at`; (2) se `send_email` e ainda sem
+  `emailed_at`, e-mail "[Pesquisa] <título>" (`ref_type` `survey`) com a
+  descrição, "Disponível até <data>." e, na anônima, "🔒 Esta pesquisa é
+  **anônima**: suas respostas não são vinculadas ao seu nome."; botão
+  "Responder agora"; cor de destaque da marca; grava `emailed_at`. O aviso
+  ganha as contagens como no comunicado.
+- **RHC45** — Encerrar (`C/SurveyController.php:111-118`): `surveys.edit` +
+  CSRF; situação `encerrada`; auditoria `close`; "Pesquisa encerrada." e
+  vai aos resultados (o PHP não confere a existência: PDR211).
+- **RHC46** — Excluir (`C/SurveyController.php:306-313`): `surveys.delete` +
+  CSRF; perguntas, respostas e participações saem em cascata; auditoria
+  `delete`; "Pesquisa excluída.".
+- **RHC47** — Aberta e público (`M/Survey.php:102-115`): aberta = situação
+  `ativa` e hoje entre `starts_at` e `ends_at` (os vazios não limitam);
+  público = sem departamento ou o departamento da pessoa.
+- **RHC48** — Resultados (`C/SurveyController.php:176-193`,
+  `M/Survey.php:215-295`, `V/surveys/show.php`): `surveys.create` ou
+  `surveys.edit` (nunca o funcionário); inexistente → "Pesquisa não
+  encontrada."; selos (situação, tipo, "Anônima"/"Identificada",
+  departamento ou "Todos os departamentos", período) e a descrição; cartões
+  "Participantes", "Público-alvo (com acesso)" (funcionários ativos, não
+  anonimizados, com conta ativa vinculada), "Taxa de participação"
+  (`min(100, round(participantes × 100 / público))`, verde ≥ 60, amarelo
+  ≥ 30, vermelho abaixo, "—" sem público) e "Perguntas"; por pergunta, na
+  ordem, com o tipo e "N resposta(s)" ("Sem respostas." sem nenhuma):
+  avaliação e escala — média com 2 casas, barra (posição da média na
+  escala; verde ≥ 70 %, amarelo ≥ 40 %) e a distribuição de cada valor com
+  contagem e %; número — média, mínimo e máximo; sim/não, escolha e
+  múltipla — contagem por opção, as opções gravadas que já não existem
+  entram no fim, % sobre a soma (na múltipla, sobre as respostas da
+  pergunta, com a nota "Percentual sobre o total de respondentes (cada um
+  pode marcar várias opções)."); data — lista das datas (dd/mm/aaaa);
+  texto — lista dos textos (na anônima, em ordem aleatória, pelo id).
+  "Encerrar" ("Encerrar a pesquisa? Não será mais possível responder.") com
+  `edit` e pesquisa ativa; o cartão "Responder" na própria tela para quem
+  gerencia (aberta, ainda não respondeu e do público ou com
+  `surveys.create`: "Você já respondeu esta pesquisa.", "Esta pesquisa não é
+  destinada ao seu departamento.", "A pesquisa não está aberta para
+  respostas.").
+- **RHC49** — Responder (`C/SurveyController.php:196-256,262-304`):
+  `surveys.view` + CSRF; inexistente ou fechada → "Pesquisa
+  indisponível."; fora do público e sem `surveys.create` → "Esta pesquisa
+  não é destinada ao seu departamento."; já participou → "Você já respondeu
+  esta pesquisa."; cada resposta conferida pelo tipo: avaliação 1..5;
+  escala inteiro entre os limites da pergunta (só número); sim/não `sim` ou
+  `nao`; escolha uma das opções (texto exato); múltipla as opções marcadas
+  que existem (sem repetir; nenhuma = em branco); número com vírgula ou
+  ponto (o valor com ponto em `answer`, arredondado em `rating`); data pelo
+  `Sanitize::date`; texto pelo `Sanitize::string` cortado em 4 000;
+  obrigatória em branco ou inválida → erro, opcional em branco → nada
+  gravado; com erro → "Responda corretamente: <até 60 caracteres de cada
+  pergunta, separadas por '; '>"; grava tudo numa transação; erro do banco
+  → "Não foi possível registrar a resposta. Tente novamente."; sucesso →
+  "Resposta registrada. Obrigado por participar!"; volta ao portal (com
+  `my.view`) ou à lista.
+- **RHC50** — Anônima sem horário nem número (U4; `M/Survey.php:117-187`,
+  `C/SurveyController.php:226-247`): na pesquisa anônima, cada resposta é
+  gravada sem `user_id`, com `created_at` = o dia em que a pesquisa foi
+  criada às 00:00:00 e com `id` aleatório entre 1 e 2^40 (até 5 sorteios
+  na chave repetida); a participação, com `completed_at` = hoje às
+  00:00:00; na identificada, a resposta com o `user_id` e a hora do banco e
+  a participação com a hora; o contador de ids da tabela fica em 2^41
+  (migração 023), conferido antes de gravar qualquer resposta, fora da
+  transação. Teste que prova que não dá para ligar resposta e pessoa pelo
+  horário, pela ordem nem pelo contador (§7).
+- **RHC51** — Responder no portal (`C/MyController.php:77-94`,
+  `V/my/survey.php`, `V/surveys/_answer_form.php`): `my.view` +
+  `surveys.view`; vínculo com funcionário como na RHC35; a pesquisa tem de
+  estar no portal e no público do departamento do funcionário, senão
+  "Pesquisa indisponível."; mostra o tipo, "Anônima" ou "Identificada",
+  título, descrição, "Disponível até <data>"; depois "Você já respondeu esta
+  pesquisa. Obrigado pela participação!", "Esta pesquisa não está aberta
+  para respostas no momento.", "Esta pesquisa ainda não possui perguntas."
+  ou o formulário: cada pergunta numerada com "*" na obrigatória, o texto
+  de apoio, os controles por tipo (cinco estrelas; botões de min a max com
+  os rótulos; "Sim"/"Não"; rádios; caixas com "Marque todas as opções que se
+  aplicam."; número; data de 1900 em diante; texto de 4 000), a conferência
+  das obrigatórias no navegador ("Esta pergunta é obrigatória.") e o rodapé
+  ("Pesquisa anônima: suas respostas não são vinculadas ao seu nome —
+  apenas registramos que você participou." ou "Pesquisa identificada: suas
+  respostas ficam associadas ao seu usuário."); "Enviar respostas";
+  "Voltar às pesquisas".
+- **RHC52** — O componente de perguntas (os 8 tipos: os controles da
+  resposta, a conferência e as estatísticas) é **reutilizável**: o Meu
+  espaço (etapa 8, MEU2) o usa (plano, RH10). No app: contratos em
+  `packages/shared/src/rh/perguntas.ts` (sem nada do RH no nome dos tipos) e
+  o componente da web em `apps/web/src/componentes/perguntas/`.
+
+### E. Processos seletivos (RH11)
+
+- **RHC53** — Lista de vagas (`C/RecruitmentController.php:14-37`,
+  `V/recruitment/index.php`): `recruitment.view`; filtro "Abertas"
+  (`aberta`), "Fechadas" (`fechada`), "Todas"; a mais nova primeiro; cartão
+  com título (link ao processo), situação com a primeira letra maiúscula,
+  departamento ou "Sem departamento", a descrição (duas linhas), "N
+  candidato(s)" (todos os candidatos da vaga), a data de criação, "Ver
+  Processo"; "Nova Vaga" com `recruitment.create`; vazio "Nenhuma vaga
+  encontrada.".
+- **RHC54** — Nova vaga (`C/RecruitmentController.php:39-88`,
+  `V/recruitment/form.php`): `recruitment.create`; "Título da Vaga"
+  (obrigatório), "Departamento" (os ativos, "Selecione"), "Descrição",
+  "Requisitos" ("Status" só na edição); sem título → "Título é
+  obrigatório."; situação `aberta`; cria as etapas "Triagem", "Entrevista
+  RH", "Teste Prático", "Entrevista Final" e "Contratação" com a ordem 1 a
+  5; auditoria `create` em `recruitment_jobs`; "Vaga criada com sucesso." e
+  vai ao processo.
+- **RHC55** — Processo (kanban) (`C/RecruitmentController.php:90-137`,
+  `V/recruitment/show.php`): `recruitment.view`; inexistente → "Vaga não
+  encontrada."; detalhes (departamento ou "-", descrição); só na vaga
+  aberta, o link público da candidatura com "Copiar" e o botão de abrir;
+  coluna "Inscritos" (candidatos sem etapa) e uma por etapa (na ordem), com
+  a contagem; cartão com nome, e-mail e "Currículo" (download); só nas
+  colunas de etapa e com `recruitment.edit`, "Aprovar" e reprovar ("Reprovar
+  candidato?"); com `recruitment.edit`, a dica "Arraste os cartões entre as
+  colunas para atualizar a etapa do candidato." e o arrastar entre colunas,
+  que move o candidato (RHC57); soltar em "Inscritos" não é aceito (o
+  cartão volta); em erro, o aviso e o cartão volta; "Editar" (`edit`),
+  "Excluir vaga" (`delete`, "Excluir esta vaga? Esta ação é irreversível e
+  remove também o Kanban e as candidaturas vinculadas não
+  desassociadas."), "Voltar".
+- **RHC56** — Editar vaga (`C/RecruitmentController.php:139-186`):
+  `recruitment.edit`; inexistente → "Vaga não encontrada." (na tela);
+  grava título, descrição, requisitos, departamento (0 → `NULL`) e situação
+  ("Aberta"/"Fechada"); auditoria `update`; "Vaga atualizada." e vai ao
+  processo.
+- **RHC57** — Mover candidato (`C/RecruitmentController.php:195-246`):
+  `recruitment.edit` + CSRF; a etapa e o candidato têm de ser da vaga, senão
+  "Vaga, candidato ou etapa inválidos."; candidato vai para a etapa com
+  situação `em_andamento`; grava o progresso (`pendente`, a nota "Movido via
+  Kanban" que a tela manda, quem avaliou, agora); auditoria `update` em
+  `candidates`; "Candidato movido com sucesso."; pelo arrastar, a resposta é
+  `{"ok","message"}` (400 no erro).
+- **RHC58** — Avaliar (`C/RecruitmentController.php:251-274`):
+  `recruitment.edit` + CSRF; situação `aprovado` ou `reprovado`; a nota
+  ("Aprovado na etapa <etapa>"/"Reprovado na etapa <etapa>") entra no fim de
+  `notes` como quebra de linha + "dd/mm/aaaa: <nota>"; reprovado vai para o
+  banco de talentos (`in_talent_pool = 1`); auditoria `evaluate`;
+  "Candidato avaliado com sucesso.".
+- **RHC59** — Excluir vaga (`C/RecruitmentController.php:276-287`):
+  `recruitment.delete` + CSRF; etapas e progressos saem em cascata e os
+  candidatos ficam sem vaga (`SET NULL`); auditoria `delete`; "Vaga
+  excluída.".
+
+### F. Vagas públicas, candidatura, acompanhamento e exclusão (RH11)
+
+- **RHC60** — Vagas abertas, sem login (`C/PublicRecruitmentController.php:18-29`,
+  `V/public_recruitment/index.php`): "Vagas Disponíveis"; cartão com
+  título, departamento ou "Geral", descrição e requisitos ("Requisitos:"),
+  "Candidatar-se"; vazio "Nenhuma vaga disponível no momento."; no alto,
+  "Acompanhar Candidatura". O título e a marca da página são fixos no PHP
+  ("RH Hospital — Trabalhe Conosco"); no app, o nome da instituição (como a
+  política, RHC70).
+- **RHC61** — Formulário (`C/PublicRecruitmentController.php:34-56`,
+  `V/public_recruitment/apply.php`): só vaga aberta, senão "Vaga não
+  encontrada ou já encerrada." na lista; mostra título, departamento e
+  descrição; "Nome Completo"_, "E-mail"_, "Telefone", "CPF", "Área de
+  Atuação" ("Ex: Enfermagem"), "Experiência Profissional", "Currículo"
+  ("Formatos: PDF, DOC, DOCX. Máximo: 5MB."), o aceite "Li e concordo com a
+  Política de Privacidade e autorizo o tratamento dos meus dados pessoais
+  para fins de processo seletivo, nos termos da Lei Geral de Proteção de
+  Dados (LGPD)." (com o link à política), "Enviar Candidatura", "Ver outras
+  vagas"; a isca `website` escondida e o carimbo `form_ts` com a hora do
+  formulário.
+- **RHC62** — Envio, na ordem (`C/PublicRecruitmentController.php:61-174`):
+  só POST (senão volta às vagas); CSRF; isca preenchida → "Inscrição
+  recebida." sem gravar nada; carimbo ausente ou com menos de 3 s → "Por
+  favor, preencha o formulário com calma e tente novamente."; 3 envios por
+  hora por IP (`public_apply_max_per_hour`, `R/config/app.php`) → "Limite de
+  envios excedido. Tente novamente mais tarde."; sem o aceite → "É
+  necessário aceitar a Política de Privacidade (LGPD) para se inscrever.";
+  sem nome ou com e-mail inválido → "Nome e e-mail válidos são
+  obrigatórios."; CPF preenchido e inválido → "CPF inválido."; nome acima
+  de 200 ou experiência acima de 5 000 caracteres → "Dados enviados são
+  muito extensos."; mesma vaga e mesmo e-mail → "Você já se candidatou a
+  esta vaga com este e-mail."; vaga não aberta → "Vaga não encontrada ou já
+  encerrada."; currículo pelo envio do RH na pasta privada `resumes/` →
+  "Erro no envio do currículo: <erro>"; grava o candidato (token de 64
+  hexadecimais, situação `inscrito`, `lgpd_consent_at` = agora,
+  `lgpd_consent_ip` = o IP) e a linha de controle de envio
+  (`rh_public_submissions`: IP, vaga, e-mail cortado em 200); "Inscrição
+  realizada com sucesso! Seu código de acompanhamento: <12 primeiros
+  caracteres do token>" (PDR214; XR216). Os campos pelo `Sanitize` (nome,
+  área e experiência como texto; e-mail; telefone; CPF só dígitos).
+- **RHC63** — IP do cliente (`H/RateLimit.php:16-39`): o `REMOTE_ADDR`; só
+  com proxy confiável (`security.trust_proxy`), o salto mais à direita dos
+  cabeçalhos. No app: o `req.ip` do contexto público, que, atrás do Nginx
+  novo (`proxy_set_header X-Forwarded-For $remote_addr` e
+  `trustProxy: 'loopback'`), é o endereço que chegou ao Nginx (§13).
+- **RHC64** — Acompanhar (`C/PublicRecruitmentController.php:179-215`,
+  `V/public_recruitment/track.php`): o token de 64 hexadecimais, igualdade
+  exata; achou → nome, "Vaga: <título>", "Status:" (selos: `inscrito`
+  `bg-info`, `em_andamento` `bg-primary`, `aprovado` `bg-success`,
+  `reprovado` `bg-danger`, os demais `bg-secondary`; o texto com a primeira
+  letra maiúscula e `_` como espaço), "— Etapa: <etapa atual>", "Progresso"
+  (data dd/mm/aaaa, etapa e situação, na ordem de gravação) e "Direito ao
+  esquecimento (LGPD)" com a exclusão; não achou → "Candidatura não
+  encontrada. Verifique o código."; links às vagas e à política. O PHP
+  recebe o token pela URL (PDR215; XR216).
+- **RHC65** — Excluir pelo token (`C/PrivacyController.php:152-184`,
+  `H/Lgpd.php:171-183`): só POST; CSRF; token fora do formato → "Token
+  inválido."; acha o candidato pela igualdade; apaga o currículo e a linha
+  (o progresso sai em cascata) e audita `lgpd_delete_candidate` em
+  `candidates` com o id; "Sua candidatura e dados pessoais foram removidos
+  do nosso sistema." ou "Não foi possível localizar a candidatura."; volta
+  ao acompanhamento. O PHP deixa as linhas de controle de envio (PDR216;
+  XR217).
+
+### G. Banco de talentos (RH11)
+
+- **RHC66** — Lista (`C/TalentPoolController.php:14-62`,
+  `V/talent_pool/index.php`): `talent_pool.view`; só `in_talent_pool = 1`;
+  "Buscar" ("Nome, e-mail ou área...") em nome, e-mail e área; "Área" (as
+  áreas distintas do banco, em ordem); 20 por página (parâmetro `p`); o mais
+  novo primeiro; colunas Nome, E-mail, Telefone, Área, Vaga Original,
+  Currículo (download), Ações (ver; remover com `talent_pool.delete`,
+  "Remover do banco de talentos?"); "N candidato(s)" e a paginação; vazio
+  "Nenhum candidato no banco de talentos."; "Exportar" com
+  `talent_pool.export`.
+- **RHC67** — Ficha (`C/TalentPoolController.php:64-89`,
+  `V/talent_pool/show.php`): fora do banco ou inexistente → "Candidato não
+  encontrado no banco de talentos."; "Dados do Candidato" (nome, e-mail,
+  telefone, CPF, área, vaga original, situação, "Data de Inscrição"),
+  "Experiência" ("Nenhuma experiência informada."), "Baixar Currículo",
+  "Notas".
+- **RHC68** — Remover (`C/TalentPoolController.php:91-103`):
+  `talent_pool.delete` + CSRF; `in_talent_pool = 0` (o candidato fica);
+  auditoria `update` em `candidates`; "Candidato removido do banco de
+  talentos.".
+- **RHC69** — CSV (`C/TalentPoolController.php:105-128`, `H/Export.php`):
+  `talent_pool.export`; todo o banco em ordem de nome; colunas Nome, E-mail,
+  Telefone, Área ("-" vazia), Vaga Original ("-"), Status (primeira letra
+  maiúscula, `_` como espaço), Data (dd/mm/aaaa); arquivo
+  `banco_talentos_AAAA-MM-DD.csv`, BOM e `;`. O PHP não neutraliza fórmulas
+  (PDR217; XR218).
+
+### H. Política de privacidade (RH11)
+
+- **RHC70** — Página pública (`C/PrivacyController.php:137-146`,
+  `V/privacy/index.php`): título "Política de Privacidade — <instituição>";
+  as oito seções com o texto do PHP (dados coletados, finalidade, base
+  legal, compartilhamento, retenção, direitos, segurança, encarregado); o
+  contato é o `mail.from` (sem ele, o PHP mostra um endereço fixo de
+  exemplo, `V/privacy/index.php:73,84`; DR215); "Última atualização: <hoje>"
+  (PDR219; XR226); "Voltar" às vagas; o link para o acompanhamento da
+  candidatura.
+
+### I. Onboarding e offboarding (RH12)
+
+- **RHC71** — Painel (`C/OnboardingController.php:7-32`,
+  `V/onboarding/index.php`): `onboarding.view`; "Checklists em andamento":
+  uma linha por funcionário e tipo (onboarding/offboarding) com o total de
+  itens, os feitos e a última baixa, os não concluídos primeiro, depois
+  tipo e nome; selo com a situação do funcionário quando não é `ativo`;
+  barra "feitos/total" (com `aria-label` "N de M itens concluídos"); "Abrir"
+  (progresso); "N em aberto de M"; vazio "Nenhum checklist atribuído
+  ainda." (com "Atribuir a um funcionário." para quem gerencia); depois
+  "Templates" (tipo, nome, "Ativo"/"Inativo", "Ver itens"; vazio "Nenhum
+  template criado ainda."); "Novo Template" e "Atribuir Checklist" com
+  `onboarding.manage_templates`.
+- **RHC72** — Modelo (`C/OnboardingController.php:34-43`,
+  `M/OnboardingTemplate.php:7-24`, `V/onboarding/show.php`):
+  `onboarding.view`; inexistente → "Template nao encontrado."; o tipo e os
+  itens numerados (título, descrição, papel responsável com a primeira
+  letra maiúscula; vazio "Nenhum item neste template."); "Excluir" com
+  `manage_templates` e a confirmação que diz quantos checklists já
+  atribuídos serão apagados (contagem de funcionários distintos).
+- **RHC73** — Novo modelo (`C/OnboardingController.php:45-76`,
+  `V/onboarding/template_form.php`): `onboarding.manage_templates`; "Nome do
+  template"* ("Ex: Admissao Enfermagem"), "Tipo" (Onboarding/Offboarding),
+  "Departamento (opcional)" (os ativos, "Todos"); itens com título
+  (obrigatório no navegador), descrição e papel ("Qualquer", "RH", "Gestor",
+  "Admin"), "Adicionar item", remover; sem nome → "Nome e obrigatorio.";
+  item sem título é ignorado; `sort_order` 1..n; ativo; auditoria `create` em
+  `onboarding_templates`; "Template criado com N itens." e vai ao modelo.
+  Não há edição de modelo (decisão de produto do PHP; DR211).
+- **RHC74** — Atribuir (`C/OnboardingController.php:78-111`,
+  `V/onboarding/assign.php`): `manage_templates`; "Funcionario"* (o PHP
+  lista todos, desligados e anonimizados também: PDR221; XR221) e
+  "Template"* (os ativos, "nome (Tipo)"); sem os dois → "Selecione
+  funcionario e template."; modelo inexistente → "Template nao
+  encontrado."; cria uma linha de progresso para cada item do modelo que o
+  funcionário ainda não tem (chave única funcionário × item); auditoria
+  `assign` em `onboarding_progress` com o id do funcionário e
+  `{"new":{"template_id","items"}}`; "Checklist atribuido com N itens." e
+  vai ao progresso.
+- **RHC75** — Progresso (`C/OnboardingController.php:113-139`,
+  `V/onboarding/progress.php`): `onboarding.view`; inexistente →
+  "Funcionario nao encontrado."; "Checklist: <nome>"; barra "feitos/total
+  (%)"; tabela (marcar, item com a descrição, modelo com a cor do tipo,
+  "Responsavel" — o papel ou "Qualquer" —, "Concluido por", "Data"), por
+  tipo e ordem do item; sem itens, "Nenhum checklist atribuído a <nome>."
+  com "Atribuir checklist"; "Voltar" à ficha do funcionário.
+- **RHC76** — Marcar item (`C/OnboardingController.php:141-156`):
+  `onboarding.edit` + CSRF; inverte `completed`; marcado grava quem e quando
+  (`completed_by`, `completed_at`), desmarcado zera os dois; auditoria
+  `toggle` em `onboarding_progress` com o id do progresso; volta ao
+  progresso.
+- **RHC77** — Excluir modelo (`C/OnboardingController.php:158-167`):
+  `manage_templates` + CSRF; itens e progressos saem em cascata; auditoria
+  `delete`; "Template excluido.".
+
+### J. Aniversariantes (RH13)
+
+- **RHC78** — Lista do mês (`C/BirthdayController.php:24-42`,
+  `H/BirthdayPoster.php:340-359`, `V/birthdays/index.php`):
+  `birthdays.view`; "Mês" (1 a 12; inválido → o atual), "Ano (idade /
+  cartaz)" (2000 a 2100 no campo; vazio → o atual), "Departamento" (os
+  ativos, "Todos"); os funcionários **ativos e não anonimizados** com
+  nascimento no mês, por dia e nome; cartão com "Hoje!" (dia e mês de hoje),
+  a foto (ou o ícone), nome, departamento, "dd/mm — N anos" (N = ano
+  escolhido − ano do nascimento); "Aniversariantes de <Mês>" com a
+  contagem; vazio "Nenhum aniversariante neste mês."; "Exportar A4
+  (imprimir/PDF)" com `birthdays.export` (leva mês, ano e departamento) e
+  "Layout do A4" com `birthdays.configure`.
+- **RHC79** — Cartaz (`C/BirthdayController.php:44-56`,
+  `H/BirthdayPoster.php:365-475`): `birthdays.export`; auditoria `export` em
+  `birthdays` com `{"new":{"month","year"}}`; o papel timbrado do layout
+  escolhido (ou o padrão, ou um mínimo A4 retrato com margens 20/15/20/15);
+  o título com os marcadores `{{mes}}`, `{{ano}}`, `{{org}}`, `{{total}}`
+  (texto, escapado antes de trocar); a introdução (HTML) com os mesmos
+  marcadores; o corpo pelo modelo: o bloco `{{#cada}}…{{/cada}}` repetido
+  por aniversariante com `{{nome}}`, `{{dia}}` (dois dígitos), `{{data}}`
+  (dd/mm), `{{departamento}}`, `{{cargo}}`, `{{foto}}` (a imagem, só com a
+  foto ligada e existente) e `{{idade}}`, e `{{lista}}` trocado por uma
+  tabela (colunas Dia, foto, Nome, Cargo, Departamento, Idade, conforme as
+  opções do modo visual; no avançado, todas menos a idade); sem
+  aniversariantes, "Nenhum aniversariante neste mês."; a barra "Imprimir /
+  Salvar em PDF" e "Voltar"; os metadados do papel (título, autor = quem
+  imprime, data de hoje, versão 1, setor "Recursos Humanos", subtítulo
+  "Aniversariantes de <Mês>/<ano>"); com `pdf=1`, imprime sozinho; o CSS
+  extra passa pelo filtro de CSS do papel (`CssSanitizer::cleanLayout`,
+  `core/src/DocLayout.php:470-475`).
+- **RHC80** — Configuração (`C/BirthdayController.php:61-171`,
+  `H/BirthdayPoster.php:86-125,254-288`, `V/admin/birthdays.php`):
+  `birthdays.configure`; as chaves `rh.birthdays.*` de `settings` (`mode`,
+  `layout_id`, `title`, `intro_html`, `item_html`, `css`, `show_photo`,
+  `order`, `model`, `columns`, `accent`, `card_bg`, `text_color`, `border`,
+  `title_size`, `font_size`, `photo_shape`, `photo_size`, `show_day`,
+  `show_date`, `show_position`, `show_department`, `show_age`,
+  `show_emoji`) com os padrões (`H/BirthdayPoster.php:64-84,93-120`) e as
+  faixas (colunas 1–4, título 8–48 pt, nome 6–24 pt, foto 8–60 mm), as cores
+  `#rrggbb` (validadas como na marca; o destaque vazio herda a cor da
+  impressão e da marca), modelo (`cartoes`, `lista`, `tabela`, `faixas`) e
+  formato da foto (`circulo`, `arredondado`, `quadrado`) conferidos;
+  **salvar** grava tudo, com o título sem tags e o HTML da introdução e do
+  corpo pelo sanitizador dos documentos e o CSS sem `</style`, `<script`,
+  `expression(`, `@import` e `javascript:` — "Layout do cartaz de
+  aniversariantes salvo.", auditoria `configure`; **pré-visualizar** (POST,
+  sem gravar) monta o cartaz do mês escolhido com os valores do formulário
+  (HTML sanitizado; no modo visual, corpo e CSS gerados); **gerar avançado**
+  grava o corpo e o CSS gerados e passa ao modo avançado — "HTML e CSS
+  gerados a partir do visual. Agora o cartaz usa o modo avançado.",
+  auditoria `configure` com `{"new":{"mode":"avancado"}}`; **restaurar
+  visual** grava os padrões visuais e o modo visual, sem tocar no HTML e no
+  CSS avançados — "Opções visuais restauradas." (sem auditoria, como o
+  PHP). Rótulos de `V/admin/birthdays.php` ("Papel timbrado", "Título",
+  "Texto de introdução", "Template HTML do corpo", "CSS", "Ordenação",
+  "Incluir a foto do funcionário", "Mostrar em cada aniversariante",
+  "Colunas", "Fundo do cartão", "Borda no cartão", "Tamanho do título",
+  "Tamanho do nome", "Formato da foto", "Tamanho", "Salvar layout", a
+  pré-visualização que recarrega ao mexer e "Abrir cartaz do mês
+  (configuração salva)").
+- **RHC81** — Modo visual (`H/BirthdayPoster.php:161-252`): corpo e CSS
+  gerados das opções, por modelo (cartões em grade com a largura pelas
+  colunas; lista com foto; faixas com a borda na cor de destaque; tabela),
+  com dia ou data, emoji, foto, cargo, departamento e idade **desligáveis**
+  (idade desligada e foto ligada por padrão); no modo visual, o corpo e o
+  CSS gravados são ignorados (`H/BirthdayPoster.php:133-141`).
+
+### K. Rotina de aniversários (RH13)
+
+- **RHC82** — Aviso diário (`R/cron/check_birthdays.php`), o **primeiro**
+  passo do cron do RH (`R/module.php:424-427`), que roda a cada execução do
+  `cron.php` (de hora em hora, aos :05): os funcionários ativos com
+  nascimento no dia e no mês de hoje; havendo algum, para cada conta com
+  `birthdays.view` (inclui os administradores globais) que ainda não tem,
+  hoje, uma notificação do RH com o título "Aniversariante(s) do dia!", uma
+  notificação com esse título, a mensagem "Hoje fazem aniversário: <nomes
+  separados por vírgula>.", o link `index.php?m=rh&page=birthdays&month=<M>`,
+  tipo `info`, módulo `rh`. Em ano não bissexto, quem nasceu em 29/02 não é
+  avisado (PDR223; regra de negócio, fica para o dono: DR212). A saída do
+  PHP leva nomes e departamentos (`R/cron/check_birthdays.php:239`) e a
+  mensagem do erro (`:246`); a do app, só ids e contagens (XR222). No app, o
+  passo `aniversarios` da `rh-rotina`, num bloco próprio no começo.
+
+### L. Anonimização (limpadores desta parte)
+
+- **RHC83** — A anonimização da parte (a) (`anonimizarFuncionario`, DR10 e
+  XR9) ganha os limpadores das tabelas desta parte (DR205): as respostas
+  **identificadas** de pesquisa da conta vinculada, o progresso de
+  onboarding do funcionário, as candidaturas ligadas ao funcionário pelo CPF
+  ou pelo e-mail e as leituras de comunicado da conta. O PHP não limpa
+  nenhuma delas (`H/Lgpd.php`). O teste do atacante da parte (a) passa a
+  procurar o nome, o CPF e o e-mail fictícios também nas tabelas desta
+  parte.
+- **RHC84** — As **denúncias não entram** na anonimização: não há vínculo
+  nenhum entre denúncia e pessoa (`rh_complaints` e as mensagens do
+  denunciante não têm `user_id`, `employee_id` nem IP; as mensagens da
+  comissão têm o `user_id` de quem apurou, que é registro de trabalho). O
+  que o denunciante escreveu de si mesmo (a identificação voluntária, o
+  relato) fica, porque não há como achar — conferido e registrado (§12).
+
+### M. Auditoria
+
+- **RHC85** — Ações desta parte, todas no formato do RH (ação, entidade,
+  id e, quando o PHP grava, `{"old":...,"new":...}` só com códigos — nunca
+  texto digitado): `announcements` (`create`, `update`, `publish`,
+  `delete`), `surveys` (`create`, `update`, `close`, `delete`),
+  `recruitment_jobs` (`create`, `update`, `delete`), `candidates`
+  (`update`, `evaluate`, `lgpd_delete_candidate`), `onboarding_templates`
+  (`create`, `delete`), `onboarding_progress` (`assign`, `toggle`),
+  `birthdays` (`export`, `configure`), `complaints` (`update`, só a
+  comissão) e `download` (tipos `announcement`, `resume`, `complaint`).
+  **Sem** auditoria: nenhuma ação do denunciante, o envio da candidatura
+  pública, a resposta de pesquisa, a leitura de comunicado e a mensagem da
+  comissão (`C/ComplaintController.php:101-121` não audita).
+
+---
+
+## 3. Superfície nova
+
+Como na parte (a) (§3.1 de `porte-rh.md`): a coluna "Porta" é o
+`config.perm` da rota, conferido pelo núcleo antes do handler — uma chave;
+`a` + `b` (as duas, `{ todas }`: a porta da página no `R/index.php` somada à
+da ação); `a` ou `b` (uma basta). Entre parênteses, o que a ação confere por
+dentro. Toda gravação: CSRF do contexto (no público e no sem rastro, a
+origem: `conferirOrigem`), 404 para id inexistente (XR215), 422 com a lista
+de mensagens na ordem do PHP (`ErroValidacaoRh`), tetos explícitos (XR223) e
+transação onde o PHP grava mais de uma tabela.
+
+### 3.1 API autenticada — `{BASE_PATH}/api/rh/...`
+
+| Método e caminho                                           | Porta                                                                                                                     | Requisitos          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `GET /denuncias?situacao=&categoria=`                      | `complaints.view`                                                                                                         | RHC17, XR209        |
+| `GET /denuncias/:id`                                       | `complaints.view`                                                                                                         | RHC18, XR206        |
+| `PUT /denuncias/:id/apuracao`                              | `complaints.respond`                                                                                                      | RHC19               |
+| `POST /denuncias/:id/mensagens`                            | `complaints.respond`                                                                                                      | RHC20, XR206        |
+| `POST /denuncias/bilhete`                                  | `my.view` + `complaints.create` (rota sem log; Nginx sem log)                                                             | RHC10, DR201, XR202 |
+| `GET /comunicados`                                         | `announcements.view` (quem gerencia vê tudo)                                                                              | RHC27, XR223        |
+| `GET /comunicados/opcoes?id=`                              | `announcements.create` ou `announcements.edit`                                                                            | RHC28, XR210        |
+| `POST /comunicados` (multipart)                            | `announcements.view` + `announcements.create`                                                                             | RHC28–RHC31         |
+| `GET /comunicados/:id`                                     | `announcements.view` (pode ler; registra a leitura)                                                                       | RHC34               |
+| `GET /comunicados/:id/edicao`                              | `announcements.view` + `announcements.edit`                                                                               | RHC28, XR210        |
+| `PUT /comunicados/:id` (multipart)                         | `announcements.view` + `announcements.edit`                                                                               | RHC29–RHC31, XR213  |
+| `POST /comunicados/:id/publicar`                           | `announcements.view` + `announcements.create`                                                                             | RHC33               |
+| `DELETE /comunicados/:id`                                  | `announcements.view` + `announcements.delete`                                                                             | RHC36, XR215        |
+| `GET /comunicados/:id/capa`                                | `announcements.view` (pode ler)                                                                                           | RHC34, XR230        |
+| `GET /comunicados/:id/portal`                              | `my.view` + `announcements.view` (vínculo; no portal e visível; registra)                                                 | RHC35               |
+| `GET /pesquisas`                                           | `surveys.view`                                                                                                            | RHC39, XR223        |
+| `GET /pesquisas/opcoes?id=`                                | `surveys.create` ou `surveys.edit`                                                                                        | RHC40, XR211        |
+| `POST /pesquisas`                                          | `surveys.view` + `surveys.create`                                                                                         | RHC40–RHC44         |
+| `GET /pesquisas/:id/edicao`                                | `surveys.view` + `surveys.edit`                                                                                           | RHC40, XR211        |
+| `PUT /pesquisas/:id`                                       | `surveys.view` + `surveys.edit`                                                                                           | RHC41–RHC44, DR206  |
+| `POST /pesquisas/:id/encerrar`                             | `surveys.view` + `surveys.edit`                                                                                           | RHC45, XR215        |
+| `DELETE /pesquisas/:id`                                    | `surveys.view` + `surveys.delete`                                                                                         | RHC46, XR215        |
+| `GET /pesquisas/:id/resultados`                            | `surveys.view` + (`surveys.create` ou `surveys.edit`)                                                                     | RHC48, XR223        |
+| `GET /pesquisas/:id/portal`                                | `my.view` + `surveys.view` (vínculo; no portal e no público)                                                              | RHC51               |
+| `POST /pesquisas/:id/respostas`                            | `surveys.view` (aberta, público ou `surveys.create`, uma vez)                                                             | RHC49, RHC50, XR224 |
+| `GET /recrutamento/vagas?situacao=`                        | `recruitment.view`                                                                                                        | RHC53               |
+| `GET /recrutamento/vagas/opcoes?id=`                       | `recruitment.create` ou `recruitment.edit`                                                                                | RHC54, RHC56, XR212 |
+| `POST /recrutamento/vagas`                                 | `recruitment.view` + `recruitment.create`                                                                                 | RHC54               |
+| `GET /recrutamento/vagas/:id`                              | `recruitment.view`                                                                                                        | RHC55, XR223        |
+| `PUT /recrutamento/vagas/:id`                              | `recruitment.view` + `recruitment.edit`                                                                                   | RHC56, XR212, XR215 |
+| `DELETE /recrutamento/vagas/:id`                           | `recruitment.view` + `recruitment.delete`                                                                                 | RHC59, XR215        |
+| `POST /recrutamento/vagas/:id/mover`                       | `recruitment.view` + `recruitment.edit`                                                                                   | RHC57               |
+| `POST /recrutamento/vagas/:id/avaliar`                     | `recruitment.view` + `recruitment.edit`                                                                                   | RHC58, XR215        |
+| `GET /banco-de-talentos?busca=&area=&pagina=`              | `talent_pool.view`                                                                                                        | RHC66, XR219        |
+| `GET /banco-de-talentos/exportar.csv`                      | `talent_pool.view` + `talent_pool.export`                                                                                 | RHC69, XR218        |
+| `GET /banco-de-talentos/:id`                               | `talent_pool.view`                                                                                                        | RHC67               |
+| `DELETE /banco-de-talentos/:id`                            | `talent_pool.view` + `talent_pool.delete`                                                                                 | RHC68, XR215        |
+| `GET /onboarding`                                          | `onboarding.view`                                                                                                         | RHC71               |
+| `GET /onboarding/modelos/:id`                              | `onboarding.view`                                                                                                         | RHC72               |
+| `GET /onboarding/opcoes`                                   | `onboarding.view` + `onboarding.manage_templates`                                                                         | RHC73, RHC74, XR221 |
+| `POST /onboarding/modelos`                                 | `onboarding.view` + `onboarding.manage_templates`                                                                         | RHC73               |
+| `DELETE /onboarding/modelos/:id`                           | `onboarding.view` + `onboarding.manage_templates`                                                                         | RHC77, XR215        |
+| `POST /onboarding/atribuicoes`                             | `onboarding.view` + `onboarding.manage_templates`                                                                         | RHC74, XR221        |
+| `GET /onboarding/funcionarios/:id`                         | `onboarding.view`                                                                                                         | RHC75               |
+| `POST /onboarding/progresso/:id/alternar`                  | `onboarding.view` + `onboarding.edit`                                                                                     | RHC76               |
+| `GET /aniversariantes?mes=&ano=&departamento=`             | `birthdays.view`                                                                                                          | RHC78               |
+| `GET /aniversariantes/:id/foto`                            | `birthdays.view` (só de aniversariante ativo e não anonimizado)                                                           | RHC78, XR229        |
+| `GET /aniversariantes/cartaz?mes=&ano=&departamento=&pdf=` | `birthdays.view` + `birthdays.export`                                                                                     | RHC79, XR229        |
+| `GET /config/aniversariantes`                              | `birthdays.configure`                                                                                                     | RHC5, RHC80         |
+| `PUT /config/aniversariantes`                              | `birthdays.configure`                                                                                                     | RHC80               |
+| `POST /config/aniversariantes/previa`                      | `birthdays.configure`                                                                                                     | RHC80               |
+| `POST /config/aniversariantes/avancado`                    | `birthdays.configure`                                                                                                     | RHC80               |
+| `POST /config/aniversariantes/restaurar-visual`            | `birthdays.configure`                                                                                                     | RHC80               |
+| `GET /arquivos/:tipo/:id` (tipos novos)                    | a da parte (a) mais `announcements.view`, `recruitment.view`, `talent_pool.view` e `complaints.view` (a do tipo, na ação) | RHC6                |
+
+### 3.2 API pública — `{BASE_PATH}/api/publico/rh/...` (`rotasPublicas`)
+
+| Método e caminho                 | Requisitos          |
+| -------------------------------- | ------------------- |
+| `GET /vagas`                     | RHC60               |
+| `GET /vagas/:id`                 | RHC61               |
+| `POST /candidaturas` (multipart) | RHC62, RHC63, XR216 |
+| `POST /candidaturas/consulta`    | RHC64, XR216        |
+| `POST /candidaturas/exclusao`    | RHC65, XR217        |
+| `GET /privacidade`               | RHC70, DR215, XR226 |
+
+Sem sessão; com o teto de pedidos por IP do contexto público (contadores no
+Redis, como as outras rotas públicas), além do limite de envios da RHC62
+(as linhas de `rh_public_submissions`). O token da candidatura vai sempre no
+corpo, nunca na URL (XR216).
+
+### 3.3 API sem rastro — `{BASE_PATH}/api/sem-rastro/rh/...` (`rotasSemRastro`)
+
+| Método e caminho                             | Requisitos                              |
+| -------------------------------------------- | --------------------------------------- |
+| `POST /denuncias` (multipart, com o bilhete) | RHC11–RHC14, RHC16, DR201, XR201, XR207 |
+| `POST /denuncias/consulta`                   | RHC21, RHC22, XR204, XR205              |
+| `POST /denuncias/resposta`                   | RHC23, XR205                            |
+
+O contexto já apaga cookie, IP, cadeia de proxies, user-agent e referer,
+tira `Set-Cookie`, não loga e responde 404 próprio (`contextos/semRastro.ts`).
+Respostas com `Cache-Control: no-store`. A consulta e a resposta levam
+protocolo e chave no corpo. Só a rota de consulta recebe, do Nginx, um
+cabeçalho com o endereço de origem para o contador de falhas, que o Node
+transforma em HMAC na hora e descarta (DR203).
+
+### 3.4 Rotas da web — `{BASE_PATH}/...`
+
+- Módulo: `/rh/aniversariantes`, `/rh/aniversariantes/cartaz` (página do
+  papel, imprimível), `/rh/recrutamento`, `/rh/recrutamento/nova`,
+  `/rh/recrutamento/:id` (kanban), `/rh/recrutamento/:id/editar`,
+  `/rh/banco-de-talentos`, `/rh/banco-de-talentos/:id`, `/rh/comunicados`,
+  `/rh/comunicados/novo`, `/rh/comunicados/:id`, `/rh/comunicados/:id/editar`,
+  `/rh/pesquisas`, `/rh/pesquisas/nova`, `/rh/pesquisas/:id` (resultados),
+  `/rh/pesquisas/:id/editar`, `/rh/onboarding`, `/rh/onboarding/modelos/novo`,
+  `/rh/onboarding/modelos/:id`, `/rh/onboarding/atribuir`,
+  `/rh/onboarding/funcionarios/:id`, `/rh/denuncias`, `/rh/denuncias/:id`.
+- Páginas do funcionário (DR213): `/rh/comunicados/:id/ler` (leitura no
+  portal) e `/rh/pesquisas/:id/responder`.
+- Canal (XR208): `/canal/denuncia` (abrir; exige login, pede o bilhete) e
+  `/canal/acompanhar` (sem login), servidas sem log, sem cookie e sem teto
+  por IP.
+- Públicas: `/publico/rh/vagas`, `/publico/rh/vagas/:id`,
+  `/publico/rh/vagas/acompanhar`, `/publico/rh/privacidade`.
+- Administração: `.../admin/rh/aniversariantes` (a aba, no padrão das abas
+  de módulo da etapa 3).
+
+### 3.5 Endereços antigos → destinos (tradutor)
+
+| Endereço antigo (RHC8)                                                                                                  | Destino                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page=birthdays[&month&year&department]`                                                                                | `/rh/aniversariantes?mes&ano&departamento`                                                                                                      |
+| `page=birthdays&action=print[...]`                                                                                      | `/rh/aniversariantes/cartaz?mes&ano&departamento`                                                                                               |
+| `m=admin&a=module&slug=rh&tab=birthdays[&action=...]`                                                                   | `/admin/rh/aniversariantes`                                                                                                                     |
+| `page=recruitment[&status]` / `&action=create`                                                                          | `/rh/recrutamento?situacao` / `/rh/recrutamento/nova`                                                                                           |
+| `page=recruitment&action=show\|edit&id=`                                                                                | `/rh/recrutamento/:id` / `/rh/recrutamento/:id/editar`                                                                                          |
+| `page=talent_pool[&search&area&p]` / `&action=show&id=`                                                                 | `/rh/banco-de-talentos?busca&area&pagina` / `/rh/banco-de-talentos/:id`                                                                         |
+| `page=talent_pool&action=export`                                                                                        | `/rh/banco-de-talentos` (não exato: exportar é um gesto)                                                                                        |
+| `page=public_recruitment` / `&action=apply&job_id=`                                                                     | `/publico/rh/vagas` / `/publico/rh/vagas/:id`                                                                                                   |
+| `page=public_recruitment&action=track[&token=]`                                                                         | `/publico/rh/vagas/acompanhar` (o token é descartado)                                                                                           |
+| `page=privacy`                                                                                                          | `/publico/rh/privacidade`                                                                                                                       |
+| `page=onboarding` / `&action=show&id=` / `&action=create_template` / `&action=assign` / `&action=progress&employee_id=` | `/rh/onboarding` / `/rh/onboarding/modelos/:id` / `/rh/onboarding/modelos/novo` / `/rh/onboarding/atribuir` / `/rh/onboarding/funcionarios/:id` |
+| `page=announcements` / `&action=create` / `&action=edit&id=` / `&action=read&id=`                                       | `/rh/comunicados` / `/rh/comunicados/novo` / `/rh/comunicados/:id/editar` / `/rh/comunicados/:id`                                               |
+| `page=my&action=announcement&id=`                                                                                       | `/rh/comunicados/:id/ler`                                                                                                                       |
+| `page=surveys` / `&action=create` / `&action=edit&id=` / `&action=show&id=`                                             | `/rh/pesquisas` / `/rh/pesquisas/nova` / `/rh/pesquisas/:id/editar` / `/rh/pesquisas/:id`                                                       |
+| `page=my&action=survey&id=`                                                                                             | `/rh/pesquisas/:id/responder`                                                                                                                   |
+| `page=complaints` / `&action=show&id=`                                                                                  | `/rh/denuncias` / `/rh/denuncias/:id`                                                                                                           |
+| `page=complaint_track[&protocol&key]`                                                                                   | `/canal/acompanhar` (protocolo e chave descartados)                                                                                             |
+| `page=my&tab=denuncias`                                                                                                 | `/canal/denuncia` (não exato; a aba é da parte d)                                                                                               |
+| `page=files&action=get&type=announcement\|resume\|complaint&id=`                                                        | a rota de download do app                                                                                                                       |
+
+A `XR22` da parte (a) (o canal sem destino até a parte c) é substituída
+pela XR225 desta parte. As páginas da (b) e da (d) continuam caindo na
+entrada do módulo com `exato: false`.
+
+### 3.6 Comandos da tarefa
+
+`node dist/tarefas.js rh-rotina` (a mesma da parte a; trava, executor e
+cadência de hora em hora aos :05 sem mudança, DR11). Esta parte acrescenta
+**dois passos no começo**, num bloco próprio, antes dos da (b) e da
+limpeza: `canal` (DR219: as notificações da comissão da hora encerrada,
+por `notificarCanalDaHora`) e `aniversarios` (RHC82, DR212). A ordem final,
+com a (b): `canal` → `aniversarios` → `vencimentos` (b) → `vacinas` (b) →
+`limpeza` (a). O registro e a saída levam só contagens
+(`canalDenuncias`, `canalRespostas`, `canalNotificacoes`,
+`aniversariantes`, `avisosAniversario`) e o motivo de falha em `comErro`
+com nomes fixos (`canal`, `aniversarios`).
+
+### 3.7 Configuração nova (sem segredo)
+
+`RH_CANAL_ADMIN_GLOBAL` (`le`, padrão = paridade; `nao` = o administrador
+global só lê denúncias com a chave dada: DR204), `RH_CANAL_BILHETE_MINUTOS`
+(15, DR201), `RH_CANAL_BILHETES_POR_HORA` (500, teto global de bilhetes vivos,
+DR201), `RH_CANAL_FALHAS_LIMITE` (30, DR203) e `RH_POLITICA_ATUALIZADA_EM`
+(a data da versão do texto da política, `AAAA-MM-DD`, DR215). Valores padrão
+no `config.ts`; o `.env.example` e o `webapp.env.modelo` trazem os mesmos
+valores, não vazios.
+
+### 3.8 Publicação (o que a etapa Deploy muda)
+
+- Nginx: `location = /app/api/rh/denuncias/bilhete` sem `access_log` e com
+  `error_log /dev/null`; o `location ^~ /app/api/sem-rastro` ganha, só para
+  `POST /app/api/sem-rastro/rh/denuncias`, `client_max_body_size 6m`
+  (o resto do canal continua em 1m) e o 413 continua fora do error log
+  (XR207); só para `.../rh/denuncias/consulta`, um cabeçalho próprio com
+  `$remote_addr` (DR203); um `location ^~ /app/canal/` sem `access_log`, com
+  `error_log /dev/null`, sem `Cookie`, `Referer` e `User-Agent` repassados,
+  servido pelo Node sem log (XR208).
+- Node: o shell das telas do canal (`/canal/*`) servido por uma rota sem
+  log, sem o teto por IP do contexto estático e sem cookie; as telas do canal
+  no pacote principal (sem `import()` próprio); o service worker com a API
+  em `NetworkOnly` (já é) e o recibo só no estado da tela (XR201, XR208).
+- Privilégios por coluna das tabelas desta parte (§8) e a revisão de
+  segurança própria do canal (§7.7).
+
+### 3.9 Onde mora o código
+
+`apps/api/src/modulos/rh/` em arquivos próprios desta parte: `canal.ts`,
+`rotasCanal.ts`, `rotasCanalSemRastro.ts`, `comunicados.ts`,
+`rotasComunicados.ts`, `pesquisas.ts`, `rotasPesquisas.ts`,
+`recrutamento.ts`, `rotasRecrutamento.ts`, `rotasPublicasRh.ts`,
+`onboarding.ts`, `rotasOnboarding.ts`, `aniversariantes.ts`,
+`rotasAniversariantes.ts`, `tarefasParteC.ts` (os passos `canal` e
+`aniversarios`), `anonimizacaoParteC.ts` (os limpadores) e
+`enderecosAntigosParteC.ts`; `apps/web/src/paginas/rh/` em pastas próprias
+(`canal/`, `comunicados/`, `pesquisas/`, `recrutamento/`, `onboarding/`,
+`aniversariantes/`), `apps/web/src/paginas/publico/rh/`,
+`apps/web/src/paginas/admin/rh/Aniversariantes.tsx` e
+`apps/web/src/componentes/perguntas/` (RHC52); contratos em
+`packages/shared/src/rh/` (§9) e o schema em
+`packages/db/src/schema/rh-parte-c.ts` (§10). Os arquivos comuns do RH
+(registro das rotas, menu, `tarefas.ts`, `LIMPADORES`, `TIPOS_DOWNLOAD_RH`,
+`enderecosAntigos.ts`) só ganham uma linha ou um bloco delimitado que chama
+o arquivo desta parte (§12).
+
+---
+
+## 4. Decisões tomadas por padrão (a confirmar pelo dono)
+
+Todas escritas para serem trocadas sem refazer o resto; cada uma diz onde
+trocar.
+
+- **DR201 — Abrir denúncia sem gravar quem abriu: bilhete de uso único.**
+  Padrão a confirmar pelo dono. Desenho:
+  1. A tela `/canal/denuncia` (servida sem log, XR208) pede
+     `POST /api/rh/denuncias/bilhete` no **contexto autenticado** (portas
+     `my.view` + `complaints.create`, CSRF). A rota é declarada com
+     `logLevel: 'silent'`, não audita, não tem teto por pessoa (um contador
+     por conta seria um registro "esta pessoa pediu bilhete às 14:23") e o
+     Nginx a atende num `location =` sem `access_log` e com `error_log
+/dev/null`.
+  2. O bilhete são 32 bytes aleatórios (base64url). O Redis guarda
+     **`rh:canal:bilhete:<sha256 do bilhete>` = `1`**, com prazo de
+     `RH_CANAL_BILHETE_MINUTOS` (15): nada da pessoa, da sessão ou do
+     pedido. Um teto **global** (`rh:canal:bilhetes:<hora cheia>`,
+     `INCR` com prazo de 2 h, até `RH_CANAL_BILHETES_POR_HORA`) contém a
+     inundação sem ligar ninguém; acima dele, 429 "Muitas denúncias abertas
+     nesta hora. Tente de novo em alguns minutos.".
+  3. O bilhete vai só no corpo da resposta (`no-store`) e no estado da tela
+     (nunca em URL, `localStorage`, `sessionStorage` ou cache).
+  4. O envio da denúncia vai ao **contexto sem rastro**
+     (`POST /api/sem-rastro/rh/denuncias`, multipart com o bilhete): o
+     `GETDEL` da chave gasta o bilhete numa operação só; ausente ou vencido
+     → 403 "Bilhete inválido ou vencido. Abra o formulário de novo." (nada
+     gravado); presente → as validações da RHC11 e a gravação. O bilhete
+     não é devolvido em caso de erro de validação: a tela pede outro (a
+     validação da tela evita o caso comum).
+     Ataques testados (§7.4 e §7.7): **reuso** (o segundo envio com o mesmo
+     bilhete dá 403 e não grava); **ligação por horário** (a denúncia guarda a
+     hora cheia; o bilhete não tem hora gravada além do prazo da chave, que
+     some no gasto; o teto global conta por hora, sem ids); **ligação pela
+     chave do Redis** (a chave é o sha256 do bilhete; a sessão da pessoa não
+     muda por causa do bilhete além do que muda em qualquer pedido; a varredura
+     `SCAN rh:*` durante e depois do fluxo não acha o id, o login, o IP nem o
+     token de sessão); **ligação por log** (log do Node com nível de depuração
+     ligado no teste e o access log e o error log do Nginx no ensaio: nenhum
+     pedido do bilhete, da tela nem do envio aparece). Alternativas
+     registradas: bilhete assinado sem estado (HMAC com prazo, com o Redis só
+     para marcar o gasto) ou embutido na resposta de uma leitura que todo
+     funcionário faz (indistinguível no tráfego, mas acopla a parte d). Trocar
+     é mexer em `canal.ts` (`emitirBilhete`, `gastarBilhete`).
+- **DR202 — Recibo só na resposta do POST.** Padrão a confirmar pelo dono.
+  Protocolo e chave saem uma vez, no corpo da resposta 201 do envio
+  (`no-store`), e a tela os mostra com o aviso para anotar (os textos da
+  RHC16); nunca na sessão, na URL, no `localStorage`/`sessionStorage`, no
+  histórico ou no cache do service worker; ao sair da tela (`pagehide`), o
+  estado é apagado. Se a resposta se perder (rede), a denúncia existe sem
+  recibo: a tela diz "Não foi possível confirmar o envio. Se a denúncia foi
+  registrada, ela será apurada; sem o recibo, você não poderá acompanhá-la."
+  (o PHP perde o recibo do mesmo jeito se o redirecionamento falhar).
+- **DR203 — Falhas do acompanhamento contadas por uma chave derivada do
+  IP.** Padrão a confirmar pelo dono (plano §10, item 22). O Nginx entrega o
+  `$remote_addr` só à rota de consulta, num cabeçalho próprio; o Node calcula
+  `HMAC-SHA256(sal, endereço)` (16 bytes em hexadecimal) e descarta o
+  endereço; o **sal é aleatório e gira** a cada 15 minutos (guardado no Redis
+  em `rh:canal:sal:<período>` com prazo de 30 min, gerado no primeiro uso do
+  período — depois que ele some, ninguém refaz o HMAC de um endereço
+  suspeito); o contador `rh:canal:falhas:<hmac>` tem prazo de 15 min; nada no
+  banco, nada no log, nenhum cookie. Regras da RHC22 com o contador do
+  endereço no lugar dos dois do PHP: espera de `min(3 s, 0,4 s × (1 +
+min(falhas, 6)))` só na falha; acima de `RH_CANAL_FALHAS_LIMITE` (30) a
+  mensagem vira "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
+  o acerto nunca é negado e não grava nada. Alternativa registrada: não
+  contar (só a espera fixa de 0,4 s na falha). Trocar é mexer em `canal.ts`
+  (`contarFalha`) e no `location` da consulta.
+- **DR204 — Administrador global e as denúncias.** Padrão a confirmar pelo
+  dono (plano §10, item 22): **paridade** — o administrador global tem todas
+  as chaves e lê as denúncias, como no PHP. A exceção já fica desenhada:
+  `RH_CANAL_ADMIN_GLOBAL=nao` faz as rotas do canal da comissão, o
+  download do anexo, o item do menu e o aviso da hora cheia exigirem a
+  chave `complaints.*` **dada** (preset `comissao` ou ficha), sem o curinga
+  do administrador. Nenhum outro perfil ganha leitura. Trocar é a
+  configuração; o código fica em `canal.ts` (`podeVerCanal`).
+- **DR205 — O que a anonimização limpa nesta parte.** Padrão a confirmar
+  pelo dono. Na mesma transação da anonimização da parte (a): (1)
+  respostas **identificadas** de pesquisa da conta vinculada:
+  `user_id` → `NULL` e o texto das respostas de pergunta `text` →
+  `[anonimizado]` (números, escolhas e datas ficam: são a estatística); as
+  participações ficam (dizem só que a conta, já anonimizada, participou);
+  (2) progresso de onboarding do funcionário: `notes` → `NULL` (as linhas
+  ficam: são o registro do desligamento); (3) candidaturas ligadas ao
+  funcionário — mesmo CPF (só dígitos) ou mesmo e-mail (sem caixa) —
+  apagadas como a exclusão pelo token (currículo apagado depois do `COMMIT`,
+  progresso em cascata) com as linhas de controle de envio daquele e-mail
+  (XR217); (4) leituras de comunicado da conta: apagadas. As denúncias não
+  entram (RHC84). Trocar é a lista em `anonimizacaoParteC.ts`.
+- **DR206 — Trocar "anônima" ↔ "identificada" com respostas: paridade.**
+  Fica para o dono (plano §10, U4: "decidir se trava a troca"). O app
+  aceita a troca como o PHP e grava cada resposta pelo que a pesquisa é na
+  hora da resposta (anônima pelo desenho da U4). **Oferecido:** travar o
+  campo quando houver participação (422 "A pesquisa já tem respostas: não
+  dá para trocar entre anônima e identificada."); é um `if` em
+  `pesquisas.ts` (`conferirTrocaDeAnonimato`) e um `disabled` na tela.
+- **DR207 — Pesquisa anônima: o desenho da U4, na mesma tabela.** Padrão a
+  confirmar pelo dono. O app mantém o número aleatório até 2^40 abaixo do
+  contador de 2^41 (não cria tabela separada): é o formato que o PHP já
+  gravou desde a U4, os resultados e o limpador leem uma tabela só, e a
+  tabela separada exigiria migrar as respostas anônimas existentes sem como
+  separar as que foram dadas identificadas e marcadas anônimas depois
+  (bloco 3 da consulta da U4). Efeito nos dados já gravados pelo PHP:
+  nenhum. O usuário do banco do Node **não tem `ALTER`** (por isso o
+  `garantirContador` do PHP não é portado): antes de gravar qualquer
+  resposta, o app lê o `AUTO_INCREMENT` de `rh_survey_responses`; abaixo de
+  2^40 + 1, recusa com 503 "As respostas desta pesquisa estão
+  temporariamente indisponíveis." e registra o código `CONTADOR_PESQUISAS`
+  (só o código) — a migração 023, que o `migracoes.js` aplica, sobe o
+  contador. Trocar é `pesquisas.ts` (`gravarResposta`).
+- **DR208 — Comunicado para o hospital inteiro: no pedido, em lote.**
+  Padrão a confirmar pelo dono. O despacho roda no próprio pedido: as
+  notificações num `notificar` só (o `INSERT` de várias linhas em lotes,
+  numa transação) e os e-mails pela fila (`enfileirarVarios`, que a entrega
+  segura quando `mail.enabled` está desligado). A etapa API mede com 5 000
+  funcionários (o tempo do pedido, as linhas, a memória) e registra; se
+  passar de 10 s, o despacho vira uma tarefa (a marca `notified_at`/
+  `emailed_at` gravada antes e o envio pela fila, como hoje) sem mudar a
+  tela. Trocar é `comunicados.ts` (`despachar`).
+- **DR209 — Mensagens da comissão também com a hora cheia.** Padrão a
+  confirmar pelo dono (XR206). A conversa precisa da ordem (o id), e a
+  mensagem do denunciante entre duas da comissão com hora exata ficava
+  situada nesse intervalo (PDR204). No app, toda mensagem do canal é gravada
+  com a hora cheia, e a da comissão aparece com a data e "por volta das
+  <HH> h". Trocar é `canal.ts` (`gravarMensagem`).
+- **DR210 — Código de acompanhamento da candidatura: o token inteiro,
+  mostrado uma vez.** Padrão a confirmar pelo dono (XR216).
+- **DR211 — Onboarding sem edição de modelo** (paridade com a decisão de
+  produto do PHP). Oferecido: uma tela de edição (nome, tipo, departamento,
+  itens), com o cuidado de não apagar itens que já têm progresso.
+- **DR212 — Rotina de aniversários.** Padrão a confirmar pelo dono. Passo
+  `aniversarios` da `rh-rotina`, de hora em hora como o cron do PHP; um
+  aviso por conta por dia (conferido pelo título e pelo dia, como o PHP);
+  29/02 em ano não bissexto sem aviso, como o PHP (regra de negócio:
+  oferecido avisar em 28/02); saída e registro só com ids e contagens
+  (decisão do dono de 23/12/2026, item 2); a mensagem da notificação
+  continua com os nomes (é o conteúdo do aviso, visto só por quem tem
+  `birthdays.view`).
+- **DR213 — Páginas próprias do funcionário.** Padrão a confirmar pelo
+  dono. Ler comunicado, responder pesquisa, abrir e acompanhar denúncia são
+  páginas próprias (§3.4); a (d) liga as abas a elas. Até a (d), quem não
+  gerencia comunicados ou pesquisas e tem `my.view` vê, em `/rh/comunicados`
+  e `/rh/pesquisas`, a lista do portal (as mesmas consultas `forPortal`),
+  em vez de ser levado à Minha Área (`C/AnnouncementController.php:24-26`,
+  `C/SurveyController.php:23-25`).
+- **DR214 — E-mail do comunicado sem a capa** (XR230). Depois da virada,
+  `uploads/rh/` não é servido pelo Nginx (§13 de `porte-rh.md`): o endereço
+  público da capa no e-mail quebraria. Oferecido: a capa como imagem
+  embutida no e-mail (exige anexo `cid:` na fila do núcleo).
+- **DR215 — Política de privacidade.** Padrão a confirmar pelo dono. Data
+  de "Última atualização" fixa (`RH_POLITICA_ATUALIZADA_EM`, a data da
+  versão do texto) em vez de hoje (XR226); o contato é o `mail.from`; sem
+  ele, "o setor de Recursos Humanos" (sem o endereço fixo de exemplo do PHP).
+  O texto promete guardar currículos por até 12 meses, o que nenhuma rotina
+  aplica (PDR219): o padrão mantém o texto do PHP; a troca (uma rotina de
+  retenção ou outro texto) é decisão do dono.
+- **DR216 — CSV do banco de talentos audita a exportação.** Padrão a
+  confirmar pelo dono: auditoria `export` em `candidates`, sem id (como o
+  CSV de funcionários, RHA28) — o arquivo leva nome, e-mail e telefone de
+  todo o banco (XR218).
+- **DR217 — Departamento inativo em vaga, comunicado e pesquisa** — não é
+  padrão: é a decisão do dono de 23/12/2026 (item 1 de
+  `decisoes-etapa6.md`; §12 de `porte-rh.md`, "Valor inativo"): XR210,
+  XR211 e XR212.
+- **DR218 — Backup com as denúncias.** O backup do banco leva as denúncias
+  em claro (relato, contato voluntário, notas internas, mensagens). Padrão
+  a confirmar pelo dono, a registrar no `deploy/vps/README.md` na etapa
+  Deploy: arquivo do backup com permissão `0600` do dono do backup; cópia
+  fora do VPS sempre cifrada (com chave guardada fora do VPS); retenção
+  curta das cópias; a restauração de ensaio usada por testadores passa pelo
+  `scripts/anonimizar-copia.php`, que já trata as denúncias (lgpd-06); quem
+  restaura um backup de produção fora do servidor assume a guarda das
+  denúncias. Nada disso muda o esquema.
+- **DR219 — Tarefa da hora cheia do canal.** Padrão a confirmar pelo dono.
+  Passo `canal` da `rh-rotina` (aos :05): lê as denúncias e as mensagens do
+  denunciante com `created_at` igual a cada hora cheia já encerrada desde a
+  última tratada (o marcador `rh:canal:ultima-hora` no Redis, só uma hora,
+  sem nada da denúncia; ausente, só a última hora encerrada) e grava, por
+  `notificarCanalDaHora` com `hora` = aquela hora cheia, as notificações
+  das RHC15 e RHC23 para as contas com `complaints.view` (DR204); antes de
+  gravar, confere se já há notificação do canal com o mesmo título e a mesma
+  hora (repetir o passo não duplica); o marcador avança depois de gravar.
+  Nada no worker, no Redis ou no log liga a denúncia ao minuto. Trocar é
+  `tarefasParteC.ts`.
+- **DR220 — Recrutamento público fora do contexto sem rastro.** A
+  candidatura não é anônima (o candidato se identifica e aceita a política
+  com IP gravado): fica no contexto público, com o teto por IP e o log
+  comum (sem o corpo e sem o token: `nucleo/logSeguro.ts`).
+
+---
+
+## 5. Divergências deliberadas
+
+| XR        | O que muda                                                                                                                                                                                                                                                                                                         | Por quê                                                                                                   | Teste que prova                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **XR201** | O recibo (protocolo e chave) sai uma vez na resposta do POST de abertura; nunca na sessão, na URL, no armazenamento do navegador ou no cache do service worker                                                                                                                                                     | **PDR201** (o recibo na sessão ao lado do `user_id`); DR202                                               | integração `rh-canal`: a resposta traz os dois, nenhuma chave de sessão nem do Redis os contém; e2e `rh-canal`: depois de sair da tela, voltar não mostra o recibo, e o `localStorage`/`sessionStorage`/caches não têm o protocolo |
+| **XR202** | A abertura vai ao contexto sem rastro com um bilhete de uso único emitido no contexto autenticado, sem vínculo gravado                                                                                                                                                                                             | anonimato estrutural; DR201                                                                               | integração `rh-canal` (reuso dá 403; varredura do Redis e do log); §7.7                                                                                                                                                            |
+| **XR203** | As notificações da comissão (abertura e resposta) são gravadas só pela tarefa da hora cheia, por `notificarCanalDaHora`                                                                                                                                                                                            | núcleo XN29 (o buraco no `AUTO_INCREMENT` situava a denúncia em segundos); DR219                          | integração `rh-canal-rotina`: nada é gravado no pedido; a tarefa grava com `created_at` = a hora cheia; repetir não duplica                                                                                                        |
+| **XR204** | Falhas do acompanhamento contadas no Redis por HMAC do endereço com sal que gira; sem cookie, sem IP em claro, nada em `login_attempts`                                                                                                                                                                            | **PDR202** (IP em claro por até 2 dias); DR203                                                            | integração `rh-canal`: depois de falhas, `login_attempts` sem linha nova, nenhuma chave do Redis com o endereço, a mensagem muda acima do limite e o acerto passa                                                                  |
+| **XR205** | Acompanhamento e resposta só por POST, com protocolo e chave no corpo; o tradutor descarta `protocol` e `key` da URL antiga                                                                                                                                                                                        | **PDR203** (o PHP aceita os dois na URL)                                                                  | integração (GET com a consulta → 404 do contexto); tradutor `rh-tradutor-parte-c.test.ts`                                                                                                                                          |
+| **XR206** | Toda mensagem do canal é gravada com a hora cheia (também a da comissão), mostrada com a data e "por volta das HH h"                                                                                                                                                                                               | **PDR204**; DR209                                                                                         | integração `rh-canal`: `created_at` das mensagens da comissão em `HH:00:00`; ordem pelo id                                                                                                                                         |
+| **XR207** | O corpo da abertura aceita até 6 MB (anexo de 5 MB + campos) só nessa rota; o resto do canal fica em 1 MB; o 413 continua fora do error log                                                                                                                                                                        | o limite de 1 MB do `location` sem rastro barrava o anexo (plano RH8)                                     | ensaio: anexo de 5 MB aceito; 7 MB → 413 sem linha no error log; corpo de 2 MB na consulta → 413                                                                                                                                   |
+| **XR208** | As telas do canal (`/app/canal/...`) ficam num `location` próprio sem `access_log` e com `error_log /dev/null`, servidas pelo Node sem log, sem o teto por IP do contexto estático (que guarda o IP no Redis) e sem cookie; o código delas vai no pacote principal; o service worker não guarda respostas do canal | o `/app/` comum grava IP, caminho e hora, e o contexto estático loga o caminho e conta por IP (plano RH8) | ensaio: abrir as telas e enviar não deixa linha nos logs do Nginx e do Node nem chave do Redis com o IP; build: nenhum pedaço de código só do canal                                                                                |
+| **XR209** | Paridade com o PHP (o administrador global lê as denúncias) com a exceção configurável `RH_CANAL_ADMIN_GLOBAL=nao`                                                                                                                                                                                                 | plano §10, item 22; DR204                                                                                 | integração `rh-canal`: com `nao`, o administrador sem a chave dada recebe 403 nas rotas da comissão e não entra no aviso                                                                                                           |
+| **XR210** | Comunicado: o departamento inativo já gravado continua aceito na edição e aparece "(inativo)"; escolher um inativo novo é recusado ("Departamento inativo: escolha outro."); o público continua restrito                                                                                                           | **decisão do dono de 23/12/2026** (item 1; §12 de `porte-rh.md`); **PDR208**                              | integração `rh-inativos-parte-c`: editar o comunicado com o departamento desativado mantém o `department_id` e a lista de quem não é do departamento não o mostra; trocar por outro inativo → 422                                  |
+| **XR211** | Pesquisa: a mesma regra (o inativo gravado fica, o público continua restrito, um inativo novo é recusado)                                                                                                                                                                                                          | **decisão do dono de 23/12/2026** (item 1); **PDR208**                                                    | integração `rh-inativos-parte-c`: editar a pesquisa com o departamento desativado mantém o `department_id` e o portal de quem não é do departamento não a mostra                                                                   |
+| **XR212** | Vaga: o departamento inativo gravado continua aceito na edição e aparece "(inativo)"; um inativo novo é recusado                                                                                                                                                                                                   | **decisão do dono de 23/12/2026** (item 1); **PDR209**                                                    | integração `rh-inativos-parte-c`: editar a vaga com o departamento desativado mantém o `department_id`                                                                                                                             |
+| **XR213** | Capa e anexo do comunicado antigos só são apagados depois do `COMMIT`; falha no envio de um deles não apaga nem grava nada                                                                                                                                                                                         | **PDR207** (capa perdida)                                                                                 | integração `rh-comunicados`: nova capa válida + anexo inválido → 422, a capa antiga existe e o banco não mudou                                                                                                                     |
+| **XR214** | A notificação do comunicado e da pesquisa vai só a conta ativa                                                                                                                                                                                                                                                     | **PDR210**                                                                                                | integração `rh-comunicados`: funcionário com conta inativa não recebe; a contagem do aviso não o conta                                                                                                                             |
+| **XR215** | Id inexistente → 404 (editar, excluir, encerrar, publicar, mover, avaliar); ENUM fora da lista → 422; título da vaga obrigatório também na edição; o candidato tem de ser da vaga para ser avaliado                                                                                                                | **PDR211**, **PDR212**, **PDR213**                                                                        | integração `rh-rotas-parte-c`                                                                                                                                                                                                      |
+| **XR216** | Candidatura: o token inteiro (64 hexadecimais) é mostrado uma vez na resposta do envio, com o aviso para guardar; acompanhamento e exclusão por POST, com o token no corpo; endereço antigo com `token` traduzido sem ele                                                                                          | **PDR214** (o código mostrado não servia), **PDR215** (token na URL); DR210                               | integração `rh-recrutamento-publico`; e2e `rh-recrutamento` (candidatar, acompanhar com o código mostrado, excluir)                                                                                                                |
+| **XR217** | Excluir pelo token apaga também as linhas de controle de envio do mesmo e-mail (e da mesma vaga) em `rh_public_submissions`                                                                                                                                                                                        | **PDR216** (LGPD: IP e e-mail ficavam até 30 dias)                                                        | integração `rh-recrutamento-publico`: depois da exclusão, nenhuma linha com o e-mail                                                                                                                                               |
+| **XR218** | CSV do banco de talentos neutraliza fórmulas (`=`, `+`, `-`, `@`, tab, CR) nos valores do banco, sai em fluxo com teto e audita a exportação (DR216)                                                                                                                                                               | **PDR217** (campos de formulário público)                                                                 | integração `rh-banco-de-talentos`: nome `=1+1` sai neutro; auditoria `export`                                                                                                                                                      |
+| **XR219** | Busca do banco de talentos literal (`%`, `_` e `\` escapados)                                                                                                                                                                                                                                                      | **PDR218**                                                                                                | integração `rh-banco-de-talentos`                                                                                                                                                                                                  |
+| **XR220** | Páginas públicas, kanban e telas sem CDN (Bootstrap, ícones e o arrastar do pacote do app); o kanban também move pelo teclado                                                                                                                                                                                      | **PDR220** (o IP do candidato ia para terceiros); plano RH11                                              | e2e `rh-recrutamento`: nenhum pedido fora do domínio; mover com o teclado                                                                                                                                                          |
+| **XR221** | A atribuição de checklist lista só funcionários não desligados e não anonimizados e recusa os outros (422)                                                                                                                                                                                                         | **PDR221**                                                                                                | integração `rh-onboarding`                                                                                                                                                                                                         |
+| **XR222** | A rotina de aniversários escreve só ids e contagens (nenhum nome, departamento ou mensagem de erro do banco)                                                                                                                                                                                                       | **PDR224**; decisão do dono de 23/12/2026 (item 2)                                                        | unidade `rh-rotina-aniversarios.test.ts` (confere a saída e o registro)                                                                                                                                                            |
+| **XR223** | Tetos: lista de comunicados para quem gerencia (500 mais novos), de pesquisas (500), kanban (500 candidatos por coluna), resultados agregados no SQL e textos livres até 2 000 por pergunta com "Mostrar mais", textos pelas colunas                                                                               | **PDR226**; regra do porte (porte-documentos §20)                                                         | integração `rh-tetos-parte-c`                                                                                                                                                                                                      |
+| **XR224** | Resposta de número fora do inteiro da coluna entra em "Responda corretamente: ..." (422), sem erro genérico                                                                                                                                                                                                        | **PDR227**                                                                                                | integração `rh-pesquisas`                                                                                                                                                                                                          |
+| **XR225** | Tradutor: as páginas desta parte ganham destino; `complaints` e `complaint_track` deixam de cair na entrada (substitui a XR22 da parte a)                                                                                                                                                                          | encaixe                                                                                                   | `rh-tradutor-parte-c.test.ts`                                                                                                                                                                                                      |
+| **XR226** | Política: "Última atualização" é a data fixa da versão do texto; sem o endereço fixo de exemplo                                                                                                                                                                                                                    | **PDR219**; DR215                                                                                         | e2e `rh-recrutamento` (página da política)                                                                                                                                                                                         |
+| **XR227** | Anonimização estendida às tabelas desta parte (DR205)                                                                                                                                                                                                                                                              | LGPD                                                                                                      | integração `rh-anonimizacao-parte-c` (o atacante não acha o nome, o CPF nem o e-mail fictícios)                                                                                                                                    |
+| **XR228** | O acompanhamento da candidatura e a exclusão aceitam só o token inteiro, sem a busca por prefixo (o PHP já trocou o `LIKE` por igualdade)                                                                                                                                                                          | segurança (o prefixo de 12 caracteres seria adivinhável com o teto por IP)                                | integração `rh-recrutamento-publico`                                                                                                                                                                                               |
+| **XR229** | Foto do aniversariante pela rota autenticada; no cartaz, embutida como `data:`                                                                                                                                                                                                                                     | DR5 e PDR17 da parte (a) (foto pública)                                                                   | integração `rh-aniversariantes`; e2e (cartaz com foto sob a CSP)                                                                                                                                                                   |
+| **XR230** | E-mail do comunicado sem a capa                                                                                                                                                                                                                                                                                    | DR214                                                                                                     | integração `rh-comunicados` (corpo do e-mail sem `<img>` da capa)                                                                                                                                                                  |
+
+---
+
+## 6. Defeitos do PHP achados
+
+Pela decisão do dono de 24/12/2026, nenhum é corrigido no PHP: todos ficam
+no PHP até a virada e são corrigidos só no app (com a divergência e o teste
+da §5), menos os que mudam regra de negócio, que ficam como estão e vão para
+o dono. Nenhum dos achados é urgente de segurança no sentido do PDR1 da
+parte (a); os de anonimato do canal (PDR201, PDR202, PDR204) têm gravidade
+média e vão em destaque no relatório desta etapa.
+
+- **PDR201 — Recibo da denúncia guardado na sessão (anonimato, gravidade
+  média).** `C/ComplaintController.php:181-183` grava protocolo e chave em
+  `$_SESSION['_complaint_receipt']`, na sessão que guarda o `user_id`, até a
+  tela do recibo ler. Se o redirecionamento não é seguido (aba fechada no
+  meio, rede), o par fica na sessão por até 8 h ao lado do `user_id`; uma
+  cópia dos arquivos de sessão liga a pessoa ao protocolo. Reprodução: com
+  um funcionário fictício, abrir uma denúncia por `curl` sem seguir o
+  `Location` e ler o arquivo de sessão (`session.save_path`): o protocolo e
+  a chave estão lá. Corrigido só no app (XR201).
+- **PDR202 — IP em claro nas falhas do acompanhamento (LGPD, gravidade
+  média).** `C/ComplaintController.php:253-266` grava cada falha como
+  `denuncia@<ip>` em `login_attempts`, que a limpeza do núcleo só apaga em
+  2 dias; quem errou a chave (o denunciante, muitas vezes) deixa o endereço
+  e a hora. Reprodução: errar a chave na página pública e consultar
+  `login_attempts` pelo identificador. Corrigido só no app (XR204).
+- **PDR203 — Acompanhamento aceita protocolo e chave na URL (gravidade
+  baixa).** `C/ComplaintController.php:238-239` lê `$_REQUEST`: um link ou
+  favorito `...&page=complaint_track&protocol=...&key=...` abre a denúncia e
+  leva os dois para o histórico do navegador e para qualquer registro que
+  grave a URL. Reprodução: abrir a página com os dois na consulta (GET).
+  Corrigido só no app (XR205).
+- **PDR204 — A ordem das mensagens situa a resposta do denunciante
+  (anonimato, gravidade média).** `M/Complaint.php:137-146,154-169`: a
+  conversa é ordenada pelo id, as mensagens da comissão têm a hora exata e
+  a do denunciante fica entre elas — a janela da resposta é o intervalo
+  entre as duas mensagens da comissão, muitas vezes de minutos. Reprodução:
+  a comissão escreve às 14:05, o denunciante responde, a comissão escreve
+  às 14:12; a tela da comissão mostra a resposta entre as duas. Corrigido só
+  no app (XR206, DR209).
+- **PDR205 — Acompanhamento logado toca a sessão (anonimato, gravidade
+  baixa).** A consulta da aba "Denúncias" (`V/my/_denuncias.php:36-40`)
+  envia o cookie de sessão e o token CSRF da sessão de quem está logado; o
+  pedido atualiza a `_last_activity` da sessão (`core/src/Session.php:40-60`)
+  no instante da consulta. Reprodução: logado, consultar pela aba e ler o
+  arquivo de sessão. No app, o contexto sem rastro apaga o cookie (XR208).
+- **PDR206 — "Bloqueio" do acompanhamento não bloqueia (gravidade baixa).**
+  Acima dos limites, a tentativa errada continua sendo testada; só a
+  mensagem muda (`C/ComplaintController.php:261-267`). Com chave de 128
+  bits é inofensivo e protege quem acerta atrás do NAT: o app mantém o
+  comportamento (RHC22); registrado para a revisão de segurança.
+- **PDR207 — Capa do comunicado apagada antes de gravar (perda de arquivo,
+  gravidade baixa).** `C/AnnouncementController.php:144-160`: a capa nova
+  apaga a antiga na hora; se o anexo falha depois, o formulário volta com
+  erro, nada é gravado e o banco aponta para uma capa que não existe mais;
+  "Remover" também apaga antes do `UPDATE`. Reprodução: editar um comunicado
+  com capa, trocar a capa e mandar um anexo `.exe`. Corrigido só no app
+  (XR213).
+- **PDR208 — Comunicado e pesquisa abrem para todos ao perder o
+  departamento inativo (regra de negócio, decisão do dono de 23/12/2026).**
+  O formulário só lista departamentos ativos e a gravação toma o vazio por
+  "todos" (`C/AnnouncementController.php:51,134`, `V/announcements/form.php:97`;
+  `C/SurveyController.php:56,132`, `V/surveys/form.php:64`). Reprodução:
+  comunicado para um departamento, desativar o departamento, editar o
+  comunicado sem mexer no campo: passa a valer para todos. A decisão do dono
+  manda o app não repetir (XR210, XR211).
+- **PDR209 — Vaga perde o departamento inativo (mesma decisão).**
+  `C/RecruitmentController.php:154,177`, `V/recruitment/form.php:86-93`.
+  Corrigido no app (XR212).
+- **PDR210 — Notificação para conta inativa.** `M/Announcement.php:96-117`:
+  o `user_id` vem do vínculo sem conferir a conta ativa (só o e-mail confere);
+  a conta desativada recebe a notificação e entra na contagem do aviso.
+  Corrigido só no app (XR214).
+- **PDR211 — Sucesso para id inexistente.** Excluir comunicado
+  (`C/AnnouncementController.php:177-189`), excluir pesquisa
+  (`C/SurveyController.php:306-313`, também audita), encerrar pesquisa
+  (`:111-118`, audita `close` e diz "Pesquisa encerrada."), excluir vaga
+  (`C/RecruitmentController.php:276-287`), remover do banco de talentos e
+  excluir modelo de onboarding respondem sucesso para um id que não existe.
+  Corrigido só no app (XR215).
+- **PDR212 — ENUM e título sem validação.** A situação da vaga
+  (`C/RecruitmentController.php:62,178`), a do candidato na avaliação
+  (`:257`) e o tipo do modelo de onboarding (`C/OnboardingController.php:60`)
+  vão ao banco sem conferir (500 no modo estrito com um valor forjado); a
+  edição da vaga aceita título vazio (`C/RecruitmentController.php:174`).
+  Corrigido só no app (XR215).
+- **PDR213 — Avaliação sem conferir a vaga.** `C/RecruitmentController.php:256-268`
+  avalia qualquer candidato pelo id, de qualquer vaga, e volta à vaga do
+  formulário. Corrigido só no app (XR215).
+- **PDR214 — Código de acompanhamento da candidatura inútil (LGPD,
+  gravidade média).** O aviso do envio mostra só os 12 primeiros caracteres
+  do token (`C/PublicRecruitmentController.php:171`), e o acompanhamento e a
+  exclusão exigem os 64 (`:190`, `C/PrivacyController.php:168`): o candidato
+  nunca acompanha nem exclui a candidatura pela página (o direito de
+  exclusão fica só pelo pedido ao RH). Reprodução: candidatar-se com dados
+  fictícios e colar o código mostrado em "Acompanhar Candidatura" →
+  "Candidatura não encontrada. Verifique o código.". Corrigido só no app
+  (XR216).
+- **PDR215 — Token da candidatura na URL.** O acompanhamento é por GET
+  (`?token=`, `V/public_recruitment/track.php:217-225`) e o erro da exclusão
+  devolve o token na URL (`C/PrivacyController.php:170`): vai para o
+  histórico, para os logs que gravam a URL e para o `Referer`. Corrigido só
+  no app (XR216).
+- **PDR216 — Excluir pelo token deixa o IP e o e-mail (LGPD).**
+  `H/Lgpd.php:171-183` apaga o candidato e o currículo, mas não as linhas de
+  `rh_public_submissions` (IP, vaga, e-mail), que ficam até a limpeza de 30
+  dias. Corrigido só no app (XR217).
+- **PDR217 — CSV do banco de talentos sem neutralizar fórmulas.**
+  `C/TalentPoolController.php:105-128` e `H/Export.php` (o mesmo do PDR4 da
+  parte a), com campos que vêm do formulário público: um nome `=HYPERLINK(...)`
+  vira fórmula no Excel de quem exporta. Corrigido só no app (XR218).
+- **PDR218 — Busca do banco de talentos com curinga.**
+  `C/TalentPoolController.php:25-30` (o PDR21 da parte a). Corrigido só no
+  app (XR219).
+- **PDR219 — Política de privacidade imprecisa (LGPD).** "Última
+  atualização" é sempre o dia de hoje (`V/privacy/index.php:28`); e o texto
+  promete guardar currículos por até 12 meses depois do processo
+  (`V/privacy/index.php:55`), mas nenhuma rotina apaga currículo ou
+  candidato. A data é corrigida no app (XR226); a retenção é regra de
+  negócio e fica para o dono (DR215).
+- **PDR220 — CDN nas páginas públicas e no kanban.** Bootstrap, ícones
+  (`V/public_recruitment/*.php`, `V/privacy/index.php`,
+  `V/complaints/track.php`) e o SortableJS do kanban
+  (`V/recruitment/show.php:159`) vêm do `cdn.jsdelivr.net`: o candidato e o
+  denunciante na página pública entregam o IP a terceiros. Corrigido no app
+  (XR220).
+- **PDR221 — Atribuição de checklist lista desligados e anonimizados.**
+  `C/OnboardingController.php:81`. Corrigido só no app (XR221).
+- **PDR222 — Marcar item de checklist não confere o funcionário.**
+  `C/OnboardingController.php:141-156` usa o `employee_id` do formulário só
+  para voltar; o `progress_id` de outro funcionário é marcado. Mesma porta
+  (`onboarding.edit`), sem efeito além do redirecionamento errado; no app, o
+  progresso é pelo id e a volta é a do funcionário do progresso.
+- **PDR223 — Aniversário em 29/02 sem aviso em ano não bissexto (regra de
+  negócio).** `R/cron/check_birthdays.php:205-211` compara dia e mês de
+  hoje. Fica como está; para o dono (DR212).
+- **PDR224 — Rotina de aniversários com nomes no journal (LGPD).**
+  `R/cron/check_birthdays.php:239` escreve nome e departamento de cada
+  aniversariante, e `:246` a mensagem do erro do banco. Decisão do dono de
+  23/12/2026 (item 2): o app escreve só ids e contagens (XR222).
+- **PDR225 — Troca "anônima" ↔ "identificada" com respostas (regra de
+  negócio).** `C/SurveyController.php:131` e `V/surveys/form.php` deixam
+  trocar; quem abriu o formulário "anônimo" e envia depois da troca é
+  gravado com o usuário. Fica para o dono (plano §10; DR206).
+- **PDR226 — Listas e resultados sem teto.** Comunicados para quem gerencia
+  (`M/Announcement.php:21-49`), pesquisas (`M/Survey.php:89-99`), o kanban
+  (`C/RecruitmentController.php:116-130`) e os resultados (`M/Survey.php:239-295`,
+  que lê todas as respostas para a memória) não têm `LIMIT`. Corrigido no
+  app com tetos (XR223).
+- **PDR227 — Resposta numérica grande dá erro genérico.**
+  `C/SurveyController.php:290-294` arredonda para inteiro do PHP e grava em
+  `rating INT`: acima do inteiro da coluna, o banco recusa e a pessoa vê "Não
+  foi possível registrar a resposta. Tente novamente.". Corrigido só no app
+  (XR224).
+
+---
+
+## 7. Testes
+
+Pela regra do plano ([`migracao-total.md`](migracao-total.md#2-princípios),
+§2, o PHP como especificação), cada área **começa pelo diferencial contra o
+PHP** e compara o mesmo gesto. Banco de teste próprio da
+etapa (com um segmento `teste` no nome), PHP pelo `ServidorPhp` com a configuração de teste
+(`UNIFICAR_CONFIG`), dados fictícios (CPF `000.000.0XX-XX`, e-mails
+`@example.com`), SMTP só o falso (`test/apoio/smtpFalso.ts`).
+
+### 7.1 Diferenciais contra o PHP (funções), pelo `harness.php`
+
+- `Complaint::findByCredentials` (formatos de protocolo e chave, caixa,
+  espaços) contra o `procurarPorCredenciais` do app; o alfabeto e o formato
+  do protocolo.
+- O texto puro do comunicado derivado do HTML (`C/AnnouncementController.php:118-120`).
+- `SurveyController::validateAnswer` (os 8 tipos, obrigatória e opcional,
+  números com vírgula, datas de fronteira, múltipla com opção inexistente)
+  e `questionsFromPost` (opções repetidas, escala invertida e amplitude
+  acima de 100).
+- `Survey::stats` num lote de respostas sintéticas (média com 2 casas,
+  distribuição, opções que sumiram, múltipla em JSON).
+- `BirthdayPoster::settings`/`save` (faixas e cores), `buildItemHtml` e
+  `buildCss` para cada modelo e combinação de opções, e o `expandItems` (o
+  corpo do cartaz, com e sem `{{lista}}`, com a idade e a foto desligadas).
+- `RateLimit::clientIp` (com e sem proxy confiável) contra o `req.ip` atrás
+  do Nginx novo.
+
+### 7.2 Fluxos (efeitos no banco) com o mesmo gesto
+
+O mesmo banco recriado duas vezes, o mesmo gesto pelo PHP (`php -S`, porta
+da etapa) e pelo app; compara as linhas gravadas (sem ids e horários), a
+auditoria e o aviso, em `test/diferencial/rh-fluxos-parte-c.test.ts`:
+
+| Fluxo                                     | O que se compara                                                                                                                                                                                                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| abrir denúncia                            | a linha de `rh_complaints` (menos protocolo, chave e hash), `created_at` e `updated_at` na hora cheia, nenhuma auditoria, nenhuma linha com usuário ou IP; o nome do anexo `anexo.<ext>` e o arquivo renomeado com o `mtime` truncado                                        |
+| apuração e mensagem da comissão           | `status`, `handled_by`, `responded_at`/`closed_at` (presença), a auditoria `update` com a situação; a mensagem (menos a hora, XR206)                                                                                                                                         |
+| resposta do denunciante                   | a mensagem sem `user_id`, hora cheia; nenhuma auditoria                                                                                                                                                                                                                      |
+| criar e publicar comunicado               | a linha (HTML sanitizado, texto puro, `published_at` presente), as notificações (destinatários, título com o corte da U6, link), a fila (destinatários, assunto, `ref_*`), `notified_at`/`emailed_at`, a auditoria, o aviso — menos o que difere de propósito (XR214, XR230) |
+| editar comunicado com departamento ativo  | a linha e a auditoria                                                                                                                                                                                                                                                        |
+| criar pesquisa com os 8 tipos             | as perguntas (`options` em JSON igual, `sort_order`)                                                                                                                                                                                                                         |
+| responder pesquisa identificada e anônima | as respostas (`rating`/`answer`), a participação; na anônima, `created_at` = dia da criação, `id` abaixo de 2^40, participação às 00:00:00                                                                                                                                   |
+| resultados                                | as estatísticas da tela nos dois lados                                                                                                                                                                                                                                       |
+| criar vaga, mover e avaliar candidato     | a vaga, as 5 etapas, o progresso, as notas, `in_talent_pool`, a auditoria                                                                                                                                                                                                    |
+| candidatura pública                       | o candidato (menos o token), `lgpd_consent_*`, a linha de controle; as recusas na mesma ordem (isca, carimbo, limite por IP, aceite, nome e e-mail, CPF, tamanho, repetida, vaga fechada)                                                                                    |
+| banco de talentos: CSV                    | a linha do CSV de um candidato comum (BOM, `;`, "-" vazios)                                                                                                                                                                                                                  |
+| modelo de onboarding, atribuir, marcar    | o modelo e os itens, o progresso, a auditoria                                                                                                                                                                                                                                |
+| aniversariantes e cartaz                  | a lista do mês (ids, idade) e o HTML do corpo do cartaz normalizado, nos dois modos                                                                                                                                                                                          |
+| configuração do cartaz                    | as chaves `rh.birthdays.*` gravadas por salvar, gerar avançado e restaurar visual                                                                                                                                                                                            |
+
+Os fluxos que **divergem de propósito** (XR) entram no mesmo arquivo com a
+diferença esperada declarada, como na parte (a).
+
+### 7.3 Rotina numa cópia do banco
+
+`rh-rotina` (passo `aniversarios`) contra o `R/cron/check_birthdays.php` em
+duas cópias do banco semeado pelo `scripts/ambiente-testes.php`, com o
+relógio fixo num dia com aniversariantes (e em 28/02 de ano não bissexto com
+alguém de 29/02): as mesmas notificações (destinatários, título, mensagem,
+link), uma vez por dia (rodar duas vezes não duplica nos dois), e a saída do
+app só com ids e contagens (XR222). O passo `canal` não tem par no PHP (o
+PHP grava no pedido): teste próprio de integração (XR203).
+
+### 7.4 Integração (API)
+
+Matriz de permissões de cada rota (§3) com os presets (`rh`, `gestor`,
+`visualizador`, `funcionario`, `comissao`, sem permissão, administrador
+global com as duas posições de `RH_CANAL_ADMIN_GLOBAL`); CSRF e origem;
+404/409/422; tetos; os XR um a um; e, para o canal:
+
+- **bilhete**: emissão silenciosa (o log do Node com nível de depuração não
+  tem a rota), reuso → 403, vencido → 403, sem bilhete → 403, teto global
+  → 429; varredura `SCAN` do Redis durante e depois (sem id, login, IP,
+  token de sessão);
+- **recibo**: só na resposta; nenhuma chave de sessão nem do Redis com o
+  protocolo ou a chave;
+- **acompanhamento**: GET → 404; falhas contadas sem IP em claro;
+  `login_attempts` sem linha; acerto depois do limite passa;
+- **horas**: `created_at`, `updated_at` e as mensagens na hora cheia;
+- **anexo**: só a comissão baixa; o serviço de arquivos recusa o token
+  `complaints/` em qualquer outro tipo;
+- **pesquisa anônima (U4)**: duas pessoas fictícias respondem em segundos
+  diferentes, com respostas identificadas antes e depois; pelo banco não dá
+  para ligar resposta e pessoa pelo horário, pela ordem dos ids nem pelo
+  contador (as identificadas seguem em sequência; nenhuma anônima é vizinha
+  de uma identificada); com o contador abaixo de 2^40, a resposta é
+  recusada (DR207);
+- **logs e auditoria**: varredura do log do teste e de `audit_log` pelos
+  nomes, CPFs, e-mails e textos fictícios (nenhum).
+
+### 7.5 E2E (Playwright, build de produção)
+
+Canal (abrir com e sem anexo, recibo, sair e voltar sem recibo, acompanhar
+sem login, responder, a comissão apura e responde, o RH recebe 403);
+comunicados com o editor (o RH-36 do roteiro: abrir e salvar três vezes sem
+mudar o conteúdo), leitura no portal e contagem de leituras; pesquisa com os
+8 tipos (criar, responder pelo portal, resultados com o `Grafico`);
+recrutamento (vaga, link público, candidatura com currículo, kanban por mouse
+e por teclado, avaliar, banco de talentos, CSV, acompanhar e excluir pelo
+token); onboarding (modelo, atribuir, marcar); aniversariantes (lista, cartaz
+nos dois modos, configuração com pré-visualização); celular e teclado; a
+camada de contraste da Aparência (`e2e/apoio/contraste.ts`) nas telas novas;
+nenhum pedido fora do domínio nas páginas públicas (XR220).
+
+### 7.6 Leitura de um banco gravado pelo PHP
+
+Banco do ambiente de testes gravado pelo PHP aberto pelo app: denúncias
+(inclusive mensagens antigas com o segundo exato, mostradas só com a data e
+"por volta das HH h"), comunicados com o HTML gravado pelo PHP, pesquisas
+anônimas gravadas antes e depois da U4, vagas, candidatos, modelos de
+onboarding e a configuração do cartaz.
+
+### 7.7 Revisão de segurança própria do canal (pedido do plano, antes da virada)
+
+No ensaio local do VPS (`deploy/vps/ensaio/ensaio-local.sh`, pela trava
+`ensaio.sh`), contra as rotas novas: (1) **access log** do Nginx sem linha da
+tela do canal, do bilhete, da abertura, da consulta e da resposta; (2)
+**error log** com o 413 (anexo acima de 6 MB e corpo grande na consulta) e o
+502 (Node parado) provocados, sem linha nenhuma; (3) **logs do Node**
+(journal da unit) sem as rotas do canal, nem com o nível de depuração; (4)
+**chaves do Redis** durante e depois do fluxo (só o hash do bilhete, o sal e
+o contador por HMAC, todos com prazo); (5) **`AUTO_INCREMENT`** de
+`notifications`, `rh_complaints` e `rh_complaint_messages` antes e depois:
+nenhuma notificação gravada no pedido; a tarefa da hora cheia grava depois
+que a hora acabou; (6) **horários** de todas as linhas do canal na hora
+cheia, e o `mtime` do anexo; (7) o **backup** contém as denúncias (DR218): a
+receita de proteção conferida no ensaio (permissão do arquivo). O
+resultado vai para a seção de estado desta parte.
+
+---
+
+## 8. Colunas que a parte (c) lê e grava, e privilégios do banco
+
+Pela regra do porte, cada consulta lê **só as colunas que a tela mostra**.
+A lista que valerá é a de `deploy/vps/mariadb/webapp-privilegios.txt`,
+levantada na etapa Deploy pela captura do SQL do driver e percorrida pelo
+`usuario-do-banco.test.ts`. Resumo para essa etapa:
+
+| Tabela                                              | Lê                                                                                                                                                               | Grava                                                                                                                                                                                                     | Para quê            |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `rh_complaints`                                     | as da lista, da apuração e da consulta (`key_hash` só na consulta)                                                                                               | INSERT (sem `handled_by`, `responded_at`, `closed_at`, `response`, `internal_notes`); UPDATE(`updated_at` na abertura, `status`, `internal_notes`, `response`, `handled_by`, `responded_at`, `closed_at`) | canal (RHC13–RHC23) |
+| `rh_complaint_messages`                             | todas                                                                                                                                                            | INSERT (`complaint_id`, `author`, `user_id`, `body`, `created_at`)                                                                                                                                        | conversa            |
+| `rh_announcements`                                  | as da lista, da leitura e do formulário; `notified_at`, `emailed_at`                                                                                             | INSERT; UPDATE (as do formulário, `image_path`, `attachment_path`, `attachment_name`, `published_at`, `notified_at`, `emailed_at`); DELETE                                                                | comunicados         |
+| `rh_announcement_reads`                             | `announcement_id`, `user_id` (contagem e "lido")                                                                                                                 | INSERT IGNORE; DELETE (anonimização)                                                                                                                                                                      | leitura             |
+| `rh_surveys`                                        | as da lista, do formulário e do portal                                                                                                                           | INSERT; UPDATE (as do formulário, `status`, `notified_at`, `emailed_at`); DELETE                                                                                                                          | pesquisas           |
+| `rh_survey_questions`                               | todas                                                                                                                                                            | INSERT; UPDATE(`question`, `type`, `options`, `required`, `help_text`, `sort_order`); DELETE                                                                                                              | perguntas           |
+| `rh_survey_responses`                               | `question_id`, `rating`, `answer` (resultados); `user_id` só na anonimização                                                                                     | INSERT (com `id` explícito na anônima); UPDATE(`user_id`, `answer`) (anonimização)                                                                                                                        | respostas           |
+| `rh_survey_participations`                          | `survey_id`, `user_id`, `completed_at`                                                                                                                           | INSERT                                                                                                                                                                                                    | participação        |
+| `rh_recruitment_jobs`                               | as da lista, do processo e do formulário                                                                                                                         | INSERT; UPDATE(`title`, `description`, `requirements`, `department_id`, `status`); DELETE                                                                                                                 | vagas               |
+| `rh_recruitment_steps`                              | `id`, `job_id`, `name`, `step_order`                                                                                                                             | INSERT                                                                                                                                                                                                    | etapas              |
+| `rh_candidates`                                     | as do kanban, do banco de talentos, do CSV e do acompanhamento (`cpf` só na ficha do banco de talentos e na anonimização; `access_token` só por igualdade)       | INSERT; UPDATE(`current_step_id`, `status`, `notes`, `in_talent_pool`); DELETE                                                                                                                            | candidaturas        |
+| `rh_candidate_progress`                             | as do acompanhamento                                                                                                                                             | INSERT                                                                                                                                                                                                    | progresso           |
+| `rh_public_submissions`                             | `ip_address`, `submitted_at` (limite); `email`, `job_id` (exclusão)                                                                                              | INSERT; DELETE (exclusão pelo token e a limpeza da parte a)                                                                                                                                               | controle de envio   |
+| `rh_onboarding_templates`                           | todas                                                                                                                                                            | INSERT; DELETE                                                                                                                                                                                            | modelos             |
+| `rh_onboarding_template_items`                      | todas                                                                                                                                                            | INSERT                                                                                                                                                                                                    | itens               |
+| `rh_onboarding_progress`                            | todas                                                                                                                                                            | INSERT; UPDATE(`completed`, `completed_by`, `completed_at`, `notes`)                                                                                                                                      | progresso           |
+| `rh_employees`                                      | `id`, `full_name`, `birth_date`, `photo`, `department_id`, `job_position_id`, `status`, `anonymized_at`, `email`, `cpf` (público, aniversariantes, anonimização) | —                                                                                                                                                                                                         | leitura             |
+| `rh_user_profile`                                   | `user_id`, `employee_id`                                                                                                                                         | —                                                                                                                                                                                                         | vínculo             |
+| `rh_departments`, `rh_job_positions`                | `id`, `name`/`title`, `active`                                                                                                                                   | —                                                                                                                                                                                                         | opções e nomes      |
+| `settings`                                          | as chaves `rh.birthdays.*`                                                                                                                                       | INSERT/UPDATE das chaves `rh.birthdays.*`                                                                                                                                                                 | cartaz              |
+| `notifications`, `mail_queue`, `audit_log`, `users` | pelo núcleo                                                                                                                                                      | pelo núcleo (`notificar`, `notificarCanalDaHora`, `enfileirar`, `registrarAuditoria`)                                                                                                                     | avisos              |
+
+As tabelas desta parte entram no arquivo de privilégios como `sql-opcional`
+(concedidas só se existirem), como as da (b); as linhas de
+`rh_public_submissions`, `rh_candidates` e `rh_announcements` que a limpeza
+da parte (a) já usa são estendidas, não duplicadas. O canal de denúncias
+(`rh_complaint*`) segue fora da lista (§8 de `porte-rh.md`) até a revisão de
+segurança desta parte (§7.7): as linhas dele entram na etapa Deploy desta
+parte, num bloco próprio e comentado, só com as colunas acima (nenhum
+`SELECT` de `key_hash` fora da consulta, nenhum `DELETE`). Nenhuma tabela
+desta parte precisa de `ALTER` nem de `DROP` (DR207).
+
+---
+
+## 9. Contratos Zod
+
+Em `packages/shared/src/rh/`, arquivos próprios desta parte, exportados pelo
+namespace `RH` (uma linha de `export *` por arquivo no `index.ts`, num bloco
+delimitado):
+
+- `parteC.ts` — catálogos desta parte: páginas do roteador
+  (`PAGINAS_PARTE_C`), a aba `birthdays` (`ABA_ADMIN_ANIVERSARIANTES`), os
+  tipos de download (`TIPOS_DOWNLOAD_PARTE_C`), os passos da rotina
+  (`PASSOS_ROTINA_PARTE_C`), os ENUMs com rótulos (categorias e situações da
+  denúncia, tipos de comunicado, tipos de pesquisa, situações da pesquisa,
+  da vaga, do candidato e do progresso, tipos do onboarding, papéis) e
+  `LIMITES_RH_PARTE_C` (os do PHP e os tetos do app).
+- `mensagensParteC.ts` — `MENSAGENS_RH_PARTE_C` (textos exatos; os do app
+  marcados).
+- `canal.ts` — bilhete, abertura (campos e normalização da RHC11), recibo,
+  consulta, resposta, lista e filtro da comissão, apuração, mensagem;
+  `PROTOCOLO_DENUNCIA` e `CHAVE_DENUNCIA` (expressões do PHP).
+- `comunicados.ts` — lista, item, formulário (multipart), opções (com o
+  departamento inativo marcado), leitura.
+- `perguntas.ts` — os 8 tipos de pergunta, o formato das opções, a pergunta
+  do construtor, a normalização (`normalizarPerguntas`, a RHC41), a
+  conferência da resposta (`conferirResposta`, a RHC49) e as estatísticas
+  (`EstatisticaDaPergunta`) — reutilizável pelo Meu espaço (RHC52), sem nada
+  do RH nos nomes.
+- `pesquisas.ts` — lista, formulário, opções, portal, resultados, resposta.
+- `recrutamento.ts` — vaga, etapas, kanban, mover, avaliar, banco de
+  talentos (lista, filtros, ficha), candidatura pública (campos e as recusas
+  na ordem), acompanhamento e exclusão pelo token, política.
+- `onboarding.ts` — modelo com itens, atribuição, progresso.
+- `aniversariantes.ts` — lista, filtros, configuração do cartaz
+  (`ConfiguracaoCartaz` com as faixas e os padrões do PHP,
+  `PADROES_VISUAIS_CARTAZ`, `MODELOS_CARTAZ`, `FORMAS_FOTO`,
+  `CHAVES_SETTINGS_CARTAZ`), relatório do passo da rotina (só contagens).
+
+Teste: `packages/shared/test/rh-parte-c.test.ts`.
+
+---
+
+## 10. Schema Drizzle
+
+`packages/db/src/schema/rh-parte-c.ts`: as 16 tabelas desta parte, escritas
+à mão a partir do `information_schema` de um banco recém-criado
+(`sql/modules/rh.sql`) — `rh_complaints`, `rh_complaint_messages`,
+`rh_announcements`, `rh_announcement_reads`, `rh_surveys`,
+`rh_survey_questions`, `rh_survey_responses`, `rh_survey_participations`,
+`rh_recruitment_jobs`, `rh_recruitment_steps`, `rh_candidates`,
+`rh_candidate_progress`, `rh_public_submissions`, `rh_onboarding_templates`,
+`rh_onboarding_template_items`, `rh_onboarding_progress` — e a lista
+`TABELAS_RH_PARTE_C`.
+
+O arquivo é exportado por `packages/db/src/index.ts` (uma linha) e fica
+**fora do objeto `schema`** até a etapa Deploy desta parte: o checkup
+(`tabelasEsperadas`), a lista de privilégios do usuário do Node
+(`usuario-do-banco.test.ts`) e o teste comum do schema percorrem `schema`, e
+as tabelas desta parte ainda não têm privilégios (o canal fica fora da lista
+até a revisão de segurança, §8). Na etapa Deploy, a linha passa para o
+`schema/index.ts`, junto com as linhas de `webapp-privilegios.txt`.
+
+Conferência, em `packages/db/test/schema-confere-rh-parte-c.test.ts`: as
+colunas, os tipos e a nulidade, os padrões e o `auto_increment`, os índices
+(inclusive os `fk_*` que o MariaDB cria), as chaves estrangeiras com as regras
+de cada tabela e o `AUTO_INCREMENT` de `rh_survey_responses` acima de 2^40
+(U4, DR207). O `ON UPDATE CURRENT_TIMESTAMP` de `updated_at` fica de fora (o
+código novo grava `updated_at` só na abertura da denúncia, RHC13). O
+`rh.sql` já cria dois modelos de checklist com 15 itens
+(`rh_onboarding_templates` e `rh_onboarding_template_items`).
+
+---
+
+## 11. Dependências
+
+Nenhuma nova. Envio e download, CSV, sanitizador, filtro de CSS, papel
+timbrado, editor, gráfico, Redis, fila de e-mail e notificações vêm do
+núcleo, de Documentos e das partes já portadas. O arrastar do kanban é feito
+com a API de arrastar do navegador e com o teclado (sem o SortableJS da CDN,
+XR220).
+
+---
+
+## 12. Encaixe com as partes (a), (b) e (d)
+
+A parte (c) roda em paralelo com a (b) e é juntada ao principal em
+separado. Para não brigar nos arquivos comuns, cada toque num arquivo
+comum é **uma linha ou um bloco delimitado** (`// parte (c): início` …
+`// parte (c): fim`) que chama um arquivo próprio desta parte. Nesta etapa
+(especificar) os toques são só dois: o `export *` dos contratos novos no
+`packages/shared/src/rh/index.ts` (bloco delimitado) e a linha do schema no
+`packages/db/src/index.ts` (§10). Os demais entram na etapa de construção:
+
+| Arquivo comum (parte a)                                                                                                               | O que a parte (c) acrescenta                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/modulos/rh/rotas.ts`                                                                                                    | o registro das rotas autenticadas desta parte (uma chamada por arquivo de rotas)                              |
+| `apps/api/src/modulos/rh/modulo.ts`                                                                                                   | os itens do menu (RHC3), `rotasPublicas` e `rotasSemRastro`                                                   |
+| `apps/api/src/modulos/rh/tarefas.ts`                                                                                                  | os passos `canal` e `aniversarios` antes dos da (b) (§3.6), de `tarefasParteC.ts`                             |
+| `apps/api/src/modulos/rh/anonimizacao.ts`                                                                                             | `...LIMPADORES_PARTE_C` no fim de `LIMPADORES` (DR205)                                                        |
+| `apps/api/src/modulos/rh/arquivos.ts`                                                                                                 | `announcement`, `resume` e `complaint` em `TIPOS_DOWNLOAD_RH` (RHC6)                                          |
+| `apps/api/src/modulos/rh/enderecosAntigos.ts`                                                                                         | a chamada a `enderecosAntigosParteC.ts` antes do destino genérico (§3.5, XR225)                               |
+| `packages/shared/src/rh/catalogo.ts`                                                                                                  | `PAGINAS_PARTE_C` em `ROTAS_RH`, `birthdays` em `ABAS_ADMIN_RH`, `TIPOS_DOWNLOAD_PARTE_C` em `TIPOS_DOWNLOAD` |
+| `packages/shared/src/rh/rotina.ts`                                                                                                    | `canal` no começo de `PASSOS_ROTINA_RH` (`aniversarios` já está lá)                                           |
+| `apps/web/src/...` (rotas e menu do RH)                                                                                               | as rotas da web de §3.4 e o botão da ficha (RHC7)                                                             |
+| `packages/db/src/schema/index.ts`                                                                                                     | a linha de `rh-parte-c` (sai de `packages/db/src/index.ts`), na etapa Deploy, com os privilégios              |
+| `deploy/vps/mariadb/webapp-privilegios.txt`, `deploy/vps/nginx/unificar-app.conf`, `usuario-do-banco.test.ts`, `playwright.config.ts` | as linhas desta parte (§3.8, §8), na etapa Deploy                                                             |
+
+**Com a parte (a).** Reusa sem mudar: o serviço de arquivos (perfil do
+RH, a recusa do token `complaints/` fora do tipo `complaint`), a
+anonimização (assinatura do `Limpador`, `TEXTO_ANONIMIZADO`), a rotina
+`rh-rotina` (trava e cadência), o valor inativo (XR1, PDR9) e o DR19 (a
+conta da comissão não é "conta comum"). A `XR22` (canal sem destino) é
+substituída pela XR225.
+
+**Com a parte (b).** Nenhuma tabela em comum. A ordem dos passos da rotina
+é a do cron do PHP: `canal` → `aniversarios` (c) → `vencimentos` → `vacinas`
+(b) → `limpeza` (a). As duas partes acrescentam itens ao menu, às abas da
+Administração (`birthdays` aqui, `vaccines` lá) e aos tipos de download, cada
+uma no seu bloco. Quem juntar por último resolve só a ordem dos blocos.
+
+**Com a parte (d).** A (d) entra depois da (b) e desta. O que ela encontra
+pronto aqui:
+
+- **Minha Área (RH9)**: as abas "Denúncias", "Comunicados" e "Pesquisas"
+  ligam às páginas próprias desta parte (DR213): `/canal/denuncia` (abrir) e
+  `/canal/acompanhar`; `/rh/comunicados/:id/ler`; `/rh/pesquisas/:id/responder`.
+  As listas das abas usam as rotas `GET /api/rh/comunicados/portal` e
+  `GET /api/rh/pesquisas/portal` desta parte (§3.1). A aba "Denúncias" é só
+  texto e links: **não** lê nada de `rh_complaints` nem guarda protocolo
+  (XR201).
+- **Dashboard (RH14)**: os números desta parte que o painel do PHP mostra
+  (`C/DashboardController.php:50-83`: aniversariantes do mês, vagas
+  abertas, candidatos por situação e, para `complaints.view`, denúncias em
+  aberto por `M/Complaint.php:127-130`) vêm de funções exportadas pelos
+  serviços desta parte (`aniversariantes.ts`, `recrutamento.ts`, `canal.ts`
+  — a do canal devolve **só a contagem**), não de consultas novas da (d).
+- **Busca global (RH14)**: a busca de candidatos
+  (`C/SearchController.php:106-115`) usa a consulta de `recrutamento.ts`.
+- **Meu espaço (etapa 8)**: o componente de perguntas (RHC52).
+
+---
+
+## 13. Pendências e riscos
+
+- **IP real atrás de CDN ou proxy** (DR203, DR220): o limite por IP do
+  recrutamento e o HMAC das falhas da consulta usam o `$remote_addr` do
+  Nginx. Se o VPS ficar atrás de uma CDN, os dois passam a contar o IP da
+  CDN; conferir na etapa Deploy e registrar no `deploy/vps/README.md`.
+- **Pesquisa anônima com público pequeno**: com poucas respostas, o
+  resultado agregado já identifica (o PHP mostra a qualquer `surveys.view`,
+  sem mínimo). O app mantém a paridade; um mínimo de respostas para mostrar
+  o resultado é decisão do dono.
+- **Comunicado para o hospital inteiro**: a notificação e a fila de e-mail
+  de um comunicado para todos rodam no pedido, em lote (DR208). Medir na
+  etapa Integrar com milhares de contas; se passar do tempo do pedido, ir
+  para a tarefa (decisão a registrar com a medição).
+- **Riscos residuais do canal** (com a XR201–XR209 e a revisão §7.7): (1) o
+  binlog e o log lento do MariaDB, se ligados, guardam o INSERT com a hora
+  do servidor — conferir na etapa Deploy que o log geral e o lento estão
+  desligados e que o binlog, se houver, não sai do servidor; (2) quem tem
+  acesso de administrador ao servidor pode ligar log a qualquer momento:
+  fora do alcance do app; (3) a quantidade de bilhetes emitidos por hora é
+  contada no Redis (sem quem pediu) e some com o prazo; (4) o backup leva as
+  denúncias em claro (DR218).
+- **U4 e o contador**: o app não tem `ALTER` (§8). Num banco em que a
+  migração 023 não rodou, a resposta anônima é recusada com 503 (DR207) até
+  a migração do PHP ser aplicada; o `checkup` passa a mostrar o aviso.
+- **Política de privacidade**: o texto promete 12 meses de guarda dos
+  currículos sem rotina que aplique (PDR219, DR215).
+- **Kanban sem SortableJS**: o arrastar próprio precisa do teste de teclado
+  e de celular (e2e), sem dependência nova (§11).
+- **Antes da virada**: o PHP segue atendendo o canal, os comunicados, as
+  pesquisas, o recrutamento e o cron de aniversários; os PDR desta parte
+  ficam no PHP até a virada (decisão do dono de 24/12/2026) e os de
+  anonimato de gravidade média (PDR201, PDR202 e PDR204) estão no topo do
+  relatório da etapa.
+- **Para o dono**: as decisões DR201–DR220 (§4), na ordem de peso: DR201
+  (bilhete), DR204 (administrador global e o canal), DR207 (U4 na mesma
+  tabela), DR205 (anonimização), DR219 (tarefa da hora cheia), DR218
+  (backup), DR203 (falhas por HMAC), DR213 (páginas próprias), DR212
+  (aniversários de hora em hora com marca do dia), DR215 (política), DR216
+  (auditoria do CSV) e as demais.
