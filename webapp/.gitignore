@@ -8,3 +8,6 @@ coverage/
 !.env.example
 test-results/
 playwright-report/
+blob-report/
+# Instantâneo do Redis gravado quando o redis-server é iniciado dentro da pasta
+dump.rdb

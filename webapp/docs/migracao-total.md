@@ -783,6 +783,28 @@ navegador).
   decidir se portam com tela ou se abandonam (os dados ficam); a aba
   "Treinamentos" da ficha mostra documentos, não os registros de treinamento.
 
+> **Etapa 6a (25/12/2026).** RH1 a RH3 (a parte (a) da etapa 6) portados,
+> revisados em duas rodadas, verificados e fechados:
+> [`porte-rh.md`](porte-rh.md) (§14 a §17: estado no servidor, nas telas, na
+> publicação e na integração, revisões e conferência final; §18: velocidade
+> do porte). Os riscos desta seção ficaram assim: o CID não aparece no
+> histórico nem na agenda para quem não tem `certificates.view` (XR29; a
+> migração do D tira o CID que o PHP já copiou, e ela entra na lista da
+> §8.1 na etapa 11); a falha de envio é erro e nada é gravado (XR5); as
+> rotas sem tela continuam sem tela (DR3) e a aba Treinamentos da ficha
+> continua mostrando os documentos (DR4). O PDR1 (o RH toma a conta de um
+> administrador no PHP em produção) é urgente e ficou com o orquestrador;
+> no app, o vínculo e a senha padrão só valem para "conta comum" (DR19). As
+> partes (b) e (c) acrescentam requisitos ao mesmo documento (§12 de lá:
+> rotina, anonimização, valor inativo de vaga, comunicado e pesquisa, tipos
+> de download, abas e menu). Na junção ao principal, os arquivos que outras
+> frentes também mexem são o menu e as rotas da web (`menus.ts`,
+> `main.tsx`, `paineis.tsx`), o catálogo de permissões (bloco `rh`), o
+> registro de módulos, `config.ts`, `.env.example`, o
+> `webapp.env.modelo`, o arquivo de privilégios do banco, o `checkup.ts` e
+> quatro serviços do núcleo (contas, endereços de e-mail, tarefas e perfis
+> de arquivo).
+
 #### RH4. Vencimentos, conselho regional e e-mail do RH
 
 Vencimentos por funcionário com histórico de renovação, sincronizados com a
@@ -2777,6 +2799,25 @@ e com uma contingência curta (até a manhã de D+1).
 > 1 de Documentos, como a §11.3 supunha para elas. A recomendação refeita na
 > nota da etapa 1 (~275 a 405 h para o resto) fica como está até uma etapa
 > medida pelo relógio dos agentes confirmar ou não esse ritmo.
+
+> **Etapa 6a medida (25/12/2026).** A parte (a) do RH portou 7 274 linhas de
+> PHP (5 805 de código; `porte-rh.md` §18) — 34% das 21 400 que a §5 dá à
+> etapa 6 inteira, perto do terço que a divisão em três partes supunha (sem o
+> SQL, que entrou no schema). Pelas datas dos commits, a construção levou
+> ~12,6 h, revisar, verificar e corrigir ~8,8 h, e o fechamento ~1,3 h; é
+> relógio de parede com as frentes em paralelo dividindo o `pesado.sh`, como
+> na nota da etapa 3. No nível 1 (construção, duas rodadas e o fechamento,
+> ~19,8 h) foram ~370 linhas por hora, acima da faixa do bloco B (190 a 310);
+> no nível 2 (~22,7 h), ~320, logo acima do teto dela. As revisões confirmaram
+> 37 achados (a maior parte nos acessos ao portal, na anonimização e nas
+> telas), a verificação independente reabriu 2 e o fechamento só achou lacunas
+> de teste e de documento. O que isso muda na conta: o bloco B não precisa do
+> ritmo do piloto (190) quando o núcleo, a etapa 3 e os portes de módulo já
+> entregaram arquivos, tarefas, contas e privilégios; para as partes (b) e
+> (c), que têm mais telas, rotinas e o canal de denúncias com a revisão de
+> segurança própria, o ritmo desta parte é teto razoável, e a ponta de cima da
+> faixa (310) segue como a conta prudente. A recomendação da nota da etapa 1
+> (~275 a 405 h para o resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 

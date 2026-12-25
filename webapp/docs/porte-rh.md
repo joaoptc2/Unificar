@@ -82,6 +82,7 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
 15. [Estado na web (etapa 6a — Web)](#15-estado-na-web-etapa-6a--web)
 16. [Estado na publicação (etapa 6a — Deploy)](#16-estado-na-publicação-etapa-6a--deploy)
 17. [Estado na integração (etapa 6a — Integrar)](#17-estado-na-integração-etapa-6a--integrar)
+18. [Velocidade do porte](#18-velocidade-do-porte)
 
 ---
 
@@ -1924,4 +1925,214 @@ resto estava coberto. O que faltava, e o que foi feito:
 | Documentação: a §3.5 apontava uma pasta da web que não existe (`apps/web/src/modulos/rh/`); a XR29 citava o PDR2 (redirecionamento) no lugar do PDR12 (CID); o sumário parava na §16; a §12 não registrava onde o PHP perde o departamento inativo na vaga, no comunicado e na pesquisa, nem o que o log do cron de vencimentos escreve; a §13 não juntava as decisões a confirmar        | §3.5, XR29, sumário, §7.4, §7.6, §12 (com `arquivo:linha` do PHP) e §13 (lista completa das DR) corrigidos; `arquitetura.md` (RH com telas, testes novos), `README.md` (comando `rh-senhas-reenviar`) e `migracao-total.md` (estado da etapa 6a e a medida em §11.7) | `test/unidade/docs-ancoras.test.ts` (âncoras e caminhos citados) e o `porte-rh-superficie.test.ts`                                                                                                                                                                                                                                                                                                                                                                   |
 
 Nenhum requisito mudou de estado, nenhuma divergência nova e nenhum defeito do
-PHP novo. O resultado da rodada limpa final está logo abaixo.
+PHP novo.
+
+**Rodada limpa final (25/12/2026, 03:44 → 04:25 UTC).** Numa cópia limpa do
+ramo no commit das correções acima (clone novo, `config/config.php` copiado,
+sem `node_modules` nem `dist`, bancos de teste recriados), cada passo pesado
+pela fila do `pesado.sh`: `pnpm install --frozen-lockfile --offline`,
+`pnpm typecheck` e `pnpm lint` passaram; `pnpm test` passou inteiro (db 191,
+shared 601, diagramas 12, documentos 82 e API 2 391 — as 2 380 da rodada
+anterior mais as 11 dos dois testes novos; 40 ficam pulados, como nas
+rodadas anteriores: os 6 arquivos de medição, que só rodam quando se pede
+medição, e casos de diferenciais de Documentos e Manutenção que só rodam
+quando o PHP 8.4 é indicado); `pnpm e2e --workers=2` passou com 349 de 349 em 18 min (a falha
+do DOC-03 perto da meia-noite, fora do RH, não se repetiu);
+`pnpm verificar:permkeys` confere o catálogo com os `module.php` (8 módulos,
+248 permissões, 4 painéis). Os cinco diferenciais do RH no PHP 8.4 passaram
+(63 testes), o `tests/caracterizacao/verificar.php` no PHP 8.3 deu os 7 alvos
+idênticos ao golden e o `tests/ambiente/testar.php` deu 199 ok e nenhuma
+falha. Esta etapa não mexeu em `deploy/vps/`, então o ensaio, o `bash -n` e o
+`shellcheck` não foram refeitos; o que as etapas anteriores mudaram lá
+(publicação, integração e as duas revisões: §16, §17.7, §17.9 e §17.10)
+continua conferido pelo `implantacao.test.ts`, pelo `usuario-do-banco.test.ts`
+e pelo `operador-do-banco.test.ts`, que rodaram no `pnpm test` acima.
+
+Na conferência do `git status --ignored`, nada sensível está fora do
+`.gitignore` (segredos, `node_modules`, `dist`, `test-results`, relatório do
+Playwright e os envios de teste, que ficam fora da árvore). Faltavam duas
+entradas: o `dump.rdb` (o Redis o grava na pasta onde é iniciado) e o
+`blob-report/` do Playwright; as duas entraram no `webapp/.gitignore`. O
+`.gitignore` da raiz, fora do que esta frente edita, ainda não cobre um
+`dump.rdb` na raiz do repositório.
+
+## 18. Velocidade do porte
+
+Números da parte (a) inteira, para comparar com as etapas já medidas
+([`porte-administracao.md`](porte-administracao.md#21-velocidade-do-porte),
+§21; [`porte-nucleo.md`](porte-nucleo.md), §20; Documentos parte 1 e o
+piloto) e conferir a estimativa do plano
+([`migracao-total.md`](migracao-total.md), §5 e §11). Mesmo critério dos
+portes anteriores: linhas totais e "de código" (sem linha em branco nem linha
+só de comentário). Contados no fechamento (25/12/2026) com scripts de
+rascunho que não ficam no repositório.
+
+### 18.1 O que foi portado (PHP)
+
+Os arquivos da §1.1, inteiros, e o trecho usado do `ExpirationController`:
+
+| Parte                                         | Arquivos                                                                                                                                                                                                                                                                    |    Linhas | De código |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Roteador, catálogo, abas, configuração e cron | `R/index.php`, `R/module.php`, `R/admin_panel.php`, `R/config/app.php`, `R/cron/cleanup.php`                                                                                                                                                                                |       831 |       — ¹ |
+| Controllers                                   | `Employee`, `EmployeeAccess`, `Department`, `Position`, `Document`, `Certificate`, `SalaryHistory`, `Score`, `Compliment`, `Training`, `Warning`, `Dependent`, `Signature` e `Download` (`C/*Controller.php`), mais `C/ExpirationController.php` 136–172 (`syncToSchedule`) |     2 093 |       — ¹ |
+| Helpers                                       | `H/EmployeeAccess.php`, `H/Upload.php`, `H/Lgpd.php`, `H/AuditLog.php`, `H/FileCache.php`, `H/Export.php`, `H/Pagination.php`, `H/Sanitize.php`                                                                                                                             |     1 722 |       — ¹ |
+| Modelos                                       | `Model`, `Employee`, `EmployeeCompliment`, `EmployeeDependent`, `EmployeeScore`, `SalaryHistory`, `TrainingRecord`, `Warning`, `DigitalSignature` (`R/app/models/`)                                                                                                         |       381 |       — ¹ |
+| Telas                                         | `V/employees/*` (7 arquivos, inclusive a aba de vacinas, lida para a DR17), `V/departments/*`, `V/positions/*`, `V/documents/form.php`, `V/trainings/index.php`, `V/admin/access.php` e `V/admin/access_reenvio.php`                                                        |     2 258 |     2 147 |
+| **Total**                                     | 52 arquivos                                                                                                                                                                                                                                                                 | **7 274** | **5 805** |
+
+¹ As quatro primeiras linhas juntas: 5 016 linhas, 3 658 de código.
+
+Fora da conta: o SQL das tabelas `rh_*` (lido para o schema Drizzle, §10), o
+núcleo do PHP que o app já tinha (sessão, permissões, auditoria, serviço de
+arquivos, tarefas) e as telas e rotinas das partes (b) e (c), lidas só para o
+encaixe (§12).
+
+### 18.2 O que foi escrito (TypeScript, testes e publicação)
+
+O diff de `webapp/` e `deploy/vps/` desde `67e67fb` (o commit anterior à
+etapa) até a árvore do fechamento, sem o `pnpm-lock.yaml`: linhas
+acrescentadas (arquivos novos inteiros) e removidas.
+
+| Código                                                                                                                                                                                                                                                                           | Linhas (+) | De código (+) | Removidas |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: | --------: |
+| API (`apps/api/src`: rotas dos funcionários 1 366, acessos ao portal 966, rotas da ficha 885, rotas da configuração 573, anonimização 500, consultas dos funcionários 430, limpeza 251, comum 229, comando `rh-senhas-reenviar` 220, arquivos 216, o resto 506, núcleo incluído) |      6 142 |         4 932 |        34 |
+| Telas (`apps/web/src`: ficha 1 374, abas da Administração 1 152, formulário 813, folha de estilo 504, envios 427, lista 325, impressão 316, o resto 1 008)                                                                                                                       |      5 919 |         5 346 |         6 |
+| Contratos e mensagens (`packages/shared/src`, quase tudo em `rh/`)                                                                                                                                                                                                               |      1 556 |         1 067 |         0 |
+| Schema (`packages/db`: `schema/rh.ts` e a migração do D), scripts (`apps/api/scripts`) e `.env.example`                                                                                                                                                                          |        624 |           494 |         1 |
+| **Total do código**                                                                                                                                                                                                                                                              | **14 241** |    **11 839** |    **41** |
+
+| Testes                                                                                                                           | Linhas (+) | De código (+) |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: |
+| Diferenciais contra o PHP (5 arquivos novos do RH e o harness `diferencial/php/rh.php`; ajustes no tradutor e no sino do núcleo) |      2 230 |         1 859 |
+| Integração (5 arquivos novos do RH, `rh-download` incluído, e os casos novos em `usuario-do-banco` e `nucleo-tarefas`)           |      3 508 |         3 100 |
+| Unidade da API (`implantacao`, `porte-rh-diferenciais`, `porte-rh-superficie`, `rh-limpeza-pastas`, `rh-paralelo`) e dos pacotes |  819 + 165 |     669 + 145 |
+| Apoio da API (`apoio/rh-banco.ts`, o percurso com só os GRANT do arquivo de privilégios)                                         |        508 |           458 |
+| E2E (5 specs novos do RH, ajustes nos do núcleo e na configuração do Playwright)                                                 |      1 649 |         1 393 |
+| Roteiro dos testadores executado no ambiente de testes (`e2e-ambiente/rh.roteiro.ts`)                                            |        649 |           562 |
+| **Total dos testes**                                                                                                             |  **9 528** |     **8 186** |
+
+Publicação (`deploy/vps`): +702 linhas (414 de código), −41. Documentos:
+esta especificação (~2 140 linhas) e o roteiro `roteiro-rh.md` (476).
+
+**Proporções** (linhas de código): **2,0 linhas de TypeScript por linha de
+PHP portada** (etapa 3: 2,3; etapa 1: 1,8; Documentos parte 1: 1,7; piloto:
+2,9); **1,4 de testes** (etapa 3: 2,1; etapa 1: 3,0; Documentos: 1,8; piloto:
+3,7); **3,4 no total** (etapa 3: 4,4; etapa 1: 4,8; Documentos: 3,5; piloto:
+6,6). Mais de um terço do PHP contado é marcação das telas (2 147 linhas de
+código), que do lado do app está nas telas em TSX — por isso o código pesa
+como na etapa 3. Os testes pesam menos que nas etapas anteriores porque os
+casos do RH são mais largos (um caso do `rh-fluxos` faz o mesmo gesto nos dois
+lados e compara várias tabelas; um do `usuario-do-banco` percorre o RH
+inteiro com só os GRANT).
+
+### 18.3 Testes, por tipo
+
+Casos escritos (`it(`/`test(` acrescentados); os gerados por laço ou por
+tabela (a matriz de permissões do `rh-rotas`, as 53 rotas da §3.1, as linhas
+do tradutor) só aparecem na execução:
+
+| Tipo                     | Arquivos                                                                                                                                                                   | Casos escritos |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: |
+| Unidade                  | API: `implantacao` (14), `porte-rh-diferenciais` (4), `porte-rh-superficie` (5), `rh-limpeza-pastas` (8), `rh-paralelo` (3); pacotes: `shared` `rh.test.ts` (11), `db` (1) |             46 |
+| Integração               | `rh-rotas` (17), `rh-revisao1` (15), `rh-revisao2` (18), `rh-download` (6), `rh-medicoes` (6, pulados no `pnpm test`), `usuario-do-banco` (2), `nucleo-tarefas` (1)        |             65 |
+| Diferencial contra o PHP | `rh-fluxos` (10), `rh-funcoes` (4), `rh-rotina` (4), `rh-rotina-semeado` (2), `rh-tradutor` (4)                                                                            |             24 |
+| E2E                      | `rh-funcionarios` (6), `rh-ficha` (6), `rh-configuracao` (5), `rh-revisao1` (2), `rh-revisao2` (8), `aparencia-rh` (1)                                                     |             28 |
+| Roteiro executado        | `e2e-ambiente/rh.roteiro.ts` (os casos RH do roteiro reescritos, contra o app no banco do ambiente de testes)                                                              |             18 |
+| **Total**                |                                                                                                                                                                            |        **181** |
+
+Os diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`).
+
+### 18.4 Tempo
+
+Pelas datas dos commits do ramo (UTC; cada etapa vai do commit anterior ao
+seu). É relógio de parede: as frentes da migração rodaram em paralelo na
+mesma máquina, dividindo as vagas do `pesado.sh` e do `ensaio.sh`, e os
+intervalos contam essa espera, que os commits não separam:
+
+| Etapa                                                | De → até (commits)        |      Relógio |
+| ---------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                          | 24/12 05:55 → 07:02       |       1 h 07 |
+| API                                                  | 24/12 07:02 → 09:34       |       2 h 33 |
+| Telas                                                | 24/12 09:34 → 14:21       |       4 h 47 |
+| Publicação                                           | 24/12 14:21 → 16:57       |       2 h 36 |
+| Integrar                                             | 24/12 16:57 → 18:30       |       1 h 33 |
+| **Construção**                                       |                           |  **12 h 35** |
+| Revisão, rodada 1 (4 lentes), verificação e correção | 24/12 18:30 → 21:37       |       3 h 07 |
+| Revisão, rodada 2, verificação e correção            | 24/12 21:37 → 25/12 00:21 |       2 h 44 |
+| Verificação independente e correção das correções    | 25/12 00:21 → 03:17       |       2 h 56 |
+| Fechamento (esta conferência)                        | 25/12 03:17 → ~04:36      |      ~1 h 19 |
+| **Total**                                            | 24/12 05:55 → ~04:36      | **~22 h 41** |
+
+Construir (com a publicação) levou ~55% do tempo; revisar, verificar e
+corrigir, ~39%; o fechamento, ~6%. As revisões confirmaram 37 achados nas duas
+rodadas (20 na rodada 1; 17 na rodada 2, contando o privilégio do seg2-02
+achado na rodada final), todos corrigidos com teste; a verificação
+independente reabriu 2 (web2-05 e fid1-02) e a rodada completa da correção
+achou uma corrida no web2-04 (§17.11). O fechamento achou lacunas de teste e
+de documento, nenhuma de comportamento (§17.12).
+
+Ritmo: 7 274 linhas de PHP em 12 h 35 de construção ≈ **580 linhas por hora**
+só construindo (etapa 3: ~340; etapa 1: ~720; Documentos parte 1: ~1 000). No
+**nível 1** do plano (construção, as duas rodadas com as correções e o
+fechamento: ~19,8 h) ≈ **370 linhas por hora**; no **nível 2** (mais a
+verificação independente e a correção das correções: ~22,7 h) ≈ **320**. Com a
+mesma ressalva da etapa 3: sem a espera pelas vagas o número subiria, mas os
+commits não a separam.
+
+### 18.5 O que foi mais caro
+
+1. **Os acessos ao portal** (`EmployeeAccess`, 966 linhas na API): é onde
+   mora o PDR1 (o RH toma a conta do administrador no PHP) e onde se
+   concentrou a maior parte dos achados de segurança das duas rodadas — o
+   critério de "conta comum" (DR19), as contas de outros perfis, a corrida
+   entre editar e redefinir, o "criar acessos para todos" com a linha velha,
+   o reenvio em massa (bcrypt dois de cada vez, a trava, as 800 contas e o
+   comando para o resto, DR20).
+2. **A anonimização e o CID** (LGPD): o teste de atacante (nenhum resíduo do
+   anonimizado), o CID que o PHP copia para o histórico e para a agenda
+   (XR29, com a migração do D), os títulos livres com o nome, e o privilégio
+   de `rh_training_records.title` achado só pelo percurso com os GRANT de
+   verdade.
+3. **As telas** (4 h 47 de construção, 5 919 linhas): a ficha com as abas, o
+   formulário com máscaras e "(inativo)", as abas da Administração com o
+   reenvio e a confirmação digitada, a impressão; 10 achados de web nas duas
+   rodadas, mais o web2-05 reaberto (texto sem espaço na impressão) e a
+   corrida do web2-04 (a ficha pedindo dados de um funcionário recém-apagado).
+4. **A fidelidade provada** (`rh-fluxos` contra o PHP vivo, a §7.2 refeita a
+   partir dos casos do arquivo): o fid1-02 foi reaberto porque a tabela dizia
+   coberto o que não tinha caso.
+
+### 18.6 O que os portes anteriores barataram
+
+- **O núcleo da etapa 1**: o serviço de arquivos com as duas raízes e os
+  tokens (o download do RH é uma tabela de tipos sobre ele), as tarefas com
+  trava e registro (a `rh-rotina` é um passo novo, não um executor novo), a
+  limpeza das notificações, a auditoria e o tradutor de endereços antigos.
+- **A etapa 3**: a visão de contas que não alcança administradores, a troca
+  de senha que derruba as sessões, o catálogo de permissões conferido pelo
+  `verificar:permkeys` e o arquivo de privilégios por coluna com o
+  `usuario-do-banco` — o RH só acrescentou as suas linhas.
+- **Os portes de módulo (Documentos, Manutenção, Planejamento)**: o desenho do
+  documento (requisitos, divergências, defeitos, decisões), os harnesses
+  diferenciais, o padrão de envio com progresso e cancelamento, o CSV em
+  fluxo com teto, o roteiro dos testadores executado contra o app e a
+  publicação com timer e complemento do serviço — a etapa Deploy levou 2 h 36
+  (a da etapa 3, 8 h 00).
+
+### 18.7 Contra a estimativa
+
+A §5 de `migracao-total.md` dá **21 400 linhas** para a etapa 6 inteira (o RH
+do bloco B: 19 489 de PHP/JS, 505 de assets e 1 424 de SQL). A parte (a)
+portou 7 274 linhas de PHP (34% disso, perto do terço que a divisão em três
+partes supunha; sem contar o SQL, que entrou no schema). A §11.3 põe o bloco B
+a **190 a 310 linhas por hora** no nível 1: para 7 274 linhas, de 23,5 h a
+38,3 h. A parte (a) saiu em ~19,8 h no nível 1 (≈ 370 por hora) e ~22,7 h no
+nível 2 (≈ 320): mais rápido que a faixa — o nível 1 saiu abaixo das 23,5 h do
+ritmo de cima do bloco B, e o ritmo ficou acima das 310 linhas por hora que a
+§11.3 dá como teto do bloco B, na faixa que ela dá ao bloco C (310 a 464). É
+relógio de parede com as frentes em paralelo, então o número é teto de horas,
+não piso. As partes (b) e (c) têm mais telas e rotinas por linha (vencimentos,
+férias, escalas, vacinas, portal, recrutamento) e o canal de denúncias com a
+revisão de segurança própria; o ritmo desta parte é o teto razoável para elas,
+não a média.
