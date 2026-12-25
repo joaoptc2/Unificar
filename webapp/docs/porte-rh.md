@@ -682,6 +682,61 @@ Toda gravação: CSRF do núcleo, 404 para id inexistente (XR15), 422 com a
 lista de mensagens na ordem do PHP (`ErroValidacaoRh`), tetos explícitos
 (XR13) e transação onde o PHP grava mais de uma tabela.
 
+**Parte (b) (etapa 6b, API; detalhe na §21.1).** As rotas de vencimentos,
+agenda, férias, escalas e vacinação, registradas pelo mesmo módulo (o
+`porte-rh-superficie.test.ts` confere estas linhas junto com as de cima).
+Onde o `R/index.php` tem porta na página (`expirations`, `schedules` e
+`shifts`, RHB2), a porta da rota soma a da página à da ação, como na parte
+(a); a coluna "Porta" da §21.1 dava só a da ação. A
+rota de arquivos acima passa a servir também `expiration` e `vaccine`
+(§21.1): como o `vaccine` aceita o próprio funcionário (RHB5), a porta da
+rota vira "qualquer usuário autenticado" e a decisão fica inteira no tipo.
+
+| Método e caminho                                 | Porta                                                                                                                                                                           | Requisitos          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `GET /vencimentos`                               | `expirations.view`                                                                                                                                                              | RHB7–RHB11, DR101   |
+| `GET /vencimentos/opcoes`                        | `expirations.create` ou `expirations.edit` (e `expirations.view` na ação)                                                                                                       | RHB12, RHB15, XR107 |
+| `GET /vencimentos/exportar`                      | `expirations.view` + `expirations.export`                                                                                                                                       | RHB18               |
+| `GET /vencimentos/:id`                           | `expirations.view` + `expirations.edit`                                                                                                                                         | RHB15               |
+| `POST /vencimentos` (multipart)                  | `expirations.view` + `expirations.create`                                                                                                                                       | RHB13, RHB14, XR113 |
+| `PUT /vencimentos/:id` (multipart)               | `expirations.view` + `expirations.edit`                                                                                                                                         | RHB16, XR114        |
+| `DELETE /vencimentos/:id`                        | `expirations.view` + `expirations.delete`                                                                                                                                       | RHB17, XR117        |
+| `GET /agenda/eventos`                            | `schedules.view`                                                                                                                                                                | RHB29, DR131        |
+| `GET /agenda/opcoes`                             | `schedules.create` ou `schedules.edit` (e `schedules.view` na ação)                                                                                                             | RHB30, XR107        |
+| `GET /agenda/:id`                                | `schedules.view` + `schedules.edit`                                                                                                                                             | RHB31               |
+| `POST /agenda`                                   | `schedules.view` + `schedules.create`                                                                                                                                           | RHB30               |
+| `PUT /agenda/:id`                                | `schedules.view` + `schedules.edit`                                                                                                                                             | RHB31, XR114        |
+| `DELETE /agenda/:id`                             | `schedules.view` + `schedules.delete`                                                                                                                                           | RHB32, XR116        |
+| `GET /ferias`                                    | `vacations.view`                                                                                                                                                                | RHB34               |
+| `GET /ferias/opcoes`                             | `vacations.create` ou `vacations.edit`                                                                                                                                          | RHB35, XR107        |
+| `GET /ferias/:id`                                | `vacations.edit`                                                                                                                                                                | RHB35               |
+| `POST /ferias`                                   | `vacations.create`                                                                                                                                                              | RHB36, RHB37, RHB40 |
+| `PUT /ferias/:id`                                | `vacations.edit`                                                                                                                                                                | RHB38, XR108        |
+| `POST /ferias/:id/decisao`                       | `vacations.edit`                                                                                                                                                                | RHB39, XR110        |
+| `DELETE /ferias/:id`                             | `vacations.delete`                                                                                                                                                              | RHB41, XR109        |
+| `GET /escalas`                                   | `shifts.view`                                                                                                                                                                   | RHB44               |
+| `GET /escalas/modelos`                           | `shifts.view`                                                                                                                                                                   | RHB51, DR111        |
+| `GET /escalas/mensal`                            | `shifts.view`                                                                                                                                                                   | RHB50, XR120        |
+| `POST /escalas`                                  | `shifts.view` + `shifts.create`                                                                                                                                                 | RHB45, XR112        |
+| `DELETE /escalas/:id`                            | `shifts.view` + `shifts.delete`                                                                                                                                                 | RHB46               |
+| `POST /escalas/:id/troca`                        | `shifts.view` (na ação: dono da escala, ou `shifts.edit`)                                                                                                                       | RHB47, XR111        |
+| `POST /escalas/:id/troca/aprovar`                | `shifts.view` + `shifts.edit`                                                                                                                                                   | RHB48, XR111        |
+| `GET /vacinas`                                   | `vaccines.view`                                                                                                                                                                 | RHB53, DR125        |
+| `GET /vacinas/solicitacoes`                      | `vaccines.view`                                                                                                                                                                 | RHB54               |
+| `GET /funcionarios/:id/vacinas`                  | `vaccines.view`                                                                                                                                                                 | RHB64               |
+| `POST /vacinas/registros` (multipart)            | `vaccines.edit`                                                                                                                                                                 | RHB56, XR115        |
+| `POST /vacinas/registros/:id/validacao`          | `vaccines.edit`                                                                                                                                                                 | RHB57               |
+| `DELETE /vacinas/registros/:id`                  | `vaccines.delete`                                                                                                                                                               | RHB58               |
+| `POST /vacinas/solicitacoes`                     | `vaccines.edit`                                                                                                                                                                 | RHB59               |
+| `POST /vacinas/solicitacoes/lote`                | `vaccines.edit`                                                                                                                                                                 | RHB60               |
+| `POST /vacinas/solicitacoes/:id/cancelar`        | `vaccines.edit`                                                                                                                                                                 | RHB61               |
+| `GET /config/vacinas`                            | `vaccines.config`                                                                                                                                                               | RHB63               |
+| `POST /config/vacinas`                           | `vaccines.config`                                                                                                                                                               | RHB63               |
+| `PUT /config/vacinas/:id`                        | `vaccines.config`                                                                                                                                                               | RHB63, XR118        |
+| `POST /config/vacinas/:id/alternar`              | `vaccines.config`                                                                                                                                                               | RHB63               |
+| `DELETE /config/vacinas/:id`                     | `vaccines.config`                                                                                                                                                               | RHB63, DR127        |
+| `GET /arquivos/:tipo/:id` (a mesma rota de cima) | qualquer usuário autenticado desde a parte b (a do tipo, na ação: `employee_documents.view`, `certificates.view`, `expirations.view`, `vaccines.view` ou o próprio funcionário) | RHB4, RHB5          |
+
 ### 3.2 Rotas da web — `{BASE_PATH}/...`
 
 `/rh/funcionarios`, `/rh/funcionarios/novo`, `/rh/funcionarios/:id` (abas),
@@ -1190,6 +1245,28 @@ anonimização zerar a conta (XR30); a visão não enxerga administradores
 `permission_grants` — já concedido. As 17 tabelas da parte (a) saíram do "-"
 e de `TABELAS_FORA_DO_NODE` do checkup (`apps/api/src/admin/checkup.ts`, onde
 só `brand_themes` continua).
+
+### 8.1 Parte (b) (etapa 6b, API)
+
+A API da parte (b) completou as linhas das tabelas que ela lê e grava
+(§26). Para as tabelas que aparecem também na tabela de cima, **a linha que
+vale é a daqui** (o `porte-rh-superficie.test.ts` lê as duas tabelas em
+ordem e fica com a última linha de cada tabela). As cinco tabelas novas
+(`rh_expiration_history`, `rh_vacations`, `rh_shift_templates`,
+`rh_shifts`, `rh_vaccines`) saíram do "-" e de `TABELAS_FORA_DO_NODE`.
+
+| Tabela                  | Lê                                                                      | Grava                                                                                                                                                                                                                                                                                           | Para quê                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `rh_expirations`        | todas                                                                   | INSERT; UPDATE(`employee_id`, `type`, `title`, `description`, `issue_date`, `expiry_date`, `alert_days`, `file_path`, `notified_at`, `notified_expired_at`); DELETE                                                                                                                             | tela de vencimentos (RHB7–RHB19), rotina de avisos (marcas reservadas, XR104), limpeza, anonimização |
+| `rh_expiration_history` | todas                                                                   | INSERT                                                                                                                                                                                                                                                                                          | renovação (RHB16); a exclusão vem pelo CASCADE                                                       |
+| `rh_schedules`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `title`, `description`, `event_date`, `event_time`, `end_time`, `event_type`, `color`); DELETE                                                                                                                                                                    | agenda (RHB28–RHB33), evento do vencimento, bloco de férias (DR109), anonimização                    |
+| `rh_vacations`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `period_start`, `period_end`, `start_date`, `end_date`, `days`, `sold_days`, `installment`, `status`, `approved_by`, `approved_at`, `notes`); DELETE                                                                                                              | férias (RHB34–RHB43), pedido do funcionário (serviço), anonimização                                  |
+| `rh_shift_templates`    | todas                                                                   | —                                                                                                                                                                                                                                                                                               | modelos de turno, só leitura (DR111)                                                                 |
+| `rh_shifts`             | todas                                                                   | INSERT; UPDATE(`employee_id`, `status`, `swap_with_id`, `notes`); DELETE                                                                                                                                                                                                                        | escalas e troca (RHB44–RHB51), anonimização                                                          |
+| `rh_vaccines`           | todas                                                                   | INSERT; UPDATE(`name`, `category`, `target`, `doses_total`, `schedule`, `next_dose_days`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `booster_months`, `validity_rule`, `serology`, `serology_required`, `applies_to_all`, `notes`, `active`, `sort_order`); DELETE | catálogo (RHB63)                                                                                     |
+| `rh_employee_vaccines`  | todas                                                                   | INSERT; UPDATE(`applied_at`, `dose_number`, `valid_until`, `verified`, `verified_by`, `alert_notified_at`, `expired_notified_at`, `file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`); DELETE                                                                        | registros (RHB56–RHB58), envio do funcionário (serviço), rotina (RHB65), anonimização                |
+| `rh_vaccine_requests`   | todas                                                                   | INSERT; UPDATE(`status`, `employee_vaccine_id`, `employee_note`, `responded_at`, `closed_by`, `closed_at`, `notified_at`, `message`)                                                                                                                                                            | solicitações (RHB59–RHB61), renovação automática (RHB65), anonimização                               |
+| `rh_requests`           | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject` | INSERT; UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`)                                                                                                                                                                                                         | pedido de férias (serviço) e decisão (RHB42, RHB43); anonimização; continua `sql-opcional` (parte c) |
 
 ## 9. Contratos Zod
 
@@ -3215,3 +3292,172 @@ painel, da parte (c), o usa.
   executor da fila estar ligado na virada (§8.5 do plano).
 - A agenda perde as visões semana/dia (XR106); se o dono pedir, DR112 traz a
   alternativa (empacotar o FullCalendar com versão exata).
+
+---
+
+## 29. Estado no servidor (etapa 6b — API)
+
+Etapa API da parte (b), 25/12/2026. **Todos os requisitos RHB1–RHB67 estão
+feitos no servidor**; as telas (§21.2) ficam para a etapa Web, e os gestos
+que só existem em tela da parte (c) (pedido de férias e de troca pelo
+funcionário, envio do comprovante de vacina) saem como serviços prontos
+(§29.3). A tabela diz onde cada grupo mora e qual teste o prova (caminhos
+relativos a `webapp/apps/api/`; todos os testes rodam no `pnpm test`).
+
+| Requisitos  | Assunto                                                        | Código                                                                           | Teste que prova                                                                                                                                                                                                                                  |
+| ----------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| RHB1–RHB6   | menu, portas das páginas, aba do catálogo, downloads, chaves   | `src/modulos/rh/modulo.ts`, `rotas.ts`, `arquivos.ts`, `@unificar/shared` `RH.*` | `diferencial/rh-tradutor.test.ts` (menu × PHP com as chaves da parte b), `integracao/rh-parte-b.test.ts` (matriz das 42 rotas, inclusive "só a chave da ação, sem a da página" = 403; downloads `expiration` e `vaccine`), `porte-rh-superficie` |
+| RHB7–RHB19  | vencimentos (lista, filtros, CSV, gravar, agenda sincronizada) | `src/modulos/rh/vencimentos.ts`                                                  | `diferencial/rh-parte-b-fluxos.test.ts` (criar e editar: linha, histórico, evento da agenda e auditoria × PHP), `rh-parte-b` (XR107 valor inativo, XR113, XR117, CSV, 404/422)                                                                   |
+| RHB20–RHB27 | rotina de vencimentos e conselho                               | `src/modulos/rh/rotinaParteB.ts` (`passoVencimentos`), `tarefas.ts`              | `diferencial/rh-rotina.test.ts` e `rh-rotina-semeado.test.ts` (destinatários, títulos, mensagens, links, e-mails — destinatário, assunto e corpo — e marcas × cron do PHP), `rh-parte-b` (XR104 corrida, XR105, XR102)                           |
+| RHB28–RHB33 | agenda                                                         | `src/modulos/rh/agenda.ts`                                                       | `rh-parte-b-fluxos` (compromisso criado, editado e excluído × PHP), `rh-parte-b` (XR114, feed sem CID)                                                                                                                                           |
+| RHB34–RHB43 | férias (gravar, decidir, bloco na agenda, excluir)             | `src/modulos/rh/ferias.ts`                                                       | `rh-parte-b-fluxos` (criar, aprovar com o bloco, excluir só o próprio bloco × PHP), `rh-parte-b` (XR108–XR110, XR119)                                                                                                                            |
+| RHB44–RHB52 | escalas (semana, mensal, troca, modelos)                       | `src/modulos/rh/escalas.ts`                                                      | `rh-parte-b-fluxos` (adicionar, pedir e aprovar troca, remover × PHP), `rh-parte-b` (XR111 dono ou aprovador, XR112 virada do dia, DR135)                                                                                                        |
+| RHB53–RHB64 | vacinação (motor, painel, registros, solicitações, catálogo)   | `src/modulos/rh/vacinas/motor.ts`, `vacinas/servico.ts`, `vacinas/rotas.ts`      | `diferencial/rh-vacinas-golden.test.ts` (golden inteiro e as 11 saídas V10; V3 e V6 só no app, em `rh-vacinas-divergencias.ts`), `rh-parte-b-fluxos` (registro, validação, pedido, cancelamento × PHP), `rh-parte-b` (XR115, XR118, comprovante) |
+| RHB65       | rotina de vacinas                                              | `src/modulos/rh/rotinaParteB.ts` (`passoVacinas`)                                | `rh-rotina-semeado` (avisos e `rh_vaccine_requests` × `check_vaccines.php`), `rh-parte-b` (renovação aberta uma vez, segunda rodada sem nada)                                                                                                    |
+| RHB66       | auditoria e anonimização                                       | cada arquivo acima (`ctx.auditar`); `src/modulos/rh/anonimizacao.ts`             | `rh-parte-b-fluxos` (cada linha de `audit_log` × PHP, no formato `{"new":{…}}` do `AuditLog::log`), `rh-parte-b` (atacante da anonimização sobre as tabelas da parte b, §25.6)                                                                   |
+| RHB67       | endereços antigos (tradutor)                                   | `src/modulos/rh/enderecosAntigos.ts`                                             | `rh-tradutor` (casos da parte b, a aba Vacinas da ficha por fragmento, o catálogo na Administração; os 3 000 endereços sorteados continuam dentro do domínio)                                                                                    |
+
+Privilégios por coluna (§26 e §8.1): feitos no
+`deploy/vps/mariadb/webapp-privilegios.txt`; o `usuario-do-banco.test.ts`
+roda o percurso inteiro da parte (b) e a rotina com o usuário restrito e
+confere as negações novas (`UPDATE rh_vacations.created_by`,
+`UPDATE rh_vaccines.key`, `DELETE rh_expiration_history`).
+
+### 29.1 Testes desta etapa
+
+**Novos** (`test/`): `diferencial/rh-vacinas-golden.test.ts` (com
+`diferencial/rh-vacinas-divergencias.ts`), `diferencial/rh-parte-b-fluxos.test.ts`
+(PHP vivo × app no mesmo banco: cada gravação, linha a linha, nos dois
+sentidos — o que um grava o outro lê), `integracao/rh-parte-b.test.ts`
+(matriz de permissões de cada rota, CSRF, tetos, 404/409/422, valor inativo,
+downloads, rotina com duas rodadas simultâneas, saída só com ids e
+contagens, e-mail desligado, renovação automática, anonimização, logs sem
+nome, CPF nem e-mail) e o apoio `apoio/rh-parte-b-banco.ts` (o percurso das
+rotas usado pela integração e pelo usuário restrito do banco).
+
+**Ajustados à parte (b)**: `rh-rotina.test.ts` (o lado PHP roda
+`check_expirations`, `check_vaccines` e `cleanup`; as marcas comparadas com
+a exceção do XR121), `rh-rotina-semeado.test.ts` (a rotina inteira × os três
+cron: notificações, conselho com as regras do XR103, solicitações de vacina,
+e-mails do `mail()` do PHP decodificados × `mail_queue` do app, marcas,
+linhas de ids da saída e contagens; a segunda rodada do app não grava nada),
+`rh-tradutor.test.ts`, `usuario-do-banco.test.ts`,
+`porte-rh-superficie.test.ts` (a §3.1 com a tabela da parte b) e
+`rh-limpeza-pastas.test.ts` (o registro com as contagens novas, todas
+numéricas). Os testes do núcleo que usavam as férias como "página ainda não
+portada" passam a usar as pesquisas (§29.5).
+
+**Fora do RH**: `apps/web/e2e/enfermagem-fluxos.spec.ts` (ENF-02) passa a
+esperar a lista limpa depois do "Limpar" antes de escolher o mês, como o
+bloco de cima do mesmo teste já fazia: na rodada completa com dois workers,
+a escolha do mês se perdia quando a tela se refazia com a navegação (falhou
+nas duas primeiras rodadas completas desta etapa e passava sozinho). A espera
+diminuiu a falha, mas não a tirou: na rodada final o mês voltou a "—" depois
+de escolhido. A causa provável está na tela, não no teste —
+`apps/web/src/paginas/enfermagem/Pacientes.tsx` refaz os campos a partir da
+URL quando a origem da lista muda (`origemMostrada !== origem`), e uma
+segunda troca de origem depois do "Limpar" apaga a escolha feita no meio.
+Fica como pendência da frente da Enfermagem (§29.5); esta etapa não mexe na
+tela.
+
+### 29.2 O que esta etapa acertou na especificação
+
+- **Portas das páginas (RHB2) na rota da ação.** O PHP confere a porta da
+  página antes da ação; a §21.1 listava só a chave da ação. As rotas de
+  vencimentos, agenda e escalas exigem as duas (`{ todas: [X.view, ação] }`)
+  e as opções dos formulários conferem `X.view` dentro da rota. A §3.1 marca
+  as portas com "+". Férias e vacinas não têm porta, como no PHP.
+- **Download** (`/arquivos/:tipo/:id`): desde a parte (b) a rota aceita
+  qualquer usuário autenticado e a regra fica no tipo, porque o comprovante
+  de vacina é baixado também pelo próprio funcionário (RHB5); a §3.1 diz isso
+  na linha da rota.
+- **Auditoria no formato do PHP.** `AuditLog::log(ação, tabela, id, antigo,
+novo)` grava `{"old":…,"new":…}`; o app grava `{ new: {…} }` onde o PHP passa
+  o dado novo (pedido e aprovação de férias, registro de vacina sem o `kind`
+  — XR115 —, pedido a todos). O diferencial dos fluxos confere a linha.
+- **Resposta da decisão de férias.** `rh_requests.response` só entra no
+  `UPDATE` quando há texto: usar a coluna numa expressão (`COALESCE`) pediria
+  `SELECT` nela, e o privilégio da §26 não dá (a resposta é texto do RH ao
+  funcionário).
+- **Saída da rotina.** As linhas da saída levam só contagens e uma linha de
+  ids por passo (`[rh] vencimentos marcados (ids): …`, `[rh] doses marcadas
+(ids): …`); o registro da tarefa guarda só números (o esquema do núcleo não
+  aceita texto), como pede a decisão de 23/12/2026, item 2.
+- **`caberNoAviso`** vem do módulo da Manutenção (o caminho alternativo do
+  DR133): mover a função para o núcleo mexe em arquivo de outra frente e fica
+  para a integração das etapas.
+- **V3 e V6** ficam em `test/diferencial/rh-vacinas-divergencias.ts`: o
+  `tests/caracterizacao/excecoes.json` está fora do `webapp/` e não é tocado
+  nesta etapa (levá-los para lá é passo do fechamento).
+
+### 29.3 Encaixe com a parte (c)
+
+Serviços prontos, sem rota nesta etapa, para as telas do portal do
+funcionário (parte c): `pedirFerias` (cria a linha em `rh_vacations` e o
+pedido em `rh_requests`, avisa os responsáveis) e `decidirFerias`
+(`ferias.ts`; a decisão pela tela Solicitações usa o mesmo serviço),
+`pedirTrocaDeEscala` (`escalas.ts`; dono do plantão, XR111),
+`enviarComprovanteDeVacina` (`vacinas/servico.ts`; grava o registro não
+verificado, passa a solicitação a `enviada` e avisa o RH), `resumoDeVencimentos`
+(`vencimentos.ts`) e `contagemDeVacinasEmAlerta` (`vacinas/servico.ts`)
+para os painéis. A ordem do `rh-rotina` está no código:
+vencimentos → vacinas → limpeza, com o lugar dos aniversários (parte c)
+marcado antes deles em `tarefas.ts`.
+
+### 29.4 Decisões, divergências e defeitos novos
+
+Decisões novas (padrão a confirmar pelo dono):
+
+| DR    | Decisão                                                                                                                                                                                                                                                                                                     | Por quê                                                                                     |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| DR136 | A deduplicação do aviso de conselho (DR104) conta também o aviso que o PHP gravou com o link da ficha (`page=employees&action=show&id=N`) desde 30 dias antes do vencimento do conselho: quem recebeu o aviso do PHP antes da virada não recebe outro do app.                                               | Respeitar as marcas gravadas antes da virada; um aviso por funcionário × conselho × janela. |
+| DR137 | Na anonimização, o bloco de férias vira "Ferias: [anonimizado] [vac:N]" — o mesmo marcador dos outros títulos livres (PDR23) — e perde a descrição; o fim " [vac:N]" fica (DR109).                                                                                                                          | Um marcador só no banco; a ligação do bloco com as férias continua exata.                   |
+| DR138 | O e-mail da solicitação de vacina — a pedida pelo RH e a renovação automática aberta pela rotina — vai para a fila como no PHP (`VaccineRequest::notifyEmployee` enfileira sempre; quem envia é a fila); o de vencimento só é enfileirado com `mail.enabled` ligado (XR102/DR106), um por notificação nova. | Paridade onde o PHP já usa a fila; a regra do dono onde o PHP mandava direto.               |
+
+Divergência nova:
+
+| XR    | O que muda                                                                                                                                                                                                                                                                                     | Teste                                              |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| XR121 | A limpeza da mesma rodada (`cleanup`, depois dos vencimentos) não zera o `notified_at` que o passo de vencimentos acabou de gravar num item já renovado: o app passa à limpeza a lista dos ids marcados na rodada e a reabertura do aviso pula esses ids (a contagem continua igual à do PHP). | `rh-rotina` (marca do item 0), `rh-rotina-semeado` |
+
+Defeito do PHP achado nesta etapa (registrado; o app corrige, decisão de
+24/12/2026):
+
+| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                         | Como reproduzir                                                                                                                                 | No app |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| PDR121 | baixa     | No `cron.php --module=rh`, um vencimento já vencido e avisado (`notified_expired_at`) que é renovado para uma data dentro da janela de alerta recebe o aviso de "Vencimento próximo" (`check_expirations` grava o `notified_at`) e, na mesma rodada, o `cleanup` reconhece o item como renovado e zera as duas marcas: na rodada seguinte o aviso de próximo sai de novo (dois avisos, e dois e-mails, para a mesma renovação). | Vencimento vencido e já avisado; mudar a data para daqui a 10 dias (janela de 30); rodar o cron do RH duas vezes e contar os avisos de próximo. | XR121  |
+
+### 29.5 Pendências desta etapa
+
+- **Custo da rotina de vacinas (DR121):** medido nesta etapa no banco da
+  etapa, com 2 000 funcionários fictícios ativos e 11 200 registros (14
+  vacinas no catálogo), pelo comando compilado
+  (`dist/tarefas.js rh-rotina`): simulação 421 ms; primeira rodada real
+  (1 988 avisos e 1 988 renovações abertas, cada uma na sua transação)
+  3,2 s; rodada seguinte (tudo já avisado) 133 ms. O tempo do
+  passo fica no registro (`vacinasMs`); o pico de memória e o volume da
+  produção entram nas medições da etapa Integrar (`rh-medicoes.test.ts`).
+- **Telas** (§21.2) e o roteiro dos testadores: etapa Web. Até lá, os itens
+  novos do menu e os links traduzidos da parte (b) (`/app/rh/vencimentos`,
+  `/app/rh/ferias`, `/app/rh/funcionarios/N#vacinas`…) abrem a página de não
+  encontrado do app, como na parte (a) entre as etapas API e Web. Os testes
+  do núcleo que usavam as férias como "página ainda não portada" passam a
+  usar as pesquisas (parte c): `nucleo-tradutor`, `nucleo-rotas` e
+  `nucleo-sino-php` (que também confere o vencimento e a aba Vacinas); o
+  e2e `nucleo-notificacoes.spec.ts` espera a ficha com `#vacinas` para o
+  link `#tabVacinas` gravado pelo PHP.
+- **Publicação:** o timer `unificar-tarefa@rh-rotina` já existe (parte a);
+  os privilégios novos estão no arquivo; o smoke da parte (b) e o ensaio são
+  da etapa Deploy.
+- **Exceções V3/V6** no `excecoes.json`: fechamento (§29.2).
+- **E2e instáveis fora do RH.** Na rodada completa final desta etapa
+  (`pnpm e2e`, dois workers) falharam quatro testes que não tocam o RH e
+  passaram de novo sozinhos com o mesmo código: ENF-02
+  (`enfermagem-fluxos.spec.ts`, causa na tela, §29.1), dois de
+  `chat.spec.ts` (a mensagem e o emoji personalizado passaram dos 5 s de
+  espera com outro arquivo rodando ao lado) e "identidade por unidade" de
+  `aparencia.spec.ts` (o apoio `entrar` clicou em Entrar com o campo de
+  usuário ainda vazio, "Informe usuário e senha."). Os testes que não rodaram
+  por dependência (os projetos depois de `chromium` e o resto do arquivo
+  serial da Aparência) passaram na repetição. Ficam para as frentes donas de
+  cada arquivo.

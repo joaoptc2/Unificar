@@ -22,7 +22,8 @@ describe('endereços antigos do RH (parte a)', () => {
   const casos: [string, string | null, boolean?][] = [
     ['m=rh', '/app/rh', true],
     ['m=rh&page=dashboard', '/app/rh', false],
-    ['m=rh&page=vacations', '/app/rh', false],
+    // Parte (b): as férias ganharam tela (antes caía na entrada, não exato).
+    ['m=rh&page=vacations', '/app/rh/ferias', true],
     ['m=rh&page=employees', '/app/rh/funcionarios', true],
     [
       'm=rh&page=employees&search=+Pessoa+&status=ativo&department=3&contract=CLT&p=2',
@@ -138,12 +139,102 @@ describe('endereços antigos do RH (parte a)', () => {
   });
 });
 
-describe('menu do RH × module.php (itens da parte a)', () => {
-  const DA_PARTE_A = new Set(['employees', 'trainings']);
+describe('endereços antigos do RH (parte b, docs/porte-rh.md §21.3)', () => {
+  const casos: [string, string | null, boolean?][] = [
+    ['m=rh&page=expirations', '/app/rh/vencimentos', true],
+    [
+      'm=rh&page=expirations&search=+ASO+&type=aso_periodico&status=vencido&p=3',
+      '/app/rh/vencimentos?busca=ASO&tipo=aso_periodico&situacao=vencido&pagina=3',
+      true,
+    ],
+    ['m=rh&page=expirations&action=create', '/app/rh/vencimentos/novo', true],
+    ['m=rh&page=expirations&action=create&employee_id=7', '/app/rh/vencimentos/novo?funcionario=7', true],
+    // O link dos avisos da rotina (cron/check_expirations.php:82).
+    ['m=rh&page=expirations&action=edit&id=12', '/app/rh/vencimentos/12', true],
+    ['m=rh&page=expirations&action=edit', '/app/rh/vencimentos', false],
+    ['m=rh&page=expirations&action=export', '/app/rh/vencimentos', false],
+    ['m=rh&page=schedules', '/app/rh/agenda', true],
+    ['m=rh&page=schedules&action=create&date=2026-03-10', '/app/rh/agenda/novo?data=2026-03-10', true],
+    ['m=rh&page=schedules&action=create&date=10/3/2026', '/app/rh/agenda/novo?data=2026-03-10', true],
+    ['m=rh&page=schedules&action=create&date=2026-02-30', '/app/rh/agenda/novo', true],
+    ['m=rh&page=schedules&action=edit&id=4', '/app/rh/agenda/4', true],
+    ['m=rh&page=vacations&status=aprovada&p=2', '/app/rh/ferias?status=aprovada&pagina=2', true],
+    ['m=rh&page=vacations&action=create', '/app/rh/ferias/nova', true],
+    ['m=rh&page=vacations&action=edit&id=8', '/app/rh/ferias/8', true],
+    ['m=rh&page=vacations&action=edit', '/app/rh/ferias', false],
+    ['m=rh&page=shifts', '/app/rh/escalas', true],
+    [
+      'm=rh&page=shifts&department=3&week=2026-03-09',
+      '/app/rh/escalas?departamento=3&semana=2026-03-09',
+      true,
+    ],
+    [
+      'm=rh&page=shifts&action=monthly&mes=2026-03&department=3',
+      '/app/rh/escalas/mensal?mes=2026-03&departamento=3',
+      true,
+    ],
+    ['m=rh&page=shifts&action=monthly&mes=2026-3', '/app/rh/escalas/mensal', true],
+    [
+      'm=rh&page=shifts&action=monthly_print&mes=2026-03',
+      '/app/rh/escalas/mensal/imprimir?mes=2026-03',
+      true,
+    ],
+    ['m=rh&page=vaccines', '/app/rh/vacinas', true],
+    [
+      'm=rh&page=vaccines&status=vencida&vaccine_id=2&department_id=5',
+      '/app/rh/vacinas?situacao=vencida&vacina=2&departamento=5',
+      true,
+    ],
+    ['m=rh&page=vaccines&action=requests&status=aberta', '/app/rh/vacinas/solicitacoes?status=aberta', true],
+    ['m=rh&page=files&action=get&type=expiration&id=5', '/app/api/rh/arquivos/expiration/5', true],
+    ['m=rh&page=files&action=get&type=vaccine&id=5', '/app/api/rh/arquivos/vaccine/5', true],
+  ];
+  for (const [q, caminho, exato] of casos) {
+    it(q, () => {
+      const d = t(q);
+      if (caminho === null) expect(d).toBeNull();
+      else expect(d).toEqual({ caminho, exato });
+    });
+  }
+
+  it('o link dos avisos de vacina abre a ficha na aba Vacinas (fragmento da tela)', () => {
+    const d = destinoDoLink('index.php?m=rh&page=employees&action=show&id=12#tabVacinas', DO_LINK);
+    expect(d?.caminho).toBe('/app/rh/funcionarios/12#vacinas');
+    // Outro fragmento não segue (só o que a tela entende).
+    expect(destinoDoLink('index.php?m=rh&page=employees&action=show&id=12#x', DO_LINK)?.caminho).toBe(
+      '/app/rh/funcionarios/12',
+    );
+  });
+
+  it('a aba vaccines da Administração (o catálogo; com id, a vacina em edição)', () => {
+    expect(destinoDoLink('index.php?m=admin&a=module&slug=rh&tab=vaccines', DO_LINK)?.caminho).toBe(
+      '/app/admin/rh/vacinas',
+    );
+    expect(destinoDoLink('index.php?m=admin&a=module&slug=rh&tab=vaccines&id=3', DO_LINK)?.caminho).toBe(
+      '/app/admin/rh/vacinas?editar=3',
+    );
+  });
+});
+
+describe('menu do RH × module.php (itens das partes a e b)', () => {
+  const DA_PARTE_A = new Set([
+    'employees',
+    'trainings',
+    'expirations',
+    'vacations',
+    'shifts',
+    'schedules',
+    'vaccines',
+  ]);
   const conjuntos: Record<string, string[]> = {
     nenhuma: [],
     'só funcionários': ['employees.view'],
     'só treinamentos': ['trainings.view'],
+    'só vencimentos': ['expirations.view'],
+    'só férias': ['vacations.view'],
+    'só escalas': ['shifts.view'],
+    'só agenda': ['schedules.view'],
+    'só vacinas': ['vaccines.view'],
     ...Object.fromEntries(
       Object.entries(presetsDoModulo('rh')).map(([k, p]) => [`preset ${k}`, expandir('rh', p.chaves)]),
     ),
@@ -176,6 +267,7 @@ describe('menu do RH × module.php (itens da parte a)', () => {
     expect(titulos(['departments.view'])).toContain('Configuração');
     expect(titulos(['positions.view'])).toContain('Configuração');
     expect(titulos(['employee_access.view'])).toContain('Configuração');
+    expect(titulos(['vaccines.config'])).toContain('Configuração');
     expect(titulos(['employees.view'])).not.toContain('Configuração');
   });
 });

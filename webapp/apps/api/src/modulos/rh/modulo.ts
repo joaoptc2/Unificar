@@ -1,12 +1,14 @@
 /**
- * Módulo RH, parte (a) (docs/porte-rh.md): funcionários, ficha funcional e
+ * Módulo RH (docs/porte-rh.md). Parte (a): funcionários, ficha funcional e
  * suas abas, acessos dos funcionários, departamentos e cargos, LGPD e a
- * rotina de limpeza.
+ * rotina de limpeza. Parte (b): vencimentos, férias, escalas, agenda e
+ * vacinação (com a aba do catálogo na Administração) e os passos
+ * `vencimentos` e `vacinas` da rotina.
  *
  * Menu igual ao 'menu' de modules/rh/module.php (R/module.php:356-395) —
  * mesmos critérios, seção, ordem, rótulos, ícones e chaves —, só com os
- * itens que existem no app nesta parte (Funcionários e Treinamentos); os das
- * partes (b) e (c) entram nas MESMAS posições quando forem portados.
+ * itens que existem no app (as partes a e b, RHB1); os da parte (c) entram
+ * nas MESMAS posições quando forem portados.
  * "Configurações do módulo" é o link que o núcleo do PHP acrescenta no fim
  * quando a pessoa alcança uma aba do painel (core/src/Layout.php:57-72):
  * departments.view, positions.view ou employee_access.view nesta parte.
@@ -28,6 +30,24 @@ export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] 
       chave: 'employees',
     });
   }
+  // Parte (b), na ordem de R/module.php:375-378 (RHB1).
+  if (pode('expirations.view')) {
+    principal.push({
+      rotulo: 'Vencimentos',
+      rota: '/rh/vencimentos',
+      icone: 'bi-clock-history',
+      chave: 'expirations',
+    });
+  }
+  if (pode('vacations.view')) {
+    principal.push({ rotulo: 'Férias', rota: '/rh/ferias', icone: 'bi-sun', chave: 'vacations' });
+  }
+  if (pode('shifts.view')) {
+    principal.push({ rotulo: 'Escalas', rota: '/rh/escalas', icone: 'bi-calendar2-week', chave: 'shifts' });
+  }
+  if (pode('schedules.view')) {
+    principal.push({ rotulo: 'Agenda', rota: '/rh/agenda', icone: 'bi-calendar3', chave: 'schedules' });
+  }
   if (pode('trainings.view')) {
     principal.push({
       rotulo: 'Treinamentos',
@@ -36,10 +56,19 @@ export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] 
       chave: 'trainings',
     });
   }
+  // Vacinas: depois de Onboarding e antes de Denúncias (R/module.php:388), itens da parte (c).
+  if (pode('vaccines.view')) {
+    principal.push({ rotulo: 'Vacinas', rota: '/rh/vacinas', icone: 'bi-shield-plus', chave: 'vaccines' });
+  }
   if (principal.length > 0) secoes.push({ titulo: 'RH', itens: principal });
 
   // O admin global tem todas as chaves do catálogo: pode() já o cobre.
-  if (pode('departments.view') || pode('positions.view') || pode('employee_access.view')) {
+  if (
+    pode('departments.view') ||
+    pode('positions.view') ||
+    pode('employee_access.view') ||
+    pode('vaccines.config')
+  ) {
     secoes.push({
       titulo: 'Configuração',
       itens: [

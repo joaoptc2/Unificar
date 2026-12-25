@@ -1,6 +1,6 @@
 /**
- * Rotas autenticadas do RH, parte (a) — {BASE_PATH}/api/rh (docs/porte-rh.md
- * §3.1): funcionários (lista, CSV, cadastro, ficha, edição, exclusão,
+ * Rotas autenticadas do RH — {BASE_PATH}/api/rh (docs/porte-rh.md §3.1 e,
+ * da parte b, §21.1). Parte (a): funcionários (lista, CSV, cadastro, ficha, edição, exclusão,
  * anonimização, impressão, foto, acesso, CEP), as abas da ficha (documentos,
  * atestados, salários, pontos, elogios, treinamentos, advertências,
  * dependentes, assinaturas, downloads) e a configuração da Administração
@@ -12,12 +12,24 @@
  * audita, diferente da Manutenção).
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { rotasDaAgenda } from './agenda';
+import { rotasDasEscalas } from './escalas';
+import { rotasDasFerias } from './ferias';
 import { rotasDaConfiguracao } from './rotasConfiguracao';
 import { rotasDaFicha } from './rotasFicha';
 import { rotasDosFuncionarios } from './rotasFuncionarios';
+import { rotasDoCatalogoDeVacinas, rotasDasVacinas } from './vacinas/rotas';
+import { rotasDosVencimentos } from './vencimentos';
 
 export const rotasDoRh: FastifyPluginAsyncZod = async (app) => {
   await app.register(rotasDosFuncionarios);
   await app.register(rotasDaFicha);
   await app.register(rotasDaConfiguracao, { prefix: '/config' });
+  // Parte (b): vencimentos, agenda, férias, escalas, vacinação e o catálogo de vacinas (aba da Administração).
+  await app.register(rotasDosVencimentos);
+  await app.register(rotasDaAgenda);
+  await app.register(rotasDasFerias);
+  await app.register(rotasDasEscalas);
+  await app.register(rotasDasVacinas);
+  await app.register(rotasDoCatalogoDeVacinas, { prefix: '/config' });
 };

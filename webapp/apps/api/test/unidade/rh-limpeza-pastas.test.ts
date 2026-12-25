@@ -156,14 +156,33 @@ describe('tarefa rh-rotina: sai com erro quando a limpeza de órfãos não pôde
     vi.mocked(limpezaRh).mockResolvedValueOnce({ relatorio: relatorio({}), erro: null });
     const r = await tarefaRhRotina.executar(ctx);
     expect(r.situacao).toBe('ok');
-    expect(Object.keys(r.contagens).sort()).toEqual([
-      'cacheExpiradoApagado',
-      'envioPublicoApagados',
-      'marcasDeVencimentoZeradas',
-      'notificacoesApagadas',
-      'orfaosNaDuvida',
-      'orfaosRemovidos',
-    ]);
+    // As da limpeza e, desde a parte (b), as dos passos de vencimentos e
+    // vacinas (prefixos próprios; só números) — nenhum campo de pasta.
+    expect(Object.keys(r.contagens).sort()).toEqual(
+      [
+        'cacheExpiradoApagado',
+        'envioPublicoApagados',
+        'marcasDeVencimentoZeradas',
+        'notificacoesApagadas',
+        'orfaosNaDuvida',
+        'orfaosRemovidos',
+        'vacinasAvaliados',
+        'vacinasAvisos',
+        'vacinasComErro',
+        'vacinasEmails',
+        'vacinasJaMarcadas',
+        'vacinasMs',
+        'vacinasRenovacoesAbertas',
+        'vencimentosComErro',
+        'vencimentosConselhos',
+        'vencimentosEmails',
+        'vencimentosJaMarcados',
+        'vencimentosNotificacoes',
+        'vencimentosProximos',
+        'vencimentosVencidos',
+      ].sort(),
+    );
+    for (const v of Object.values(r.contagens)) expect(typeof v).toBe('number');
   });
 
   it('a linha da saída leva só as contagens (limpezaRh de verdade, pasta recusada)', async () => {

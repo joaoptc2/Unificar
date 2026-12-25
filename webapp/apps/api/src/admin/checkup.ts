@@ -75,17 +75,10 @@ export function tabelasDoSchema(): string[] {
  * da etapa 3, rev3-02). brand_themes: os privilégios entram com a Aparência do
  * app na etapa 11 (porte-aparencia.md §3.8). As rh_* da parte (a) ganharam os
  * privilégios na etapa Publicar do RH (porte-rh.md §16) e voltaram à conta.
- * As cinco rh_* novas da parte (b) (porte-rh.md §27) ficam fora até a etapa
- * da API da parte (b) dar os privilégios delas.
+ * As cinco rh_* novas da parte (b) (porte-rh.md §27) ficaram fora até a
+ * etapa da API da parte (b), que deu os privilégios delas (§26, §29).
  */
-export const TABELAS_FORA_DO_NODE: readonly string[] = [
-  'brand_themes',
-  'rh_expiration_history',
-  'rh_vacations',
-  'rh_shift_templates',
-  'rh_shifts',
-  'rh_vaccines',
-];
+export const TABELAS_FORA_DO_NODE: readonly string[] = ['brand_themes'];
 
 /** As tabelas que o checkup procura: as do schema, menos as que o Node não enxerga. */
 export function tabelasEsperadas(): string[] {

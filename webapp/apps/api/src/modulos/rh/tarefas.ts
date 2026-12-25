@@ -5,9 +5,14 @@
  * trava GET_LOCK e o registro de execução do núcleo — as duas rotinas nunca
  * rodam juntas (executor único).
  *
- * Nesta parte (a), só o passo `limpeza` (R/cron/cleanup.php), que no cron
- * do PHP é o ÚLTIMO; as partes (b) e (c) acrescentam aniversários,
- * vencimentos e vacinas ANTES dele, na ordem do module.php.
+ * Passos, na ordem do module.php: (aniversários, parte c) → `vencimentos`
+ * (R/cron/check_expirations.php, parte b) → `vacinas`
+ * (R/cron/check_vaccines.php, parte b) → `limpeza` (R/cron/cleanup.php,
+ * parte a). Um passo que cai não impede os seguintes (o PHP também segue
+ * para o próximo script); a rodada sai como 'falha'. Os passos da parte (b)
+ * gravam no registro só contagens (prefixos `vencimentos`/`vacinas`) e
+ * imprimem os ids marcados na saída (docs/porte-rh.md §21.4, XR105): o
+ * registro do núcleo só aceita números.
  *
  * Cadência: a do cron do PHP, que chama o `cron` de cada módulo a cada
  * execução do cron.php (de hora em hora, aos :05, no unificar-cron.timer).
@@ -27,6 +32,7 @@
  */
 import type { DeclaracaoTarefa, ResultadoTarefa } from '../../nucleo/tarefas/tipos';
 import { limpezaRh } from './limpeza';
+import { passoVacinas, passoVencimentos } from './rotinaParteB';
 
 /** A limpeza de órfãos não conseguiu ler uma pasta ou apagar um arquivo (só o código, nunca o caminho). */
 export class FalhaDaLimpezaRh extends Error {
@@ -43,25 +49,66 @@ export const tarefaRhRotina: DeclaracaoTarefa = {
   nome: 'rh-rotina',
   agenda: AGENDA_ROTINA_RH,
   async executar(ctx): Promise<ResultadoTarefa> {
-    // Passos das partes (b) e (c) entram aqui, antes da limpeza.
+    // Passo de aniversários (parte c) entra aqui, antes dos vencimentos.
     if (ctx.parar.aborted) return { situacao: 'ok', motivo: null, contagens: {} };
+    const comErro: string[] = [];
+    const contagens: ResultadoTarefa['contagens'] = {};
+    const passo = { db: ctx.banco.db, config: ctx.config, simular: ctx.simular, linha: ctx.linha };
+    let avisadosNestaRodada: number[] = [];
+    try {
+      const v = await passoVencimentos(passo);
+      Object.assign(contagens, {
+        vencimentosProximos: v.proximos,
+        vencimentosVencidos: v.vencidos,
+        vencimentosConselhos: v.conselhos,
+        vencimentosNotificacoes: v.notificacoes,
+        vencimentosEmails: v.emails,
+        vencimentosJaMarcados: v.ignoradosPorMarca,
+        vencimentosComErro: v.comErro,
+      });
+      avisadosNestaRodada = v.idsProximosMarcados;
+      if (v.comErro > 0) comErro.push('vencimentos');
+    } catch {
+      ctx.linha('[rh] vencimentos: erro (passo interrompido)');
+      comErro.push('vencimentos');
+    }
+    if (ctx.parar.aborted)
+      return { situacao: comErro.length ? 'falha' : 'ok', motivo: comErro.length ? 'erro' : null, contagens };
+    try {
+      const v = await passoVacinas(passo);
+      Object.assign(contagens, {
+        vacinasAvaliados: v.avaliados,
+        vacinasAvisos: v.avisos,
+        vacinasRenovacoesAbertas: v.renovacoesAbertas,
+        vacinasEmails: v.emails,
+        vacinasJaMarcadas: v.ignoradosPorMarca,
+        vacinasComErro: v.comErro,
+        vacinasMs: v.ms,
+      });
+      if (v.comErro > 0) comErro.push('vacinas');
+    } catch {
+      ctx.linha('[rh] vacinas: erro (passo interrompido)');
+      comErro.push('vacinas');
+    }
+    if (ctx.parar.aborted)
+      return { situacao: comErro.length ? 'falha' : 'ok', motivo: comErro.length ? 'erro' : null, contagens };
     const { relatorio, erro } = await limpezaRh({
       db: ctx.banco.db,
       config: ctx.config,
       simular: ctx.simular,
       linha: ctx.linha,
+      avisadosNestaRodada,
     });
-    const comErro: string[] = [];
     if (erro) comErro.push('limpeza');
     if (relatorio.orfaosSuspensa) comErro.push('orfaos');
-    const contagens: ResultadoTarefa['contagens'] = {
+    Object.assign(contagens, {
       notificacoesApagadas: relatorio.notificacoesApagadas,
       marcasDeVencimentoZeradas: relatorio.marcasDeVencimentoZeradas,
       envioPublicoApagados: relatorio.envioPublicoApagados,
       orfaosRemovidos: relatorio.orfaosRemovidos,
       orfaosNaDuvida: relatorio.orfaosNaDuvida,
       cacheExpiradoApagado: relatorio.cacheExpiradoApagado,
-    };
+    });
     if (comErro.length) contagens.comErro = comErro;
     // Depois do passo inteiro (as linhas do banco já foram tratadas e a saída
     // leva as contagens): a falha de pasta não fica em silêncio.

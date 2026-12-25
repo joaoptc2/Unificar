@@ -154,15 +154,15 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     const fora = await inserir(idComum, {
       link: `https://atacante.test/index.php?m=documentos&${MARCA_LINK}=1`,
     });
-    // A Enfermagem ainda não está no app; o RH (parte a) já está (etapa 6a) e as páginas
-    // das partes (b) e (c), como as férias, caem na entrada do módulo.
+    // A Enfermagem ainda não está no app; o RH (partes a e b) já está (etapas 6a e 6b) e as
+    // páginas da parte (c), como as pesquisas, caem na entrada do módulo.
     const naoPortado = await inserir(idComum, {
       modulo: 'enfermagem',
       link: `index.php?m=enfermagem&page=escala&${MARCA_LINK}=1`,
     });
     const doRh = await inserir(idComum, {
       modulo: 'rh',
-      link: `index.php?m=rh&page=vacations&${MARCA_LINK}=1`,
+      link: `index.php?m=rh&page=surveys&${MARCA_LINK}=1`,
     });
     const respostas = [
       await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=1`, ...comSessao(comum) }),

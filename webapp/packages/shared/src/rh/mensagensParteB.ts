@@ -204,6 +204,16 @@ export const MENSAGENS_RH_B = {
   catalogoRemovida: 'Vacina removida do catálogo.',
   /** app (XR118): o PHP dizia "Vacina atualizada." sem gravar. */
   catalogoNaoEncontrada: 'Vacina não encontrada.',
+
+  // ── Só do app: falhas e recusas sem texto no PHP ──────────────────────
+  /** app: a gravação falhou no banco (o PHP mostrava a página de erro). */
+  falhaGravacao: 'Não foi possível gravar. Tente novamente.',
+  /** app (DR115): o setor da escala não existe. */
+  escalaSetorInvalido: 'Escolha um setor válido.',
+  /** app (XR114): hora fora do formato HH:MM. */
+  agendaHoraInvalida: 'Informe a hora no formato HH:MM.',
+  /** Cancelar solicitação de vacina inexistente: o 404 do app, com o texto que o PHP já usa nas solicitações do portal. */
+  vacinaSolicitacaoNaoEncontrada: 'Solicitação não encontrada.',
 } as const;
 
 /** Chaves cujos textos não existem no PHP (divergências XR da parte b). */
@@ -217,6 +227,9 @@ export const CHAVES_SO_DO_APP_PARTE_B = [
   'escalaHorarioInvalido',
   'escalaFuncionarioForaDoSetor',
   'catalogoNaoEncontrada',
+  'falhaGravacao',
+  'escalaSetorInvalido',
+  'agendaHoraInvalida',
 ] as const satisfies readonly (keyof typeof MENSAGENS_RH_B)[];
 
 /** Rótulos das listas de dias do catálogo (C/VaccineController.php:189-190), usados na mensagem acima. */

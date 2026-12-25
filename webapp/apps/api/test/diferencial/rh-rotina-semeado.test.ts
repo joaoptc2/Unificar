@@ -31,8 +31,15 @@
  * O executor trocado no meio (§8.5 do plano, numa terceira cópia): com o
  * executor PHP a tarefa não faz nada; o cron do PHP limpa e avisa; com o
  * executor trocado para node a tarefa não apaga nem avisa nada em dobro (zero
- * em cada contagem, nenhuma notificação, nenhuma mensagem na fila, nenhum
- * e-mail); com a trava ocupada ela não faz nada.
+ * em cada contagem da limpeza, nenhuma marca nova, nenhuma mensagem na fila,
+ * nenhum e-mail; só o aviso de conselho dos funcionários que o PHP pulou,
+ * XR103); com a trava ocupada ela não faz nada.
+ *
+ * Etapa 6b (API): a tarefa do Node passou a rodar também os passos de
+ * vencimentos e vacinas; o diferencial compara, além da limpeza, os avisos
+ * (destinatário, tipo, título, mensagem e link), as marcas, as renovações
+ * automáticas e os e-mails (destinatários, assuntos e corpos — o PHP pelo
+ * mail(), o app pela fila, XR102).
  *
  * Dados fictícios (prefixo rh6s_, CPF no padrão 000.000.0XX-XX, endereço IP de
  * documentação), só nas cópias; pastas de rascunho do sistema, apagadas no fim.
@@ -55,7 +62,7 @@ import { join, relative } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
-import { Nucleo } from '@unificar/shared';
+import { Nucleo, RH } from '@unificar/shared';
 import {
   apagarBanco,
   bancoDaCopia,
@@ -76,6 +83,31 @@ const DIAS_NOTIFICACOES = 60;
 const PASTAS = ['documents', 'certificates', 'resumes'] as const;
 const IP_ENVIOS = '192.0.2.62';
 const LADOS = ['php', 'node', 'troca'] as const;
+const MENSAGENS_RH_B = RH.MENSAGENS_RH_B;
+/** As tabelas que a rotina do Node pode tocar (limpeza, parte a; vencimentos e vacinas, parte b). */
+const TABELAS_DA_ROTINA_NODE = [
+  'mail_queue',
+  'notifications',
+  'rh_employee_vaccines',
+  'rh_expirations',
+  'rh_public_submissions',
+  'rh_vaccine_requests',
+  'settings',
+];
+/** As marcas de aviso que os dois lados gravam (e a limpeza zera nos vencimentos). */
+const MARCAS_POR_TABELA: Record<string, string[]> = {
+  rh_expirations: ['notified_at', 'notified_expired_at'],
+  rh_employee_vaccines: ['alert_notified_at', 'expired_notified_at'],
+  rh_vaccine_requests: ['notified_at'],
+};
+interface Aviso {
+  u: number;
+  ty: string;
+  ti: string;
+  me: string;
+  li: string;
+  mo: string;
+}
 type Lado = (typeof LADOS)[number];
 
 let pasta = '';
@@ -221,18 +253,55 @@ const ambienteNode = (lado: Lado) => ({
 interface EmailCapturado {
   para: string;
   assunto: string;
+  /** A parte text/html, decodificada (base64 ou quoted-printable). */
+  html: string;
 }
 
-/** Lê e esvazia a caixa do sendmail de teste (só o destinatário e o assunto decodificados). */
+/** O corpo de uma parte MIME decodificado pelo Content-Transfer-Encoding. */
+function decodificarParte(cabecalho: string, corpo: string): string {
+  const cte = /^Content-Transfer-Encoding:\s*(\S+)/im.exec(cabecalho)?.[1]?.toLowerCase() ?? '';
+  if (cte === 'base64') return Buffer.from(corpo.replace(/\s+/g, ''), 'base64').toString('utf8');
+  if (cte === 'quoted-printable') {
+    const bytes = Buffer.from(
+      corpo
+        .replace(/=\r?\n/g, '')
+        .replace(/=([0-9A-F]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))),
+      'latin1',
+    );
+    return bytes.toString('utf8');
+  }
+  return corpo;
+}
+
+/** A parte text/html de uma mensagem (simples ou multipart). */
+function htmlDaMensagem(cabecalho: string, corpo: string): string {
+  const limite = /boundary="?([^";\r\n]+)"?/i.exec(cabecalho)?.[1];
+  if (!limite) return decodificarParte(cabecalho, corpo);
+  for (const parte of corpo.split(`--${limite}`)) {
+    const sep = /\r?\n\r?\n/.exec(parte);
+    if (!sep) continue;
+    const cab = parte.slice(0, sep.index);
+    if (!/Content-Type:\s*text\/html/i.test(cab)) continue;
+    return decodificarParte(cab, parte.slice(sep.index + sep[0].length).replace(/\r?\n$/, ''));
+  }
+  return '';
+}
+
+/** Lê e esvazia a caixa do sendmail de teste (destinatário, assunto e corpo HTML decodificados). */
 function esvaziarCaixa(): EmailCapturado[] {
   const lidos: EmailCapturado[] = [];
   for (const nome of readdirSync(caixa).sort()) {
     const bruto = readFileSync(join(caixa, nome), 'utf8');
     rmSync(join(caixa, nome));
-    const cabecalho = bruto.slice(0, /\r?\n\r?\n/.exec(bruto)!.index);
+    const sep = /\r?\n\r?\n/.exec(bruto)!;
+    const cabecalho = bruto.slice(0, sep.index);
     const para = /^To: (.*)$/m.exec(cabecalho)![1]!.trim();
     const b64 = /^Subject: =\?UTF-8\?B\?([^?]*)\?=/m.exec(cabecalho)?.[1];
-    lidos.push({ para, assunto: b64 ? Buffer.from(b64, 'base64').toString('utf8') : '' });
+    lidos.push({
+      para,
+      assunto: b64 ? Buffer.from(b64, 'base64').toString('utf8') : '',
+      html: htmlDaMensagem(cabecalho, bruto.slice(sep.index + sep[0].length)),
+    });
   }
   return lidos.sort((a, b) => a.para.localeCompare(b.para) || a.assunto.localeCompare(b.assunto));
 }
@@ -461,38 +530,57 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       '[rh] Limpeza concluída.',
     ]);
 
-    // O Node só mexe no que a limpeza mexe, e grava o registro da execução.
-    expect(Object.keys(dNode).sort()).toEqual([
-      'notifications',
-      'rh_expirations',
-      'rh_public_submissions',
-      'settings',
-    ]);
+    // O Node mexe no que a limpeza mexe e, desde a parte (b), no que os passos
+    // de vencimentos e vacinas gravam; grava também o registro da execução.
+    for (const t of Object.keys(dNode)) {
+      expect(TABELAS_DA_ROTINA_NODE, t).toContain(t);
+    }
     expect(dNode.settings!.inseridas.concat(Object.keys(dNode.settings!.alteradas))).toEqual([
       Nucleo.chaveExecucao('rh-rotina'),
     ]);
 
-    // 1. Notificações: as mesmas apagadas, por id; o Node não insere nenhuma.
-    expect(dNode.notifications!.inseridas).toEqual([]);
+    // 1. Notificações apagadas pela limpeza: as mesmas, por id.
     expect(dNode.notifications!.alteradas).toEqual({});
     expect(dNode.notifications!.apagadas).toHaveLength(2);
     expect(dPhp.notifications!.apagadas).toEqual(dNode.notifications!.apagadas);
     expect(dPhp.notifications!.alteradas).toEqual({});
 
-    // 2. Marcas dos vencimentos: as mesmas zeradas, por id e por coluna.
-    const zeradasNode = dNode.rh_expirations!.alteradas;
-    expect(dNode.rh_expirations!.inseridas).toEqual([]);
-    expect(dNode.rh_expirations!.apagadas).toEqual([]);
-    expect(Object.keys(zeradasNode)).toHaveLength(3);
-    const finalPhp = (await retratar(php)).get('rh_expirations')!;
-    const finalNode = (await retratar(node)).get('rh_expirations')!;
-    for (const [id, cols] of Object.entries(zeradasNode)) {
-      expect(semCarimbo(dPhp.rh_expirations!.alteradas[id]), `vencimento ${id}`).toEqual(semCarimbo(cols));
-      for (const c of semCarimbo(cols)) {
-        expect(finalNode.get(id)![c], `vencimento ${id}.${c}`).toBeNull();
-        expect(finalPhp.get(id)![c]).toBeNull();
+    // 2. Marcas dos vencimentos (limpeza zera, aviso grava): o mesmo estado final, por id e por coluna.
+    const finalPhp = await retratar(php);
+    const finalNode = await retratar(node);
+    const vazio = (v: unknown) => v === null || v === undefined;
+    // XR121 (PDR121): o vencido renovado para dentro da janela é avisado como
+    // próximo nesta rodada nos dois lados; o PHP zera em seguida a marca do
+    // aviso (e avisaria de novo na próxima hora), o app a guarda.
+    const xr121: string[] = [];
+    for (const [t, cols] of Object.entries(MARCAS_POR_TABELA)) {
+      for (const [id, lp] of finalPhp.get(t)!) {
+        const ln = finalNode.get(t)!.get(id);
+        expect(ln, `${t} ${id}`).toBeDefined();
+        const antes = antesNode.get(t)!.get(id);
+        for (const c of cols) {
+          if (
+            t === 'rh_expirations' &&
+            c === 'notified_at' &&
+            antes &&
+            !vazio(antes.notified_expired_at) &&
+            vazio(antes.notified_at) &&
+            vazio(lp[c]) &&
+            !vazio(ln![c])
+          ) {
+            xr121.push(id);
+            continue;
+          }
+          expect(vazio(ln![c]), `${t} ${id}.${c}`).toBe(vazio(lp[c]));
+        }
       }
     }
+    for (const id of xr121) {
+      expect(dNode.rh_expirations!.alteradas[id], `vencimento ${id}`).toContain('notified_expired_at');
+    }
+    expect(Object.keys(dNode.rh_expirations!.alteradas).length).toBeGreaterThanOrEqual(3);
+    expect(dNode.rh_expirations!.inseridas).toEqual([]);
+    expect(dNode.rh_expirations!.apagadas).toEqual([]);
 
     // 3. Envios públicos: os mesmos apagados.
     expect(dNode.rh_public_submissions!.apagadas).toHaveLength(2);
@@ -508,73 +596,126 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     expect(sobramPhp.filter((c) => c.endsWith('.gitkeep'))).toHaveLength(6);
     expect(sobramPhp.filter((c) => /\/(photos|vaccines)\//.test(c))).toHaveLength(4);
 
-    // O que o PHP fez a mais: só os passos das partes (b) e (c).
-    //  - notificações novas: avisos de vencimento, de conselho e de vacina (b)
-    //    e de aniversariantes (c) — o Node não grava nenhuma;
-    const novas = await linhas<{ ty: string; ti: string; li: string; mo: string }>(
-      php,
-      dPhp.notifications!.inseridas.length
-        ? `SELECT type AS ty, title AS ti, link AS li, module AS mo FROM notifications WHERE id IN (${dPhp.notifications!.inseridas.join(',')})`
+    // 5. Avisos novos (parte b): os de vencimento e de vacina iguais (destinatário,
+    //    tipo, título, mensagem e link); o de conselho segue a DR104 (XR103); os
+    //    de aniversariantes são da parte (c) e só o PHP grava.
+    const avisos = async (b: Banco, ids: string[]) =>
+      ids.length
+        ? await linhas<Aviso>(
+            b,
+            `SELECT user_id AS u, type AS ty, title AS ti, message AS me, link AS li, module AS mo FROM notifications WHERE id IN (${ids.join(',')})`,
+          )
+        : [];
+    const novasPhp = await avisos(php, dPhp.notifications!.inseridas);
+    const novasNode = await avisos(node, dNode.notifications!.inseridas);
+    for (const n of [...novasPhp, ...novasNode]) expect(n.mo).toBe('rh');
+    const doConselho = (n: Aviso) => n.ti === MENSAGENS_RH_B.avisoConselhoTitulo;
+    const daParteC = (n: Aviso) => paginaDoLink(n.li) === 'birthdays';
+    const comuns = (l: Aviso[]) =>
+      l
+        .filter((n) => !doConselho(n) && !daParteC(n))
+        .map((n) => JSON.stringify([Number(n.u), n.ty, n.ti, n.me, n.li]))
+        .sort();
+    expect(comuns(novasNode).length).toBeGreaterThan(0);
+    expect(comuns(novasNode)).toEqual(comuns(novasPhp));
+    expect(novasNode.filter(daParteC)).toEqual([]);
+    //    Conselho (XR103): um por destinatário × funcionário; o PHP pula todos
+    //    os funcionários do dia depois do primeiro (PDR103), o app não; o que o
+    //    vencimento `conselho_regional` da mesma data já avisa fica de fora.
+    const cobertos = (
+      await linhas<{ n: string }>(
+        node,
+        `SELECT e.full_name AS n FROM rh_employees e JOIN rh_expirations x ON x.employee_id = e.id
+          WHERE x.type = 'conselho_regional' AND x.expiry_date = e.council_expiry`,
+      )
+    ).map((l) => l.n);
+    const chave = (n: Aviso) => `${Number(n.u)}|${n.me}`;
+    const conselhoNode = novasNode.filter(doConselho);
+    expect(new Set(conselhoNode.map(chave)).size).toBe(conselhoNode.length);
+    for (const n of conselhoNode)
+      expect(
+        cobertos.some((c) => n.me.startsWith(`${c} — `)),
+        n.me,
+      ).toBe(false);
+    const doNode = new Set(conselhoNode.map(chave));
+    for (const n of novasPhp.filter(doConselho)) {
+      if (cobertos.some((c) => n.me.startsWith(`${c} — `))) continue;
+      expect(doNode.has(chave(n)), n.me).toBe(true);
+    }
+
+    // 6. Renovações automáticas abertas pelo aviso de vacina: as mesmas.
+    const pedidos = async (b: Banco, ids: string[]) =>
+      (ids.length
+        ? await linhas<Linha>(
+            b,
+            `SELECT employee_id, vaccine_id, kind, requested_by, due_date, message, status, notified_at IS NULL AS sem_aviso FROM rh_vaccine_requests WHERE id IN (${ids.join(',')})`,
+          )
+        : []
+      )
+        .map((l) => JSON.stringify(l))
+        .sort();
+    expect(await pedidos(node, dNode.rh_vaccine_requests?.inseridas ?? [])).toEqual(
+      await pedidos(php, dPhp.rh_vaccine_requests?.inseridas ?? []),
+    );
+
+    // 7. E-mails: os de vencimento (o PHP manda pelo mail(), o app enfileira —
+    //    XR102) com os mesmos destinatários, assuntos e corpos; os dos pedidos
+    //    de vacina pela fila nos dois.
+    const filaNode = await linhas<{ para: string; assunto: string; html: string; ref: string | null }>(
+      node,
+      dNode.mail_queue?.inseridas.length
+        ? `SELECT to_email AS para, subject AS assunto, body_html AS html, ref_type AS ref FROM mail_queue WHERE id IN (${dNode.mail_queue.inseridas.join(',')})`
         : 'SELECT 1 FROM DUAL WHERE 0',
     );
-    expect(novas.length).toBeGreaterThan(0);
-    for (const n of novas) {
-      expect(n.mo).toBe('rh');
-      expect(['expirations', 'employees', 'my', 'birthdays']).toContain(paginaDoLink(n.li));
-    }
-    //  - marcas novas nos vencimentos (de NULL para a hora do aviso) e nas doses de vacina (b),
-    for (const [id, cols] of Object.entries(dPhp.rh_expirations!.alteradas)) {
-      if (zeradasNode[id]) continue;
-      for (const c of semCarimbo(cols)) {
-        expect(['notified_at', 'notified_expired_at'], `vencimento ${id}`).toContain(c);
-        expect(antesPhp.get('rh_expirations')!.get(id)![c]).toBeNull();
-        expect(finalPhp.get(id)![c]).not.toBeNull();
-      }
-    }
-    const extrasPhp = Object.keys(dPhp).filter(
-      (t) => !['notifications', 'rh_expirations', 'rh_public_submissions', 'settings'].includes(t),
+    const filaPhp = await linhas<{ para: string; assunto: string; html: string }>(
+      php,
+      dPhp.mail_queue?.inseridas.length
+        ? `SELECT to_email AS para, subject AS assunto, body_html AS html FROM mail_queue WHERE id IN (${dPhp.mail_queue.inseridas.join(',')})`
+        : 'SELECT 1 FROM DUAL WHERE 0',
     );
-    //    e os pedidos de regularização que o aviso de vacina abre (e carimba);
-    const marcasDaParteB: Record<string, string[]> = {
-      rh_employee_vaccines: ['alert_notified_at', 'expired_notified_at'],
-      rh_vaccine_requests: ['notified_at'],
-    };
-    expect(extrasPhp.filter((t) => !marcasDaParteB[t])).toEqual([]);
-    for (const t of extrasPhp) {
-      if (t !== 'rh_vaccine_requests') expect(dPhp[t]!.inseridas, t).toEqual([]);
-      expect(dPhp[t]!.apagadas, t).toEqual([]);
-      for (const cols of Object.values(dPhp[t]!.alteradas)) {
-        for (const c of semCarimbo(cols)) expect(marcasDaParteB[t]).toContain(c);
-      }
-    }
-    //  - em settings, só as marcas do cron.php;
+    const emailsPhp = esvaziarCaixa();
+    const normal = (e: { para: string; assunto: string; html: string }) =>
+      JSON.stringify([e.para, e.assunto, e.html.replace(/\r\n/g, '\n').trim()]);
+    const vencNode = filaNode.filter((e) => e.ref === 'expiration');
+    expect(vencNode.length).toBeGreaterThan(0);
+    for (const e of emailsPhp) expect(e.assunto).toMatch(/^Alerta de Vencimento — /);
+    expect(vencNode.map(normal).sort()).toEqual(emailsPhp.map(normal).sort());
+    expect(
+      filaNode
+        .filter((e) => e.ref !== 'expiration')
+        .map(normal)
+        .sort(),
+    ).toEqual(filaPhp.map(normal).sort());
+    expect(dNode.audit_log).toBeUndefined();
+
+    //  - em settings, do lado PHP, só as marcas do cron.php.
     const settingsPhp = dPhp.settings ?? { inseridas: [], apagadas: [], alteradas: {} };
     for (const k of settingsPhp.inseridas.concat(Object.keys(settingsPhp.alteradas))) {
       expect(k).toMatch(/^cron\./);
     }
-    //  - os e-mails dos avisos de vencimento (pelo mail() nativo; nada na fila de nenhum dos lados).
-    const emailsPhp = esvaziarCaixa();
-    expect(emailsPhp.length).toBeGreaterThan(0);
-    for (const e of emailsPhp) expect(e.assunto).toMatch(/^Alerta de Vencimento — /);
-    expect(dPhp.mail_queue).toBeUndefined();
-    expect(dNode.mail_queue).toBeUndefined();
-    expect(dNode.audit_log).toBeUndefined();
 
-    // A saída do PHP leva o nome do funcionário (o passo de vencimentos, parte b);
-    // a do Node e o registro da execução, só contagens.
+    // A saída do PHP leva o nome do funcionário (U6 fica no PHP); a do Node e o
+    // registro da execução, só ids e contagens (decisão de 23/12/2026, item 2; XR105).
     expect(saidaPhp).toMatch(/\[(ALERTA|VENCIDO)\] .*(Diego Modelo Costa|João Protótipo Dias)/);
+    expect(r.saida).toMatch(/\[rh\] vencimentos marcados \(ids\): [\d,]+/);
+    expect(r.saida).toMatch(/\[rh\] doses marcadas \(ids\): /);
     const [reg] = await linhas<{ v: string }>(
       node,
       `SELECT setting_value AS v FROM settings WHERE setting_key = '${Nucleo.chaveExecucao('rh-rotina')}'`,
     );
-    expect(JSON.parse(reg!.v).contagens).toEqual({
+    const contagens = JSON.parse(reg!.v).contagens as Record<string, unknown>;
+    expect(contagens).toMatchObject({
       notificacoesApagadas: 2,
       marcasDeVencimentoZeradas: 3,
       envioPublicoApagados: 2,
       orfaosRemovidos: 12,
       orfaosNaDuvida: 6,
       cacheExpiradoApagado: 0,
+      vencimentosComErro: 0,
+      vacinasComErro: 0,
+      vencimentosEmails: vencNode.length,
     });
+    for (const v of Object.values(contagens)) expect(typeof v).toBe('number');
     for (const texto of [reg!.v, r.saida]) {
       for (const nome of nomesDoAmbiente) expect(texto).not.toContain(nome);
       for (const cpf of cpfsDoAmbiente) expect(texto).not.toContain(cpf);
@@ -582,6 +723,7 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       expect(texto).not.toMatch(/[0-9a-f]{32}_\d+/);
       expect(texto).not.toContain('ficha-assinada');
       expect(texto).not.toContain(IP_ENVIOS);
+      expect(texto).not.toContain('@');
     }
   }, 300_000);
 
@@ -624,14 +766,88 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     ]);
     const dTroca = diferenca(depoisPhp, await retratar(b));
     const chavesDoNode = [Nucleo.CHAVE_EXECUTOR, Nucleo.chaveExecucao('rh-rotina')];
-    expect(Object.keys(dTroca)).toEqual(['settings']);
+    // As marcas do PHP valem (DR107): nenhuma dose, pedido ou e-mail novo. Só
+    // podem entrar (a) avisos de conselho dos funcionários que o PHP pulou no
+    // mesmo dia (PDR103 → XR103), nunca um repetido; e (b) o aviso de próximo
+    // dos vencidos renovados que o PHP avisou e, na mesma rodada, teve a marca
+    // zerada pela própria limpeza (PDR121): o PHP também avisaria de novo na
+    // hora seguinte — o app avisa uma vez e guarda a marca (XR121).
+    const dPhpTroca = diferenca(antes, depoisPhp);
+    const avisosDoPhp = await linhas<{ ti: string; li: string }>(
+      b,
+      dPhpTroca.notifications?.inseridas.length
+        ? `SELECT title AS ti, link AS li FROM notifications WHERE id IN (${dPhpTroca.notifications.inseridas.join(',')})`
+        : 'SELECT 1 FROM DUAL WHERE 0',
+    );
+    const reavisaveis = new Set(
+      [...depoisPhp.get('rh_expirations')!.entries()]
+        .filter(([, l]) => l.notified_at === null && l.notified_expired_at === null)
+        .map(([id]) => id)
+        .filter((id) =>
+          avisosDoPhp.some(
+            (n) =>
+              n.li === `index.php?m=rh&page=expirations&action=edit&id=${id}` &&
+              n.ti.startsWith('Vencimento próximo: '),
+          ),
+        ),
+    );
+    for (const t of Object.keys(dTroca)) {
+      expect(['settings', 'notifications', 'rh_expirations', 'mail_queue'], t).toContain(t);
+    }
     for (const k of dTroca.settings!.inseridas.concat(Object.keys(dTroca.settings!.alteradas))) {
       expect(chavesDoNode).toContain(k);
     }
-    expect(await contar("SELECT COUNT(*) AS n FROM notifications WHERE module = 'rh'")).toBe(avisos);
-    expect(await contar('SELECT COUNT(*) AS n FROM mail_queue')).toBe(fila0);
+    for (const [id, cols] of Object.entries(dTroca.rh_expirations?.alteradas ?? {})) {
+      expect(reavisaveis.has(id), `vencimento ${id}`).toBe(true);
+      expect(semCarimbo(cols)).toEqual(['notified_at']);
+    }
+    const novosNaTroca = dTroca.notifications?.inseridas ?? [];
+    expect(dTroca.notifications?.apagadas ?? []).toEqual([]);
+    if (novosNaTroca.length) {
+      const extras = await linhas<{ u: number; ti: string; me: string; li: string }>(
+        b,
+        `SELECT user_id AS u, title AS ti, message AS me, link AS li FROM notifications WHERE id IN (${novosNaTroca.join(',')})`,
+      );
+      const jaTinha = new Set(
+        (
+          await linhas<{ u: number; me: string }>(
+            b,
+            `SELECT user_id AS u, message AS me FROM notifications WHERE id NOT IN (${novosNaTroca.join(',')}) AND title = '${MENSAGENS_RH_B.avisoConselhoTitulo}'`,
+          )
+        ).map((l) => `${Number(l.u)}|${l.me}`),
+      );
+      for (const n of extras) {
+        if (n.ti === MENSAGENS_RH_B.avisoConselhoTitulo) {
+          expect(jaTinha.has(`${Number(n.u)}|${n.me}`), n.me).toBe(false);
+          continue;
+        }
+        const id = /[?&]id=(\d+)$/.exec(n.li)?.[1] ?? '';
+        expect(n.ti.startsWith('Vencimento próximo: ') && reavisaveis.has(id), n.ti).toBe(true);
+      }
+    }
+    const filaNova = await linhas<{ ref: string; id: number }>(
+      b,
+      dTroca.mail_queue?.inseridas.length
+        ? `SELECT ref_type AS ref, ref_id AS id FROM mail_queue WHERE id IN (${dTroca.mail_queue.inseridas.join(',')})`
+        : 'SELECT 1 FROM DUAL WHERE 0',
+    );
+    for (const e of filaNova) {
+      expect(e.ref).toBe('expiration');
+      expect(reavisaveis.has(String(e.id))).toBe(true);
+    }
+    expect(await contar("SELECT COUNT(*) AS n FROM notifications WHERE module = 'rh'")).toBe(
+      avisos + novosNaTroca.length,
+    );
+    expect(await contar('SELECT COUNT(*) AS n FROM mail_queue')).toBe(fila0 + filaNova.length);
     expect(esvaziarCaixa()).toEqual([]);
     expect(arquivosQueSobram('troca')).toEqual(arquivos1);
+
+    // 3b. A rodada seguinte do Node não acha mais nada (XR121: a marca ficou).
+    const antes2 = await retratar(b);
+    const n1b = await rodarComandoDasTarefas(['rh-rotina'], COPIA_TROCA, ambienteNode('troca'));
+    expect(n1b.codigo, n1b.saida).toBe(0);
+    const d2 = diferenca(antes2, await retratar(b));
+    expect(Object.keys(d2)).toEqual(['settings']);
 
     // 4. Com a trava ocupada (outra execução no ar), a tarefa não faz nada.
     const conexao = await b.pool.getConnection();

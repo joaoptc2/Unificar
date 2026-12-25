@@ -25,7 +25,7 @@ import { TABELAS_FORA_DO_NODE } from '../../src/admin/checkup';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { rh } from '../../src/modulos/rh/modulo';
 import { construirApp } from '../../src/servidor';
-import { chavesDaPerm, type PermRota } from '../../src/tipos';
+import { QUALQUER_USUARIO, chavesDaPerm, type PermRota } from '../../src/tipos';
 import { configDeTeste } from '../apoio/ambiente';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
@@ -35,6 +35,8 @@ interface Linha {
   metodo: string;
   caminho: string;
   porta: string;
+  /** Linha que atualiza uma rota já listada acima (parte b: "a mesma rota de cima"). */
+  atualiza: boolean;
 }
 
 /** As linhas da tabela da §3.1 (do título até a §3.2). */
@@ -46,8 +48,14 @@ function tabela31(): Linha[] {
   expect(fim, 'a §3.2 da especificação sumiu').toBeGreaterThan(inicio);
   const linhas: Linha[] = [];
   for (const l of texto.slice(inicio, fim).split('\n')) {
-    const m = /^\| `(GET|POST|PUT|DELETE) (\/[^`?\s]+)[^`]*`[^|]*\|([^|]+)\|/.exec(l);
-    if (m) linhas.push({ metodo: m[1]!, caminho: m[2]!, porta: m[3]!.trim() });
+    const m = /^\| `(GET|POST|PUT|DELETE) (\/[^`?\s]+)[^`]*`([^|]*)\|([^|]+)\|/.exec(l);
+    if (m)
+      linhas.push({
+        metodo: m[1]!,
+        caminho: m[2]!,
+        porta: m[4]!.trim(),
+        atualiza: m[3]!.includes('a mesma rota de cima'),
+      });
   }
   return linhas;
 }
@@ -88,7 +96,10 @@ const chavesDaCelula = (celula: string) =>
 
 describe('§3.1 do porte do RH × rotas registradas pelo módulo', () => {
   it('cada linha é uma rota registrada e cada rota tem a sua linha', async () => {
-    const doc = tabela31().map((l) => `${l.metodo} ${l.caminho}`);
+    // A linha que atualiza uma rota de cima (a última vale) não conta como repetida.
+    const doc = tabela31()
+      .filter((l) => !l.atualiza)
+      .map((l) => `${l.metodo} ${l.caminho}`);
     const codigo = (await rotasDoModulo()).map((r) => `${r.metodo} ${r.caminho}`);
     expect(new Set(doc).size, 'linha repetida na §3.1').toBe(doc.length);
     expect([...doc].sort()).toEqual([...new Set(codigo)].sort());
@@ -100,6 +111,13 @@ describe('§3.1 do porte do RH × rotas registradas pelo módulo', () => {
       const id = `${r.metodo} ${r.caminho}`;
       const porta = doc.get(id);
       expect(porta, `${id} sem linha`).toBeDefined();
+      if (r.perm === QUALQUER_USUARIO) {
+        // Só a rota de arquivos (R/index.php: 'files' sem porta; o tipo decide,
+        // e o `vaccine` aceita o próprio funcionário, RHB5): a célula diz isso.
+        expect(id, 'só a rota de arquivos é de qualquer usuário').toBe('GET /arquivos/:tipo/:id');
+        expect(porta, id).toContain('qualquer usuário autenticado');
+        continue;
+      }
       const p = chavesDaPerm(r.perm);
       expect(p, `${id}: rota do RH sem chave no config.perm`).not.toBeNull();
       const citadas = chavesDaCelula(porta!);
