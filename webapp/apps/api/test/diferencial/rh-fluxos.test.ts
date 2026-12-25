@@ -495,3 +495,40 @@ describe('funcionário', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Revisão 2 (porte-rh.md, "Revisão, rodada 2"): o CSV de quem não tem cargo
+// nem departamento (fid2-01) e a busca "0" (fid2-02), nos dois lados.
+describe('revisão 2: CSV sem cargo/departamento e busca "0" iguais ao PHP', () => {
+  it("fid2-01: a linha sem cargo nem departamento sai igual nos dois CSVs (o '-' sem aspa)", async () => {
+    await db().execute(sql`
+      INSERT INTO rh_employees (full_name, cpf, birth_date, gender, email, admission_date, contract_type, status)
+      VALUES (${`${P}SemCargoCsv`}, ${cpfFicticio(91)}, '1990-02-01', 'O', ${`${P}csv91@example.com`},
+              '2020-01-01', 'CLT', 'ativo')`);
+    const php = await cliente.baixar(`${PHP_RH}employees&action=export`);
+    expect(php.status).toBe(200);
+    const deLinhas = (texto: string) =>
+      texto.split(/\r?\n/).find((l) => l.replace(/^\uFEFF/, '').startsWith(`${P}SemCargoCsv;`));
+    const linhaPhp = deLinhas(php.bytes.toString('utf8'));
+    const csvApp = await app('GET', '/funcionarios/exportar.csv');
+    expect(csvApp.statusCode).toBe(200);
+    const linhaApp = deLinhas(csvApp.body);
+    expect(linhaPhp, 'linha no CSV do PHP').toBeDefined();
+    expect(linhaApp).toBe(linhaPhp);
+    expect(linhaApp!.split(';').slice(6, 8)).toEqual(['-', '-']);
+  });
+
+  it('fid2-02: a busca "0" traz o mesmo total no PHP e no app, igual ao sem busca', async () => {
+    const totalPhp = async (extra: string) => {
+      const corpo = (await cliente.get(`${PHP_RH}employees${extra}`)).corpo;
+      return Number(/(\d+) funcionário\(s\) encontrado\(s\)/.exec(corpo)?.[1] ?? -1);
+    };
+    const totalApp = async (extra: string) =>
+      (await app('GET', `/funcionarios${extra}`)).json<RH.ListaFuncionariosResposta>().paginacao.total;
+    const semBuscaPhp = await totalPhp('');
+    expect(semBuscaPhp).toBeGreaterThan(0);
+    expect(await totalPhp('&search=0')).toBe(semBuscaPhp);
+    expect(await totalApp('?busca=0')).toBe(semBuscaPhp);
+    expect(await totalApp('')).toBe(semBuscaPhp);
+  });
+});

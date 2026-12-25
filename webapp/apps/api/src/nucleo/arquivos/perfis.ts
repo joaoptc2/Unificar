@@ -109,12 +109,28 @@ export const MIMES_RH = [
 ] as const;
 const BYTES_RH = 5_242_880;
 
+/**
+ * A foto do funcionário (XR21, seg2-04 da revisão 2 da etapa 6a): só JPEG ou
+ * PNG de verdade, com a extensão casada com o conteúdo e um cabeçalho de
+ * imagem que se decodifica — um PDF chamado foto.png passava (o MIME real era
+ * conferido contra a lista geral do RH, que tem application/pdf) e ia para a
+ * pasta pública como "foto".
+ */
+const IMAGENS_RH: Record<string, readonly string[]> = {
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+};
+
 export const PERFIL_RH: PerfilArquivo = {
   nome: 'rh',
   // O pedido do RH leva o arquivo e o formulário da ficha: a mesma folga de
   // 5 MiB dos Documentos sobre o teto do arquivo.
   tetos: { arquivo: BYTES_RH, pedido: BYTES_RH + 5 * 1024 * 1024 },
-  /** Tamanho, extensão (com a restrição opcional da chamada) e MIME real, parando no primeiro erro. */
+  /**
+   * Tamanho, extensão (com a restrição opcional da chamada) e MIME real,
+   * parando no primeiro erro. `soImagens` (a foto): o MIME real é JPEG ou PNG,
+   * casado com a extensão, e a imagem se decodifica.
+   */
   async validar(a, opcoes = {}) {
     const extensao = extensaoComoOPhp(a.nome);
     const falha = (erro: string, mime = ''): ValidacaoDoArquivo => ({ erros: [erro], mime, extensao });
@@ -128,6 +144,12 @@ export const PERFIL_RH: PerfilArquivo = {
     }
     const mime = await mimeReal(a.temporario);
     if (!(MIMES_RH as readonly string[]).includes(mime)) return falha(MN.tipoNaoPermitido(mime), mime);
+    if (opcoes.soImagens) {
+      const casadas = IMAGENS_RH[mime];
+      if (!casadas || !casadas.includes(extensao) || !(await imagemDecodificavel(a.temporario))) {
+        return falha(MN.tipoNaoPermitido(mime), mime);
+      }
+    }
     return { erros: [], mime, extensao };
   },
   nomeNoDisco: (extensao) => nomeDoRh(extensao),

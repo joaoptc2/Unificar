@@ -49,8 +49,8 @@ import {
 } from './acessos';
 import { anonimizarFuncionario } from './anonimizacao';
 import {
-  EXTENSOES_FOTO,
   MENSAGENS_ENVIO_RH,
+  OPCOES_FOTO,
   SUBPASTAS_RH,
   TETO_PEDIDO_RH,
   apagarArquivoRh,
@@ -75,7 +75,9 @@ import {
   linhas,
   naoEncontrado,
   paginar,
+  RecusaNaTransacao,
   recusar,
+  responderRecusa,
   sucesso,
 } from './comum';
 import {
@@ -84,8 +86,10 @@ import {
   criarVencimentosAutomaticos,
   detectarAlteracoes,
   linhaCsv,
+  naTransacaoDoFuncionario,
   registrar,
   tipoDaMudancaDeSituacao,
+  travarFuncionario,
   validarFuncionario,
   valoresDoFuncionario,
   type LinhaFuncionario,
@@ -306,7 +310,10 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
 
   function partesDoFiltro(f: RH.FiltroFuncionarios): SQL[] {
     const partes: SQL[] = [];
-    if (f.busca !== '') {
+    // `if ($search)` do PHP (fid2-02 da revisão 2): '' e '0' não filtram — a
+    // string "0" é falsa no PHP e a lista vem inteira, como a situação e o
+    // contrato abaixo (fid1-04).
+    if (f.busca !== '' && f.busca !== '0') {
       const digitos = f.busca.replace(/\D+/g, '');
       const l = likeContendo(f.busca);
       partes.push(
@@ -483,7 +490,7 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       }
       let foto: ResultadoEnvio | null = null;
       if (veioArquivo(form)) {
-        foto = await gravarArquivoRh(config, form, SUBPASTAS_RH.foto, { extensoes: EXTENSOES_FOTO });
+        foto = await gravarArquivoRh(config, form, SUBPASTAS_RH.foto, OPCOES_FOTO);
         // XR5: a falha da foto é erro e nada é gravado (o PHP ignorava e gravava sem foto).
         if (!foto.ok) return recusar(reply, M.falhaNoEnvio(foto.erro), 422, ['photo']);
       }
@@ -560,28 +567,55 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  /** A ficha: só as colunas que a tela mostra; CID e arquivo do atestado com certificates.view (XR4). */
-  async function montarFicha(req: FastifyRequest, f: LinhaFuncionario) {
-    const id = f.id;
-    const docs = linhas<{
-      id: number;
-      doc_type: string;
-      title: string;
-      created_at: string;
-      file_path: string | null;
-    }>(
+  // -------------------------------------------------------------- abas da ficha em páginas (XR39)
+  /**
+   * carga2-01 (revisão 2, XR39): cada aba da ficha vem em páginas de
+   * LIMITES_RH.linhasPorAbaFicha (a impressão, até linhasPorSecaoImpressao) e
+   * o texto livre longo (motivo dos pontos, elogio, histórico) sai cortado em
+   * caracteresTextoFicha já na consulta (LEFT) — antes a ficha lia tudo e 2 800
+   * pontos de 64 KB davam 180 MB de JSON por abertura; três aberturas ao mesmo
+   * tempo derrubavam o processo único do Node (o PHP morria só no pedido, com
+   * o memory_limit). Os totais (contagem de cada aba e soma dos pontos) são
+   * calculados no banco, sobre todas as linhas.
+   */
+  const CORTE = RH.LIMITES_RH.caracteresTextoFicha;
+  const textoCortado = (coluna: string, alias: string) =>
+    sql.raw(`LEFT(${coluna}, ${CORTE + 1}) AS ${alias}`);
+  const cortar = (t: string): string => {
+    const c = [...t];
+    return c.length > CORTE ? `${c.slice(0, CORTE).join('')}…` : t;
+  };
+  const pagina = (limite: number, deslocamento: number) => sql`LIMIT ${limite} OFFSET ${deslocamento}`;
+  const filtroDoc = {
+    documentos: sql`AND BINARY doc_type NOT IN ('Treinamento', 'EPI')`,
+    treinamentos: sql`AND BINARY doc_type = 'Treinamento'`,
+    epis: sql`AND BINARY doc_type = 'EPI'`,
+    todos: sql``,
+  } as const;
+
+  async function documentosDaFicha(
+    id: number,
+    tipo: keyof typeof filtroDoc,
+    limite: number,
+    deslocamento: number,
+  ): Promise<RH.FichaResposta['documentos']> {
+    const l = linhas<{ id: number; doc_type: string; title: string; created_at: string; tem: number }>(
       await db.execute(sql`
-        SELECT id, doc_type, title, ${dataHora('created_at', 'created_at')}, file_path
-          FROM rh_employee_documents WHERE employee_id = ${id} ORDER BY created_at DESC, id DESC`),
+        SELECT id, doc_type, title, ${dataHora('created_at', 'created_at')}, file_path IS NOT NULL AND file_path <> '' AS tem
+          FROM rh_employee_documents WHERE employee_id = ${id} ${filtroDoc[tipo]}
+         ORDER BY created_at DESC, id DESC ${pagina(limite, deslocamento)}`),
     );
-    const paraDoc = (d: (typeof docs)[number]) => ({
+    return l.map((d) => ({
       id: Number(d.id),
       tipo: d.doc_type,
       titulo: d.title,
       enviadoEm: d.created_at,
-      temArquivo: Boolean(d.file_path),
-    });
-    const historico = linhas<{
+      temArquivo: Number(d.tem) === 1,
+    }));
+  }
+
+  async function historicoDaFicha(id: number, limite: number, deslocamento: number) {
+    const l = linhas<{
       id: number;
       record_type: RH.TipoRegistro;
       description: string;
@@ -589,11 +623,23 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       user_name: string | null;
     }>(
       await db.execute(sql`
-        SELECT r.id, r.record_type, r.description, ${data('r.record_date', 'record_date')}, u.name AS user_name
+        SELECT r.id, r.record_type, ${textoCortado('r.description', 'description')}, ${data('r.record_date', 'record_date')},
+               u.name AS user_name
           FROM rh_employee_records r LEFT JOIN users u ON r.created_by = u.id
-         WHERE r.employee_id = ${id} ORDER BY r.record_date DESC, r.created_at DESC, r.id DESC`),
+         WHERE r.employee_id = ${id} ORDER BY r.record_date DESC, r.created_at DESC, r.id DESC ${pagina(limite, deslocamento)}`),
     );
-    const venc = linhas<{
+    return l.map((x) => ({
+      id: Number(x.id),
+      tipo: x.record_type,
+      // XR29: o CID que o PHP gravava no registro de afastamento não sai.
+      descricao: cortar(historicoSemCid(x.record_type, x.description ?? '')),
+      data: x.record_date,
+      autor: x.user_name,
+    }));
+  }
+
+  async function vencimentosDaFicha(id: number, limite: number, deslocamento: number) {
+    const l = linhas<{
       id: number;
       type: string;
       title: string;
@@ -603,23 +649,53 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
     }>(
       await db.execute(sql`
         SELECT id, type, title, ${data('issue_date', 'issue_date')}, ${data('expiry_date', 'expiry_date')}, alert_days
-          FROM rh_expirations WHERE employee_id = ${id} ORDER BY expiry_date ASC, id ASC`),
+          FROM rh_expirations WHERE employee_id = ${id} ORDER BY expiry_date ASC, id ASC ${pagina(limite, deslocamento)}`),
     );
+    return l.map((x) => ({
+      id: Number(x.id),
+      tipo: x.type,
+      titulo: x.title,
+      emissao: x.issue_date,
+      vence: x.expiry_date,
+      situacao: situacaoDoVencimento(x.expiry_date, Number(x.alert_days)),
+    }));
+  }
+
+  async function atestadosDaFicha(
+    req: FastifyRequest,
+    id: number,
+    limite: number,
+    deslocamento: number,
+  ): Promise<RH.FichaResposta['atestados']> {
     const veAtestado = await pode(req, 'certificates.view');
-    const atest = linhas<{
+    const l = linhas<{
       id: number;
       issue_date: string;
       days: number;
       cid: string | null;
       doctor_name: string | null;
       doctor_crm: string | null;
-      file_path: string | null;
+      tem: number;
     }>(
       await db.execute(sql`
-        SELECT id, ${data('issue_date', 'issue_date')}, days, cid, doctor_name, doctor_crm, file_path
-          FROM rh_medical_certificates WHERE employee_id = ${id} ORDER BY issue_date DESC, id DESC`),
+        SELECT id, ${data('issue_date', 'issue_date')}, days, cid, doctor_name, doctor_crm,
+               file_path IS NOT NULL AND file_path <> '' AS tem
+          FROM rh_medical_certificates WHERE employee_id = ${id} ORDER BY issue_date DESC, id DESC ${pagina(limite, deslocamento)}`),
     );
-    const pontos = linhas<{
+    return l.map((x) => ({
+      id: Number(x.id),
+      emissao: x.issue_date,
+      dias: Number(x.days),
+      retorno: somarDias(x.issue_date, Number(x.days)),
+      // XR4: CID, médico, CRM e arquivo só com certificates.view.
+      ...(veAtestado
+        ? { cid: x.cid, medico: x.doctor_name, crm: x.doctor_crm, temArquivo: Number(x.tem) === 1 }
+        : {}),
+    }));
+  }
+
+  async function pontosDaFicha(id: number, limite: number, deslocamento: number) {
+    const l = linhas<{
       id: number;
       points: number;
       category: string | null;
@@ -628,11 +704,23 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       created_at: string;
     }>(
       await db.execute(sql`
-        SELECT s.id, s.points, s.category, s.reason, u.name AS created_by_name, ${dataHora('s.created_at', 'created_at')}
+        SELECT s.id, s.points, s.category, ${textoCortado('s.reason', 'reason')}, u.name AS created_by_name,
+               ${dataHora('s.created_at', 'created_at')}
           FROM rh_employee_scores s LEFT JOIN users u ON s.created_by = u.id
-         WHERE s.employee_id = ${id} ORDER BY s.created_at DESC, s.id DESC`),
+         WHERE s.employee_id = ${id} ORDER BY s.created_at DESC, s.id DESC ${pagina(limite, deslocamento)}`),
     );
-    const elogios = linhas<{
+    return l.map((x) => ({
+      id: Number(x.id),
+      pontos: Number(x.points),
+      categoria: x.category === '' ? null : x.category,
+      motivo: cortar(x.reason ?? ''),
+      autor: x.created_by_name,
+      data: x.created_at,
+    }));
+  }
+
+  async function elogiosDaFicha(id: number, limite: number, deslocamento: number) {
+    const l = linhas<{
       id: number;
       message: string;
       compliment_from: string | null;
@@ -640,40 +728,114 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       created_at: string;
     }>(
       await db.execute(sql`
-        SELECT c.id, c.message, c.compliment_from, u.name AS created_by_name, ${dataHora('c.created_at', 'created_at')}
+        SELECT c.id, ${textoCortado('c.message', 'message')}, c.compliment_from, u.name AS created_by_name,
+               ${dataHora('c.created_at', 'created_at')}
           FROM rh_employee_compliments c LEFT JOIN users u ON c.created_by = u.id
-         WHERE c.employee_id = ${id} ORDER BY c.created_at DESC, c.id DESC`),
+         WHERE c.employee_id = ${id} ORDER BY c.created_at DESC, c.id DESC ${pagina(limite, deslocamento)}`),
     );
-    let salario: RH.FichaResposta['salario'] = null;
-    if (
+    return l.map((x) => ({
+      id: Number(x.id),
+      mensagem: cortar(x.message ?? ''),
+      de: x.compliment_from === '' ? null : x.compliment_from,
+      autor: x.created_by_name,
+      data: x.created_at,
+    }));
+  }
+
+  async function veSalario(req: FastifyRequest): Promise<boolean> {
+    return (
       (await pode(req, 'salary_history.view')) ||
       (await pode(req, 'salary_history.create')) ||
       (await pode(req, 'salary_history.delete'))
-    ) {
-      const itens = linhas<{
-        id: number;
-        salary: string;
-        effective_date: string;
-        reason: string | null;
-        created_by_name: string | null;
-      }>(
-        await db.execute(sql`
-          SELECT s.id, s.salary, ${data('s.effective_date', 'effective_date')}, s.reason, u.name AS created_by_name
-            FROM rh_salary_history s LEFT JOIN users u ON s.created_by = u.id
-           WHERE s.employee_id = ${id} ORDER BY s.effective_date DESC, s.id DESC`),
-      );
-      const dia = hoje();
-      salario = {
-        atual: itens.find((s) => s.effective_date <= dia)?.salary ?? null,
-        itens: itens.map((s) => ({
-          id: Number(s.id),
-          valor: String(s.salary),
-          vigencia: s.effective_date,
-          motivo: s.reason,
-          autor: s.created_by_name,
-        })),
-      };
-    }
+    );
+  }
+
+  async function salariosDaFicha(id: number, limite: number, deslocamento: number) {
+    const l = linhas<{
+      id: number;
+      salary: string;
+      effective_date: string;
+      reason: string | null;
+      created_by_name: string | null;
+    }>(
+      await db.execute(sql`
+        SELECT s.id, s.salary, ${data('s.effective_date', 'effective_date')}, s.reason, u.name AS created_by_name
+          FROM rh_salary_history s LEFT JOIN users u ON s.created_by = u.id
+         WHERE s.employee_id = ${id} ORDER BY s.effective_date DESC, s.id DESC ${pagina(limite, deslocamento)}`),
+    );
+    return l.map((s) => ({
+      id: Number(s.id),
+      valor: String(s.salary),
+      vigencia: s.effective_date,
+      motivo: s.reason,
+      autor: s.created_by_name,
+    }));
+  }
+
+  /** Quantos registros cada aba tem e a soma dos pontos (uma ida ao banco). */
+  async function totaisDaFicha(id: number, comSalario: boolean) {
+    const [t] = linhas<Record<string, number | string | null>>(
+      await db.execute(sql`
+        SELECT
+          (SELECT COUNT(*) FROM rh_employee_documents WHERE employee_id = ${id} ${filtroDoc.documentos}) AS documentos,
+          (SELECT COUNT(*) FROM rh_employee_documents WHERE employee_id = ${id} ${filtroDoc.treinamentos}) AS treinamentos,
+          (SELECT COUNT(*) FROM rh_employee_documents WHERE employee_id = ${id} ${filtroDoc.epis}) AS epis,
+          (SELECT COUNT(*) FROM rh_expirations WHERE employee_id = ${id}) AS vencimentos,
+          (SELECT COUNT(*) FROM rh_medical_certificates WHERE employee_id = ${id}) AS atestados,
+          (SELECT COUNT(*) FROM rh_employee_scores WHERE employee_id = ${id}) AS pontos,
+          (SELECT COALESCE(SUM(points), 0) FROM rh_employee_scores WHERE employee_id = ${id}) AS soma_pontos,
+          (SELECT COUNT(*) FROM rh_employee_compliments WHERE employee_id = ${id}) AS elogios,
+          (SELECT COUNT(*) FROM rh_employee_records WHERE employee_id = ${id}) AS historico,
+          (SELECT COUNT(*) FROM rh_salary_history WHERE employee_id = ${id}) AS salario`),
+    );
+    const n = (k: string) => Number(t?.[k] ?? 0);
+    return {
+      totais: {
+        documentos: n('documentos'),
+        treinamentos: n('treinamentos'),
+        epis: n('epis'),
+        vencimentos: n('vencimentos'),
+        atestados: n('atestados'),
+        pontos: n('pontos'),
+        elogios: n('elogios'),
+        historico: n('historico'),
+        salario: comSalario ? n('salario') : 0,
+      } satisfies RH.TotaisDaFicha,
+      somaPontos: n('soma_pontos'),
+    };
+  }
+
+  /** O salário de vigência mais recente até hoje, entre todos os lançamentos. */
+  async function salarioAtual(id: number): Promise<string | null> {
+    const [l] = linhas<{ salary: string }>(
+      await db.execute(sql`
+        SELECT salary FROM rh_salary_history WHERE employee_id = ${id} AND effective_date <= ${hoje()}
+         ORDER BY effective_date DESC, id DESC LIMIT 1`),
+    );
+    return l ? String(l.salary) : null;
+  }
+
+  /**
+   * A ficha: só as colunas que a tela mostra; CID e arquivo do atestado com
+   * certificates.view (XR4); cada aba com no máximo `limite` linhas (XR39).
+   * Na impressão (`impressao`), os documentos vêm numa lista só (print.php) e
+   * pontos, elogios e salário — que ela não mostra — não são lidos.
+   */
+  async function montarFicha(
+    req: FastifyRequest,
+    f: LinhaFuncionario,
+    opcoes: { limite: number; impressao: boolean } = {
+      limite: RH.LIMITES_RH.linhasPorAbaFicha,
+      impressao: false,
+    },
+  ) {
+    const id = f.id;
+    const { limite, impressao } = opcoes;
+    const comSalario = !impressao && (await veSalario(req));
+    const { totais, somaPontos } = await totaisDaFicha(id, comSalario);
+    const salario: RH.FichaResposta['salario'] = comSalario
+      ? { atual: await salarioAtual(id), itens: await salariosDaFicha(id, limite, 0) }
+      : null;
     const conta = await contaVinculada(db, id);
     const ligado = (vid: number | null, nome: string | null, ativo: number | null) =>
       vid ? { id: vid, nome: nome ?? '', inativo: Number(ativo ?? 1) !== 1 } : null;
@@ -717,54 +879,18 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         anonimizado: f.anonymized_at !== null,
         anonimizadoEm: f.anonymized_at,
       },
-      documentos: docs.filter((x) => x.doc_type !== 'Treinamento' && x.doc_type !== 'EPI').map(paraDoc),
+      // print.php: todos os documentos numa lista só (mais recentes primeiro).
+      documentos: await documentosDaFicha(id, impressao ? 'todos' : 'documentos', limite, 0),
       // DR4: a aba Treinamentos mostra os documentos de tipo Treinamento (paridade).
-      treinamentos: docs.filter((x) => x.doc_type === 'Treinamento').map(paraDoc),
-      epis: docs.filter((x) => x.doc_type === 'EPI').map(paraDoc),
-      vencimentos: venc.map((x) => ({
-        id: Number(x.id),
-        tipo: x.type,
-        titulo: x.title,
-        emissao: x.issue_date,
-        vence: x.expiry_date,
-        situacao: situacaoDoVencimento(x.expiry_date, Number(x.alert_days)),
-      })),
-      atestados: atest.map((x) => ({
-        id: Number(x.id),
-        emissao: x.issue_date,
-        dias: Number(x.days),
-        retorno: somarDias(x.issue_date, Number(x.days)),
-        ...(veAtestado
-          ? { cid: x.cid, medico: x.doctor_name, crm: x.doctor_crm, temArquivo: Boolean(x.file_path) }
-          : {}),
-      })),
-      pontos: {
-        total: pontos.reduce((s, x) => s + Number(x.points), 0),
-        itens: pontos.map((x) => ({
-          id: Number(x.id),
-          pontos: Number(x.points),
-          categoria: x.category === '' ? null : x.category,
-          motivo: x.reason,
-          autor: x.created_by_name,
-          data: x.created_at,
-        })),
-      },
-      elogios: elogios.map((x) => ({
-        id: Number(x.id),
-        mensagem: x.message,
-        de: x.compliment_from === '' ? null : x.compliment_from,
-        autor: x.created_by_name,
-        data: x.created_at,
-      })),
-      historico: historico.map((x) => ({
-        id: Number(x.id),
-        tipo: x.record_type,
-        // XR29: o CID que o PHP gravava no registro de afastamento não sai.
-        descricao: historicoSemCid(x.record_type, x.description),
-        data: x.record_date,
-        autor: x.user_name,
-      })),
+      treinamentos: impressao ? [] : await documentosDaFicha(id, 'treinamentos', limite, 0),
+      epis: impressao ? [] : await documentosDaFicha(id, 'epis', limite, 0),
+      vencimentos: await vencimentosDaFicha(id, limite, 0),
+      atestados: await atestadosDaFicha(req, id, limite, 0),
+      pontos: { total: somaPontos, itens: impressao ? [] : await pontosDaFicha(id, limite, 0) },
+      elogios: impressao ? [] : await elogiosDaFicha(id, limite, 0),
+      historico: await historicoDaFicha(id, limite, 0),
       salario,
+      totais,
       // XR6: o painel do acesso nunca traz a senha.
       acesso: conta
         ? {
@@ -781,6 +907,45 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         : null,
     } satisfies RH.FichaResposta;
   }
+
+  // "Mostrar mais" de uma aba da ficha (XR39): a página seguinte, com as mesmas portas da ficha.
+  app.get(
+    '/funcionarios/:id/registros/:aba',
+    {
+      config: { perm: 'rh:employees.view' },
+      schema: {
+        params: RH.ParamFuncionario.extend({ aba: z.enum(RH.ABAS_DA_FICHA) }),
+        querystring: z.object({
+          deslocamento: z.coerce.number().int().nonnegative().max(1_000_000).default(0),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const f = await buscarFuncionario(db, req.params.id);
+      if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+      const { aba } = req.params;
+      const comSalario = await veSalario(req);
+      if (aba === 'salario' && !comSalario) return semPermissao(reply);
+      const n = RH.LIMITES_RH.linhasPorAbaFicha;
+      const d = req.query.deslocamento;
+      const itens: unknown[] =
+        aba === 'documentos' || aba === 'treinamentos' || aba === 'epis'
+          ? await documentosDaFicha(f.id, aba, n, d)
+          : aba === 'vencimentos'
+            ? await vencimentosDaFicha(f.id, n, d)
+            : aba === 'atestados'
+              ? await atestadosDaFicha(req, f.id, n, d)
+              : aba === 'pontos'
+                ? await pontosDaFicha(f.id, n, d)
+                : aba === 'elogios'
+                  ? await elogiosDaFicha(f.id, n, d)
+                  : aba === 'historico'
+                    ? await historicoDaFicha(f.id, n, d)
+                    : await salariosDaFicha(f.id, n, d);
+      const { totais } = await totaisDaFicha(f.id, comSalario);
+      return { itens, total: totais[aba], deslocamento: d } satisfies RH.MaisDaFicha;
+    },
+  );
 
   // ---------------------------------------------------------------- edição (RHA52–RHA54, XR1, XR19)
   app.put(
@@ -810,16 +975,25 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       }
       let foto: ResultadoEnvio | null = null;
       if (veioArquivo(form)) {
-        foto = await gravarArquivoRh(config, form, SUBPASTAS_RH.foto, { extensoes: EXTENSOES_FOTO });
+        foto = await gravarArquivoRh(config, form, SUBPASTAS_RH.foto, OPCOES_FOTO);
         if (!foto.ok) return recusar(reply, M.falhaNoEnvio(foto.erro), 422, ['photo']);
       }
       const ctx = autenticado(req);
       const pendentes: AuditoriaPendente[] = [];
-      const novaFoto = foto?.ok ? foto.token : antigo.photo;
       let notas: string[];
+      let atual: LinhaFuncionario;
+      let novaFoto: string | null;
       try {
-        notas = await db.transaction(async (tx) => {
+        ({ notas, atual, novaFoto } = await db.transaction(async (tx) => {
           const t = tx as unknown as Db;
+          // seg2-01 (revisão 2): a linha é relida TRAVADA dentro da transação.
+          // A leitura de cima (antes do corpo) não basta: a anonimização pode
+          // terminar enquanto o corpo ainda chega, e o UPDATE devolveria o nome,
+          // o CPF e o resto a um registro já anonimizado (XR31).
+          const linha = await travarFuncionario(t, antigo.id);
+          if (!linha) throw new RecusaNaTransacao(404, M.funcionarioNaoEncontrado);
+          if (linha.anonymized_at) throw new RecusaNaTransacao(409, M.anonimizadoNaoEdita);
+          const foto2 = foto?.ok ? foto.token : linha.photo;
           const val = valoresDoFuncionario(dados);
           await t.execute(sql`
             UPDATE rh_employees SET full_name = ${val.full_name}, cpf = ${val.cpf}, birth_date = ${val.birth_date},
@@ -832,42 +1006,48 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
                 termination_date = ${val.termination_date}, leave_date = ${val.leave_date}, return_date = ${val.return_date},
                 regional_council = ${val.regional_council}, council_number = ${val.council_number},
                 council_expiry = ${val.council_expiry}, aso_admissional_date = ${val.aso_admissional_date},
-                aso_next_date = ${val.aso_next_date}, photo = ${novaFoto}, notes = ${val.notes}
-             WHERE id = ${antigo.id}`);
+                aso_next_date = ${val.aso_next_date}, photo = ${foto2}, notes = ${val.notes}
+             WHERE id = ${linha.id} AND anonymized_at IS NULL`);
           const dia = hoje();
-          const mudancas = detectarAlteracoes(antigo, dados);
-          if (mudancas !== '') await registrar(t, antigo.id, 'alteracao', mudancas, dia, ctx.usuario.id);
-          if (antigo.status !== dados.status) {
+          const mudancas = detectarAlteracoes(linha, dados);
+          if (mudancas !== '') await registrar(t, linha.id, 'alteracao', mudancas, dia, ctx.usuario.id);
+          if (linha.status !== dados.status) {
             await registrar(
               t,
-              antigo.id,
+              linha.id,
               tipoDaMudancaDeSituacao(dados.status),
-              M.registroStatus(antigo.status, dados.status),
+              M.registroStatus(linha.status, dados.status),
               dia,
               ctx.usuario.id,
             );
           }
-          if (Number(antigo.department_id ?? 0) !== Number(dados.department_id)) {
-            await sincronizarDepartamento(t, antigo.id, val.department_id);
+          if (Number(linha.department_id ?? 0) !== Number(dados.department_id)) {
+            await sincronizarDepartamento(t, linha.id, val.department_id);
           }
           const ca = contextoDeAcesso(req, t, pendentes);
           const n: (string | null)[] = [];
-          if (antigo.status !== dados.status) {
-            if (dados.status === 'desligado') n.push(await ativarContaVinculada(ca, antigo.id, false));
-            else if (antigo.status === 'desligado') n.push(await ativarContaVinculada(ca, antigo.id, true));
+          if (linha.status !== dados.status) {
+            if (dados.status === 'desligado') n.push(await ativarContaVinculada(ca, linha.id, false));
+            else if (linha.status === 'desligado') n.push(await ativarContaVinculada(ca, linha.id, true));
           }
-          n.push(await sincronizarLogin(ca, antigo.id, antigo.cpf, dados.cpf));
-          return n.filter((x): x is string => typeof x === 'string' && x !== '');
-        });
+          n.push(await sincronizarLogin(ca, linha.id, linha.cpf, dados.cpf));
+          return {
+            notas: n.filter((x): x is string => typeof x === 'string' && x !== ''),
+            atual: linha,
+            novaFoto: foto2,
+          };
+        }));
       } catch (e) {
         await desfazerEnvio(foto);
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
         return falhou(reply, M.falhaCadastro, req, e);
       }
       // XR19: a foto antiga só sai depois do COMMIT.
-      if (foto?.ok && antigo.photo) await apagarArquivoRh(config, antigo.photo);
+      if (foto?.ok && atual.photo) await apagarArquivoRh(config, atual.photo);
       await gravarAuditorias(req, pendentes);
-      const campos = camposAlterados(antigo as unknown as Record<string, unknown>, { ...dados });
-      if (String(novaFoto ?? '') !== String(antigo.photo ?? '')) campos.push('photo');
+      const campos = camposAlterados(atual as unknown as Record<string, unknown>, { ...dados });
+      if (String(novaFoto ?? '') !== String(atual.photo ?? '')) campos.push('photo');
       await ctx.auditar('update', 'employees', antigo.id, detalhesU2(campos));
       await esquecerPainel(redis, req);
       return sucesso(`${M.atualizado}${notas.length > 0 ? ` ${notas.join(' ')}` : ''}`, {
@@ -913,6 +1093,10 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       } catch (e) {
         return falhou(reply, M.falhaAnonimizar, req, e);
       }
+      // seg2-01: conferido de novo com a linha travada (uma edição podia terminar no meio).
+      if (r.motivo === 'inexistente') return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+      if (r.motivo === 'nao_desligado') return recusar(reply, M.soDesligados);
+      if (r.motivo === 'ja_anonimizado') return recusar(reply, M.jaAnonimizado);
       if (!r.ok) return falhou(reply, M.falhaAnonimizar, req, new Error('anonimização'));
       await gravarAuditorias(req, r.auditorias);
       if (r.contaAnonimizada !== null) await derrubarSessoes(req, [r.contaAnonimizada]);
@@ -928,15 +1112,15 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const f = await buscarFuncionario(db, req.params.id);
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
-      const ficha = await montarFicha(req, f);
+      // XR39: até linhasPorSecaoImpressao por seção; os documentos numa lista só (print.php).
+      const ficha = await montarFicha(req, f, {
+        limite: RH.LIMITES_RH.linhasPorSecaoImpressao,
+        impressao: true,
+      });
       const ctx = autenticado(req);
       await ctx.auditar('print', 'employees', f.id, null);
       return {
         ...ficha,
-        // print.php: todos os documentos numa lista só.
-        documentos: [...ficha.documentos, ...ficha.treinamentos, ...ficha.epis].sort((a, b) =>
-          a.enviadoEm < b.enviadoEm ? 1 : a.enviadoEm > b.enviadoEm ? -1 : b.id - a.id,
-        ),
         instituicao: await nomeDaMarca(db, config.APP_NAME, ctx.sessao.hospitalId),
         // print.php: date('d/m/Y H:i') no cabeçalho e 'H:i:s' no rodapé.
         geradoEm: agoraSaoPaulo(),
@@ -978,9 +1162,20 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
       if (f.anonymized_at) return recusar(reply, M.anonimizadoSemAcesso);
       const pendentes: AuditoriaPendente[] = [];
-      const r = await db.transaction(async (tx) =>
-        garantirAcesso(contextoDeAcesso(req, tx as unknown as Db, pendentes), paraAcesso(f)),
-      );
+      let r;
+      try {
+        // seg2-01: o CPF, o nome e o nascimento vêm da linha travada, não da lida acima.
+        r = await naTransacaoDoFuncionario(
+          db,
+          f.id,
+          { status: 422, mensagem: M.anonimizadoSemAcesso },
+          (t, atual) => garantirAcesso(contextoDeAcesso(req, t, pendentes), paraAcesso(atual)),
+        );
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await gravarAuditorias(req, pendentes);
       if (r.status === 'error') return recusar(reply, r.mensagem);
       return sucesso(r.mensagem, { acesso: { status: r.status, mensagem: r.mensagem } });
@@ -996,7 +1191,19 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
       // XR31: anonimizado não tem a senha redefinida (o PHP gravava 01011900 e reativava a conta).
       if (f.anonymized_at) return recusar(reply, M.anonimizadoSemRedefinir, 409);
       const pendentes: AuditoriaPendente[] = [];
-      const r = await redefinirSenhaPadrao(contextoDeAcesso(req, db, pendentes), paraAcesso(f));
+      let r;
+      try {
+        r = await naTransacaoDoFuncionario(
+          db,
+          f.id,
+          { status: 409, mensagem: M.anonimizadoSemRedefinir },
+          (t, atual) => redefinirSenhaPadrao(contextoDeAcesso(req, t, pendentes), paraAcesso(atual)),
+        );
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await gravarAuditorias(req, pendentes);
       if (!r.ok) {
         if (r.motivo === 'admin') return recusar(reply, M.contaAdministrador, 403);
@@ -1004,7 +1211,7 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         return recusar(reply, M.semAcessoAinda);
       }
       await derrubarSessoes(req, [r.userId]);
-      return sucesso(M.senhaRedefinida);
+      return sucesso(M.senhaRedefinida(r.regra));
     },
   );
 
@@ -1035,14 +1242,25 @@ export const rotasDosFuncionarios: FastifyPluginAsyncZod = async (app) => {
         confirmado: req.body.confirmar,
       };
       const pendentes: AuditoriaPendente[] = [];
-      const r = await db.transaction(async (tx) =>
-        vincularContaExistente(
-          contextoDeAcesso(req, tx as unknown as Db, pendentes),
-          paraAcesso(f),
-          req.body.user_id,
-          opcoes,
-        ),
-      );
+      let r;
+      try {
+        r = await naTransacaoDoFuncionario(
+          db,
+          f.id,
+          { status: 409, mensagem: M.anonimizadoSemRedefinir },
+          (t, atual) =>
+            vincularContaExistente(
+              contextoDeAcesso(req, t, pendentes),
+              paraAcesso(atual),
+              req.body.user_id,
+              opcoes,
+            ),
+        );
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await gravarAuditorias(req, pendentes);
       if (!r.ok) {
         if (r.exigeConfirmacao) {
@@ -1100,7 +1318,7 @@ const CABECALHO_CSV = [
   'Status',
 ];
 
-interface LinhaCsv {
+export interface LinhaCsv {
   id: number;
   full_name: string;
   cpf: string;
@@ -1115,23 +1333,30 @@ interface LinhaCsv {
   status: string;
 }
 
-/** Uma linha do CSV como o export() do PHP (CPF formatado, datas d/m/Y, '-' sem cargo/departamento). */
-function linhaDoFuncionario(e: LinhaCsv): string {
-  return linhaCsv(
-    [
-      e.full_name,
-      RH.formatarCpf(e.cpf),
-      formatarDataPhp(e.birth_date),
-      e.gender,
-      e.phone,
-      e.email,
-      e.position_title ?? '-',
-      e.department_name ?? '-',
-      formatarDataPhp(e.admission_date),
-      e.contract_type,
-      e.status,
-    ].map((v) => (v === null ? null : celulaSegura(v))),
-  );
+/**
+ * Uma linha do CSV como o export() do PHP (CPF formatado, datas d/m/Y, '-'
+ * sem cargo/departamento). XR11: os valores que vêm do banco passam por
+ * celulaSegura; o marcador '-' que o próprio app (e o PHP) põe no lugar do
+ * cargo e do departamento vazios NÃO — antes saía `'-` e toda linha sem cargo
+ * ou departamento divergia do PHP (fid2-01 da revisão 2). XR38: a data zero
+ * do nascimento sai '00/00/0000' (o PHP escrevia '30/11/-0001').
+ */
+export function linhaDoFuncionario(e: LinhaCsv): string {
+  const seguro = (v: string | null) => (v === null ? null : celulaSegura(v));
+  return linhaCsv([
+    seguro(e.full_name),
+    seguro(RH.formatarCpf(e.cpf)),
+    // Datas (colunas DATE) saem como o PHP: 'dd/mm/aaaa' ou o '-' do formatDate.
+    formatarDataPhp(e.birth_date),
+    seguro(e.gender),
+    seguro(e.phone),
+    seguro(e.email),
+    e.position_title === null ? '-' : seguro(e.position_title),
+    e.department_name === null ? '-' : seguro(e.department_name),
+    formatarDataPhp(e.admission_date),
+    seguro(e.contract_type),
+    seguro(e.status),
+  ]);
 }
 
 export function somarDias(iso: string, dias: number): string {

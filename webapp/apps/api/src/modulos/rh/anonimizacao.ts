@@ -16,7 +16,14 @@
  *    e o setor, o 2FA, o hash da senha e o vínculo pelo Moodle (XR30, seg1-03
  *    da revisão 1; o PHP só trocava nome, login e e-mail, PDR20): sem senha e
  *    desativada, ela não volta a valer nem se o funcionário for editado;
- *  - tudo numa transação; os arquivos só são apagados depois do commit.
+ *  - o nome (e o CPF) sai dos títulos livres da agenda, dos vencimentos e dos
+ *    registros de treinamento em qualquer caixa, com ou sem acento, inteiro
+ *    ou por partes, e também os nomes antigos que o histórico registrou
+ *    (seg2-02 da revisão 2; o PHP só tirava o número do conselho, PDR23);
+ *  - tudo numa transação, com a linha do funcionário travada (`FOR UPDATE`) e
+ *    a situação reconferida dentro dela (seg2-01: a edição ou o acesso que
+ *    corriam junto esperam e não devolvem o nome nem o CPF); os arquivos só
+ *    são apagados depois do commit.
  *
  * Os dados de estatística ficam (datas de trabalho, tipos, dias de atestado,
  * pontos, sexo). As partes (b) e (c) registram aqui os limpadores das suas
@@ -31,8 +38,10 @@ import type { Config } from '../../config';
 import { atualizarConta, invalidarPedidosDeRedefinicao, type GravadorDeContas } from '../../nucleo/contas';
 import type { AuditoriaPendente } from './acessos';
 import { DOMINIO_SEM_EMAIL } from './acessos';
+import { RH } from '@unificar/shared';
 import { apagarArquivoRh } from './arquivos';
 import { linhas } from './comum';
+import { travarFuncionario } from './funcionarios';
 
 /** Colunas de rh_employees que a anonimização apaga ou substitui (Lgpd::CAMPOS_ANONIMIZADOS + o nascimento, XR9). */
 export const CAMPOS_ANONIMIZADOS = [
@@ -65,8 +74,128 @@ export const TEXTO_ANONIMIZADO = '[anonimizado]';
 export const cpfAnonimizado = (id: number): string => `ANON${id}`;
 export const nomeAnonimizado = (id: number): string => `Funcionário Anonimizado #${id}`;
 
-/** Um limpador: recebe a transação e o funcionário, devolve os tokens de arquivo a apagar depois do commit. */
-export type Limpador = (t: Db, funcionario: { id: number; nome: string }) => Promise<string[]>;
+/** O que os limpadores sabem da pessoa (antes de a linha ser anonimizada). */
+export interface PessoaAnonimizada {
+  id: number;
+  nome: string;
+  /** As partes de todos os nomes que a pessoa teve (o atual e os do histórico), normalizadas. */
+  partes: ReadonlySet<string>;
+  /** O CPF só com os dígitos ('' se não houver). */
+  cpf: string;
+}
+
+/** Um limpador: recebe a transação e a pessoa, devolve os tokens de arquivo a apagar depois do commit. */
+export type Limpador = (t: Db, pessoa: PessoaAnonimizada) => Promise<string[]>;
+
+// ---------------------------------------------------------------------------
+// O nome e o CPF fora do texto livre (seg2-02 da revisão 2)
+// ---------------------------------------------------------------------------
+
+/** Conectores que ficam entre as partes de um nome ("Maria da Silva") e sozinhos não identificam ninguém. */
+const CONECTORES = new Set(['da', 'de', 'do', 'das', 'dos', 'du', 'di', 'e', 'd']);
+
+/** Sem acento e em minúsculas: a collation do banco (utf8mb4_unicode_ci) compara assim. */
+function normalizar(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase();
+}
+
+/** As partes de um nome que identificam a pessoa: palavras de 2 caracteres ou mais, fora os conectores. */
+export function partesDoNome(...nomes: readonly string[]): Set<string> {
+  const partes = new Set<string>();
+  for (const nome of nomes) {
+    for (const m of nome.matchAll(/[\p{L}\p{N}]+/gu)) {
+      const n = normalizar(m[0]);
+      if ([...n].length >= 2 && !CONECTORES.has(n)) partes.add(n);
+    }
+  }
+  return partes;
+}
+
+/**
+ * O texto sem o nome da pessoa: cada trecho com partes do nome — em qualquer
+ * caixa, com ou sem acento, o nome inteiro ou só um pedaço ("SOUZA",
+ * "Maria") — vira "[anonimizado]"; partes vizinhas separadas só por espaço,
+ * ponto, apóstrofo, hífen ou conector viram um marcador só ("Entrevista com
+ * Maria da Silva" → "Entrevista com [anonimizado]"). O REPLACE do SQL
+ * diferenciava maiúsculas e só trocava o nome inteiro.
+ */
+export function semNome(texto: string, partes: ReadonlySet<string>): string {
+  if (partes.size === 0 || texto === '') return texto;
+  const tokens = [...texto.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({
+    ini: m.index,
+    fim: m.index + m[0].length,
+    n: normalizar(m[0]),
+  }));
+  let saida = '';
+  let pos = 0;
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i]!;
+    if (!partes.has(t.n)) {
+      i++;
+      continue;
+    }
+    let ultimo = i;
+    for (let k = i + 1; k < tokens.length; k++) {
+      if (!/^[\s.'’-]*$/u.test(texto.slice(tokens[k - 1]!.fim, tokens[k]!.ini))) break;
+      if (partes.has(tokens[k]!.n)) ultimo = k;
+      else if (!CONECTORES.has(tokens[k]!.n)) break;
+    }
+    saida += texto.slice(pos, t.ini) + TEXTO_ANONIMIZADO;
+    pos = tokens[ultimo]!.fim;
+    i = ultimo + 1;
+  }
+  return saida + texto.slice(pos);
+}
+
+/** O texto sem o CPF da pessoa (com ou sem pontuação). */
+export function semCpf(texto: string, cpf: string): string {
+  if (!/^\d{11}$/.test(cpf)) return texto;
+  const d = cpf.split('');
+  const padrao = new RegExp(
+    `(?<!\\d)${d.slice(0, 3).join('')}[.\\s]?${d.slice(3, 6).join('')}[.\\s]?${d.slice(6, 9).join('')}[-.\\s]?${d.slice(9).join('')}(?!\\d)`,
+    'g',
+  );
+  return texto.replace(padrao, TEXTO_ANONIMIZADO);
+}
+
+/** Os títulos de uma tabela da pessoa sem o nome e sem o CPF (só as linhas que mudam são gravadas). */
+async function limparTitulos(
+  t: Db,
+  tabela: 'rh_expirations' | 'rh_schedules' | 'rh_training_records',
+  p: PessoaAnonimizada,
+): Promise<void> {
+  const l = linhas<{ id: number; title: string | null }>(
+    await t.execute(sql`SELECT id, title FROM ${sql.identifier(tabela)} WHERE employee_id = ${p.id}`),
+  );
+  for (const r of l) {
+    const antes = r.title ?? '';
+    const depois = semCpf(semNome(antes, p.partes), p.cpf);
+    if (depois !== antes) {
+      await t.execute(sql`UPDATE ${sql.identifier(tabela)} SET title = ${depois} WHERE id = ${r.id}`);
+    }
+  }
+}
+
+/** Os nomes antigos que o histórico registrou ("Nome: antigo → novo", detectChanges). */
+async function nomesDoHistorico(t: Db, funcionarioId: number): Promise<string[]> {
+  const l = linhas<{ description: string | null }>(
+    await t.execute(sql`
+      SELECT description FROM rh_employee_records
+       WHERE employee_id = ${funcionarioId} AND record_type = 'alteracao' AND description LIKE '%Nome: %'`),
+  );
+  const nomes: string[] = [];
+  for (const r of l) {
+    for (const trecho of (r.description ?? '').split('; ')) {
+      if (!trecho.startsWith('Nome: ')) continue;
+      nomes.push(...trecho.slice('Nome: '.length).split(' → '));
+    }
+  }
+  return nomes;
+}
 
 /** Tokens de uma coluna de arquivo do funcionário. */
 async function tokens(t: Db, consulta: ReturnType<typeof sql>): Promise<string[]> {
@@ -163,8 +292,8 @@ export const LIMPADORES: Limpador[] = [
        WHERE employee_id = ${f.id}`);
     return [];
   },
-  // ── Daqui para baixo: o que o PHP deixava (XR9, DR10, PDR11) ──────────
-  // Vencimentos: descrição e anexo.
+  // ── Daqui para baixo: o que o PHP deixava (XR9, DR10, PDR11, PDR23) ────
+  // Vencimentos: descrição e anexo; o nome e o CPF saem do título (seg2-02).
   async (t, f) => {
     const arqs = await tokens(
       t,
@@ -173,15 +302,15 @@ export const LIMPADORES: Limpador[] = [
     await t.execute(
       sql`UPDATE rh_expirations SET description = NULL, file_path = NULL WHERE employee_id = ${f.id}`,
     );
+    await limparTitulos(t, 'rh_expirations', f);
     return arqs;
   },
-  // Agenda: a descrição (o CID que o PHP copiava) sai e o nome some do título.
+  // Agenda: a descrição (o CID que o PHP copiava) sai; o nome e o CPF somem do
+  // título em qualquer caixa e por partes (seg2-02: o REPLACE só trocava o
+  // nome inteiro na mesma caixa).
   async (t, f) => {
-    await t.execute(sql`
-      UPDATE rh_schedules SET description = NULL,
-             title = CASE WHEN ${f.nome} <> '' AND INSTR(title, ${f.nome}) > 0
-                          THEN REPLACE(title, ${f.nome}, ${TEXTO_ANONIMIZADO}) ELSE title END
-       WHERE employee_id = ${f.id}`);
+    await t.execute(sql`UPDATE rh_schedules SET description = NULL WHERE employee_id = ${f.id}`);
+    await limparTitulos(t, 'rh_schedules', f);
     return [];
   },
   // Dependentes: dados de outras pessoas, apagados.
@@ -209,7 +338,7 @@ export const LIMPADORES: Limpador[] = [
       UPDATE rh_employee_scores SET reason = ${TEXTO_ANONIMIZADO}, category = NULL WHERE employee_id = ${f.id}`);
     return [];
   },
-  // Treinamentos: notas e certificado.
+  // Treinamentos: notas e certificado; o nome e o CPF saem do título (seg2-02).
   async (t, f) => {
     const arqs = await tokens(
       t,
@@ -218,6 +347,7 @@ export const LIMPADORES: Limpador[] = [
     await t.execute(
       sql`UPDATE rh_training_records SET notes = NULL, certificate_path = NULL WHERE employee_id = ${f.id}`,
     );
+    await limparTitulos(t, 'rh_training_records', f);
     return arqs;
   },
   // Solicitações do portal (tabela da parte c): assunto, texto e resposta.
@@ -262,14 +392,18 @@ export async function apagarAvatarSemUso(
 
 export interface ResultadoAnonimizacao {
   ok: boolean;
+  /** Por que não anonimizou (conferido com a linha travada, dentro da transação). */
+  motivo?: 'inexistente' | 'nao_desligado' | 'ja_anonimizado';
   /** A conta vinculada anonimizada (não administradora), para a auditoria employee_access.anonymize. */
   contaAnonimizada: number | null;
   auditorias: AuditoriaPendente[];
 }
 
 /**
- * Anonimiza o funcionário (o chamador já conferiu desligado e não
- * anonimizado). Tudo numa transação; os arquivos só saem depois do commit.
+ * Anonimiza o funcionário. A linha é travada (`FOR UPDATE`) e a situação
+ * reconferida dentro da transação — desligado e ainda não anonimizado
+ * (seg2-01 da revisão 2: o chamador confere antes, mas uma edição podia
+ * terminar no meio). Os arquivos só saem depois do commit.
  */
 export async function anonimizarFuncionario(
   db: Db,
@@ -277,20 +411,18 @@ export async function anonimizarFuncionario(
   gravador: GravadorDeContas,
   funcionarioId: number,
 ): Promise<ResultadoAnonimizacao> {
-  const [emp] = linhas<{
-    id: number;
-    full_name: string;
-    council_number: string | null;
-    photo: string | null;
-  }>(
-    await db.execute(
-      sql`SELECT id, full_name, council_number, photo FROM rh_employees WHERE id = ${funcionarioId} LIMIT 1`,
-    ),
-  );
-  if (!emp) return { ok: false, contaAnonimizada: null, auditorias: [] };
-
   const resultado = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
+    const emp = await travarFuncionario(t, funcionarioId);
+    if (!emp) return { motivo: 'inexistente' as const };
+    if (emp.status !== 'desligado') return { motivo: 'nao_desligado' as const };
+    if (emp.anonymized_at) return { motivo: 'ja_anonimizado' as const };
+    const pessoa: PessoaAnonimizada = {
+      id: funcionarioId,
+      nome: emp.full_name,
+      partes: partesDoNome(emp.full_name, ...(await nomesDoHistorico(t, funcionarioId))),
+      cpf: RH.cpfDigitos(emp.cpf ?? ''),
+    };
     const nome = nomeAnonimizado(funcionarioId);
     await t.execute(sql`
       UPDATE rh_employees SET
@@ -303,8 +435,7 @@ export async function anonimizarFuncionario(
       WHERE id = ${funcionarioId}`);
     await limparConselho(t, funcionarioId, emp.council_number ?? '');
     const arquivos: string[] = emp.photo ? [emp.photo] : [];
-    for (const limpar of LIMPADORES)
-      arquivos.push(...(await limpar(t, { id: funcionarioId, nome: emp.full_name })));
+    for (const limpar of LIMPADORES) arquivos.push(...(await limpar(t, pessoa)));
 
     // A conta vinculada (não administradora): desativada e anonimizada, sem
     // nada que identifique a pessoa nem credencial que volte a valer (XR30).
@@ -343,6 +474,9 @@ export async function anonimizarFuncionario(
     }
     return { arquivos, conta, avatar };
   });
+  if ('motivo' in resultado) {
+    return { ok: false, motivo: resultado.motivo, contaAnonimizada: null, auditorias: [] };
+  }
 
   for (const token of resultado.arquivos) await apagarArquivoRh(config, token);
   if (resultado.avatar) await apagarAvatarSemUso(db, config, resultado.avatar);

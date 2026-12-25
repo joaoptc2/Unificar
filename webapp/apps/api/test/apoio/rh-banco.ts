@@ -393,6 +393,16 @@ export async function percorrerRh(p: PercursoRh): Promise<{ funcionario: number;
     sql`SELECT id FROM rh_training_records WHERE employee_id = ${emp} ORDER BY id DESC LIMIT 1`,
   );
   await pedir('DELETE', `/treinamentos/registros/${tr}`);
+  // um título livre com o nome da pessoa: a anonimização o reescreve
+  // (seg2-02), o que pede UPDATE(title) em rh_training_records
+  await enviar('POST', `/funcionarios/${emp}/treinamentos`, {
+    employee_id: String(emp),
+    catalog_id: '',
+    title: `Reciclagem ${P}Pessoa`,
+    completed_at: '2026-01-12',
+    hours: '',
+    notes: '',
+  });
 
   // ---- rotas sem tela: advertências, dependentes, assinaturas -------------------
   await enviar(
@@ -481,6 +491,12 @@ export async function percorrerRh(p: PercursoRh): Promise<{ funcionario: number;
        WHERE p.employee_id = ${emp} AND u.phone IS NULL AND u.avatar IS NULL AND u.job_title IS NULL
          AND u.sector IS NULL AND u.two_factor_secret IS NULL AND u.two_factor_enabled = 0
          AND u.password_hash IS NULL AND u.active = 0`),
+  ).toBe(1);
+  expect(
+    await um(sql`
+      SELECT COUNT(*) AS id FROM rh_training_records
+       WHERE employee_id = ${emp} AND title LIKE 'Reciclagem %'
+         AND title LIKE '%[anonimizado]%' AND title NOT LIKE '%Pessoa%'`),
   ).toBe(1);
   await pedir('GET', `/funcionarios/${emp}`);
   await pedir('DELETE', `/funcionarios/${semConta}`);

@@ -275,6 +275,18 @@ body.rh-print-corpo {
 .rh-impressao th {
   padding: 5px 6px;
   vertical-align: top;
+  /* web2-05 (revisão 2): o e-mail ou o título longo sem espaço quebra dentro
+     da célula — sem isso a tabela passava da folha e, no celular, a página
+     inteira rolava para o lado. `anywhere` entra na largura mínima da coluna
+     (o break-word não entra). */
+  overflow-wrap: anywhere;
+}
+
+/* XR39: a seção cortada no teto da impressão diz quantos mostrou. */
+.rh-impressao .nota-parcial {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #555;
 }
 
 .rh-impressao table.info td {

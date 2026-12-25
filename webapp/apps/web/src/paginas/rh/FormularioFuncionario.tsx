@@ -769,8 +769,8 @@ function Formulario({
               <div className="alert alert-info mb-0 py-2 small">
                 <i className="bi bi-person-lock me-1" aria-hidden="true" />
                 Ao cadastrar, o acesso ao portal é criado automaticamente: login = <strong>CPF</strong> e
-                senha inicial = <strong>data de nascimento (ddmmaaaa)</strong>, com troca obrigatória no
-                primeiro acesso.
+                senha inicial = <strong>data de nascimento (ddmmaaaa)</strong> (sem data de nascimento válida,
+                o CPF só com números), com troca obrigatória no primeiro acesso.
               </div>
             </div>
           )}

@@ -10,6 +10,13 @@ import { formatarCpf } from './comum';
 
 const dataBr = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
+/** De onde vem a senha padrão do acesso (EmployeeAccess::defaultPassword; XR38). */
+export type RegraDaSenha = 'nascimento' | 'cpf';
+const TEXTO_DA_REGRA: Record<RegraDaSenha, string> = {
+  nascimento: 'a data de nascimento (ddmmaaaa)',
+  cpf: 'o CPF, só os números (o cadastro não tem data de nascimento válida)',
+};
+
 export const MENSAGENS_RH = {
   // ── Comuns ────────────────────────────────────────────────────────────
   funcionarioNaoEncontrado: 'Funcionário não encontrado.',
@@ -66,15 +73,19 @@ export const MENSAGENS_RH = {
     ', e ele NÃO foi vinculado ao funcionário: qualquer pessoa pode ter criado essa conta. ' +
     'Confira com o funcionário se a conta é dele (nome e e-mail em Administração > Usuários) e, ' +
     'se for, vincule pela ficha do funcionário ("Vincular usuário existente").',
-  /** app (XR6): o PHP mostra a senha; o app diz só a regra. */
-  acessoCriado: (cpf: string) =>
-    `Acesso criado: login ${formatarCpf(cpf)}; a senha inicial é a data de nascimento (ddmmaaaa), com troca obrigatória no primeiro acesso.`,
+  /**
+   * app (XR6): o PHP mostra a senha; o app diz só a regra. XR38 (fid2-03 da
+   * revisão 2): sem data de nascimento válida (0000-00-00, dia zero) a senha
+   * é o CPF, e o aviso diz isso — não manda a pessoa digitar uma data.
+   */
+  acessoCriado: (cpf: string, regra: RegraDaSenha = 'nascimento') =>
+    `Acesso criado: login ${formatarCpf(cpf)}; a senha inicial é ${TEXTO_DA_REGRA[regra]}, com troca obrigatória no primeiro acesso.`,
   anonimizadoSemAcesso: 'Funcionário anonimizado não pode receber acesso.',
   semAcessoAinda: 'O funcionário ainda não possui acesso ao sistema.',
   semAcessoCrieAntes: 'O funcionário não possui acesso — crie o acesso primeiro.',
-  /** app (XR6). */
-  senhaRedefinida:
-    'Senha redefinida para o padrão (data de nascimento, ddmmaaaa), com troca obrigatória no próximo acesso.',
+  /** app (XR6; XR38: sem nascimento válido, o CPF). */
+  senhaRedefinida: (regra: RegraDaSenha = 'nascimento') =>
+    `Senha redefinida para o padrão (${regra === 'cpf' ? 'o CPF, só os números' : 'data de nascimento, ddmmaaaa'}), com troca obrigatória no próximo acesso.`,
   selecioneUsuario: 'Selecione o usuário a vincular.',
   jaPossuiUsuario: 'O funcionário já possui um usuário vinculado.',
   usuarioNaoEncontrado: 'Usuário não encontrado.',
@@ -107,7 +118,9 @@ export const MENSAGENS_RH = {
   contaAdministrador: 'Conta de administrador global não pode ser vinculada nem redefinida pelo RH.',
   criarTodos: (criados: number, vinculados: number, falhas: number) =>
     `Acessos criados: ${criados}. Usuários existentes vinculados: ${vinculados}. Falhas: ${falhas}.`,
-  criarTodosSenha: ' Senha inicial = data de nascimento (ddmmaaaa), com troca obrigatória.',
+  /** XR38: quem não tem data de nascimento válida recebe o CPF (só os números). */
+  criarTodosSenha:
+    ' Senha inicial = data de nascimento (ddmmaaaa) ou, sem data de nascimento válida, o CPF (só os números), com troca obrigatória.',
 
   // ── Reenvio em massa (RHA93-RHA96) ────────────────────────────────────
   reenvioConfirmacaoErrada:

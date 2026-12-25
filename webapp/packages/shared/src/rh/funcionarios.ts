@@ -173,6 +173,77 @@ export const RegistroDoHistorico = z.object({
   autor: z.string().nullable(),
 });
 
+/** Um lançamento de pontos na ficha. */
+export const PontoDaFicha = z.object({
+  id: IdRegistro,
+  pontos: z.number().int(),
+  categoria: z.string().nullable(),
+  /** Cortado em LIMITES_RH.caracteresTextoFicha, com "…" (XR39). */
+  motivo: z.string(),
+  /** "Lançado por" (o nome de quem lançou). */
+  autor: z.string().nullable(),
+  data: DataHoraBanco,
+});
+
+/** Um elogio na ficha. */
+export const ElogioDaFicha = z.object({
+  id: IdRegistro,
+  /** Cortado em LIMITES_RH.caracteresTextoFicha, com "…" (XR39). */
+  mensagem: z.string(),
+  /** "De (opcional)" do formulário (compliment_from). */
+  de: z.string().nullable(),
+  /** Quem registrou. */
+  autor: z.string().nullable(),
+  data: DataHoraBanco,
+});
+
+/** Um lançamento do histórico salarial. */
+export const SalarioDaFicha = z.object({
+  id: IdRegistro,
+  valor: z.string(),
+  vigencia: DataBanco,
+  motivo: z.string().nullable(),
+  /** "Registrado por". */
+  autor: z.string().nullable(),
+});
+
+/** As abas da ficha que vêm em páginas (XR39, carga2-01 da revisão 2). */
+export const ABAS_DA_FICHA = [
+  'documentos',
+  'treinamentos',
+  'epis',
+  'vencimentos',
+  'atestados',
+  'pontos',
+  'elogios',
+  'historico',
+  'salario',
+] as const;
+export type AbaDaFicha = (typeof ABAS_DA_FICHA)[number];
+
+/** Quantos registros cada aba tem no banco (a ficha traz só os primeiros, XR39). */
+export const TotaisDaFicha = z.object({
+  documentos: z.number().int().nonnegative(),
+  treinamentos: z.number().int().nonnegative(),
+  epis: z.number().int().nonnegative(),
+  vencimentos: z.number().int().nonnegative(),
+  atestados: z.number().int().nonnegative(),
+  pontos: z.number().int().nonnegative(),
+  elogios: z.number().int().nonnegative(),
+  historico: z.number().int().nonnegative(),
+  /** 0 para quem não vê o salário. */
+  salario: z.number().int().nonnegative(),
+});
+export type TotaisDaFicha = z.infer<typeof TotaisDaFicha>;
+
+/** "Mostrar mais" de uma aba: a página seguinte, no mesmo formato da ficha. */
+export const MaisDaFicha = z.object({
+  itens: z.array(z.unknown()),
+  total: z.number().int().nonnegative(),
+  deslocamento: z.number().int().nonnegative(),
+});
+export type MaisDaFicha = z.infer<typeof MaisDaFicha>;
+
 export const FichaResposta = z.object({
   funcionario: z.object({
     id: IdRegistro,
@@ -206,47 +277,22 @@ export const FichaResposta = z.object({
   vencimentos: z.array(VencimentoDaFicha),
   atestados: z.array(AtestadoDaFicha),
   pontos: z.object({
+    /** A soma de TODOS os lançamentos (não só os da página). */
     total: z.number().int(),
-    itens: z.array(
-      z.object({
-        id: IdRegistro,
-        pontos: z.number().int(),
-        categoria: z.string().nullable(),
-        motivo: z.string(),
-        /** "Lançado por" (o nome de quem lançou). */
-        autor: z.string().nullable(),
-        data: DataHoraBanco,
-      }),
-    ),
+    itens: z.array(PontoDaFicha),
   }),
-  elogios: z.array(
-    z.object({
-      id: IdRegistro,
-      mensagem: z.string(),
-      /** "De (opcional)" do formulário (compliment_from). */
-      de: z.string().nullable(),
-      /** Quem registrou. */
-      autor: z.string().nullable(),
-      data: DataHoraBanco,
-    }),
-  ),
+  elogios: z.array(ElogioDaFicha),
   historico: z.array(RegistroDoHistorico),
   /** Só com salary_history.view|create|delete (RHA64). */
   salario: z
     .object({
+      /** O de vigência mais recente até hoje, entre TODOS os lançamentos. */
       atual: z.string().nullable(),
-      itens: z.array(
-        z.object({
-          id: IdRegistro,
-          valor: z.string(),
-          vigencia: DataBanco,
-          motivo: z.string().nullable(),
-          /** "Registrado por". */
-          autor: z.string().nullable(),
-        }),
-      ),
+      itens: z.array(SalarioDaFicha),
     })
     .nullable(),
+  /** XR39: quantos registros cada aba tem (as listas acima trazem só os primeiros). */
+  totais: TotaisDaFicha,
   /** Painel do acesso ao portal (RHA72), sem a senha (XR6). */
   acesso: z
     .object({

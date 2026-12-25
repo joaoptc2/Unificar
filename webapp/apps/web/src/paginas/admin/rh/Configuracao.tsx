@@ -681,6 +681,8 @@ export function AbaAcessos() {
     enabled: pode('employee_access.view'),
   });
   const [ocupado, setOcupado] = useState(false);
+  // web2-03 (revisão 2): "criar para todos" mostra que está trabalhando.
+  const [criando, setCriando] = useState(false);
   if (!pode('employee_access.view')) return <SemPermissao />;
 
   async function agir(fazer: () => Promise<{ mensagem: string; tipo?: string }>) {
@@ -710,18 +712,31 @@ export function AbaAcessos() {
                 type="button"
                 className="btn btn-primary btn-sm"
                 disabled={ocupado}
+                aria-busy={criando}
                 onClick={() => {
                   if (
                     !window.confirm(
-                      `Criar o acesso padrão (login = CPF, senha = data de nascimento) para ${d.semAcesso} funcionário(s) sem login?`,
+                      `Criar o acesso padrão (login = CPF, senha = data de nascimento ou, sem ela, o CPF) para ${d.semAcesso} funcionário(s) sem login?`,
                     )
                   )
                     return;
-                  void agir(() => api.post('/rh/config/acessos/criar-todos', RespostaCriarTodos));
+                  setCriando(true);
+                  void agir(() => api.post('/rh/config/acessos/criar-todos', RespostaCriarTodos)).finally(
+                    () => setCriando(false),
+                  );
                 }}
               >
-                <i className="bi bi-people-fill me-1" aria-hidden="true" /> Criar acessos padrão para todos
-                sem login ({d.semAcesso})
+                {criando ? (
+                  <>
+                    <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                    Criando {d.semAcesso} acesso(s)…
+                  </>
+                ) : (
+                  <>
+                    <i className="bi bi-people-fill me-1" aria-hidden="true" /> Criar acessos padrão para
+                    todos sem login ({d.semAcesso})
+                  </>
+                )}
               </button>
             )}
             <Link
@@ -735,12 +750,19 @@ export function AbaAcessos() {
           </div>
         )}
       </Cabecalho>
+      {criando && (
+        <div className="alert alert-warning small py-2" role="status" data-rh="progresso-criar-todos">
+          <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+          Criando os acessos: cada conta leva um instante (a senha é cifrada uma a uma). Pode levar alguns
+          minutos; não feche esta página.
+        </div>
+      )}
       <div className="alert alert-info small py-2">
         <i className="bi bi-info-circle me-1" aria-hidden="true" />
         Login padrão do funcionário: <strong>CPF</strong> (com ou sem pontuação) · senha inicial:{' '}
-        <strong>data de nascimento</strong> no formato <code>ddmmaaaa</code>, com troca obrigatória no
-        primeiro acesso. O acesso recebe o preset de permissões &quot;Funcionário&quot; (portal, solicitações,
-        comunicados, pesquisas e brindes).
+        <strong>data de nascimento</strong> no formato <code>ddmmaaaa</code> (sem data de nascimento válida no
+        cadastro, o CPF só com números), com troca obrigatória no primeiro acesso. O acesso recebe o preset de
+        permissões &quot;Funcionário&quot; (portal, solicitações, comunicados, pesquisas e brindes).
       </div>
       {visao.isPending ? (
         <CarregandoNoCartao />
@@ -894,10 +916,18 @@ export function AbaReenvio() {
   const [confirmacao, setConfirmacao] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // web2-01 (revisão 2): a confirmação vale para um escopo e uma contagem; se
+  // um dos dois muda (outra aba, prévia refeita), o campo volta vazio.
+  const [confirmacaoPara, setConfirmacaoPara] = useState('');
   if (!pode('employee_access.view')) return <SemPermissao />;
 
   const p = previa.data;
   const nRedefinir = p?.seraoRedefinidas.length ?? 0;
+  const alvoDaConfirmacao = `${todos ? 'todos' : 'padrao'}:${p ? nRedefinir : '-'}`;
+  if (confirmacaoPara !== alvoDaConfirmacao) {
+    setConfirmacaoPara(alvoDaConfirmacao);
+    setConfirmacao('');
+  }
   const nFora = p ? p.fora.reduce((t, f) => t + f.pessoas.length, 0) : 0;
   // O servidor diz qual linha é a conta de quem está na tela (sem mandar o login de ninguém).
   const minhaConta = p?.seraoRedefinidas.some((c) => c.propriaConta) ?? false;
@@ -945,27 +975,33 @@ export function AbaReenvio() {
       <div className="alert alert-warning small py-2">
         <i className="bi bi-exclamation-triangle me-1" aria-hidden="true" />
         Cada conta redefinida passa a entrar com o <strong>CPF</strong> e a senha{' '}
-        <strong>data de nascimento</strong> (<code>ddmmaaaa</code>), com troca obrigatória no primeiro acesso,
-        e as sessões abertas dela são encerradas.{' '}
-        <strong>Até a pessoa entrar e trocar, a senha dela é a data de nascimento</strong>: combine com o RH
-        como avisar as pessoas antes de confirmar. Depois de 3 senhas erradas, a conta com troca pendente fica
-        bloqueada por alguns minutos.
+        <strong>data de nascimento</strong> (<code>ddmmaaaa</code>; sem data de nascimento válida, o CPF só
+        com números), com troca obrigatória no primeiro acesso, e as sessões abertas dela são encerradas.{' '}
+        <strong>Até a pessoa entrar e trocar, a senha dela é a data de nascimento (ou o CPF)</strong>: combine
+        com o RH como avisar as pessoas antes de confirmar. Depois de 3 senhas erradas, a conta com troca
+        pendente fica bloqueada por alguns minutos.
       </div>
       <ul className="nav nav-pills small mb-3">
         <li className="nav-item">
           <Link
-            className={`nav-link${todos ? '' : ' active'}`}
+            className={`nav-link${todos ? '' : ' active'}${ocupado ? ' disabled' : ''}`}
             to="/admin/rh/acessos/reenvio"
             aria-current={todos ? undefined : 'page'}
+            aria-disabled={ocupado || undefined}
+            tabIndex={ocupado ? -1 : undefined}
+            onClick={(e) => ocupado && e.preventDefault()}
           >
             Senha no formato antigo ou sem senha (recomendado)
           </Link>
         </li>
         <li className="nav-item">
           <Link
-            className={`nav-link${todos ? ' active' : ''}`}
+            className={`nav-link${todos ? ' active' : ''}${ocupado ? ' disabled' : ''}`}
             to="/admin/rh/acessos/reenvio?escopo=todos"
             aria-current={todos ? 'page' : undefined}
+            aria-disabled={ocupado || undefined}
+            tabIndex={ocupado ? -1 : undefined}
+            onClick={(e) => ocupado && e.preventDefault()}
           >
             Todas as contas de funcionários ativos
           </Link>
@@ -1060,6 +1096,7 @@ export function AbaReenvio() {
                   className="card border-warning shadow-sm"
                   onSubmit={(e) => void reenviar(e)}
                   aria-label="Confirmar o reenvio"
+                  aria-busy={ocupado}
                 >
                   <div className="card-body">
                     <ErrosDoFormulario erro={erro} />
@@ -1074,14 +1111,35 @@ export function AbaReenvio() {
                         className="form-control form-control-sm rh-confirmacao"
                         autoComplete="off"
                         required
+                        readOnly={ocupado}
                         value={confirmacao}
                         onChange={(e) => setConfirmacao(e.target.value)}
                       />
-                      <button type="submit" className="btn btn-warning btn-sm" disabled={ocupado}>
-                        <i className="bi bi-key-fill me-1" aria-hidden="true" />
-                        Reenviar a senha padrão
+                      <button
+                        type="submit"
+                        className="btn btn-warning btn-sm"
+                        disabled={ocupado}
+                        aria-busy={ocupado}
+                      >
+                        {ocupado ? (
+                          <>
+                            <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                            Redefinindo {nRedefinir} conta(s)…
+                          </>
+                        ) : (
+                          <>
+                            <i className="bi bi-key-fill me-1" aria-hidden="true" />
+                            Reenviar a senha padrão
+                          </>
+                        )}
                       </button>
                     </div>
+                    {ocupado && (
+                      <div className="small text-muted mt-2" role="status" data-reenvio="progresso">
+                        Redefinindo as senhas: cada conta leva um instante (a senha é cifrada uma a uma). Pode
+                        levar até 2 minutos; não feche esta página.
+                      </div>
+                    )}
                   </div>
                 </form>
               )}

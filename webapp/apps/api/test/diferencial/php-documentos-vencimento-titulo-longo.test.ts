@@ -912,8 +912,13 @@ describe('RH, aviso de vencimento com título longo (U6, conferência final)', (
   }
 
   beforeAll(async () => {
-    // Só as fixtures entram: os vencimentos da cópia ficam como já avisados.
-    await consulta(sql`UPDATE rh_expirations SET notified_at = NOW(), notified_expired_at = NOW()`);
+    // Só as fixtures entram: os vencimentos da cópia ficam como já avisados e
+    // no passado. Com data futura, o passo 2 do cleanup.php (o mesmo cron)
+    // tira a marca na primeira rodada e a segunda os avisa — o banco de teste
+    // pode ter o vencimento do e2e do RH (hoje + 20 dias, e2e/apoio/rh.ts).
+    await consulta(sql`
+      UPDATE rh_expirations
+         SET expiry_date = DATE_SUB(CURDATE(), INTERVAL 1 YEAR), notified_at = NOW(), notified_expired_at = NOW()`);
     await consulta(sql`DELETE FROM notifications WHERE module = 'rh'`);
     smtp.limpar();
     const [f] = (await banco.db.execute(sql`

@@ -50,6 +50,8 @@ export const SUBPASTAS_RH = {
 
 /** Extensões aceitas na foto (o form.php pede imagem; o PHP aceitava a lista toda). */
 export const EXTENSOES_FOTO = ['jpg', 'jpeg', 'png'] as const;
+/** A foto: as extensões acima e o conteúdo de imagem de verdade, casado com elas (XR21, seg2-04). */
+export const OPCOES_FOTO = { extensoes: EXTENSOES_FOTO, soImagens: true } as const;
 
 /** Mensagens das recusas do envio (textos do app). */
 export const MENSAGENS_ENVIO_RH = {
@@ -118,7 +120,7 @@ export async function gravarArquivoRh(
   config: Pick<Config, 'UPLOADS_DIR' | 'STORAGE_DIR'>,
   form: Pick<FormularioRh, 'arquivo' | 'descartado'>,
   sub: string,
-  opcoes: { extensoes?: readonly string[] } = {},
+  opcoes: { extensoes?: readonly string[]; soImagens?: boolean } = {},
 ): Promise<ResultadoEnvio> {
   if (form.descartado) return { ok: false, erro: MN.arquivoExcedeMb('5') };
   const arquivo = form.arquivo;
@@ -126,7 +128,10 @@ export async function gravarArquivoRh(
   try {
     const destino = destinoDoEnvio(PERFIL_RH, raizesDaConfig(config), { sub });
     if (!destino) return { ok: false, erro: MN.erroAoMover };
-    const v = await PERFIL_RH.validar(arquivo, opcoes.extensoes ? { extensoes: opcoes.extensoes } : {});
+    const v = await PERFIL_RH.validar(arquivo, {
+      ...(opcoes.extensoes ? { extensoes: opcoes.extensoes } : {}),
+      ...(opcoes.soImagens ? { soImagens: true } : {}),
+    });
     if (v.erros.length > 0) return { ok: false, erro: v.erros[0]! };
     const { nome, caminho } = await gravarAtomico(destino.pasta, arquivo.temporario, () =>
       PERFIL_RH.nomeNoDisco(v.extensao),

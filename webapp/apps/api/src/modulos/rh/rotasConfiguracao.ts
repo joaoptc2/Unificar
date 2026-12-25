@@ -25,8 +25,13 @@ import {
   visaoGeral,
   type AuditoriaPendente,
 } from './acessos';
-import { bytesUtf8, caracteres, linhas, naoEncontrado, recusar, sucesso } from './comum';
-import { buscarFuncionario, conferirVinculo } from './funcionarios';
+import { bytesUtf8, caracteres, linhas, naoEncontrado, recusar, responderRecusa, sucesso } from './comum';
+import {
+  buscarFuncionario,
+  conferirVinculo,
+  naTransacaoDoFuncionario,
+  travarFuncionario,
+} from './funcionarios';
 import {
   contextoDeAcesso,
   derrubarSessoes,
@@ -377,16 +382,15 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
           const pendentes: AuditoriaPendente[] = [];
           let res;
           try {
-            res = await db.transaction(async (tx) =>
-              garantirAcesso(contextoDeAcesso(req, tx as unknown as Db, pendentes), {
-                id: Number(r.id),
-                cpf: r.cpf,
-                birthDate: r.birth_date,
-                email: r.email,
-                fullName: r.full_name,
-                departmentId: r.department_id === null ? null : Number(r.department_id),
-              }),
-            );
+            // seg2-01 (revisão 2): a linha é relida travada dentro da transação
+            // deste funcionário; se foi anonimizada, desligada ou apagada depois
+            // da visão geral, fica de fora (a conta nunca sai com o CPF de antes).
+            res = await db.transaction(async (tx) => {
+              const t = tx as unknown as Db;
+              const atual = await travarFuncionario(t, Number(r.id));
+              if (!atual || atual.anonymized_at || atual.status !== 'ativo') return null;
+              return garantirAcesso(contextoDeAcesso(req, t, pendentes), paraAcesso(atual));
+            });
           } catch (e) {
             const x = e as { name?: string; code?: string; errno?: number };
             req.log.error(
@@ -397,6 +401,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
             if (mensagens.length < 5) mensagens.push(`${r.full_name}: ${M.criarTodosFalhaGravar}`);
             continue;
           }
+          if (res === null) continue;
           // DR13: depois do COMMIT deste funcionário, não do laço inteiro.
           await gravarAuditorias(req, pendentes);
           if (res.status === 'created') criados++;
@@ -436,9 +441,20 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
       const f = await buscarFuncionario(db, req.params.id);
       if (!f || f.anonymized_at) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
       const pendentes: AuditoriaPendente[] = [];
-      const r = await db.transaction(async (tx) =>
-        garantirAcesso(contextoDeAcesso(req, tx as unknown as Db, pendentes), paraAcesso(f)),
-      );
+      let r;
+      try {
+        // seg2-01: o CPF, o nome e o nascimento vêm da linha travada.
+        r = await naTransacaoDoFuncionario(
+          db,
+          f.id,
+          { status: 404, mensagem: M.funcionarioNaoEncontrado },
+          (t, atual) => garantirAcesso(contextoDeAcesso(req, t, pendentes), paraAcesso(atual)),
+        );
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await gravarAuditorias(req, pendentes);
       if (r.status === 'error') return recusar(reply, r.mensagem);
       return sucesso(r.mensagem, { acesso: { status: r.status, mensagem: r.mensagem } });
@@ -454,7 +470,19 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
       // XR31: anonimizado não tem a senha redefinida (o PHP gravava 01011900 e reativava a conta).
       if (f.anonymized_at) return recusar(reply, M.anonimizadoSemRedefinir, 409);
       const pendentes: AuditoriaPendente[] = [];
-      const r = await redefinirSenhaPadrao(contextoDeAcesso(req, db, pendentes), paraAcesso(f));
+      let r;
+      try {
+        r = await naTransacaoDoFuncionario(
+          db,
+          f.id,
+          { status: 409, mensagem: M.anonimizadoSemRedefinir },
+          (t, atual) => redefinirSenhaPadrao(contextoDeAcesso(req, t, pendentes), paraAcesso(atual)),
+        );
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await gravarAuditorias(req, pendentes);
       if (!r.ok) {
         if (r.motivo === 'admin') return recusar(reply, M.contaAdministrador, 403);
@@ -462,7 +490,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
         return recusar(reply, M.semAcessoCrieAntes);
       }
       await derrubarSessoes(req, [r.userId]);
-      return sucesso(M.senhaRedefinida);
+      return sucesso(M.senhaRedefinida(r.regra));
     },
   );
 

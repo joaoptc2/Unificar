@@ -237,4 +237,16 @@ export const LIMITES_RH = {
   diasAtestado: 365,
   /** app (XR13): validade de treinamento em meses (coluna INT; o PHP não limita). */
   mesesValidadeTreinamento: 600,
+  /**
+   * app (XR39, carga2-01 da revisão 2): a ficha traz os N registros mais
+   * recentes de cada aba ("Mostrar mais" traz os próximos N); a impressão,
+   * até `linhasPorSecaoImpressao` por seção. O PHP lia tudo e um funcionário
+   * com milhares de lançamentos derrubava o processo do Node inteiro.
+   */
+  linhasPorAbaFicha: 100,
+  linhasPorSecaoImpressao: 500,
+  /** app (XR39): o texto livre longo (motivo dos pontos, elogio, histórico) sai cortado na lista da ficha. */
+  caracteresTextoFicha: 2000,
+  /** app (XR39): o motivo dos pontos tem o teto do elogio (a coluna TEXT aceitava 65 535 bytes). */
+  caracteresMotivoPontos: 2000,
 } as const;

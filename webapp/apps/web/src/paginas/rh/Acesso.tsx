@@ -66,7 +66,9 @@ export function PainelDeAcesso({
 
   function redefinir() {
     if (
-      !window.confirm('Redefinir a senha deste usuário para a senha padrão (data de nascimento, ddmmaaaa)?')
+      !window.confirm(
+        'Redefinir a senha deste usuário para a senha padrão (data de nascimento, ddmmaaaa; sem data de nascimento válida, o CPF só com números)?',
+      )
     )
       return;
     void agir(() => api.post(`/rh/funcionarios/${funcionarioId}/acesso/redefinir`, RH.MensagemResposta));
@@ -181,7 +183,7 @@ export function PainelDeAcesso({
                 </div>
                 <small className="text-muted d-block mt-2">
                   Login padrão: <code>{cpf}</code> (CPF) · senha padrão: data de nascimento no formato{' '}
-                  <code>ddmmaaaa</code>.
+                  <code>ddmmaaaa</code> (sem data de nascimento válida no cadastro, o CPF só com números).
                 </small>
               </>
             )}
@@ -207,8 +209,8 @@ export function PainelDeAcesso({
                     <i className="bi bi-person-plus me-1" aria-hidden="true" /> Criar acesso padrão
                   </button>
                   <small className="text-muted d-block mt-2">
-                    Login <code>{cpf}</code> (CPF) · senha inicial: data de nascimento (<code>ddmmaaaa</code>
-                    ), com troca obrigatória no primeiro acesso.
+                    Login <code>{cpf}</code> (CPF) · senha inicial: data de nascimento (<code>ddmmaaaa</code>;
+                    sem data válida, o CPF só com números), com troca obrigatória no primeiro acesso.
                   </small>
                 </div>
                 <div className="col-md-6">

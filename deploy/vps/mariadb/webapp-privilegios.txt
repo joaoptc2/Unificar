@@ -322,7 +322,9 @@ rh_schedules              SELECT(id,expiration_id,employee_id,title,description)
 rh_employee_scores        SELECT(id,points,category,reason,created_at,employee_id,created_by),INSERT(employee_id,points,reason,category,created_by),UPDATE(reason,category),DELETE drizzle
 rh_employee_compliments   SELECT(id,message,compliment_from,created_at,employee_id,created_by),INSERT(employee_id,message,compliment_from,created_by),UPDATE(message,compliment_from),DELETE drizzle
 rh_training_catalog       SELECT(id,title,description,category,hours,mandatory,validity_months,active,department_id),INSERT(title,description,category,hours,mandatory,validity_months,department_id) drizzle
-rh_training_records       SELECT(id,employee_id,title,expires_at,certificate_path),INSERT(employee_id,catalog_id,title,completed_at,expires_at,hours,certificate_path,notes,created_by),UPDATE(notes,certificate_path),DELETE drizzle
+# Treinamentos feitos: o UPDATE é o da anonimização (notas e certificado
+# saem; na revisão 2, seg2-02, o nome e o CPF saem também do título).
+rh_training_records       SELECT(id,employee_id,title,expires_at,certificate_path),INSERT(employee_id,catalog_id,title,completed_at,expires_at,hours,certificate_path,notes,created_by),UPDATE(title,notes,certificate_path),DELETE drizzle
 rh_salary_history         SELECT(id,salary,effective_date,reason,employee_id,created_by),INSERT(employee_id,salary,reason,effective_date,created_by),DELETE drizzle
 # Assinaturas: o IP e o navegador só são gravados (nunca lidos pelo Node).
 rh_digital_signatures     SELECT(id,employee_id,document_type,document_id,document_title,content_hash,signed_at),INSERT(employee_id,document_type,document_id,document_title,content_hash,signer_ip,signer_user_agent),DELETE drizzle

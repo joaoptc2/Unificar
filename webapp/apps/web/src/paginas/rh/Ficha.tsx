@@ -14,10 +14,20 @@
  *    são das partes (b) e (c): entram com o porte delas.
  *  - As gravações da ficha (salário, pontos, elogios, exclusões) ficam na
  *    própria tela: o aviso aparece e a lista se atualiza, sem recarregar.
+ *  - XR39 (carga2-01 da revisão 2): cada aba traz os primeiros
+ *    LIMITES_RH.linhasPorAbaFicha registros; o selo conta TODOS (os totais
+ *    vêm da API) e "Mostrar mais" busca a página seguinte.
+ *  - XR31 (seg2-03/fid2-05 da revisão 2): no anonimizado não aparece nenhum
+ *    botão ou formulário que grave na ficha (a API recusa com 409).
+ *  - web2-02 (revisão 2): todos os painéis das abas ficam no documento (os
+ *    de fora, `hidden`): o aria-controls de cada aba aponta para um painel
+ *    que existe e o que se digitou numa aba não se perde ao trocar de aba.
+ *  - web2-04 (revisão 2): "Excluir Funcionário" não dispara duas vezes.
  */
 import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { RH } from '@unificar/shared';
 import { api, BASE, ErroDaApi } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -93,6 +103,9 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
   const navegar = useNavigate();
   const cliente = useQueryClient();
   const { ocupado, executar } = useAcaoDaFicha(f.id);
+  const [excluindo, setExcluindo] = useState(false);
+  // O estado só vale no próximo desenho; a marca vale já no segundo clique.
+  const excluindoAgora = useRef(false);
 
   function anonimizar() {
     if (
@@ -105,7 +118,11 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
   }
 
   async function excluir() {
+    // web2-04: o segundo clique (ou Enter repetido) não manda outro DELETE.
+    if (excluindoAgora.current) return;
     if (!window.confirm('Tem certeza que deseja excluir este funcionário? Esta ação é irreversível.')) return;
+    excluindoAgora.current = true;
+    setExcluindo(true);
     try {
       const r = await api.excluir(`/rh/funcionarios/${f.id}`, RH.MensagemResposta);
       avisarRh('sucesso', r.mensagem, '/rh/funcionarios');
@@ -114,6 +131,9 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
       void navegar('/rh/funcionarios');
     } catch (falha) {
       avisarRh('erro', textoDoErro(falha));
+    } finally {
+      excluindoAgora.current = false;
+      setExcluindo(false);
     }
   }
 
@@ -174,7 +194,7 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
           <div className="card border-0 shadow-sm mt-3">
             <div className="card-body">
               <h2 className="h6 fw-semibold mb-3">Ações Rápidas</h2>
-              {pode('employee_documents.create') && (
+              {pode('employee_documents.create') && !f.anonimizado && (
                 <Link
                   to={`/rh/funcionarios/${f.id}/documentos/novo`}
                   className="btn btn-outline-primary btn-sm w-100 mb-2"
@@ -182,7 +202,7 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
                   <i className="bi bi-upload me-1" aria-hidden="true" /> Enviar Documento
                 </Link>
               )}
-              {pode('certificates.create') && (
+              {pode('certificates.create') && !f.anonimizado && (
                 <Link
                   to={`/rh/funcionarios/${f.id}/atestados/novo`}
                   className="btn btn-outline-primary btn-sm w-100 mb-2"
@@ -195,6 +215,8 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
                   type="button"
                   className="btn btn-outline-danger btn-sm w-100 mt-3"
                   onClick={() => void excluir()}
+                  disabled={excluindo || ocupado}
+                  aria-busy={excluindo}
                 >
                   <i className="bi bi-trash me-1" aria-hidden="true" /> Excluir Funcionário
                 </button>
@@ -231,6 +253,69 @@ interface Aba {
   conteudo: ReactNode;
 }
 
+/**
+ * "Mostrar mais" de uma aba (XR39): os registros que a ficha trouxe e as
+ * páginas seguintes de GET /rh/funcionarios/:id/registros/:aba. A ficha
+ * recarregada (depois de gravar ou excluir) recomeça da primeira página.
+ */
+function useMais<T>(
+  fichaId: number,
+  aba: RH.AbaDaFicha,
+  iniciais: T[],
+  total: number,
+  esquema: z.ZodType<T>,
+): { itens: T[]; mais: ReactNode } {
+  const [base, setBase] = useState(iniciais);
+  const [extra, setExtra] = useState<T[]>([]);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  if (base !== iniciais) {
+    setBase(iniciais);
+    setExtra([]);
+    setErro(null);
+  }
+  const itens = extra.length > 0 ? [...iniciais, ...extra] : iniciais;
+  async function buscar() {
+    if (carregando) return;
+    setCarregando(true);
+    setErro(null);
+    try {
+      const r = await api.get(
+        `/rh/funcionarios/${fichaId}/registros/${aba}?deslocamento=${itens.length}`,
+        z.object({ itens: z.array(esquema), total: z.number(), deslocamento: z.number() }),
+      );
+      setExtra((e) => [...e, ...r.itens]);
+    } catch (falha) {
+      setErro(textoDoErro(falha));
+    } finally {
+      setCarregando(false);
+    }
+  }
+  const mais =
+    itens.length < total ? (
+      <div className="text-center mt-2 rh-mostrar-mais">
+        <p className="small text-muted mb-1" aria-live="polite">
+          Mostrando {itens.length} de {total}.
+        </p>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-secondary"
+          onClick={() => void buscar()}
+          disabled={carregando}
+          aria-busy={carregando}
+        >
+          {carregando ? 'Carregando…' : 'Mostrar mais'}
+        </button>
+        {erro && (
+          <div className="text-danger small mt-1" role="alert">
+            {erro}
+          </div>
+        )}
+      </div>
+    ) : null;
+  return { itens, mais };
+}
+
 function Contagem({ n }: { n: number }) {
   return <span className="badge bg-secondary">{n}</span>;
 }
@@ -250,7 +335,7 @@ function Abas({ ficha }: { ficha: Ficha }) {
           {
             chave: 'tabSalario',
             rotulo: 'Salário',
-            selo: <Contagem n={ficha.salario.itens.length} />,
+            selo: <Contagem n={ficha.totais.salario} />,
             conteudo: <AbaSalario ficha={ficha} salario={ficha.salario} />,
           },
         ]
@@ -258,31 +343,31 @@ function Abas({ ficha }: { ficha: Ficha }) {
     {
       chave: 'tabDocumentos',
       rotulo: 'Documentos',
-      selo: <Contagem n={ficha.documentos.length} />,
+      selo: <Contagem n={ficha.totais.documentos} />,
       conteudo: <AbaDocumentos ficha={ficha} />,
     },
     {
       chave: 'tabTreinamentos',
       rotulo: 'Treinamentos',
-      selo: <Contagem n={ficha.treinamentos.length} />,
+      selo: <Contagem n={ficha.totais.treinamentos} />,
       conteudo: <AbaDocumentosDoTipo ficha={ficha} tipo="Treinamento" />,
     },
     {
       chave: 'tabEpis',
       rotulo: 'EPIs',
-      selo: <Contagem n={ficha.epis.length} />,
+      selo: <Contagem n={ficha.totais.epis} />,
       conteudo: <AbaDocumentosDoTipo ficha={ficha} tipo="EPI" />,
     },
     {
       chave: 'tabVencimentos',
       rotulo: 'Vencimentos',
-      selo: <Contagem n={ficha.vencimentos.length} />,
+      selo: <Contagem n={ficha.totais.vencimentos} />,
       conteudo: <AbaVencimentos ficha={ficha} />,
     },
     {
       chave: 'tabAtestados',
       rotulo: 'Atestados',
-      selo: <Contagem n={ficha.atestados.length} />,
+      selo: <Contagem n={ficha.totais.atestados} />,
       conteudo: <AbaAtestados ficha={ficha} />,
     },
     {
@@ -298,13 +383,13 @@ function Abas({ ficha }: { ficha: Ficha }) {
     {
       chave: 'tabElogios',
       rotulo: 'Elogios',
-      selo: <Contagem n={ficha.elogios.length} />,
+      selo: <Contagem n={ficha.totais.elogios} />,
       conteudo: <AbaElogios ficha={ficha} />,
     },
     {
       chave: 'tabHistorico',
       rotulo: 'Histórico',
-      selo: <Contagem n={ficha.historico.length} />,
+      selo: <Contagem n={ficha.totais.historico} />,
       conteudo: <AbaHistorico ficha={ficha} />,
     },
   ];
@@ -358,17 +443,24 @@ function Abas({ ficha }: { ficha: Ficha }) {
         </ul>
       </div>
       <div className="tab-content">
-        <div
-          className="tab-pane show active"
-          id={ativa.chave}
-          role="tabpanel"
-          aria-labelledby={`${ativa.chave}-aba`}
-          tabIndex={0}
-        >
-          <div className="card border-0 shadow-sm border-top-0 rounded-top-0">
-            <div className="card-body">{ativa.conteudo}</div>
-          </div>
-        </div>
+        {abas.map((a) => {
+          const sel = a.chave === ativa.chave;
+          return (
+            <div
+              key={a.chave}
+              className={`tab-pane${sel ? ' show active' : ''}`}
+              id={a.chave}
+              role="tabpanel"
+              aria-labelledby={`${a.chave}-aba`}
+              tabIndex={0}
+              hidden={!sel}
+            >
+              <div className="card border-0 shadow-sm border-top-0 rounded-top-0">
+                <div className="card-body">{a.conteudo}</div>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </>
   );
@@ -498,6 +590,7 @@ function AbaDados({ ficha }: { ficha: Ficha }) {
 
 function AbaSalario({ ficha, salario }: { ficha: Ficha; salario: NonNullable<Ficha['salario']> }) {
   const f = ficha.funcionario;
+  const { itens, mais } = useMais(f.id, 'salario', salario.itens, ficha.totais.salario, RH.SalarioDaFicha);
   const { pode } = useRh();
   const { ocupado, executar } = useAcaoDaFicha(f.id);
   const hoje = hojeIso();
@@ -522,7 +615,7 @@ function AbaSalario({ ficha, salario }: { ficha: Ficha; salario: NonNullable<Fic
     }
   }
 
-  const n = salario.itens.length;
+  const n = itens.length;
   return (
     <>
       <div className="row g-3 align-items-stretch mb-3">
@@ -633,9 +726,9 @@ function AbaSalario({ ficha, salario }: { ficha: Ficha; salario: NonNullable<Fic
               </tr>
             </thead>
             <tbody>
-              {salario.itens.map((s, i) => {
+              {itens.map((s, i) => {
                 const v = Number(s.valor);
-                const anterior = i + 1 < n ? Number(salario.itens[i + 1]!.valor) : null;
+                const anterior = i + 1 < n ? Number(itens[i + 1]!.valor) : null;
                 const delta = anterior !== null ? v - anterior : null;
                 const pct =
                   anterior !== null && anterior > 0 && delta !== null ? (delta / anterior) * 100 : null;
@@ -679,6 +772,7 @@ function AbaSalario({ ficha, salario }: { ficha: Ficha; salario: NonNullable<Fic
               })}
             </tbody>
           </table>
+          {mais}
         </div>
       )}
     </>
@@ -739,7 +833,14 @@ function BotaoExcluirDocumento({
 
 function AbaDocumentos({ ficha }: { ficha: Ficha }) {
   const { pode } = useRh();
-  if (ficha.documentos.length === 0) return <Vazio>Nenhum documento cadastrado.</Vazio>;
+  const { itens, mais } = useMais(
+    ficha.funcionario.id,
+    'documentos',
+    ficha.documentos,
+    ficha.totais.documentos,
+    RH.DocumentoDaFicha,
+  );
+  if (itens.length === 0) return <Vazio>Nenhum documento cadastrado.</Vazio>;
   return (
     <div className="table-responsive">
       <table className="table table-sm table-hover">
@@ -756,7 +857,7 @@ function AbaDocumentos({ ficha }: { ficha: Ficha }) {
           </tr>
         </thead>
         <tbody>
-          {ficha.documentos.map((d) => (
+          {itens.map((d) => (
             <tr key={d.id}>
               <td>
                 <span className="badge bg-info">{d.tipo}</span>
@@ -780,6 +881,7 @@ function AbaDocumentos({ ficha }: { ficha: Ficha }) {
           ))}
         </tbody>
       </table>
+      {mais}
     </div>
   );
 }
@@ -787,11 +889,17 @@ function AbaDocumentos({ ficha }: { ficha: Ficha }) {
 function AbaDocumentosDoTipo({ ficha, tipo }: { ficha: Ficha; tipo: 'Treinamento' | 'EPI' }) {
   const { pode } = useRh();
   const f = ficha.funcionario;
-  const itens = tipo === 'Treinamento' ? ficha.treinamentos : ficha.epis;
   const treino = tipo === 'Treinamento';
+  const { itens, mais } = useMais(
+    f.id,
+    treino ? 'treinamentos' : 'epis',
+    treino ? ficha.treinamentos : ficha.epis,
+    treino ? ficha.totais.treinamentos : ficha.totais.epis,
+    RH.DocumentoDaFicha,
+  );
   return (
     <>
-      {pode('employee_documents.create') && (
+      {pode('employee_documents.create') && !f.anonimizado && (
         <Link
           className="btn btn-sm btn-outline-primary mb-2"
           to={`/rh/funcionarios/${f.id}/documentos/novo?tipo=${tipo}`}
@@ -838,6 +946,7 @@ function AbaDocumentosDoTipo({ ficha, tipo }: { ficha: Ficha; tipo: 'Treinamento
               ))}
             </tbody>
           </table>
+          {mais}
         </div>
       )}
     </>
@@ -851,7 +960,14 @@ const SELO_VENCIMENTO = {
 } as const;
 
 function AbaVencimentos({ ficha }: { ficha: Ficha }) {
-  if (ficha.vencimentos.length === 0) return <Vazio>Nenhum vencimento cadastrado.</Vazio>;
+  const { itens, mais } = useMais(
+    ficha.funcionario.id,
+    'vencimentos',
+    ficha.vencimentos,
+    ficha.totais.vencimentos,
+    RH.VencimentoDaFicha,
+  );
+  if (itens.length === 0) return <Vazio>Nenhum vencimento cadastrado.</Vazio>;
   return (
     <div className="table-responsive">
       <table className="table table-sm table-hover">
@@ -865,7 +981,7 @@ function AbaVencimentos({ ficha }: { ficha: Ficha }) {
           </tr>
         </thead>
         <tbody>
-          {ficha.vencimentos.map((v) => {
+          {itens.map((v) => {
             const [classe, texto] = SELO_VENCIMENTO[v.situacao];
             return (
               <tr key={v.id}>
@@ -882,14 +998,22 @@ function AbaVencimentos({ ficha }: { ficha: Ficha }) {
           })}
         </tbody>
       </table>
+      {mais}
     </div>
   );
 }
 
 function AbaAtestados({ ficha }: { ficha: Ficha }) {
-  if (ficha.atestados.length === 0) return <Vazio>Nenhum atestado cadastrado.</Vazio>;
+  const { itens, mais } = useMais(
+    ficha.funcionario.id,
+    'atestados',
+    ficha.atestados,
+    ficha.totais.atestados,
+    RH.AtestadoDaFicha,
+  );
+  if (itens.length === 0) return <Vazio>Nenhum atestado cadastrado.</Vazio>;
   // XR4: sem certificates.view a API não manda o CID, o médico, o CRM nem o arquivo.
-  const clinico = ficha.atestados.some((a) => a.cid !== undefined);
+  const clinico = itens.some((a) => a.cid !== undefined);
   return (
     <div className="table-responsive">
       <table className="table table-sm table-hover">
@@ -911,7 +1035,7 @@ function AbaAtestados({ ficha }: { ficha: Ficha }) {
           </tr>
         </thead>
         <tbody>
-          {ficha.atestados.map((a) => (
+          {itens.map((a) => (
             <tr key={a.id}>
               <td>{dataBr(a.emissao)}</td>
               <td>{a.dias}</td>
@@ -940,6 +1064,7 @@ function AbaAtestados({ ficha }: { ficha: Ficha }) {
           ))}
         </tbody>
       </table>
+      {mais}
     </div>
   );
 }
@@ -952,6 +1077,7 @@ function AbaPontos({ ficha }: { ficha: Ficha }) {
   const [categoria, setCategoria] = useState('');
   const [motivo, setMotivo] = useState('');
   const total = ficha.pontos.total;
+  const { itens, mais } = useMais(f.id, 'pontos', ficha.pontos.itens, ficha.totais.pontos, RH.PontoDaFicha);
 
   async function lancar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -977,7 +1103,7 @@ function AbaPontos({ ficha }: { ficha: Ficha }) {
           <p className={`h3 mb-0 ${total >= 0 ? 'text-success' : 'text-danger'}`}>{sinal(total)} pts</p>
         </div>
       </div>
-      {pode('scores.create') && (
+      {pode('scores.create') && !f.anonimizado && (
         <form
           className="border rounded p-3 mb-3 bg-light"
           onSubmit={(e) => void lancar(e)}
@@ -1024,6 +1150,7 @@ function AbaPontos({ ficha }: { ficha: Ficha }) {
                 className="form-control"
                 required
                 placeholder="Justifique o lançamento"
+                maxLength={L.caracteresMotivoPontos}
                 value={motivo}
                 onChange={(e) => setMotivo(e.target.value)}
               />
@@ -1036,7 +1163,7 @@ function AbaPontos({ ficha }: { ficha: Ficha }) {
           </div>
         </form>
       )}
-      {ficha.pontos.itens.length === 0 ? (
+      {itens.length === 0 ? (
         <Vazio>Nenhum lançamento ainda.</Vazio>
       ) : (
         <div className="table-responsive">
@@ -1055,7 +1182,7 @@ function AbaPontos({ ficha }: { ficha: Ficha }) {
               </tr>
             </thead>
             <tbody>
-              {ficha.pontos.itens.map((p) => (
+              {itens.map((p) => (
                 <tr key={p.id}>
                   <td className="text-nowrap">{dataHoraBr(p.data)}</td>
                   <td>
@@ -1087,6 +1214,7 @@ function AbaPontos({ ficha }: { ficha: Ficha }) {
               ))}
             </tbody>
           </table>
+          {mais}
         </div>
       )}
     </>
@@ -1099,6 +1227,7 @@ function AbaElogios({ ficha }: { ficha: Ficha }) {
   const { ocupado, executar } = useAcaoDaFicha(f.id);
   const [de, setDe] = useState('');
   const [mensagem, setMensagem] = useState('');
+  const { itens, mais } = useMais(f.id, 'elogios', ficha.elogios, ficha.totais.elogios, RH.ElogioDaFicha);
 
   async function registrar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1116,7 +1245,7 @@ function AbaElogios({ ficha }: { ficha: Ficha }) {
 
   return (
     <>
-      {pode('compliments.create') && (
+      {pode('compliments.create') && !f.anonimizado && (
         <form
           className="border rounded p-3 mb-3 bg-light"
           onSubmit={(e) => void registrar(e)}
@@ -1160,10 +1289,10 @@ function AbaElogios({ ficha }: { ficha: Ficha }) {
           </div>
         </form>
       )}
-      {ficha.elogios.length === 0 ? (
+      {itens.length === 0 ? (
         <Vazio>Nenhum elogio registrado ainda.</Vazio>
       ) : (
-        ficha.elogios.map((c) => (
+        itens.map((c) => (
           <div className="border-start border-4 border-warning ps-3 mb-3" key={c.id}>
             <p className="mb-1 rh-texto-livre text-break">
               <i className="bi bi-quote text-warning" aria-hidden="true" /> {c.mensagem}
@@ -1194,26 +1323,37 @@ function AbaElogios({ ficha }: { ficha: Ficha }) {
           </div>
         ))
       )}
+      {mais}
     </>
   );
 }
 
 function AbaHistorico({ ficha }: { ficha: Ficha }) {
-  if (ficha.historico.length === 0) return <Vazio>Nenhum registro no histórico.</Vazio>;
+  const { itens, mais } = useMais(
+    ficha.funcionario.id,
+    'historico',
+    ficha.historico,
+    ficha.totais.historico,
+    RH.RegistroDoHistorico,
+  );
+  if (itens.length === 0) return <Vazio>Nenhum registro no histórico.</Vazio>;
   return (
-    <ol className="list-unstyled mb-0">
-      {ficha.historico.map((r) => (
-        <li className="d-flex mb-3" key={r.id}>
-          <div className="me-3 text-center rh-linha-tempo-data">
-            <small className="text-muted">{dataBr(r.data)}</small>
-          </div>
-          <div className="border-start border-2 border-primary ps-3">
-            <span className="badge bg-primary mb-1">{ucfirst(r.tipo.replaceAll('_', ' '))}</span>
-            <p className="mb-0 small text-break">{r.descricao}</p>
-            {r.autor && <small className="text-muted">por {r.autor}</small>}
-          </div>
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="list-unstyled mb-0">
+        {itens.map((r) => (
+          <li className="d-flex mb-3" key={r.id}>
+            <div className="me-3 text-center rh-linha-tempo-data">
+              <small className="text-muted">{dataBr(r.data)}</small>
+            </div>
+            <div className="border-start border-2 border-primary ps-3">
+              <span className="badge bg-primary mb-1">{ucfirst(r.tipo.replaceAll('_', ' '))}</span>
+              <p className="mb-0 small text-break">{r.descricao}</p>
+              {r.autor && <small className="text-muted">por {r.autor}</small>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {mais}
+    </>
   );
 }

@@ -72,6 +72,26 @@ export function falhou(
   return reply.code(500).send({ erro: 'falha', mensagem, erros: [mensagem] });
 }
 
+/**
+ * Recusa decidida DENTRO de uma transação (seg2-01/seg2-03 da revisão 2):
+ * lançada depois de travar a linha do funcionário e reconferir a situação
+ * dela, desfaz a transação e vira a resposta com o status e o texto.
+ */
+export class RecusaNaTransacao extends Error {
+  constructor(
+    readonly status: number,
+    readonly mensagem: string,
+  ) {
+    super(mensagem);
+    this.name = 'RecusaNaTransacao';
+  }
+}
+
+/** A resposta da recusa (ou null, se o erro for outro). */
+export function responderRecusa(reply: FastifyReply, erro: unknown): FastifyReply | null {
+  return erro instanceof RecusaNaTransacao ? recusar(reply, erro.mensagem, erro.status) : null;
+}
+
 /** Aviso de sucesso como o PHP mostraria na tela seguinte. */
 export function sucesso<T extends Record<string, unknown>>(mensagem: string, extra?: T) {
   return { mensagem, tipo: 'sucesso' as const, ...(extra ?? ({} as T)) };

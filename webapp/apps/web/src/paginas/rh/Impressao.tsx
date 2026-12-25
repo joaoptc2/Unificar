@@ -8,6 +8,12 @@
  * O CID, o médico e o CRM só vêm para quem tem certificates.view (XR4): sem
  * a permissão, a tabela de atestados mostra a data e os dias. A foto vem pela
  * rota autenticada (DR5).
+ *
+ * XR39 (carga2-01 da revisão 2): cada seção traz até
+ * LIMITES_RH.linhasPorSecaoImpressao linhas; quando há mais, a seção diz
+ * "Mostrando N de M" (os totais vêm da API). web2-05: o texto longo sem
+ * espaço (e-mail, título) quebra dentro da célula, a folha não estoura a
+ * largura no celular.
  */
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router';
@@ -23,6 +29,16 @@ import { useFoto } from './Foto';
 const RespostaImpressao = RH.FichaResposta.extend({ instituicao: z.string(), geradoEm: z.string() });
 
 const SELO = { valido: 'Válido', proximo: 'Próximo', vencido: 'Vencido' } as const;
+
+/** "Mostrando N de M" quando a seção foi cortada no teto da impressão (XR39). */
+function Parcial({ mostrados, total }: { mostrados: number; total: number }) {
+  if (mostrados >= total) return null;
+  return (
+    <p className="nota-parcial">
+      Mostrando {mostrados} de {total} registros; a ficha na tela traz todos.
+    </p>
+  );
+}
 
 export function ImpressaoFicha() {
   const { id: idDaRota } = useParams();
@@ -186,6 +202,7 @@ export function ImpressaoFicha() {
                 ))}
               </tbody>
             </table>
+            <Parcial mostrados={d.vencimentos.length} total={d.totais.vencimentos} />
           </section>
         )}
 
@@ -222,6 +239,7 @@ export function ImpressaoFicha() {
                 ))}
               </tbody>
             </table>
+            <Parcial mostrados={d.atestados.length} total={d.totais.atestados} />
           </section>
         )}
 
@@ -246,6 +264,10 @@ export function ImpressaoFicha() {
                 ))}
               </tbody>
             </table>
+            <Parcial
+              mostrados={d.documentos.length}
+              total={d.totais.documentos + d.totais.treinamentos + d.totais.epis}
+            />
           </section>
         )}
 
@@ -272,6 +294,7 @@ export function ImpressaoFicha() {
                 ))}
               </tbody>
             </table>
+            <Parcial mostrados={d.historico.length} total={d.totais.historico} />
           </section>
         )}
 

@@ -11,6 +11,13 @@
  * (XR5); os tetos das colunas têm mensagem (XR13); o ENUM fora da lista é
  * 422 (XR14). As rotas sem tela do PHP (conclusão de treinamento,
  * advertência, dependente, assinatura) ficam sem tela (DR3).
+ *
+ * seg2-03/fid2-05 (revisão 2, XR31): funcionário anonimizado não recebe dado
+ * novo (409) — atestado com CID, dependente, salário, pontos, elogio,
+ * documento, treinamento, advertência, assinatura. A conferência é feita cedo
+ * (sem gravar o arquivo) e de novo dentro da transação, com a linha do
+ * funcionário travada (a anonimização que corre junto espera ou é esperada).
+ * O PHP aceitava, e o atestado devolvia o anonimizado a "afastado" (PDR24).
  */
 import { createHash } from 'node:crypto';
 import multipart from '@fastify/multipart';
@@ -53,7 +60,9 @@ import {
   falhou,
   linhas,
   naoEncontrado,
+  RecusaNaTransacao,
   recusar,
+  responderRecusa,
   sucesso,
 } from './comum';
 import { conferirVinculo, registrar, sincronizarAgenda } from './funcionarios';
@@ -71,12 +80,39 @@ function tetoTexto(rotulo: string, valor: string): string | null {
 }
 const erros = (...l: (string | null)[]): string[] => l.filter((x): x is string => x !== null);
 
-/** O funcionário existe? (o PHP gravava e estourava a chave estrangeira; XR15). */
-async function existeFuncionario(db: Db, id: number): Promise<boolean> {
-  const [l] = linhas<{ id: number }>(
-    await db.execute(sql`SELECT id FROM rh_employees WHERE id = ${id} LIMIT 1`),
+type Situacao = 'ok' | 'inexistente' | 'anonimizado';
+
+/**
+ * O funcionário pode receber dado novo? Inexistente: o PHP gravava e
+ * estourava a chave estrangeira (XR15). Anonimizado: XR31 (seg2-03). Com
+ * `travar`, a linha fica presa até o fim da transação.
+ */
+async function situacaoParaGravar(t: Db, id: number, travar = false): Promise<Situacao> {
+  const [l] = linhas<{ anon: number }>(
+    await t.execute(
+      sql`SELECT anonymized_at IS NOT NULL AS anon FROM rh_employees WHERE id = ${id} LIMIT 1${travar ? sql` FOR UPDATE` : sql``}`,
+    ),
   );
-  return Boolean(l);
+  if (!l) return 'inexistente';
+  return Number(l.anon) !== 0 ? 'anonimizado' : 'ok';
+}
+
+/** A recusa da situação: 404 sem o funcionário, 409 para o anonimizado (XR31). */
+function recusarSituacao(reply: FastifyReply, s: Exclude<Situacao, 'ok'>): FastifyReply {
+  return s === 'inexistente'
+    ? naoEncontrado(reply, M.funcionarioNaoEncontrado)
+    : recusar(reply, M.anonimizadoNaoEdita, 409);
+}
+
+/** Grava na ficha numa transação com o funcionário travado e conferido (seg2-01/seg2-03). */
+async function gravarNaFicha<T>(db: Db, id: number, fn: (t: Db) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    const t = tx as unknown as Db;
+    const s = await situacaoParaGravar(t, id, true);
+    if (s === 'inexistente') throw new RecusaNaTransacao(404, M.funcionarioNaoEncontrado);
+    if (s === 'anonimizado') throw new RecusaNaTransacao(409, M.anonimizadoNaoEdita);
+    return fn(t);
+  });
 }
 
 const ParamId = z.object({ id: z.coerce.number().int().positive().max(4294967295) });
@@ -168,22 +204,25 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         await apagarSemErro(form.arquivo?.temporario);
         return recusar(reply, ruins);
       }
-      if (!(await existeFuncionario(db, id))) {
+      const situacao = await situacaoParaGravar(db, id);
+      if (situacao !== 'ok') {
         await apagarSemErro(form.arquivo?.temporario);
-        return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+        return recusarSituacao(reply, situacao);
       }
       const env = await gravarArquivoRh(config, form, SUBPASTAS_RH.documentos);
       if (!env.ok) return recusar(reply, M.falhaNoEnvio(env.erro), 422, ['file']);
       let novo: number;
       try {
-        const r = await db.execute(sql`
-          INSERT INTO rh_employee_documents (employee_id, doc_type, title, file_path, file_original_name, file_size, notes, uploaded_by)
-          VALUES (${id}, ${dados.doc_type}, ${dados.title}, ${env.token}, ${env.nomeOriginal.slice(0, 255)}, ${env.bytes},
-                  ${dados.notes}, ${autenticado(req).usuario.id})`);
-        novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+        novo = await gravarNaFicha(db, id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_employee_documents (employee_id, doc_type, title, file_path, file_original_name, file_size, notes, uploaded_by)
+            VALUES (${id}, ${dados.doc_type}, ${dados.title}, ${env.token}, ${env.nomeOriginal.slice(0, 255)}, ${env.bytes},
+                    ${dados.notes}, ${autenticado(req).usuario.id})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
       } catch (e) {
         await desfazerEnvio(env);
-        return falhou(reply, M.falhaCadastro, req, e);
+        return responderRecusa(reply, e) ?? falhou(reply, M.falhaCadastro, req, e);
       }
       await autenticado(req).auditar('create', 'employee_documents', novo, null);
       return sucesso(M.documentoEnviado, { id: novo });
@@ -234,9 +273,10 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         await apagarSemErro(form.arquivo?.temporario);
         return recusar(reply, ruins);
       }
-      if (!(await existeFuncionario(db, id))) {
+      const situacao = await situacaoParaGravar(db, id);
+      if (situacao !== 'ok') {
         await apagarSemErro(form.arquivo?.temporario);
-        return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+        return recusarSituacao(reply, situacao);
       }
       let env: ResultadoEnvio | null = null;
       if (veioArquivo(form)) {
@@ -247,8 +287,9 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       const retorno = somarDias(dados.issue_date, dados.days);
       let certId: number;
       try {
-        certId = await db.transaction(async (tx) => {
-          const t = tx as unknown as Db;
+        // seg2-03: a linha travada e conferida antes do INSERT — o anonimizado
+        // não volta a "afastado" nem ganha CID, médico e compromisso na agenda.
+        certId = await gravarNaFicha(db, id, async (t) => {
           const r = await t.execute(sql`
             INSERT INTO rh_medical_certificates (employee_id, issue_date, days, cid, doctor_name, doctor_crm, notes, file_path, created_by)
             VALUES (${id}, ${dados.issue_date}, ${dados.days}, ${dados.cid}, ${dados.doctor_name}, ${dados.doctor_crm},
@@ -280,7 +321,7 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         });
       } catch (e) {
         await desfazerEnvio(env);
-        return falhou(reply, M.falhaAtestado, req, e);
+        return responderRecusa(reply, e) ?? falhou(reply, M.falhaAtestado, req, e);
       }
       // XR17: só o id do funcionário e os NOMES dos campos (sem datas nem CID).
       const preenchidos = (
@@ -312,12 +353,19 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         teto('Motivo', d.reason, 200),
       );
       if (ruins.length > 0) return recusar(reply, ruins);
-      if (!(await existeFuncionario(db, req.params.id)))
-        return naoEncontrado(reply, M.funcionarioNaoEncontrado);
-      const r = await db.execute(sql`
-        INSERT INTO rh_salary_history (employee_id, salary, reason, effective_date, created_by)
-        VALUES (${req.params.id}, ${String(d.salary)}, ${d.reason}, ${d.effective_date}, ${autenticado(req).usuario.id})`);
-      const novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      let novo: number;
+      try {
+        novo = await gravarNaFicha(db, req.params.id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_salary_history (employee_id, salary, reason, effective_date, created_by)
+            VALUES (${req.params.id}, ${String(d.salary)}, ${d.reason}, ${d.effective_date}, ${autenticado(req).usuario.id})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await autenticado(req).auditar('create', 'salary_history', novo, null);
       return sucesso(M.salarioAtualizado, { id: novo });
     },
@@ -343,14 +391,27 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       const d = req.body;
       if (d.points === 0 || d.reason === '') return recusar(reply, M.pontosObrigatorios);
       if (Math.abs(d.points) > RH.LIMITES_RH.pontosMaximo) return recusar(reply, M.pontosFaixa);
-      const ruins = erros(teto('Categoria', d.category, 50), tetoTexto('Motivo', d.reason));
+      // XR39 (carga2-01 da revisão 2): o motivo tem o teto do elogio; a coluna
+      // TEXT aceitava 65 535 bytes e milhares deles derrubavam a ficha.
+      const ruins = erros(
+        teto('Categoria', d.category, 50),
+        teto('Motivo', d.reason, RH.LIMITES_RH.caracteresMotivoPontos),
+      );
       if (ruins.length > 0) return recusar(reply, ruins);
       const id = req.params.id;
-      if (!(await existeFuncionario(db, id))) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
-      const r = await db.execute(sql`
-        INSERT INTO rh_employee_scores (employee_id, points, reason, category, created_by)
-        VALUES (${id}, ${d.points}, ${d.reason}, ${d.category === '' ? null : d.category}, ${autenticado(req).usuario.id})`);
-      const novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      let novo: number;
+      try {
+        novo = await gravarNaFicha(db, id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_employee_scores (employee_id, points, reason, category, created_by)
+            VALUES (${id}, ${d.points}, ${d.reason}, ${d.category === '' ? null : d.category}, ${autenticado(req).usuario.id})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       // U2: o motivo é texto livre sobre a pessoa — só os nomes dos campos.
       await autenticado(req).auditar(
         'create',
@@ -388,11 +449,19 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       const ruim = teto('De quem', d.compliment_from, 200);
       if (ruim) return recusar(reply, ruim);
       const id = req.params.id;
-      if (!(await existeFuncionario(db, id))) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
-      const r = await db.execute(sql`
-        INSERT INTO rh_employee_compliments (employee_id, message, compliment_from, created_by)
-        VALUES (${id}, ${d.message}, ${d.compliment_from === '' ? null : d.compliment_from}, ${autenticado(req).usuario.id})`);
-      const novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      let novo: number;
+      try {
+        novo = await gravarNaFicha(db, id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_employee_compliments (employee_id, message, compliment_from, created_by)
+            VALUES (${id}, ${d.message}, ${d.compliment_from === '' ? null : d.compliment_from}, ${autenticado(req).usuario.id})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await autenticado(req).auditar('create', 'employee_compliments', novo, null);
       return sucesso(M.elogioRegistrado, { id: novo });
     },
@@ -529,9 +598,10 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         await apagarSemErro(form.arquivo?.temporario);
         return recusar(reply, ruins);
       }
-      if (!(await existeFuncionario(db, id))) {
+      const situacao = await situacaoParaGravar(db, id);
+      if (situacao !== 'ok') {
         await apagarSemErro(form.arquivo?.temporario);
-        return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+        return recusarSituacao(reply, situacao);
       }
       let vence: string | null = null;
       let catalogo: number | null = null;
@@ -558,8 +628,7 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       const ctx = autenticado(req);
       let novo: number;
       try {
-        novo = await db.transaction(async (tx) => {
-          const t = tx as unknown as Db;
+        novo = await gravarNaFicha(db, id, async (t) => {
           const r = await t.execute(sql`
             INSERT INTO rh_training_records (employee_id, catalog_id, title, completed_at, expires_at, hours, certificate_path, notes, created_by)
             VALUES (${id}, ${catalogo}, ${dados.title}, ${dados.completed_at}, ${vence},
@@ -580,7 +649,7 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         });
       } catch (e) {
         await desfazerEnvio(env);
-        return falhou(reply, M.falhaCadastro, req, e);
+        return responderRecusa(reply, e) ?? falhou(reply, M.falhaCadastro, req, e);
       }
       await ctx.auditar('create', 'training_records', novo, null);
       return sucesso(M.treinamentoRegistrado, { id: novo });
@@ -629,9 +698,10 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         await apagarSemErro(form.arquivo?.temporario);
         return recusar(reply, ruins);
       }
-      if (!(await existeFuncionario(db, id))) {
+      const situacao = await situacaoParaGravar(db, id);
+      if (situacao !== 'ok') {
         await apagarSemErro(form.arquivo?.temporario);
-        return naoEncontrado(reply, M.funcionarioNaoEncontrado);
+        return recusarSituacao(reply, situacao);
       }
       let env: ResultadoEnvio | null = null;
       if (veioArquivo(form)) {
@@ -640,14 +710,16 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       }
       let novo: number;
       try {
-        const r = await db.execute(sql`
-          INSERT INTO rh_warnings (employee_id, type, reason, incident_date, witnesses, file_path, created_by)
-          VALUES (${id}, ${dados.type}, ${dados.reason}, ${dados.incident_date}, ${dados.witnesses},
-                  ${env?.ok ? env.token : null}, ${autenticado(req).usuario.id})`);
-        novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+        novo = await gravarNaFicha(db, id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_warnings (employee_id, type, reason, incident_date, witnesses, file_path, created_by)
+            VALUES (${id}, ${dados.type}, ${dados.reason}, ${dados.incident_date}, ${dados.witnesses},
+                    ${env?.ok ? env.token : null}, ${autenticado(req).usuario.id})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
       } catch (e) {
         await desfazerEnvio(env);
-        return falhou(reply, M.falhaCadastro, req, e);
+        return responderRecusa(reply, e) ?? falhou(reply, M.falhaCadastro, req, e);
       }
       await autenticado(req).auditar('create', 'warnings', novo, null);
       return sucesso(M.advertenciaRegistrada, { id: novo });
@@ -687,12 +759,20 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       );
       if (ruins.length > 0) return recusar(reply, ruins);
       const id = req.params.id;
-      if (!(await existeFuncionario(db, id))) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
-      const r = await db.execute(sql`
-        INSERT INTO rh_employee_dependents (employee_id, full_name, cpf, birth_date, relationship, for_health_plan, for_ir, notes)
-        VALUES (${id}, ${d.full_name}, ${d.cpf}, ${d.birth_date}, ${d.relationship}, ${d.for_health_plan ? 1 : 0},
-                ${d.for_ir ? 1 : 0}, ${d.notes})`);
-      const novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      let novo: number;
+      try {
+        novo = await gravarNaFicha(db, id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_employee_dependents (employee_id, full_name, cpf, birth_date, relationship, for_health_plan, for_ir, notes)
+            VALUES (${id}, ${d.full_name}, ${d.cpf}, ${d.birth_date}, ${d.relationship}, ${d.for_health_plan ? 1 : 0},
+                    ${d.for_ir ? 1 : 0}, ${d.notes})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await autenticado(req).auditar('create', 'employee_dependents', novo, null);
       return sucesso(M.dependenteCadastrado, { id: novo });
     },
@@ -729,15 +809,22 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
         teto('Título do documento', d.document_title, 200),
       );
       if (ruins.length > 0) return recusar(reply, ruins);
-      if (!(await existeFuncionario(db, d.employee_id)))
-        return naoEncontrado(reply, M.funcionarioNaoEncontrado);
       const navegador = String(req.headers['user-agent'] ?? '');
-      const r = await db.execute(sql`
-        INSERT INTO rh_digital_signatures (employee_id, document_type, document_id, document_title, content_hash, signer_ip, signer_user_agent)
-        VALUES (${d.employee_id}, ${d.document_type}, ${d.document_id > 0 ? d.document_id : null}, ${d.document_title},
-                ${createHash('sha256').update(d.content_to_sign, 'utf8').digest('hex')},
-                ${ipDoCliente(req.ip).slice(0, 45)}, ${[...navegador].slice(0, 500).join('')})`);
-      const novo = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      let novo: number;
+      try {
+        novo = await gravarNaFicha(db, d.employee_id, async (t) => {
+          const r = await t.execute(sql`
+            INSERT INTO rh_digital_signatures (employee_id, document_type, document_id, document_title, content_hash, signer_ip, signer_user_agent)
+            VALUES (${d.employee_id}, ${d.document_type}, ${d.document_id > 0 ? d.document_id : null}, ${d.document_title},
+                    ${createHash('sha256').update(d.content_to_sign, 'utf8').digest('hex')},
+                    ${ipDoCliente(req.ip).slice(0, 45)}, ${[...navegador].slice(0, 500).join('')})`);
+          return Number((r as unknown as [{ insertId: number }])[0].insertId);
+        });
+      } catch (e) {
+        const recusa = responderRecusa(reply, e);
+        if (recusa) return recusa;
+        throw e;
+      }
       await autenticado(req).auditar('sign', 'digital_signatures', novo, null);
       // XR16: sem voltar ao Referer (o PHP redirecionava para qualquer endereço).
       return sucesso(M.assinado, { id: novo });

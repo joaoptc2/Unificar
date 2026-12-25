@@ -10,7 +10,7 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { RH } from '@unificar/shared';
-import { bytesUtf8, caracteres, linhas } from './comum';
+import { bytesUtf8, caracteres, linhas, RecusaNaTransacao } from './comum';
 
 const M = RH.MENSAGENS_RH;
 
@@ -54,18 +54,31 @@ export interface LinhaFuncionario {
 
 const d = (coluna: string) => sql.raw(`DATE_FORMAT(e.${coluna}, '%Y-%m-%d') AS ${coluna}`);
 
+/** As colunas de rh_employees que a ficha, a edição e o acesso leem. */
+const COLUNAS_FUNCIONARIO = sql`
+  e.id, e.full_name, e.cpf, ${d('birth_date')}, e.gender, e.phone, e.email,
+  e.address_street, e.address_number, e.address_complement, e.address_neighborhood,
+  e.address_city, e.address_state, e.address_zip, e.job_position_id, e.department_id,
+  ${d('admission_date')}, e.contract_type, e.status, ${d('termination_date')}, ${d('leave_date')},
+  ${d('return_date')}, e.regional_council, e.council_number, ${d('council_expiry')},
+  ${d('aso_admissional_date')}, ${d('aso_next_date')}, e.photo, e.notes,
+  DATE_FORMAT(e.anonymized_at, '%Y-%m-%d %H:%i:%s') AS anonymized_at`;
+
+function normalizarLinha(l: LinhaFuncionario): LinhaFuncionario {
+  return {
+    ...l,
+    id: Number(l.id),
+    job_position_id: l.job_position_id === null ? null : Number(l.job_position_id),
+    department_id: l.department_id === null ? null : Number(l.department_id),
+  };
+}
+
 /** EmployeeController::getEmployee. */
 export async function buscarFuncionario(db: Db, id: number): Promise<LinhaFuncionario | null> {
   if (!(id > 0)) return null;
   const [l] = linhas<LinhaFuncionario>(
     await db.execute(sql`
-      SELECT e.id, e.full_name, e.cpf, ${d('birth_date')}, e.gender, e.phone, e.email,
-             e.address_street, e.address_number, e.address_complement, e.address_neighborhood,
-             e.address_city, e.address_state, e.address_zip, e.job_position_id, e.department_id,
-             ${d('admission_date')}, e.contract_type, e.status, ${d('termination_date')}, ${d('leave_date')},
-             ${d('return_date')}, e.regional_council, e.council_number, ${d('council_expiry')},
-             ${d('aso_admissional_date')}, ${d('aso_next_date')}, e.photo, e.notes,
-             DATE_FORMAT(e.anonymized_at, '%Y-%m-%d %H:%i:%s') AS anonymized_at,
+      SELECT ${COLUNAS_FUNCIONARIO},
              dep.name AS department_name, dep.active AS department_active,
              j.title AS position_title, j.active AS position_active
         FROM rh_employees e
@@ -73,13 +86,51 @@ export async function buscarFuncionario(db: Db, id: number): Promise<LinhaFuncio
         LEFT JOIN rh_job_positions j ON e.job_position_id = j.id
        WHERE e.id = ${id} LIMIT 1`),
   );
-  if (!l) return null;
-  return {
-    ...l,
-    id: Number(l.id),
-    job_position_id: l.job_position_id === null ? null : Number(l.job_position_id),
-    department_id: l.department_id === null ? null : Number(l.department_id),
-  };
+  return l ? normalizarLinha(l) : null;
+}
+
+/**
+ * A linha do funcionário TRAVADA (`FOR UPDATE`) dentro da transação de quem
+ * vai gravar nela ou a partir dela (seg2-01 da revisão 2): a edição, o
+ * acesso ao portal (criar, redefinir, vincular, criar para todos), as
+ * gravações da ficha e a própria anonimização passam por aqui, e a que chega
+ * depois espera a outra terminar e lê a linha já gravada — a edição que
+ * começou antes da anonimização não devolve o nome e o CPF a um registro
+ * anonimizado, e o acesso não sai com o CPF de antes. Só rh_employees é
+ * travada (sem o JOIN de departamento e cargo, que trancaria as linhas deles
+ * para os outros funcionários); os nomes do departamento e do cargo vêm nulos.
+ */
+export async function travarFuncionario(t: Db, id: number): Promise<LinhaFuncionario | null> {
+  if (!(id > 0)) return null;
+  const [l] = linhas<LinhaFuncionario>(
+    await t.execute(sql`
+      SELECT ${COLUNAS_FUNCIONARIO},
+             NULL AS department_name, NULL AS department_active, NULL AS position_title, NULL AS position_active
+        FROM rh_employees e WHERE e.id = ${id} LIMIT 1 FOR UPDATE`),
+  );
+  return l ? normalizarLinha(l) : null;
+}
+
+/**
+ * Roda `fn` numa transação com a linha do funcionário travada e conferida
+ * (seg2-01 da revisão 2): inexistente → 404; anonimizado → a recusa pedida
+ * (cada rota tem o seu texto e status, XR31). `fn` recebe a linha lida
+ * DEPOIS da trava — é dela que o acesso ao portal tira CPF, nome e
+ * nascimento, nunca de uma leitura feita antes da transação.
+ */
+export async function naTransacaoDoFuncionario<T>(
+  db: Db,
+  id: number,
+  seAnonimizado: { status: number; mensagem: string },
+  fn: (t: Db, f: LinhaFuncionario) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const t = tx as unknown as Db;
+    const f = await travarFuncionario(t, id);
+    if (!f) throw new RecusaNaTransacao(404, M.funcionarioNaoEncontrado);
+    if (f.anonymized_at) throw new RecusaNaTransacao(seAnonimizado.status, seAnonimizado.mensagem);
+    return fn(t, f);
+  });
 }
 
 /** Tetos das colunas de texto de rh_employees (sql/modules/rh.sql) com o rótulo da tela (XR13). */

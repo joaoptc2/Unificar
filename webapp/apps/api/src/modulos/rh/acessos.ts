@@ -107,11 +107,22 @@ export interface ResultadoEnsure {
   mensagem: string;
 }
 
-/** EmployeeAccess::defaultPassword: nascimento ddmmaaaa; sem nascimento válido, o CPF (só dígitos). */
+/**
+ * EmployeeAccess::defaultPassword: nascimento ddmmaaaa; sem nascimento válido,
+ * o CPF (só dígitos). XR38 (fid2-03 da revisão 2): a data zero que o
+ * sql_mode deixa gravar ('0000-00-00', '1990-02-00') conta como "sem
+ * nascimento" — o strtotime do PHP a aceitava e gerava '3011-0001' ou
+ * '31011990', senhas que ninguém sabe (PDR28).
+ */
 export function senhaPadrao(f: Pick<FuncionarioParaAcesso, 'birthDate' | 'cpf'>): string {
   const d = f.birthDate ? diaValido(f.birthDate) : null;
   if (d) return `${String(d.dia).padStart(2, '0')}${String(d.mes).padStart(2, '0')}${String(d.ano)}`;
   return RH.cpfDigitos(f.cpf ?? '');
+}
+
+/** De onde vem a senha padrão (para o aviso dizer a regra certa, XR38). */
+export function regraDaSenha(f: Pick<FuncionarioParaAcesso, 'birthDate'>): RH.RegraDaSenha {
+  return f.birthDate && diaValido(f.birthDate) ? 'nascimento' : 'cpf';
 }
 
 /**
@@ -540,7 +551,7 @@ export async function garantirAcesso(c: ContextoAcesso, f: FuncionarioParaAcesso
     id: userId,
     detalhes: { employee_id: f.id },
   });
-  return { status: 'created', userId, login: cpf, mensagem: M.acessoCriado(cpf) };
+  return { status: 'created', userId, login: cpf, mensagem: M.acessoCriado(cpf, regraDaSenha(f)) };
 }
 
 /**
@@ -554,7 +565,10 @@ export async function garantirAcesso(c: ContextoAcesso, f: FuncionarioParaAcesso
 export async function redefinirSenhaPadrao(
   c: ContextoAcesso,
   f: FuncionarioParaAcesso,
-): Promise<{ ok: true; userId: number } | { ok: false; motivo: 'sem_acesso' | 'admin' | 'permissoes' }> {
+): Promise<
+  | { ok: true; userId: number; regra: RH.RegraDaSenha }
+  | { ok: false; motivo: 'sem_acesso' | 'admin' | 'permissoes' }
+> {
   const ligado = await contaVinculada(c.db, f.id);
   if (!ligado) return { ok: false, motivo: 'sem_acesso' };
   if (ligado.isAdmin || !c.gravador.alcanca({ isAdmin: ligado.isAdmin }))
@@ -576,7 +590,7 @@ export async function redefinirSenhaPadrao(
     id: ligado.id,
     detalhes: { employee_id: f.id },
   });
-  return { ok: true, userId: ligado.id };
+  return { ok: true, userId: ligado.id, regra: regraDaSenha(f) };
 }
 
 /**
@@ -841,6 +855,15 @@ export interface ResultadoReenvio {
  * calculados ANTES da transação, plano refeito com FOR UPDATE dentro dela,
  * tudo ou nada; cada conta com employee_access.reset {employee_id, origem};
  * no fim, employee_access.reset_bulk só com contagens.
+ *
+ * XR40 (carga2-02 da revisão 2): o plano refeito dentro da transação tem de
+ * ser EXATAMENTE o conferido (o mesmo conjunto de contas, com o mesmo
+ * funcionário, nascimento e CPF de cada hash pré-calculado); qualquer
+ * diferença desfaz tudo com "mudou desde a prévia" e nenhum bcrypt roda
+ * dentro da transação. Antes, a conta que entrava durante o pré-cálculo (um
+ * "criar para todos" ao lado, uma reativação) era redefinida sem ter sido
+ * confirmada, com o bcrypt em série segurando as travas (~250 ms por conta) —
+ * o mesmo desenho do PHP (EmployeeAccess.php:431-453, PDR25).
  */
 export async function reenviarSenhaPadrao(
   banco: Banco,
@@ -859,7 +882,10 @@ export async function reenviarSenhaPadrao(
       const { db } = banco;
       const plano = await planoReenvio(db, todos, false, por);
       if (esperado !== null && plano.redefinir.length !== esperado) throw new ReenvioRecusado('mudou');
-      const hashes = new Map<number, { employeeId: number; nascimento: string | null; hash: string }>();
+      const hashes = new Map<
+        number,
+        { employeeId: number; nascimento: string | null; cpf: string; hash: string }
+      >();
       // Medição (porte-rh.md §17.6): 800 contas em série eram ~190 s (bcrypt
       // custo 12, ~235 ms cada), perto dos 300 s do Nginx. Dois de cada vez:
       // metade do pool de threads do libuv, o login de quem chega continua
@@ -868,6 +894,7 @@ export async function reenviarSenhaPadrao(
         hashes.set(c.user_id, {
           employeeId: c.employee_id,
           nascimento: c.birth_date,
+          cpf: c.cpf,
           hash: await gerarHashSenha(senhaPadrao({ birthDate: c.birth_date, cpf: c.cpf })),
         });
       });
@@ -875,18 +902,20 @@ export async function reenviarSenhaPadrao(
         const t = tx as unknown as Db;
         const auditorias: AuditoriaPendente[] = [];
         const refeito = await planoReenvio(t, todos, true, por);
+        // XR40: o plano de dentro da transação é o confirmado, conta por conta;
+        // senão, nada muda (e nenhum bcrypt roda aqui dentro).
+        if (refeito.redefinir.length !== hashes.size) throw new ReenvioRecusado('mudou');
+        for (const c of refeito.redefinir) {
+          const h = hashes.get(c.user_id);
+          if (!h || h.employeeId !== c.employee_id || h.nascimento !== c.birth_date || h.cpf !== c.cpf) {
+            throw new ReenvioRecusado('mudou');
+          }
+        }
         let n = 0;
         let propria = false;
         const contas: number[] = [];
         for (const c of refeito.redefinir) {
-          let h = hashes.get(c.user_id);
-          if (!h || h.employeeId !== c.employee_id || h.nascimento !== c.birth_date) {
-            h = {
-              employeeId: c.employee_id,
-              nascimento: c.birth_date,
-              hash: await gerarHashSenha(senhaPadrao({ birthDate: c.birth_date, cpf: c.cpf })),
-            };
-          }
+          const h = hashes.get(c.user_id)!;
           // Em massa: só conta ativa e não administradora (defesa a mais; a
           // visão de produção já não enxerga administradores).
           const r = await t.execute(sql`
