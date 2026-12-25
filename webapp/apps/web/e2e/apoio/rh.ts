@@ -8,6 +8,14 @@
  * O banco é só de teste: funcionários, cargos e departamentos são apagados
  * aqui (as tabelas filhas vão por ON DELETE CASCADE), e as contas de
  * funcionário criadas pela tela (login = CPF) somem junto.
+ *
+ * Parte (b) (docs/porte-rh.md §21): férias (uma solicitada, uma planejada,
+ * uma aprovada), uma escala da semana com modelo de turno, um compromisso
+ * geral de hoje na agenda e, na vacinação, a 1ª dose de Hepatite B validada,
+ * a 2ª enviada pelo funcionário (aguardando validação) e uma solicitação
+ * automática em aberto. Os modelos de turno e o catálogo de vacinas são os
+ * do banco (sql/modules/rh.sql); as vacinas criadas pelo e2e têm "(e2e)" no
+ * nome e são apagadas aqui.
  */
 import type { abrirBanco } from './banco';
 import { CONTAS } from './contas';
@@ -35,6 +43,9 @@ export const RH_E2E = {
     fabio: { nome: 'Fábio Acesso (e2e)', cpf: '000.000.008-68', nascimento: '1993-03-03' },
     gil: { nome: 'Gil Envios (e2e)', cpf: '000.000.009-49', nascimento: '1987-12-12' },
   },
+  /** Parte (b): o compromisso geral de hoje e o modelo de turno da escala semeada. */
+  compromisso: 'Reunião de equipe (e2e)',
+  modelo: '12x36 Dia',
   /** CPF livre para o cadastro feito pela tela. */
   cpfLivre: '000.000.005-15',
   atestado: { cid: 'J11.1', medico: 'Dra. Fictícia (e2e)', crm: '000000-SP', dias: 3 },
@@ -51,7 +62,10 @@ export async function prepararRh(pool: Pool): Promise<void> {
        OR username REGEXP '^0000000[0-9]{4}$')`,
     [['admin', ...contas]],
   );
+  // Parte (b): o compromisso geral (sem funcionário) não cai pelo CASCADE.
+  await pool.query('DELETE FROM rh_schedules');
   await pool.query('DELETE FROM rh_employees');
+  await pool.query("DELETE FROM rh_vaccines WHERE name LIKE '%(e2e)%'");
   await pool.query('DELETE FROM rh_job_positions');
   await pool.query('DELETE FROM rh_departments');
   await pool.query("DELETE FROM rh_training_catalog WHERE title LIKE 'E2E %'");
@@ -153,8 +167,8 @@ export async function prepararRh(pool: Pool): Promise<void> {
     situacao: 'desligado',
     desligamento: '2024-06-30',
   });
-  await funcionario(F.fabio, { ...comum, genero: 'M' });
-  await funcionario(F.gil, { ...comum, genero: 'O' });
+  const fabio = await funcionario(F.fabio, { ...comum, genero: 'M' });
+  const gil = await funcionario(F.gil, { ...comum, genero: 'O' });
 
   const A = RH_E2E.atestado;
   await pool.query(
@@ -172,5 +186,38 @@ export async function prepararRh(pool: Pool): Promise<void> {
      VALUES (?, 'aso_periodico', 'ASO periódico (e2e)', '2024-01-01', DATE_ADD(CURDATE(), INTERVAL 20 DAY),
        'proximo_vencimento', 30)`,
     [ana],
+  );
+
+  // ── Parte (b) ──────────────────────────────────────────────────────────
+  await pool.query(
+    `INSERT INTO rh_vacations (employee_id, period_start, period_end, start_date, end_date, days, status)
+     VALUES (?, '2029-01-01', '2029-12-31', '2030-01-07', '2030-01-16', 10, 'solicitada'),
+            (?, '2029-01-01', '2029-12-31', '2030-02-04', '2030-02-13', 10, 'planejada'),
+            (?, '2029-01-01', '2029-12-31', '2030-03-04', '2030-03-13', 10, 'aprovada')`,
+    [ana, fabio, gil],
+  );
+  await pool.query(
+    `INSERT INTO rh_shifts (employee_id, department_id, template_id, shift_date, start_time, end_time, type, status)
+     SELECT ?, ?, id, CURDATE(), '07:00:00', '19:00:00', 'regular', 'agendado'
+       FROM rh_shift_templates WHERE name = ? ORDER BY id LIMIT 1`,
+    [ana, dep.enfermagem, RH_E2E.modelo],
+  );
+  await pool.query(
+    `INSERT INTO rh_schedules (employee_id, title, description, event_date, event_time, end_time, event_type, color)
+     VALUES (NULL, ?, 'Pauta da reunião (e2e)', CURDATE(), '09:00:00', '10:00:00', 'reuniao', '#198754')`,
+    [RH_E2E.compromisso],
+  );
+  await pool.query(
+    `INSERT INTO rh_employee_vaccines (employee_id, vaccine_id, kind, dose_number, applied_at, verified,
+       submitted_by_employee)
+     SELECT ?, id, 'dose', 1, '2024-01-10', 1, 0 FROM rh_vaccines WHERE \`key\` = 'hepatite_b'
+     UNION ALL
+     SELECT ?, id, 'dose', 2, '2024-02-15', 0, 1 FROM rh_vaccines WHERE \`key\` = 'hepatite_b'`,
+    [ana, ana],
+  );
+  await pool.query(
+    `INSERT INTO rh_vaccine_requests (employee_id, vaccine_id, kind, status)
+     SELECT ?, id, 'pendente', 'aberta' FROM rh_vaccines WHERE \`key\` = 'triplice_viral'`,
+    [gil],
   );
 }

@@ -3461,3 +3461,99 @@ Defeito do PHP achado nesta etapa (registrado; o app corrige, decisão de
   por dependência (os projetos depois de `chromium` e o resto do arquivo
   serial da Aparência) passaram na repetição. Ficam para as frentes donas de
   cada arquivo.
+
+## 30. Estado na web (etapa 6b — Web)
+
+Etapa Web da parte (b), 25/12/2026. **Todos os requisitos RHB1–RHB67 com
+tela estão feitos na web** (os que só têm servidor — rotina, tradutor,
+anonimização — já estavam no §29). As telas seguem os `.php` (mesmos textos,
+cartões, colunas, selos e ordem; comparadas lado a lado com o PHP no mesmo
+banco, 1280 e 390 px) e o e2e `apps/web/e2e/rh-parte-b.spec.ts` faz os
+gestos da pessoa com perfis diferentes. Caminhos relativos a
+`webapp/apps/web/`.
+
+| Requisitos  | Tela                                                                    | Código                                                                                                   | E2E (`e2e/rh-parte-b.spec.ts`)                                                                                   |
+| ----------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| RHB1–RHB6   | menu por permissão, rotas, aba `vaccines`, downloads                    | `src/main.tsx`, `src/paginas/admin/paineis.tsx` (aba `vacinas`), `paginas/rh/comum.tsx` (`urlDoArquivo`) | "menu" (RH completo × RH-45 só escalas e agenda × recusa pelo endereço)                                          |
+| RHB7–RHB19  | vencimentos: lista, filtros, CSV, novo (da ficha), editar, histórico    | `src/paginas/rh/Vencimentos.tsx`; ficha: "Novo Vencimento" e o lápis da aba (`Ficha.tsx`)                | "vencimentos" (arquivo, texto colado, filtrar, voltar/avançar, renovar e reabrir, CSV, excluir) e o gestor só vê |
+| RHB28–RHB33 | agenda: grade do mês, janela do compromisso, novo pelo dia, editar      | `src/paginas/rh/Agenda.tsx`, `src/componentes/GradeDoMes.tsx` (DR112)                                    | "agenda" (abrir pelo teclado, Esc, novo pelo número do dia, editar e excluir)                                    |
+| RHB34–RHB43 | férias: lista, filtro, aprovar/rejeitar, novas, editar, excluir         | `src/paginas/rh/Ferias.tsx`                                                                              | "férias" (o gestor decide e filtra, sem "Nova"; o RH cadastra)                                                   |
+| RHB44–RHB52 | escalas: semana por setor, adicionar com modelo, remover, mensal, folha | `src/paginas/rh/Escalas.tsx` (a folha fora do shell, `/rh/escalas/mensal/imprimir`)                      | "escalas" (setor, conflito no formulário, modelo, remover, mensal, impressão)                                    |
+| RHB53–RHB64 | vacinação: painel, solicitações, aba da ficha, catálogo                 | `src/paginas/rh/Vacinas.tsx`, `src/paginas/admin/rh/CatalogoVacinas.tsx`, `Ficha.tsx` (aba Vacinas)      | "vacinas" (filtro e voltar, `#vacinas`, validar, registrar com comprovante, pedir, cancelar), gestor, "catálogo" |
+| —           | celular, teclado, CSP, console                                          | `src/estilos/rh.css` (parte b), `src/estilos/telas.css` (grade comum)                                    | "celular (390 px)" em todas as telas; `vigiar` em todos os testes                                                |
+
+Contas e dados do e2e: `e2e/apoio/contas.ts` ganhou `rhEscalas`
+(`shifts.view` + `schedules.view`, o RH-45); `e2e/apoio/rh.ts` semeia férias
+(solicitada, planejada e aprovada), uma escala de hoje com o modelo "12x36
+Dia", um compromisso geral de hoje e, na vacinação, a 1ª dose de Hepatite B
+validada, a 2ª enviada pelo funcionário e uma solicitação automática em
+aberto (os modelos de turno e o catálogo são os do `sql/modules/rh.sql`).
+
+### 30.1 O que a etapa Web acrescentou à API
+
+Só leitura, com a mesma permissão (`vaccines.view`): `GET
+/rh/funcionarios/:id/vacinas` passou a mandar, em cada avaliação, o que a
+`_vaccines_tab.php` lê do motor e do catálogo — esquema em texto, meses do
+reforço, sorologia associada, a sorologia que contou, "sorologia pendente"
+mesmo sem data, as doses que não contam (V10) e a última dose aplicada
+(`RH.AvaliacaoVacinaDaFicha`, `paraFicha` em `vacinas/rotas.ts`). O catálogo
+ganhou o tipo da resposta (`RH.CatalogoVacinasResposta`).
+
+### 30.2 Divergências da web (padrão a confirmar pelo dono)
+
+- Agenda (DR112): a grade do mês é a da Manutenção (`GradeDoMes`), com até
+  três compromissos por dia, "+N mais" e a lista do mês embaixo; sem as
+  vistas de semana e dia do FullCalendar (XR106). A janela do compromisso
+  mostra a data como dd/mm/aaaa e a hora sem os segundos. Depois de gravar
+  ou excluir, volta ao mês do compromisso (o PHP voltava ao mês atual).
+- Escalas: remover mantém a semana aberta (o PHP voltava ao setor sem a
+  semana); o conflito (409) fica no quadro "Adicionar escala" com o que foi
+  escolhido. Sem tela de troca de plantão (DR110) nem de modelos de turno
+  (DR111). A cor do modelo e a do P da escala mensal levam o texto preto ou
+  branco que tiver mais contraste (o PHP usava sempre branco); a "Folga" da
+  legenda usa o cinza do Bootstrap (o `#adb5bd` sobre `#f1f3f5` dava 1,9:1).
+- Vencimentos: o lápis da aba Vencimentos da ficha só aparece com
+  `expirations.edit` (o PHP mostrava a todos e recusava ao salvar); no
+  anonimizado não aparece nenhum botão que grave (XR31).
+- Férias: o status atual que não está no formulário continua na lista de
+  escolha (não some ao editar).
+- Vacinas: a aba da ficha abre por `#tabVacinas` e pelo `#vacinas` do
+  tradutor, sem reescrever o endereço; o selo da aba conta vencida, vencendo,
+  pendente e incompleta (vermelho com alguma). A recusa do catálogo (nome
+  vazio, lista de dias inválida, nome repetido) fica no formulário com o que
+  foi digitado; `?editar=` de vacina inexistente avisa "Vacina não
+  encontrada." (XR118).
+- Depois de excluir num formulário (compromisso, férias), a tela não pede de
+  novo o registro excluído (`foraDoFormulario` em `comum.tsx`): achado do
+  e2e, era um 404 no console.
+
+### 30.3 Testes e verificações desta etapa
+
+- `e2e/rh-parte-b.spec.ts`: 10 testes, e o projeto `rh` inteiro (36 testes,
+  com os da parte a) passa com dois workers. O e2e da Manutenção continua
+  passando com a grade extraída para `GradeDoMes` (mesmo DOM e classes).
+- Comparação com o PHP (mesmo banco, PHP 8.3 no `php -S`): painel e
+  solicitações de vacina, aba Vacinas da ficha, vencimentos, férias, escalas
+  (semana, mensal e folha), agenda e catálogo, em 1280 e 390 px. Diferenças
+  só as da §30.2 e o menu lateral (o do app só mostra o que já tem tela).
+
+- Rodada completa (`pnpm e2e`, dois workers) no fim desta etapa: 484
+  passaram, um falhou e 41 não rodaram por dependência. O que falhou é o
+  web-15 de `revisao-2.spec.ts` (Intranet: o botão "Salvar documento" não
+  fica disponível em 30 s): falhou na mesma posição em duas rodadas
+  completas, e passou sozinho, ao lado das `rh-*.spec.ts` e depois de
+  `planejamento.spec.ts` num só worker; não toca o RH e fica para a frente
+  da Intranet. Os 41 projetos seguintes rodaram à parte e passaram, menos
+  um caso da Aparência que caiu no apoio `entrar` ("Informe usuário e
+  senha.", a instabilidade do §29.5): o apoio passou a conferir o campo de
+  usuário antes de enviar e a tentar de novo (`e2e/apoio/telas.ts`), e o
+  `aparencia.spec.ts` inteiro passou (12 testes).
+
+### 30.4 Pendências
+
+- Parte (c): o pedido de férias e de troca pelo funcionário e o envio do
+  comprovante de vacina (Minha Área) usam os serviços prontos (§29.3); a
+  aprovação da troca pelo RH entra junto (a API já tem
+  `POST /rh/escalas/:id/troca/aprovar`).
+- Roteiro dos testadores da parte (b) e medições com volume: etapa Integrar.
+- O web-15 da Intranet na rodada completa (§30.3).

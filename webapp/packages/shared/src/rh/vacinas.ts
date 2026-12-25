@@ -440,3 +440,84 @@ export const RelatorioVacinasRh = z.object({
   idsMarcados: z.array(IdRegistro),
 });
 export type RelatorioVacinasRh = z.infer<typeof RelatorioVacinasRh>;
+
+// ── Aba Vacinas da ficha (RHB64; V/employees/_vaccines_tab.php) ─────────
+
+/**
+ * A avaliação como a aba da ficha a mostra: a do painel mais o que a view do
+ * PHP lê de `$x` e do catálogo (esquema em texto, reforço, sorologia
+ * associada, a sorologia que conta, as doses que não contam pelo intervalo
+ * mínimo — V10 — e a última dose aplicada, mesmo a que não conta). Só sai
+ * para quem tem `vaccines.view`, como no PHP.
+ */
+export const AvaliacaoVacinaDaFicha = AvaliacaoVacina.extend({
+  esquema: z.string().nullable(),
+  reforcoMeses: z.number().int().nullable(),
+  /** A vacina tem sorologia associada no catálogo (`trim(serology) !== ''`). */
+  sorologiaNoCatalogo: z.boolean(),
+  /** A sorologia verificada que o motor usou (`$x['serology']`). */
+  sorologia: z.object({ aplicadaEm: DataBanco.nullable(), reagente: z.boolean() }).nullable(),
+  /** `array_key_exists('serology_due', $x)`: "sorologia pendente" mesmo sem data. */
+  sorologiaPendenteMarcada: z.boolean(),
+  /** Ids das doses fora do intervalo mínimo (V10): "não conta" no histórico. */
+  idsNaoContam: z.array(IdRegistro),
+  /** A dose aplicada mais recente, mesmo a que não conta (coluna "Última"). */
+  ultimaAplicada: z
+    .object({
+      id: IdRegistro,
+      aplicadaEm: DataBanco.nullable(),
+      lote: z.string().nullable(),
+      naoConta: z.boolean(),
+    })
+    .nullable(),
+});
+export type AvaliacaoVacinaDaFicha = z.infer<typeof AvaliacaoVacinaDaFicha>;
+
+export const RegistroVacinaDaFicha = z.object({
+  id: IdRegistro,
+  vacinaId: IdRegistro,
+  vacina: z.string(),
+  tipo: z.enum(TIPOS_REGISTRO_VACINA),
+  dose: z.number().int().nullable(),
+  rotuloDose: z.string().nullable(),
+  aplicadaEm: DataBanco.nullable(),
+  validade: DataBanco.nullable(),
+  lote: z.string().nullable(),
+  fabricante: z.string().nullable(),
+  resultado: z.string().nullable(),
+  motivo: z.string().nullable(),
+  temArquivo: z.boolean(),
+  observacoes: z.string().nullable(),
+  verificado: z.boolean(),
+  enviadoPeloFuncionario: z.boolean(),
+  criadoPor: z.string().nullable(),
+});
+export type RegistroVacinaDaFicha = z.infer<typeof RegistroVacinaDaFicha>;
+
+export const SolicitacaoVacinaDaFicha = z.object({
+  id: IdRegistro,
+  vacinaId: IdRegistro,
+  vacina: z.string(),
+  tipo: z.enum(TIPOS_SOLICITACAO_VACINA),
+  prazo: DataBanco.nullable(),
+  status: z.enum(STATUS_SOLICITACAO_VACINA),
+  abertaEm: DataHoraBanco,
+  pedidoPor: z.string().nullable(),
+  automatica: z.boolean(),
+});
+export type SolicitacaoVacinaDaFicha = z.infer<typeof SolicitacaoVacinaDaFicha>;
+
+export const FichaVacinasResposta = z.object({
+  funcionarioId: IdRegistro,
+  avaliacoes: z.array(AvaliacaoVacinaDaFicha),
+  registros: z.array(RegistroVacinaDaFicha),
+  solicitacoes: z.array(SolicitacaoVacinaDaFicha),
+});
+export type FichaVacinasResposta = z.infer<typeof FichaVacinasResposta>;
+
+/** Lista do catálogo na aba `vaccines` da Administração (RHB63). */
+export const CatalogoVacinasResposta = z.object({ itens: z.array(VacinaDoCatalogo) });
+export type CatalogoVacinasResposta = z.infer<typeof CatalogoVacinasResposta>;
+
+/** Situações que contam no selo da aba Vacinas da ficha (C/EmployeeController.php:323-325). */
+export const SITUACOES_ALERTA_VACINA = ['vencida', 'vencendo', 'pendente', 'incompleta'] as const;

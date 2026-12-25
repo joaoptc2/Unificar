@@ -73,14 +73,15 @@ export const TELAS_DOS_PAINEIS: Readonly<Partial<Record<Slug, TelaDoPainel>>> = 
     },
   },
   // RH, parte (a) (docs/porte-rh.md RHA31–RHA38, RHA67–RHA70): Departamentos,
-  // Cargos e Acessos; Aniversários e Vacinas entram com as partes (c) e (b).
+  // Cargos e Acessos; parte (b) (RHB63): Vacinas; Aniversários entra com a parte (c).
   rh: {
     modulo: '/rh',
-    caminhos: { departments: 'departamentos', positions: 'cargos', access: 'acessos' },
+    caminhos: { departments: 'departamentos', positions: 'cargos', access: 'acessos', vaccines: 'vacinas' },
     abaDoCaminho: (resto) => {
       if (/^departamentos(\/novo|\/[^/]+\/editar)?\/?$/.test(resto)) return 'departments';
       if (/^cargos(\/novo|\/[^/]+\/editar)?\/?$/.test(resto)) return 'positions';
       if (/^acessos(\/reenvio)?\/?$/.test(resto)) return 'access';
+      if (/^vacinas\/?$/.test(resto)) return 'vaccines';
       return null;
     },
   },
@@ -89,8 +90,8 @@ export const TELAS_DOS_PAINEIS: Readonly<Partial<Record<Slug, TelaDoPainel>>> = 
 /**
  * Os painéis que a pessoa alcança e que têm tela no app (menu e cartões da
  * Visão geral): só entra o painel com ao menos uma aba alcançável que já tem
- * tela (no RH, quem só configura Aniversários ou Vacinas — partes (c) e (b)
- * — ainda não vê o painel).
+ * tela (no RH, quem só configura Aniversários — parte (c) — ainda não vê o
+ * painel).
  */
 export function paineisNaTela(me: MeResposta): Administracao.PainelDaPessoa[] {
   return me.paineis.filter((p) => {

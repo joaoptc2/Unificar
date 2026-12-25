@@ -101,6 +101,12 @@ import {
   PainelRh,
   PrimeiraAbaRh,
 } from './paginas/admin/rh/Configuracao';
+import { AbaVacinasDoCatalogo } from './paginas/admin/rh/CatalogoVacinas';
+import { Agenda, FormularioCompromisso } from './paginas/rh/Agenda';
+import { EscalaMensal, Escalas, ImpressaoEscalaMensal } from './paginas/rh/Escalas';
+import { Ferias, FormularioFerias } from './paginas/rh/Ferias';
+import { PainelVacinas, SolicitacoesVacina } from './paginas/rh/Vacinas';
+import { FormularioVencimento, Vencimentos } from './paginas/rh/Vencimentos';
 import { AreaDoRh, EntradaDoRh, PaginaDesconhecidaDoRh } from './paginas/rh/comum';
 import { NovoAtestado, NovoDocumento } from './paginas/rh/Envios';
 import { Ficha } from './paginas/rh/Ficha';
@@ -284,6 +290,8 @@ const roteador = createBrowserRouter(
           path: '/rh/funcionarios/:id/impressao',
           element: <ComChaveDoId>{(id) => <ImpressaoFicha key={id} />}</ComChaveDoId>,
         },
+        // RH, parte (b): a escala mensal para imprimir (monthly_print.php, RHB49).
+        { path: '/rh/escalas/mensal/imprimir', element: <ImpressaoEscalaMensal /> },
         // A amostra da Aparência (no <iframe> da tela e a prévia de um tema em
         // outra aba): fora do shell, como a página de amostra do PHP.
         { path: '/admin/aparencia/amostra', element: <AmostraDaAparencia /> },
@@ -477,7 +485,8 @@ const roteador = createBrowserRouter(
                 },
                 {
                   // RH, parte (a) (docs/porte-rh.md §3.2): funcionários, ficha e
-                  // treinamentos; as telas das partes (b) e (c) entram aqui com o porte delas.
+                  // treinamentos; parte (b) (§21.2): vencimentos, agenda, férias,
+                  // escalas e vacinas; as telas da parte (c) entram aqui com o porte dela.
                   path: 'rh',
                   element: <AreaDoRh />,
                   children: [
@@ -501,11 +510,33 @@ const roteador = createBrowserRouter(
                       element: <ComChaveDoId>{(id) => <NovoAtestado key={id} />}</ComChaveDoId>,
                     },
                     { path: 'treinamentos', element: <Treinamentos /> },
+                    { path: 'vencimentos', element: <Vencimentos /> },
+                    { path: 'vencimentos/novo', element: <FormularioVencimento key="novo" /> },
+                    {
+                      path: 'vencimentos/:id',
+                      element: <ComChaveDoId>{(id) => <FormularioVencimento key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'agenda', element: <Agenda /> },
+                    { path: 'agenda/novo', element: <FormularioCompromisso key="novo" /> },
+                    {
+                      path: 'agenda/:id',
+                      element: <ComChaveDoId>{(id) => <FormularioCompromisso key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'ferias', element: <Ferias /> },
+                    { path: 'ferias/nova', element: <FormularioFerias key="nova" /> },
+                    {
+                      path: 'ferias/:id',
+                      element: <ComChaveDoId>{(id) => <FormularioFerias key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'escalas', element: <Escalas /> },
+                    { path: 'escalas/mensal', element: <EscalaMensal /> },
+                    { path: 'vacinas', element: <PainelVacinas /> },
+                    { path: 'vacinas/solicitacoes', element: <SolicitacoesVacina /> },
                     { path: '*', element: <PaginaDesconhecidaDoRh /> },
                   ],
                 },
                 {
-                  // Administração › RH: Departamentos, Cargos e Acessos (admin_panel.php).
+                  // Administração › RH: Departamentos, Cargos, Acessos e Vacinas (admin_panel.php).
                   path: 'admin/rh',
                   element: <PainelRh />,
                   children: [
@@ -524,6 +555,7 @@ const roteador = createBrowserRouter(
                     },
                     { path: 'acessos', element: <AbaAcessos /> },
                     { path: 'acessos/reenvio', element: <AbaReenvio /> },
+                    { path: 'vacinas', element: <AbaVacinasDoCatalogo /> },
                     { path: '*', element: <AbaDesconhecidaRh /> },
                   ],
                 },

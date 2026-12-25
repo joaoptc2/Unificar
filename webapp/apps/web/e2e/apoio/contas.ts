@@ -381,6 +381,12 @@ export const CONTAS = {
     nome: 'Artur Acessos (e2e)',
     concessoes: { rh: expandir('rh', ['employees.view', 'employee_access.*']) },
   },
+  /** RH parte (b), caso RH-45: só vê as escalas e a agenda (o menu mostra só essas duas). */
+  rhEscalas: {
+    usuario: 'e2e_rh_escalas',
+    nome: 'Estela Escalas (e2e)',
+    concessoes: { rh: expandir('rh', ['shifts.view', 'schedules.view']) },
+  },
   /** Planejamento, preset "Gestor" do modules/planejamento/module.php (as 20 chaves). */
   plaGestor: {
     usuario: 'e2e_pla_gestor',

@@ -28,7 +28,16 @@ import {
 } from '../arquivos';
 import { esquecerPainel, falhou, hoje, idInserido, linhas, naoEncontrado, recusar, sucesso } from '../comum';
 import { ParamId, leitorDeFormulario, lerFuncionario } from '../parteB';
-import { avaliarFuncionario, calcularDatas, paraTela, resumir, stringPhp } from './motor';
+import {
+  avaliarFuncionario,
+  calcularDatas,
+  intPhp,
+  paraTela,
+  resumir,
+  stringPhp,
+  type AvaliacaoMotor,
+  type RegistroMotor,
+} from './motor';
 import {
   abrirSolicitacao,
   avaliarDoFuncionario,
@@ -74,6 +83,49 @@ export function chaveDaVacina(nome: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
   return [...(base || 'vacina')].slice(0, 36).join('');
+}
+
+/** Data de calendário AAAA-MM-DD (o que a tela formata), senão null. */
+function dataOuNulo(v: unknown): string | null {
+  const t = stringPhp(v);
+  return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null;
+}
+
+/**
+ * A avaliação da aba Vacinas da ficha (V/employees/_vaccines_tab.php): a do
+ * painel (paraTela) mais o que a view lê de `$x` e do catálogo — a sorologia
+ * que conta, as doses fora do intervalo mínimo (V10) e a última dose
+ * aplicada, mesmo a que não conta (o "Última" da view).
+ */
+export function paraFicha(id: number, a: AvaliacaoMotor): RH.AvaliacaoVacinaDaFicha {
+  const invalidas = a.invalid_doses ?? [];
+  let ultima: RegistroMotor | null = a.last;
+  let naoConta = false;
+  for (const inv of invalidas) {
+    if (!ultima || stringPhp(inv.applied_at) > stringPhp(ultima.applied_at)) {
+      ultima = inv;
+      naoConta = true;
+    }
+  }
+  const lote = ultima ? stringPhp(ultima.batch) : '';
+  const reforco = intPhp(a.vaccine.booster_months);
+  return {
+    ...paraTela(id, a),
+    esquema: stringPhp(a.vaccine.schedule) || null,
+    reforcoMeses: reforco > 0 ? reforco : null,
+    sorologiaNoCatalogo: stringPhp(a.vaccine.serology).trim() !== '',
+    sorologia: a.serology
+      ? {
+          aplicadaEm: dataOuNulo(a.serology.applied_at),
+          reagente: stringPhp(a.serology.result).toLowerCase() === 'reagente',
+        }
+      : null,
+    sorologiaPendenteMarcada: 'serology_due' in a,
+    idsNaoContam: invalidas.map((d) => intPhp(d.id)).filter((x) => x > 0),
+    ultimaAplicada: ultima
+      ? { id: intPhp(ultima.id), aplicadaEm: dataOuNulo(ultima.applied_at), lote: lote || null, naoConta }
+      : null,
+  };
 }
 
 export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
@@ -260,7 +312,7 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
       );
       return {
         funcionarioId: f.id,
-        avaliacoes: ev.map(([id, a]) => paraTela(id, a)),
+        avaliacoes: ev.map(([id, a]) => paraFicha(id, a)),
         registros: registros.map((r) => ({
           id: Number(r.id),
           vacinaId: Number(r.vaccine_id),
@@ -284,14 +336,14 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
           id: Number(s.id),
           vacinaId: Number(s.vaccine_id),
           vacina: s.vaccine_name,
-          tipo: s.kind,
+          tipo: s.kind as RH.TipoSolicitacaoVacina,
           prazo: s.due_date,
-          status: s.status,
+          status: s.status as RH.StatusSolicitacaoVacina,
           abertaEm: s.created_at,
           pedidoPor: s.requested_by_name,
           automatica: s.requested_by === null,
         })),
-      };
+      } satisfies RH.FichaVacinasResposta;
     },
   );
 

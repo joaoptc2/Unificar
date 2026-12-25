@@ -10,8 +10,12 @@
  *    tem certificates.view; com employees.view a aba mostra a data e os dias.
  *  - DR4: a aba "Treinamentos" lista os documentos do tipo Treinamento (como
  *    o PHP), não os registros de conclusão (rota sem tela, DR3).
- *  - A aba Vacinas, "Novo Vencimento", a edição do vencimento e o checklist
- *    são das partes (b) e (c): entram com o porte delas.
+ *  - Parte (b) (docs/porte-rh.md §30): "Novo Vencimento" nas Ações Rápidas
+ *    (expirations.create), o lápis de editar na aba Vencimentos (só com
+ *    expirations.edit; o PHP mostrava a todos e recusava ao salvar) e a aba
+ *    Vacinas (vaccines.view), aberta por `#tabVacinas` ou pelo `#vacinas` que
+ *    o tradutor dos links antigos entrega (o endereço não é reescrito ao
+ *    abrir). O checklist é da parte (c).
  *  - As gravações da ficha (salário, pontos, elogios, exclusões) ficam na
  *    própria tela: o aviso aparece e a lista se atualiza, sem recarregar.
  *  - XR39 (carga2-01 da revisão 2): cada aba traz os primeiros
@@ -52,6 +56,7 @@ import {
   useRh,
 } from './comum';
 import { FotoDoFuncionario } from './Foto';
+import { AbaVacinas, alertasDeVacina, useVacinasDaFicha } from './Vacinas';
 
 type Ficha = RH.FichaResposta;
 
@@ -217,6 +222,14 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
                   <i className="bi bi-upload me-1" aria-hidden="true" /> Enviar Documento
                 </Link>
               )}
+              {pode('expirations.create') && !f.anonimizado && (
+                <Link
+                  to={`/rh/vencimentos/novo?funcionario=${f.id}`}
+                  className="btn btn-outline-primary btn-sm w-100 mb-2"
+                >
+                  <i className="bi bi-clock me-1" aria-hidden="true" /> Novo Vencimento
+                </Link>
+              )}
               {pode('certificates.create') && !f.anonimizado && (
                 <Link
                   to={`/rh/funcionarios/${f.id}/atestados/novo`}
@@ -342,7 +355,11 @@ function sinal(n: number): string {
 function Abas({ ficha }: { ficha: Ficha }) {
   const { hash } = useLocation();
   const navegar = useNavigate();
+  const { pode } = useRh();
   const botoes = useRef<Record<string, HTMLButtonElement | null>>({});
+  const veVacinas = pode('vaccines.view');
+  const vacinas = useVacinasDaFicha(ficha.funcionario.id, veVacinas);
+  const alertas = alertasDeVacina(vacinas.data);
   const abas: Aba[] = [
     { chave: 'tabDados', rotulo: 'Dados', selo: null, conteudo: <AbaDados ficha={ficha} /> },
     ...(ficha.salario
@@ -385,6 +402,21 @@ function Abas({ ficha }: { ficha: Ficha }) {
       selo: <Contagem n={ficha.totais.atestados} />,
       conteudo: <AbaAtestados ficha={ficha} />,
     },
+    ...(veVacinas
+      ? [
+          {
+            chave: 'tabVacinas',
+            rotulo: 'Vacinas',
+            // Selo do PHP (show.php:120): vencida/vencendo/pendente/incompleta, vermelho se houver.
+            selo: vacinas.data ? (
+              <span className={`badge ${alertas ? 'bg-danger' : 'bg-success'}`}>{alertas}</span>
+            ) : null,
+            conteudo: (
+              <AbaVacinas funcionarioId={ficha.funcionario.id} anonimizado={ficha.funcionario.anonimizado} />
+            ),
+          },
+        ]
+      : []),
     {
       chave: 'tabPontos',
       rotulo: 'Pontuação',
@@ -408,7 +440,8 @@ function Abas({ ficha }: { ficha: Ficha }) {
       conteudo: <AbaHistorico ficha={ficha} />,
     },
   ];
-  const pedida = /^#tab[A-Za-z]+$/.test(hash) ? hash.slice(1) : '';
+  // `#vacinas` é o destino do tradutor (links antigos e avisos da rotina).
+  const pedida = hash === '#vacinas' ? 'tabVacinas' : /^#tab[A-Za-z]+$/.test(hash) ? hash.slice(1) : '';
   const ativa = abas.find((a) => a.chave === pedida) ?? abas[0]!;
 
   function abrir(chave: string, focar = false) {
@@ -975,6 +1008,8 @@ const SELO_VENCIMENTO = {
 } as const;
 
 function AbaVencimentos({ ficha }: { ficha: Ficha }) {
+  const { pode } = useRh();
+  const editar = pode('expirations.edit') && !ficha.funcionario.anonimizado;
   const { itens, mais } = useMais(
     ficha.funcionario.id,
     'vencimentos',
@@ -993,6 +1028,11 @@ function AbaVencimentos({ ficha }: { ficha: Ficha }) {
             <th scope="col">Título</th>
             <th scope="col">Vencimento</th>
             <th scope="col">Status</th>
+            {editar && (
+              <th scope="col">
+                <span className="visually-hidden">Ações</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -1008,6 +1048,18 @@ function AbaVencimentos({ ficha }: { ficha: Ficha }) {
                 <td>
                   <span className={`badge ${classe}`}>{texto}</span>
                 </td>
+                {editar && (
+                  <td>
+                    <Link
+                      to={`/rh/vencimentos/${v.id}`}
+                      className="btn btn-outline-primary btn-action"
+                      title="Editar"
+                      aria-label={`Editar o vencimento ${v.titulo}`}
+                    >
+                      <i className="bi bi-pencil" aria-hidden="true" />
+                    </Link>
+                  </td>
+                )}
               </tr>
             );
           })}

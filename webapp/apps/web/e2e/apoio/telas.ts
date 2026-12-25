@@ -9,9 +9,18 @@ import { CONTAS, SENHA, type NomeConta } from './contas';
 
 export async function entrar(page: Page, conta: NomeConta): Promise<void> {
   await page.goto('/app/entrar');
-  await page.getByLabel('CPF, e-mail ou usuário').fill(CONTAS[conta].usuario);
-  await page.getByLabel('Senha').fill(SENHA);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  const usuario = page.getByLabel('CPF, e-mail ou usuário');
+  // A tela de entrada pode se redesenhar logo depois de abrir e apagar o que
+  // foi digitado ("Informe usuário e senha.", a instabilidade anotada no §29.5
+  // de docs/porte-rh.md): confere o campo antes de enviar e tenta de novo.
+  await expect(async () => {
+    if (!/\/app\/entrar/.test(page.url())) return;
+    await usuario.fill(CONTAS[conta].usuario);
+    await page.getByLabel('Senha').fill(SENHA);
+    await expect(usuario).toHaveValue(CONTAS[conta].usuario, { timeout: 1_000 });
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(page).toHaveURL(/\/app\/?$/, { timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/app\/?$/);
 }
 
