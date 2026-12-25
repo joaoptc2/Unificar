@@ -473,7 +473,23 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     ]);
 
     // 1. Notificações: as mesmas apagadas, por id; o Node não insere nenhuma.
-    expect(dNode.notifications!.inseridas).toEqual([]);
+    // parte (c): o Node grava os avisos de aniversariantes (os mesmos do PHP, RHC82) e, das
+    // denúncias das últimas horas cheias, os da comissão pela tarefa da hora (XR203: o PHP os
+    // grava no pedido); nada além disso.
+    const doNode = dNode.notifications!.inseridas.length
+      ? await linhas<{ u: number; ty: string; ti: string; me: string; li: string }>(
+          node,
+          `SELECT user_id AS u, type AS ty, title AS ti, message AS me, link AS li FROM notifications WHERE id IN (${dNode.notifications!.inseridas.join(',')}) ORDER BY user_id, id`,
+        )
+      : [];
+    for (const n of doNode) expect(['birthdays', 'complaints']).toContain(paginaDoLink(n.li));
+    const avisosDoPhp = dPhp.notifications!.inseridas.length
+      ? await linhas<{ u: number; ty: string; ti: string; me: string; li: string }>(
+          php,
+          `SELECT user_id AS u, type AS ty, title AS ti, message AS me, link AS li FROM notifications WHERE id IN (${dPhp.notifications!.inseridas.join(',')}) AND link LIKE 'index.php?m=rh&page=birthdays%' ORDER BY user_id, id`,
+        )
+      : [];
+    expect(doNode.filter((n) => paginaDoLink(n.li) === 'birthdays')).toEqual(avisosDoPhp);
     expect(dNode.notifications!.alteradas).toEqual({});
     expect(dNode.notifications!.apagadas).toHaveLength(2);
     expect(dPhp.notifications!.apagadas).toEqual(dNode.notifications!.apagadas);
@@ -568,6 +584,12 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       `SELECT setting_value AS v FROM settings WHERE setting_key = '${Nucleo.chaveExecucao('rh-rotina')}'`,
     );
     expect(JSON.parse(reg!.v).contagens).toEqual({
+      // Os passos da parte (c) (docs/porte-rh-parte-c.md §3.6): só contagens.
+      canalDenuncias: expect.any(Number),
+      canalRespostas: expect.any(Number),
+      canalNotificacoes: expect.any(Number),
+      aniversariantes: expect.any(Number),
+      avisosAniversario: expect.any(Number),
       notificacoesApagadas: 2,
       marcasDeVencimentoZeradas: 3,
       envioPublicoApagados: 2,

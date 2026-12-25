@@ -42,6 +42,9 @@ import { RH } from '@unificar/shared';
 import { apagarArquivoRh } from './arquivos';
 import { linhas } from './comum';
 import { travarFuncionario } from './funcionarios';
+// parte (c): início
+import { LIMPADORES_PARTE_C } from './anonimizacaoParteC';
+// parte (c): fim
 
 /** Colunas de rh_employees que a anonimização apaga ou substitui (Lgpd::CAMPOS_ANONIMIZADOS + o nascimento, XR9). */
 export const CAMPOS_ANONIMIZADOS = [
@@ -82,6 +85,9 @@ export interface PessoaAnonimizada {
   partes: ReadonlySet<string>;
   /** O CPF só com os dígitos ('' se não houver). */
   cpf: string;
+  // parte (c): início — o e-mail, para achar as candidaturas da pessoa (DR205)
+  email?: string;
+  // parte (c): fim
 }
 
 /** Um limpador: recebe a transação e a pessoa, devolve os tokens de arquivo a apagar depois do commit. */
@@ -426,6 +432,9 @@ export async function anonimizarFuncionario(
       nome: emp.full_name,
       partes: partesDoNome(emp.full_name, ...(await nomesDoHistorico(t, funcionarioId))),
       cpf: RH.cpfDigitos(emp.cpf ?? ''),
+      // parte (c): início
+      email: (emp.email ?? '').trim().toLowerCase(),
+      // parte (c): fim
     };
     const nome = nomeAnonimizado(funcionarioId);
     await t.execute(sql`
@@ -440,6 +449,9 @@ export async function anonimizarFuncionario(
     await limparConselho(t, funcionarioId, emp.council_number ?? '');
     const arquivos: string[] = emp.photo ? [emp.photo] : [];
     for (const limpar of LIMPADORES) arquivos.push(...(await limpar(t, pessoa)));
+    // parte (c): início — os limpadores das tabelas da parte (c) (RHC83, DR205)
+    for (const limpar of LIMPADORES_PARTE_C) arquivos.push(...(await limpar(t, pessoa)));
+    // parte (c): fim
 
     // A conta vinculada (não administradora): desativada e anonimizada, sem
     // nada que identifique a pessoa nem credencial que volte a valer (XR30).

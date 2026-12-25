@@ -438,7 +438,27 @@ rh_warnings               SELECT(id,file_path,employee_id),INSERT(employee_id,ty
 rh_employee_vaccines      SELECT(file_path,employee_id),UPDATE(file_path,file_original_name,batch,manufacturer,notes,reason) sql-opcional
 rh_vaccine_requests       SELECT(employee_id,status,closed_at),UPDATE(message,employee_note,status,closed_at) sql-opcional
 rh_requests               SELECT(employee_id),UPDATE(subject,body,response) sql-opcional
-rh_public_submissions     SELECT(submitted_at),DELETE sql-opcional
-rh_candidates             SELECT(resume_path) sql-opcional
-rh_announcements          SELECT(attachment_path,image_path) sql-opcional
 rh_rewards                SELECT(image_path) sql-opcional
+# Parte (c) do RH (docs/porte-rh-parte-c.md §8): comunicados, pesquisas,
+# recrutamento, candidatura pública, banco de talentos e onboarding, com as
+# colunas que o código lê e grava; os limpadores da anonimização (DR205)
+# pedem o UPDATE de user_id/answer das respostas e o DELETE das leituras e das
+# candidaturas. As linhas de rh_public_submissions, rh_candidates e
+# rh_announcements que a limpeza da parte (a) já usava foram estendidas aqui.
+# O canal de denúncias (rh_complaints, rh_complaint_messages) continua fora:
+# entra na etapa Deploy desta parte, num bloco próprio, depois da revisão de
+# segurança do canal (§7.7).
+rh_announcements          SELECT(id,title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,emailed_at,notified_at,created_by,created_at),INSERT(title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,created_by),UPDATE(title,summary,body,body_html,type,department_id,published_at,expires_at,pinned,image_path,attachment_path,attachment_name,show_in_portal,send_email,notified_at,emailed_at),DELETE sql-opcional
+rh_announcement_reads     SELECT(announcement_id,user_id),INSERT(announcement_id,user_id),DELETE sql-opcional
+rh_surveys                SELECT(id,title,description,type,anonymous,department_id,show_in_portal,send_email,emailed_at,notified_at,status,starts_at,ends_at,created_by,created_at),INSERT(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,created_by),UPDATE(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,notified_at,emailed_at),DELETE sql-opcional
+rh_survey_questions       SELECT(id,survey_id,question,type,options,required,help_text,sort_order),INSERT(survey_id,question,type,options,required,help_text,sort_order),UPDATE(question,type,options,required,help_text,sort_order),DELETE sql-opcional
+rh_survey_responses       SELECT(id,survey_id,question_id,user_id,rating,answer),INSERT(id,survey_id,question_id,user_id,rating,answer,created_at),UPDATE(user_id,answer) sql-opcional
+rh_survey_participations  SELECT(survey_id,user_id,completed_at),INSERT(survey_id,user_id,completed_at) sql-opcional
+rh_recruitment_jobs       SELECT(id,title,description,requirements,department_id,status,created_at),INSERT(title,description,requirements,department_id,status,created_by),UPDATE(title,description,requirements,department_id,status),DELETE sql-opcional
+rh_recruitment_steps      SELECT(id,job_id,name,step_order),INSERT(job_id,name,step_order) sql-opcional
+rh_candidates             SELECT(id,job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,current_step_id,in_talent_pool,notes,created_at),INSERT(job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,lgpd_consent_at,lgpd_consent_ip),UPDATE(current_step_id,status,notes,in_talent_pool),DELETE sql-opcional
+rh_candidate_progress     SELECT(id,candidate_id,step_id,status,created_at),INSERT(candidate_id,step_id,status,notes,evaluated_by,evaluated_at) sql-opcional
+rh_public_submissions     SELECT(submitted_at,ip_address,email,job_id),INSERT(ip_address,job_id,email),DELETE sql-opcional
+rh_onboarding_templates   SELECT(id,name,type,active,department_id),INSERT(name,type,department_id,active),DELETE sql-opcional
+rh_onboarding_template_items SELECT(id,template_id,title,description,responsible_role,sort_order),INSERT(template_id,title,description,responsible_role,sort_order) sql-opcional
+rh_onboarding_progress    SELECT(id,employee_id,template_id,item_id,completed,completed_by,completed_at,notes),INSERT(employee_id,template_id,item_id),UPDATE(completed,completed_by,completed_at,notes) sql-opcional

@@ -27,6 +27,9 @@
  */
 import type { DeclaracaoTarefa, ResultadoTarefa } from '../../nucleo/tarefas/tipos';
 import { limpezaRh } from './limpeza';
+// parte (c): início
+import { passosDaParteC } from './tarefasParteC';
+// parte (c): fim
 
 /** A limpeza de órfãos não conseguiu ler uma pasta ou apagar um arquivo (só o código, nunca o caminho). */
 export class FalhaDaLimpezaRh extends Error {
@@ -44,6 +47,9 @@ export const tarefaRhRotina: DeclaracaoTarefa = {
   agenda: AGENDA_ROTINA_RH,
   async executar(ctx): Promise<ResultadoTarefa> {
     // Passos das partes (b) e (c) entram aqui, antes da limpeza.
+    // parte (c): início — `canal` e `aniversarios`, no começo (docs/porte-rh-parte-c.md §3.6)
+    const parteC = await passosDaParteC(ctx);
+    // parte (c): fim
     if (ctx.parar.aborted) return { situacao: 'ok', motivo: null, contagens: {} };
     const { relatorio, erro } = await limpezaRh({
       db: ctx.banco.db,
@@ -52,9 +58,15 @@ export const tarefaRhRotina: DeclaracaoTarefa = {
       linha: ctx.linha,
     });
     const comErro: string[] = [];
+    // parte (c): início
+    comErro.push(...parteC.comErro);
+    // parte (c): fim
     if (erro) comErro.push('limpeza');
     if (relatorio.orfaosSuspensa) comErro.push('orfaos');
     const contagens: ResultadoTarefa['contagens'] = {
+      // parte (c): início
+      ...parteC.contagens,
+      // parte (c): fim
       notificacoesApagadas: relatorio.notificacoesApagadas,
       marcasDeVencimentoZeradas: relatorio.marcasDeVencimentoZeradas,
       envioPublicoApagados: relatorio.envioPublicoApagados,

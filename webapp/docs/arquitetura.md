@@ -884,6 +884,29 @@ publicação na etapa Deploy (privilégios por coluna, as duas raízes de
 arquivo, o timer; §16) e o reenvio acima de 800 contas pelo comando
 `dist/rh-senhas-reenviar.js` (DR20).
 
+**RH, parte (c) — servidor (etapa 6c, 25/12/2026;
+[`porte-rh-parte-c.md`](porte-rh-parte-c.md#14-estado-na-etapa-api-servidor-25122026), §14).**
+A parte (c) mora em arquivos próprios do módulo `rh`, encaixados nos comuns
+por blocos delimitados (`// parte (c): início` … `fim`): as rotas
+autenticadas num plugin só (`rotasParteC.ts`, uma linha no `rotas.ts`), as
+públicas (`rotasPublicasRh.ts`: vagas, candidatura, acompanhamento e
+exclusão pelo token só por POST, política) e as **sem rastro** do canal de
+denúncias (`rotasCanalSemRastro.ts`) no `defineModule`. O canal segue o
+desenho da fundação: o bilhete de uso único é emitido no contexto
+autenticado (Redis, sem vínculo com a conta, TTL curto, teto global por
+hora) e gasto no sem rastro, que grava a denúncia com a hora cheia, guarda
+só o sha256 da chave, renomeia o anexo e devolve o recibo só na resposta;
+as falhas do acompanhamento são contadas no Redis pelo HMAC do endereço com
+sal que gira (nenhum IP em claro), e as notificações da comissão saem só da
+tarefa da hora cheia (`notificarCanalDaHora`). A `rh-rotina` ganhou, no
+começo, os passos `canal` e `aniversarios` (`tarefasParteC.ts`), com saída e
+registro só de contagens. Formulário com dois arquivos (a capa e o anexo do
+comunicado) é lido por `lerFormularioComArquivos` (`arquivosParteC.ts`), com
+os arquivos novos gravados antes da transação e os antigos apagados só
+depois dela. As chaves `rh.birthdays.*` vão pela visão de configurações; as
+tabelas desta parte entraram na lista de privilégios por coluna, menos o
+canal (`rh_complaint*`), que entra na etapa Deploy com a revisão própria.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`

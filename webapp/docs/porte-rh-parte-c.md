@@ -1117,9 +1117,10 @@ corpo, nunca na URL (XR216).
 O contexto já apaga cookie, IP, cadeia de proxies, user-agent e referer,
 tira `Set-Cookie`, não loga e responde 404 próprio (`contextos/semRastro.ts`).
 Respostas com `Cache-Control: no-store`. A consulta e a resposta levam
-protocolo e chave no corpo. Só a rota de consulta recebe, do Nginx, um
-cabeçalho com o endereço de origem para o contador de falhas, que o Node
-transforma em HMAC na hora e descarta (DR203).
+protocolo e chave no corpo. A consulta e a resposta recebem, do Nginx, um
+cabeçalho com o endereço de origem para o contador de falhas (as duas
+conferem protocolo e chave), que o Node transforma em HMAC na hora e
+descarta (DR203; decidido na etapa API, §14).
 
 ### 3.4 Rotas da web — `{BASE_PATH}/...`
 
@@ -1251,14 +1252,14 @@ trocar.
      `RH_CANAL_BILHETE_MINUTOS` (15): nada da pessoa, da sessão ou do
      pedido. Um teto **global** (`rh:canal:bilhetes:<hora cheia>`,
      `INCR` com prazo de 2 h, até `RH_CANAL_BILHETES_POR_HORA`) contém a
-     inundação sem ligar ninguém; acima dele, 429 "Muitas denúncias abertas
-     nesta hora. Tente de novo em alguns minutos.".
+     inundação sem ligar ninguém; acima dele, 429 "O canal está recebendo muitos envios
+     agora. Tente de novo em alguns minutos." (o texto do contrato, `canalOcupado`).
   3. O bilhete vai só no corpo da resposta (`no-store`) e no estado da tela
      (nunca em URL, `localStorage`, `sessionStorage` ou cache).
   4. O envio da denúncia vai ao **contexto sem rastro**
      (`POST /api/sem-rastro/rh/denuncias`, multipart com o bilhete): o
      `GETDEL` da chave gasta o bilhete numa operação só; ausente ou vencido
-     → 403 "Bilhete inválido ou vencido. Abra o formulário de novo." (nada
+     → 403 "Não foi possível confirmar o envio. Volte à página do canal e tente de novo." (o texto do contrato, `bilheteInvalido`) (nada
      gravado); presente → as validações da RHC11 e a gravação. O bilhete
      não é devolvido em caso de erro de validação: a tela pede outro (a
      validação da tela evita o caso comum).
@@ -1968,3 +1969,76 @@ pronto aqui:
   (backup), DR203 (falhas por HMAC), DR213 (páginas próprias), DR212
   (aniversários de hora em hora com marca do dia), DR215 (política), DR216
   (auditoria do CSV) e as demais.
+
+---
+
+## 14. Estado na etapa API (servidor), 25/12/2026
+
+A etapa API entregou o **servidor** de todos os requisitos desta parte; as
+telas são da etapa Web. Cada RHC abaixo está feito no servidor (rota,
+serviço, rotina ou encaixe), com o teste que o prova.
+
+| Requisitos  | Onde mora                                                                                                                                                                                                                                                                          | Testes                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| RHC1–RHC8   | `modulo.ts` (menu nas posições do manifesto, "Configurações do módulo" também com `birthdays.configure`, `rotasPublicas`, `rotasSemRastro`), `rotasParteC.ts`, `arquivosParteC.ts` (tipos `announcement`, `resume`, `complaint` no download por tipo), `enderecosAntigosParteC.ts` | `rh-tradutor.test.ts` (menu × module.php com os itens da parte c), `porte-rh-superficie.test.ts` (§3.1 × rotas), `rh-parte-c.test.ts` (tradutor) |
+| RHC9–RHC25  | `canal.ts`, `rotasCanal.ts` (comissão e bilhete), `rotasCanalSemRastro.ts` (abertura, consulta, resposta), `tarefasParteC.ts` (passo `canal`)                                                                                                                                      | `rh-parte-c-canal.test.ts`                                                                                                                       |
+| RHC26–RHC37 | `comunicados.ts`, `rotasComunicados.ts`                                                                                                                                                                                                                                            | `rh-parte-c.test.ts`, `rh-parte-c-funcoes.test.ts` (derivação do texto × PHP)                                                                    |
+| RHC38–RHC52 | `pesquisas.ts`, `rotasPesquisas.ts`; a conferência e a normalização das perguntas continuam em `packages/shared/src/rh/perguntas.ts` (reutilizáveis)                                                                                                                               | `rh-parte-c.test.ts` (U4, XR211, XR224), `rh-parte-c-funcoes.test.ts` (JSON das opções × PHP)                                                    |
+| RHC53–RHC70 | `recrutamento.ts`, `rotasRecrutamento.ts`, `rotasPublicasRh.ts`                                                                                                                                                                                                                    | `rh-parte-c.test.ts`                                                                                                                             |
+| RHC71–RHC77 | `onboarding.ts`, `rotasOnboarding.ts`                                                                                                                                                                                                                                              | `rh-parte-c.test.ts`                                                                                                                             |
+| RHC78–RHC81 | `aniversariantes.ts`, `rotasAniversariantes.ts`                                                                                                                                                                                                                                    | `rh-parte-c.test.ts`, `rh-parte-c-funcoes.test.ts` (modo visual, filtro de CSS e expansão × PHP)                                                 |
+| RHC82       | `aniversariantes.ts` (`passoAniversarios`), `tarefasParteC.ts`, bloco delimitado no começo da `rh-rotina`                                                                                                                                                                          | `rh-parte-c-aniversarios.test.ts` (cron do PHP × passo do Node em cópias do banco), `rh-parte-c-canal.test.ts`, `rh-rotina.test.ts`              |
+| RHC83–RHC84 | `anonimizacaoParteC.ts` (bloco delimitado em `anonimizacao.ts`; a pessoa ganhou o e-mail)                                                                                                                                                                                          | `rh-parte-c.test.ts` (atacante), `usuario-do-banco.test.ts` (anonimização com os privilégios da lista)                                           |
+| RHC85       | as rotas acima (auditoria só com id e os `{"old","new"}` de códigos)                                                                                                                                                                                                               | `rh-parte-c.test.ts`, `rh-parte-c-canal.test.ts`                                                                                                 |
+
+**Decisões tomadas na etapa API** (padrão a confirmar pelo dono, onde se
+aplica):
+
+- Os textos de DR201 são os do contrato (`bilheteInvalido`, `canalOcupado`),
+  já corrigidos no §4.
+- O cabeçalho do Nginx com o endereço de origem vale para a **consulta e a
+  resposta** (as duas conferem protocolo e chave e contam falhas); §3.3
+  corrigido. A etapa Deploy põe o cabeçalho nas duas rotas.
+- O passo `canal` **não guarda marcador no Redis** (o contexto das tarefas não
+  tem Redis): cada execução olha as últimas 72 horas cheias encerradas e
+  confere as notificações já gravadas (título, link e `created_at` = a
+  hora) — repetir não duplica. Sem os privilégios de `rh_complaint*` (que
+  entram na etapa Deploy, §8), o passo conta `canalSemAcesso` e não derruba a
+  rotina.
+- As chaves `rh.birthdays.*` são gravadas pela visão
+  `unificar_webapp_configuracoes` (o usuário do Node só lê `settings`
+  direto); a visão passou a enxergar `rh.birthdays.%`
+  (`deploy/vps/mariadb/webapp-visoes.sql`).
+- `webapp-privilegios.txt` ganhou as linhas das tabelas desta parte (fora o
+  canal), com as colunas do §8; as de `rh_public_submissions`,
+  `rh_candidates` e `rh_announcements` foram estendidas.
+- Comunicado: a lista de quem gerencia traz os 500 mais novos; o formulário
+  aceita até 14 MB (capa 5 + anexo 5 + corpo 2 MB) só nessa rota; a capa é
+  servida por `GET /comunicados/:id/capa` (a pasta pública do RH deixa de ser
+  servida depois da virada); o link do e-mail usa a raiz antiga
+  (`index.php?m=rh&page=my&action=announcement&id=`), que o tradutor leva à
+  leitura no portal.
+- Pesquisas: o contador da U4 é lido em `information_schema` antes de gravar;
+  abaixo de 2^40 + 1 → 503 com o código `CONTADOR_PESQUISAS` no log (só o
+  código). A participação repetida numa corrida vira 409 "Você já respondeu
+  esta pesquisa.".
+- Candidatura: o limite por IP é `RH_CANDIDATURAS_POR_HORA` (3, o
+  `public_apply_max_per_hour` do PHP), nova chave do `config.ts`, do
+  `.env.example` e do `webapp.env.modelo`. A extensão do currículo segue o
+  envio do RH (paridade; o "PDF, DOC, DOCX" é o texto da tela).
+- Onboarding: o progresso que não existe dá 404 "Item do checklist nao
+  encontrado." (XR215, texto do app sem acento como os do PHP).
+- O sanitizador de HTML do porte segue o parser do PHP 8.4 da produção (R82
+  do piloto): o diferencial da derivação do texto do comunicado roda contra o
+  8.4 (`/opt/php84`) e, no 8.3, só com HTML bem formado.
+
+**Medição (DR208):** despacho de um comunicado para 5 000 funcionários com
+conta ativa e e-mail real — 1,5 s no pedido (5 000 notificações num
+`notificar` só, em lotes, e 5 000 e-mails na fila), +47 MB de memória. Abaixo
+dos 10 s: o despacho fica no pedido.
+
+**Pendências para as próximas etapas:** as telas (Web); o Nginx do canal, do
+bilhete e das telas do canal (§3.8), as linhas de `rh_complaint*` em
+`webapp-privilegios.txt` e a revisão §7.7 (Deploy); os diferenciais de fluxo
+contra o PHP vivo (os gestos de gravar comunicado, pesquisa e vaga nos dois
+lados, linha a linha) e o e2e (Integrar/Web).

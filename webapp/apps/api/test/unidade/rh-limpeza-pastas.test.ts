@@ -37,6 +37,10 @@ vi.mock('../../src/modulos/rh/limpeza', async (original) => {
   const m = await original<typeof ModLimpeza>();
   return { ...m, limpezaRh: vi.fn(m.limpezaRh) };
 });
+// Os passos da parte (c) (canal, aniversários) têm os testes deles: aqui, sem nada a fazer.
+vi.mock('../../src/modulos/rh/tarefasParteC', () => ({
+  passosDaParteC: vi.fn(async () => ({ contagens: {}, comErro: [] })),
+}));
 
 /** Um banco sem nenhuma referência de arquivo (as 11 colunas vazias). */
 const bancoVazio = { execute: async () => [[]] } as unknown as Db;

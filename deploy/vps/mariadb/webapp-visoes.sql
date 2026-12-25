@@ -102,6 +102,7 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
                          'cleanup.logs_days', 'cleanup.backup_tmp_days')
       OR setting_key LIKE 'mail.layout.%'
       OR setting_key LIKE 'mail.inbox.%'
+      OR setting_key LIKE 'rh.birthdays.%' -- RH parte (c): o cartaz dos aniversariantes (RHC80)
       OR setting_key IN ('mail.enabled', 'mail.host', 'mail.port', 'mail.encryption', 'mail.user', 'mail.pass', 'mail.from', 'mail.from_name', 'mail.reply_to', 'mail.ehlo', 'mail.timeout', 'mail.fallback_mail') -- só com MAIL_LOCK=0
   WITH CASCADED CHECK OPTION;
 

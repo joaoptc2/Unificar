@@ -273,8 +273,8 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=chat&page=profile', '/app/perfil', true],
     ['m=chat&page=channels&action=create', '/app/chat/canais/novo', true],
     ['m=chat&page=canal&id=1', null],
-    // canal de denúncias (RH parte c) e módulos ainda não portados
-    ['m=rh&page=complaints&action=show&id=5', null],
+    // canal de denúncias (RH parte c, XR225): a tela da comissão
+    ['m=rh&page=complaints&action=show&id=5', '/app/rh/denuncias/5', true],
   ];
   for (const [q, caminho, exato] of casos) {
     it(q || '(vazio)', () => {

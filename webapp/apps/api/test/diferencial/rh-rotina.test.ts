@@ -360,6 +360,12 @@ describe('rotina do RH (limpeza): PHP x Node na mesma base e nas mesmas pastas',
     );
     const execucao = JSON.parse(String(reg!.v)) as { contagens: Record<string, unknown> };
     expect(execucao.contagens).toEqual({
+      // Os passos da parte (c) vêm antes da limpeza (docs/porte-rh-parte-c.md §3.6): só contagens.
+      canalDenuncias: expect.any(Number),
+      canalRespostas: expect.any(Number),
+      canalNotificacoes: expect.any(Number),
+      aniversariantes: expect.any(Number),
+      avisosAniversario: expect.any(Number),
       notificacoesApagadas: 2,
       marcasDeVencimentoZeradas: 3,
       envioPublicoApagados: 2,

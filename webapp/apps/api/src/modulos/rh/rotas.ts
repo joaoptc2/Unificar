@@ -15,9 +15,15 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { rotasDaConfiguracao } from './rotasConfiguracao';
 import { rotasDaFicha } from './rotasFicha';
 import { rotasDosFuncionarios } from './rotasFuncionarios';
+// parte (c): início
+import { rotasDaParteC } from './rotasParteC';
+// parte (c): fim
 
 export const rotasDoRh: FastifyPluginAsyncZod = async (app) => {
   await app.register(rotasDosFuncionarios);
   await app.register(rotasDaFicha);
   await app.register(rotasDaConfiguracao, { prefix: '/config' });
+  // parte (c): início — docs/porte-rh-parte-c.md §3.1
+  await app.register(rotasDaParteC);
+  // parte (c): fim
 };

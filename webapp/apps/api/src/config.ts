@@ -392,6 +392,29 @@ const EsquemaAmbiente = z
     RH_CSV_FILA: z.coerce.number().int().min(0).max(100).default(4),
     RH_CSV_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
 
+    // RH, parte (c): início — docs/porte-rh-parte-c.md §3.7 (sem segredo).
+    /**
+     * Administrador global e as denúncias (DR204, padrão a confirmar pelo
+     * dono): `le` = paridade com o PHP (o curinga do administrador lê o
+     * canal); `nao` = só quem tem a chave complaints.* dada (preset comissao
+     * ou concessão própria) lê, recebe o aviso e baixa o anexo.
+     */
+    RH_CANAL_ADMIN_GLOBAL: z.enum(['le', 'nao']).default('le'),
+    /** Prazo do bilhete de uso único da abertura de denúncia, em minutos (DR201). */
+    RH_CANAL_BILHETE_MINUTOS: z.coerce.number().int().min(1).max(120).default(15),
+    /** Teto GLOBAL de bilhetes emitidos por hora cheia (DR201; acima: 429, sem contar por pessoa). */
+    RH_CANAL_BILHETES_POR_HORA: z.coerce.number().int().min(1).max(100_000).default(500),
+    /** Falhas do acompanhamento por endereço (HMAC) em 15 min antes de a mensagem mudar (DR203). */
+    RH_CANAL_FALHAS_LIMITE: z.coerce.number().int().min(1).max(10_000).default(30),
+    /** Candidaturas públicas por hora por IP (public_apply_max_per_hour, R/config/app.php; RHC62). */
+    RH_CANDIDATURAS_POR_HORA: z.coerce.number().int().min(1).max(1_000).default(3),
+    /** Data da versão do texto da política de privacidade, AAAA-MM-DD (DR215, XR226). */
+    RH_POLITICA_ATUALIZADA_EM: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .default('2026-12-25'),
+    // RH, parte (c): fim
+
     // Envio e download de arquivos dos Documentos — docs/porte-documentos.md, §6 e X14.
     /** Envios (gravação com arquivo) em andamento por pessoa: o resto recebe 429. */
     DOCUMENTOS_ENVIOS_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),

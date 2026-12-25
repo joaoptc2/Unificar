@@ -347,7 +347,8 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
       });
       expect(r.statusCode).toBe(404);
     }
-    // ...e pelo id opaco, sim: abrir marca como lida e devolve o destino (nenhum, no RH).
+    // ...e pelo id opaco, sim: abrir marca como lida e devolve o destino — a tela da comissão,
+    // desde a parte (c) do RH (XR225; antes, nenhum).
     const opaco = feedR.itens.find((i) => i.titulo === 'Nova mensagem na denúncia VS-FICT-1')!.id;
     const aberta = await amb.app.inject({
       method: 'POST',
@@ -355,7 +356,7 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
       ...comSessao(comum),
     });
     expect(aberta.statusCode).toBe(200);
-    expect(aberta.json()).toMatchObject({ destino: null });
+    expect(JSON.stringify(aberta.json<{ destino: unknown }>().destino)).toContain('/rh/denuncias/888888');
     const opacoAntiga = feedR.itens.find((i) => i.titulo === 'Nova mensagem na denúncia VS-FICT-2')!.id;
     const lida = await amb.app.inject({
       method: 'POST',

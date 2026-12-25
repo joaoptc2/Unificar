@@ -47,10 +47,11 @@ describe('endereços antigos do RH (parte a)', () => {
     ['m=rh&page=trainings', '/app/rh/treinamentos', true],
     ['m=rh&page=files&action=get&type=document&id=5', '/app/api/rh/arquivos/document/5', true],
     ['m=rh&page=files&action=get&type=certificate&id=5', '/app/api/rh/arquivos/certificate/5', true],
-    ['m=rh&page=files&action=get&type=complaint&id=5', null],
+    // Parte (c) (XR225 substitui a XR22): os tipos novos e o canal com destino.
+    ['m=rh&page=files&action=get&type=complaint&id=5', '/app/api/rh/arquivos/complaint/5', true],
     ['m=rh&page=files&action=get&type=constructor&id=5', null],
-    ['m=rh&page=complaints&action=show&id=5', null],
-    ['m=rh&page=complaint_track', null],
+    ['m=rh&page=complaints&action=show&id=5', '/app/rh/denuncias/5', true],
+    ['m=rh&page=complaint_track', '/app/canal/acompanhar', true],
     ['m=rh&page=departments', '/app/admin/rh/departamentos', true],
     // fid2-06 (revisão 2): a ação e o id vão junto, como o roteador do PHP (RHA6).
     ['m=rh&page=departments&action=edit&id=2', '/app/admin/rh/departamentos/2/editar', true],
@@ -79,7 +80,7 @@ describe('endereços antigos do RH (parte a)', () => {
       '/app/admin/rh/acessos/reenvio?escopo=todos',
       true,
     ],
-    ['m=admin&a=module&slug=rh&tab=birthdays', '/app/admin/rh', false],
+    ['m=admin&a=module&slug=rh&tab=birthdays', '/app/admin/rh/aniversariantes', true],
     ['m=rh&page=logout', '/app/', false],
   ];
   for (const [q, caminho, exato] of casos) {
@@ -138,8 +139,19 @@ describe('endereços antigos do RH (parte a)', () => {
   });
 });
 
-describe('menu do RH × module.php (itens da parte a)', () => {
-  const DA_PARTE_A = new Set(['employees', 'trainings']);
+describe('menu do RH × module.php (itens das partes a e c)', () => {
+  const DA_PARTE_A = new Set([
+    'employees',
+    'trainings',
+    // parte (c) (RHC3), nas posições do manifesto
+    'birthdays',
+    'recruitment',
+    'talent_pool',
+    'announcements',
+    'surveys',
+    'onboarding',
+    'complaints',
+  ]);
   const conjuntos: Record<string, string[]> = {
     nenhuma: [],
     'só funcionários': ['employees.view'],

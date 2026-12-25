@@ -476,8 +476,11 @@ describe('a lista de privilégios do Node', () => {
     for (const t of ['rh_employee_vaccines', 'rh_vaccine_requests', 'rh_requests', 'rh_public_submissions', 'rh_candidates', 'rh_announcements', 'rh_rewards'])
       expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('sql-opcional'); // prettier-ignore
     // a rotina só LÊ as colunas de arquivo dessas tabelas (referência dos órfãos, U3)
-    expect(daLista.get('rh_candidates')).toEqual({ SELECT: ['resume_path'] });
-    expect(daLista.get('rh_announcements')).toEqual({ SELECT: ['attachment_path', 'image_path'] });
+    // Parte (c) (docs/porte-rh-parte-c.md §8): as linhas que a limpeza já usava foram estendidas.
+    expect(daLista.get('rh_candidates')!.SELECT).toEqual(expect.arrayContaining(['resume_path']));
+    expect(daLista.get('rh_announcements')!.SELECT).toEqual(
+      expect.arrayContaining(['attachment_path', 'image_path']),
+    );
     expect(daLista.get('rh_rewards')).toEqual({ SELECT: ['image_path'] });
   });
 });
