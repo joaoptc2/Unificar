@@ -24,7 +24,7 @@
  *    que existe e o que se digitou numa aba não se perde ao trocar de aba.
  *  - web2-04 (revisão 2): "Excluir Funcionário" não dispara duas vezes.
  */
-import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -106,6 +106,21 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
   const [excluindo, setExcluindo] = useState(false);
   // O estado só vale no próximo desenho; a marca vale já no segundo clique.
   const excluindoAgora = useRef(false);
+  // Correção das correções (achado na rodada final): o cache da ficha apagada
+  // só sai quando a ficha sai da tela. Tirar antes, com a ficha e o painel de
+  // acesso ainda montados, fazia o próximo desenho refazer as consultas (a
+  // ficha, as contas livres) de um funcionário que já não existe: GET com 404.
+  // A lista é marcada como velha na mesma hora e se refaz ao abrir.
+  const apagado = useRef(false);
+  useEffect(() => {
+    const id = f.id;
+    return () => {
+      if (!apagado.current) return;
+      cliente.removeQueries({ queryKey: CHAVE.ficha(id) });
+      cliente.removeQueries({ queryKey: CHAVE.opcoes(id) });
+      void cliente.invalidateQueries({ queryKey: CHAVE.funcionarios });
+    };
+  }, [cliente, f.id]);
 
   function anonimizar() {
     if (
@@ -126,14 +141,14 @@ function TelaDaFicha({ ficha }: { ficha: Ficha }) {
     try {
       const r = await api.excluir(`/rh/funcionarios/${f.id}`, RH.MensagemResposta);
       avisarRh('sucesso', r.mensagem, '/rh/funcionarios');
-      cliente.removeQueries({ queryKey: CHAVE.ficha(f.id) });
-      await cliente.invalidateQueries({ queryKey: CHAVE.funcionarios });
+      // Nada de estado nem de cache aqui: a ficha vai embora com a navegação,
+      // o botão fica desligado até lá e a limpeza é a do efeito acima.
+      apagado.current = true;
       void navegar('/rh/funcionarios');
     } catch (falha) {
-      avisarRh('erro', textoDoErro(falha));
-    } finally {
       excluindoAgora.current = false;
       setExcluindo(false);
+      avisarRh('erro', textoDoErro(falha));
     }
   }
 

@@ -231,6 +231,14 @@ body.rh-print-corpo {
   max-width: 720px;
   margin: 0 auto;
   padding: 16px;
+  /* web2-05 (revisão 2 e correção das correções): o texto longo sem espaço
+     (e-mail, título, uma URL ou um código colado nas Observações, o nome da
+     instituição) quebra onde estiver — sem isso passava da folha e, no
+     celular, a página inteira rolava para o lado. Na folha inteira, não só
+     nas células: a primeira correção cobria td/th e o parágrafo das
+     Observações continuava estourando. `anywhere` (herdado) entra na largura
+     mínima das colunas da tabela; o break-word não entra. */
+  overflow-wrap: anywhere;
 }
 
 .rh-impressao .sheet-header {
@@ -275,11 +283,6 @@ body.rh-print-corpo {
 .rh-impressao th {
   padding: 5px 6px;
   vertical-align: top;
-  /* web2-05 (revisão 2): o e-mail ou o título longo sem espaço quebra dentro
-     da célula — sem isso a tabela passava da folha e, no celular, a página
-     inteira rolava para o lado. `anywhere` entra na largura mínima da coluna
-     (o break-word não entra). */
-  overflow-wrap: anywhere;
 }
 
 /* XR39: a seção cortada no teto da impressão diz quantos mostrou. */

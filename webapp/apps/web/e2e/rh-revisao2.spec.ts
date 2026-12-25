@@ -9,9 +9,14 @@
  * - web2-02: os painéis das abas da ficha existem todos (os de fora com
  *   hidden): o aria-controls aponta para um painel que existe e o que se
  *   digitou numa aba continua lá ao voltar.
- * - web2-04: dois cliques em "Excluir Funcionário" mandam um DELETE só.
+ * - web2-04: dois cliques em "Excluir Funcionário" mandam um DELETE só; e,
+ *   depois dele, nada da ficha apagada é pedido de novo (correção das
+ *   correções: o processador lento fazia a tela pedir as contas livres do
+ *   funcionário já apagado).
  * - web2-05: a impressão em 390 px, com um e-mail de 70 caracteres sem
- *   espaço, não rola de lado.
+ *   espaço e Observações de 181 caracteres sem espaço (uma URL colada), não
+ *   rola de lado (correção das correções: a primeira correção cobria só as
+ *   células da tabela; o parágrafo das Observações ainda passava da folha).
  * - XR39 (carga2-01): a aba mostra os primeiros registros, o selo conta todos
  *   e "Mostrar mais" traz os seguintes; a impressão avisa o corte por seção.
  * - XR31 (seg2-03/fid2-05): no anonimizado não aparece botão nem formulário
@@ -65,13 +70,13 @@ async function departamento(): Promise<number> {
 async function funcionario(
   nome: string,
   cpf: string,
-  extra: { email?: string; status?: 'ativo' | 'desligado'; anonimizado?: boolean } = {},
+  extra: { email?: string; notas?: string; status?: 'ativo' | 'desligado'; anonimizado?: boolean } = {},
 ): Promise<number> {
   const [r] = (await banco.pool.query(
     `INSERT INTO rh_employees (full_name, cpf, birth_date, gender, email, department_id, admission_date,
-       contract_type, status, termination_date, anonymized_at, aso_admissional_date, aso_next_date)
+       contract_type, status, termination_date, anonymized_at, aso_admissional_date, aso_next_date, notes)
      VALUES (?, ?, '1990-01-15', 'O', ?, ?, '2021-02-01', 'CLT', ?, ?, ?, '2021-01-20',
-       DATE_ADD(CURDATE(), INTERVAL 200 DAY))`,
+       DATE_ADD(CURDATE(), INTERVAL 200 DAY), ?)`,
     [
       `${PREFIXO} ${nome}`,
       digitos(cpf),
@@ -80,6 +85,7 @@ async function funcionario(
       extra.status ?? 'ativo',
       extra.status === 'desligado' ? '2024-01-31' : null,
       extra.anonimizado ? new Date() : null,
+      extra.notas ?? null,
     ],
   )) as unknown as [{ insertId: number }];
   return r.insertId;
@@ -255,34 +261,69 @@ test('web2-04: dois cliques em "Excluir Funcionário" mandam um DELETE só', asy
     if (route.request().method() !== 'DELETE') return route.continue();
     presos.push(route);
   });
+  // Correção das correções (achado na rodada final): depois do DELETE, nada
+  // da ficha apagada pode ser pedido de novo (a ficha, as contas livres do
+  // acesso, as abas). Com o processador lento (a máquina cheia da rodada), o
+  // desenho da ficha ainda na tela refazia a consulta das contas livres, já
+  // sem cache, e o servidor respondia 404.
+  let apagado = false;
+  const depois: string[] = [];
+  const doApagado = new RegExp(`/app/api/rh/funcionarios/${id}(?:[/?]|$)`);
+  page.on('response', (res) => {
+    if (res.request().method() === 'DELETE' && doApagado.test(res.url())) apagado = true;
+  });
+  page.on('request', (req) => {
+    if (apagado && req.method() === 'GET' && doApagado.test(req.url())) depois.push(req.url());
+  });
   await page.getByRole('button', { name: /Excluir Funcionário/ }).dblclick();
   await expect.poll(() => presos.length).toBe(1);
   // Um segundo pedido chegaria logo depois do primeiro; espera um pouco antes de soltar.
   await page.waitForTimeout(800);
   expect(presos).toHaveLength(1);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
   await presos[0]!.continue();
   await expect(page).toHaveURL(/\/app\/rh\/funcionarios$/);
+  await expect(page.getByRole('heading', { name: 'Funcionários', level: 1 })).toBeVisible();
+  await page.waitForTimeout(500);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  expect(depois, 'pedidos da ficha apagada depois do DELETE').toEqual([]);
   expect(await consulta('SELECT id FROM rh_employees WHERE id = ?', [id])).toHaveLength(0);
   vigia.conferir();
 });
 
-test('web2-05: a impressão em 390 px com e-mail de 70 caracteres não rola de lado', async ({ page }) => {
+test('web2-05: a impressão em 390 px com e-mail de 70 caracteres e Observações sem espaço não rola de lado', async ({
+  page,
+}) => {
   const vigia = vigiar(page);
   const email = `funcionaria.${'n'.repeat(46)}@example.com`;
   expect(email).toHaveLength(70);
-  const id = await funcionario('Impressão estreita', CPF.impressao, { email });
+  // Correção das correções (web2-05): uma URL colada nas Observações — texto
+  // livre sem espaço, num <p>, fora da tabela.
+  const notas = `https://intranet.example.com/rh/${'a1b2c3d4'.repeat(18)}${'z'.repeat(5)}`;
+  expect(notas).toHaveLength(181);
+  expect(notas).not.toMatch(/\s/);
+  const id = await funcionario('Impressão estreita', CPF.impressao, { email, notas });
   await page.setViewportSize({ width: 390, height: 844 });
   await entrar(page, 'rhCompleto');
   await page.goto(`/app/rh/funcionarios/${id}/impressao`);
   await expect(page.getByRole('heading', { name: 'Dados Pessoais' })).toBeVisible();
   await expect(page.locator('body')).toContainText(email);
+  await expect(page.getByRole('heading', { name: 'Observações' })).toBeVisible();
+  await expect(page.locator('.rh-impressao .rh-texto-livre')).toHaveText(notas);
   for (const midia of ['screen', 'print'] as const) {
     await page.emulateMedia({ media: midia });
     await semRolagemHorizontal(page);
+    // Nenhum bloco da folha (célula, parágrafo, título, seção) com conteúdo
+    // mais largo que ele: o texto sem espaço quebra onde estiver.
     const estouro = await page
-      .locator('.rh-impressao td')
-      .evaluateAll((tds) => tds.filter((td) => td.scrollWidth - td.clientWidth > 1).length);
-    expect(estouro, `células que estouram (${midia})`).toBe(0);
+      .locator('.rh-impressao .sheet :is(td, th, p, h1, h2, section, div)')
+      .evaluateAll((els) =>
+        els
+          .filter((el) => el.scrollWidth - el.clientWidth > 1)
+          .map((el) => `${el.tagName}.${el.className}:${el.scrollWidth}>${el.clientWidth}`),
+      );
+    expect(estouro, `blocos que estouram (${midia})`).toEqual([]);
   }
   vigia.conferir();
 });

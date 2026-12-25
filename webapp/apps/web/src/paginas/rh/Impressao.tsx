@@ -12,8 +12,9 @@
  * XR39 (carga2-01 da revisão 2): cada seção traz até
  * LIMITES_RH.linhasPorSecaoImpressao linhas; quando há mais, a seção diz
  * "Mostrando N de M" (os totais vêm da API). web2-05: o texto longo sem
- * espaço (e-mail, título) quebra dentro da célula, a folha não estoura a
- * largura no celular.
+ * espaço (e-mail, título, uma URL colada nas Observações) quebra onde
+ * estiver — a regra vale para a folha inteira (.sheet, rh.css), não só para
+ * as células —, e a folha não estoura a largura no celular.
  */
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router';

@@ -6,6 +6,8 @@
  * construção diferente: CPF, nome e e-mail de cada lado):
  *
  *  - departamento criado (rh_departments) e a auditoria;
+ *  - cargo criado e editado (rh_job_positions) e a auditoria (correção das
+ *    correções, fid1-02: a §7.2 dava o cargo por coberto sem caso nenhum);
  *  - funcionário cadastrado: rh_employees, o histórico de admissão
  *    (rh_employee_records), os vencimentos automáticos (rh_expirations), a
  *    conta de acesso (users, rh_user_profile, permission_grants, a senha
@@ -131,6 +133,7 @@ async function limparRh(): Promise<void> {
       await db().execute(sql`DELETE FROM users WHERE id = ${c} AND is_admin = 0`);
     }
   }
+  await db().execute(sql`DELETE FROM rh_job_positions WHERE title LIKE ${`${P}%`}`);
   await db().execute(sql`DELETE FROM rh_departments WHERE name LIKE ${`${P}%`}`);
 }
 
@@ -195,6 +198,62 @@ describe('departamento', () => {
     expect(await auditoriaDesde(desde, { depto })).toEqual(auditPhp);
     expect(auditPhp.map((a) => a.acao)).toEqual(['create']);
     expect(rt.json().mensagem).toBe(avisoPhp(rp));
+  });
+});
+
+describe('cargo', () => {
+  it('criar e editar: mesma linha, mesma auditoria, mesmo aviso', async () => {
+    // Criar, com o departamento ativo do caso anterior.
+    let desde = await ultimoAudit();
+    const rp = await cliente.postar(`${PHP_RH}positions&action=store`, {
+      title: `${P}Técnico PHP`,
+      department_id: String(depto),
+      description: 'Cargo fictício',
+      active: '1',
+    });
+    const [cPhp] = await q(sql`SELECT * FROM rh_job_positions WHERE title = ${`${P}Técnico PHP`}`);
+    const idPhp = Number(cPhp?.id);
+    const auditPhp = await auditoriaDesde(desde, { cargo: idPhp });
+    desde = await ultimoAudit();
+    const rt = await app('POST', '/config/cargos', {
+      title: `${P}Técnico App`,
+      department_id: String(depto),
+      description: 'Cargo fictício',
+      active: '1',
+    });
+    expect(rt.statusCode, rt.body).toBe(200);
+    const [cApp] = await q(sql`SELECT * FROM rh_job_positions WHERE title = ${`${P}Técnico App`}`);
+    const idApp = Number(cApp?.id);
+    expect(cApp?.department_id).toBe(depto);
+    expect(sem(cApp, ['title'])).toEqual(sem(cPhp, ['title']));
+    expect(await auditoriaDesde(desde, { cargo: idApp })).toEqual(auditPhp);
+    expect(auditPhp.map((a) => a.acao)).toEqual(['create']);
+    expect(rt.json().mensagem).toBe(avisoPhp(rp));
+
+    // Editar: sem departamento, outra descrição e desmarcado (o checkbox
+    // desmarcado não vai no formulário do PHP).
+    desde = await ultimoAudit();
+    const rpE = await cliente.postar(`${PHP_RH}positions&action=update`, {
+      id: String(idPhp),
+      title: `${P}Técnico PHP editado`,
+      department_id: '',
+      description: 'Cargo fictício editado',
+    });
+    const [ePhp] = await q(sql`SELECT * FROM rh_job_positions WHERE id = ${idPhp}`);
+    const auditPhpE = await auditoriaDesde(desde, { cargo: idPhp });
+    desde = await ultimoAudit();
+    const rtE = await app('PUT', `/config/cargos/${idApp}`, {
+      title: `${P}Técnico App editado`,
+      department_id: '',
+      description: 'Cargo fictício editado',
+    });
+    expect(rtE.statusCode, rtE.body).toBe(200);
+    const [eApp] = await q(sql`SELECT * FROM rh_job_positions WHERE id = ${idApp}`);
+    expect(eApp).toMatchObject({ department_id: null, active: 0 });
+    expect(sem(eApp, ['title'])).toEqual(sem(ePhp, ['title']));
+    expect(await auditoriaDesde(desde, { cargo: idApp })).toEqual(auditPhpE);
+    expect(auditPhpE.map((a) => a.acao)).toEqual(['update']);
+    expect(rtE.json().mensagem).toBe(avisoPhp(rpE));
   });
 });
 
