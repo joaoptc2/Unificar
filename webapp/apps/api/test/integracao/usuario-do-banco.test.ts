@@ -446,7 +446,8 @@ describe('a lista de privilégios do Node', () => {
 
   it('RH (parte a): por coluna, sem ler o IP de quem assinou, sem reescrever a história nem o autor, sem o canal de denúncias', () => {
     const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
-    const rh = lista.filter((l) => l.tabela.startsWith('rh_'));
+    // as cinco da parte (b) ainda sem rota ficam com "-" até a API delas (checkup: TABELAS_FORA_DO_NODE)
+    const rh = lista.filter((l) => l.tabela.startsWith('rh_') && !TABELAS_FORA_DO_NODE.includes(l.tabela));
     for (const l of rh) {
       expect(l.privilegios, `${l.tabela} com privilégios (não "-")`).not.toBe('-');
       for (const [op, cols] of Object.entries(daLista.get(l.tabela)!))
@@ -472,9 +473,21 @@ describe('a lista de privilégios do Node', () => {
       expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined(); // prettier-ignore
     // o canal de denúncias fica fora da lista inteira (parte c, revisão própria)
     for (const t of lista.map((l) => l.tabela)) expect(t).not.toMatch(/complaint/);
-    // as tabelas das partes (b) e (c) que a parte (a) toca: só SQL à mão, opcionais
-    for (const t of ['rh_employee_vaccines', 'rh_vaccine_requests', 'rh_requests', 'rh_public_submissions', 'rh_candidates', 'rh_announcements', 'rh_rewards'])
+    // as tabelas da parte (c) que a parte (a) toca: só SQL à mão, opcionais
+    for (const t of ['rh_requests', 'rh_public_submissions', 'rh_candidates', 'rh_announcements', 'rh_rewards'])
       expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('sql-opcional'); // prettier-ignore
+    // as duas de vacina entraram no schema com a especificação da parte (b):
+    // "drizzle", com o mesmo que a anonimização estendida e os órfãos pedem
+    expect(daLista.get('rh_employee_vaccines')).toEqual({
+      SELECT: ['file_path', 'employee_id'],
+      UPDATE: ['file_path', 'file_original_name', 'batch', 'manufacturer', 'notes', 'reason'],
+    });
+    expect(daLista.get('rh_vaccine_requests')).toEqual({
+      SELECT: ['employee_id', 'status', 'closed_at'],
+      UPDATE: ['message', 'employee_note', 'status', 'closed_at'],
+    });
+    for (const t of ['rh_employee_vaccines', 'rh_vaccine_requests'])
+      expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('drizzle');
     // a rotina só LÊ as colunas de arquivo dessas tabelas (referência dos órfãos, U3)
     expect(daLista.get('rh_candidates')).toEqual({ SELECT: ['resume_path'] });
     expect(daLista.get('rh_announcements')).toEqual({ SELECT: ['attachment_path', 'image_path'] });

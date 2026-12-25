@@ -75,6 +75,13 @@ import {
   planPlanItems,
   planPlans,
   planTemplates,
+  rhEmployeeVaccines,
+  rhExpirationHistory,
+  rhShiftTemplates,
+  rhShifts,
+  rhVacations,
+  rhVaccineRequests,
+  rhVaccines,
   schema,
   schemaMigrations,
 } from '../src';
@@ -109,7 +116,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração, da Enfermagem, do chat e do RH (parte a)', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração, da Enfermagem, do chat e do RH (partes a e b)', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -185,15 +192,22 @@ describe('schema Drizzle × information_schema', () => {
       'rh_employee_documents',
       'rh_employee_records',
       'rh_employee_scores',
+      'rh_employee_vaccines',
       'rh_employees',
+      'rh_expiration_history',
       'rh_expirations',
       'rh_job_positions',
       'rh_medical_certificates',
       'rh_salary_history',
       'rh_schedules',
+      'rh_shift_templates',
+      'rh_shifts',
       'rh_training_catalog',
       'rh_training_records',
       'rh_user_profile',
+      'rh_vacations',
+      'rh_vaccine_requests',
+      'rh_vaccines',
       'rh_warnings',
       'schema_migrations',
       'settings',
@@ -268,7 +282,7 @@ describe('schema Drizzle × information_schema', () => {
  * só mudar quando a linha muda, como no PHP (no Planejamento, a exceção é a
  * do PHP: o updated_at do quadro gravado à mão nas ações de cartão).
  */
-describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Planejamento, da Aparência e do chat: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Planejamento, da Aparência, do chat e do RH (parte b): padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
   const piloto = [
     intraLayouts,
@@ -365,6 +379,22 @@ describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Plan
     chatMentions,
     chatCustomEmojis,
     chatChannelFavorites,
+    // RH, parte (b) (docs/porte-rh.md §27): o CASCADE leva o histórico de
+    // renovação com o vencimento, as férias, as escalas, os registros e os
+    // pedidos de vacina com o funcionário (e registros e pedidos com a vacina
+    // do catálogo); o SET NULL solta setor, modelo, quem aprovou, quem criou e
+    // a dose ligada ao pedido; a chave única de rh_vaccines.key é a garantia
+    // contra duas vacinas com a mesma chave (DR123); swap_with_id, verified_by
+    // e closed_by não têm chave estrangeira; os padrões (planejada, agendado,
+    // aberta, verified 1, applies_to_all 1) são o que faz uma linha gravada
+    // pelo PHP ou pelo Node sem a coluna valer igual nos dois.
+    rhExpirationHistory,
+    rhVacations,
+    rhShiftTemplates,
+    rhShifts,
+    rhVaccines,
+    rhEmployeeVaccines,
+    rhVaccineRequests,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

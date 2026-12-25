@@ -426,19 +426,35 @@ rh_salary_history         SELECT(id,salary,effective_date,reason,employee_id,cre
 rh_digital_signatures     SELECT(id,employee_id,document_type,document_id,document_title,content_hash,signed_at),INSERT(employee_id,document_type,document_id,document_title,content_hash,signer_ip,signer_user_agent),DELETE drizzle
 rh_employee_dependents    SELECT(id,employee_id),INSERT(employee_id,full_name,cpf,birth_date,relationship,for_health_plan,for_ir,notes),DELETE drizzle
 rh_warnings               SELECT(id,file_path,employee_id),INSERT(employee_id,type,reason,incident_date,witnesses,file_path,created_by),DELETE drizzle
-# Tabelas das partes (b) e (c) que a parte (a) já toca, por SQL à mão (fora
-# do schema Drizzle até as partes delas; "sql-opcional": numa instalação sem
-# a tabela, o provisionar.sh pula e avisa):
-#  - a anonimização estendida (DR10) tira o dado pessoal das vacinas, dos
-#    pedidos de vacina e das solicitações ao RH do desligado;
+# Tabelas da parte (c) que a parte (a) já toca, por SQL à mão (fora do schema
+# Drizzle até a parte delas; "sql-opcional": numa instalação sem a tabela, o
+# provisionar.sh pula e avisa):
+#  - a anonimização estendida (DR10) tira o dado pessoal das solicitações ao
+#    RH do desligado;
 #  - a rotina rh-rotina apaga o rate-limit do formulário público com mais de
 #    30 dias e lê, como referência dos órfãos (U3), as colunas de arquivo
 #    das 11 de Upload::COLUNAS_DE_ARQUIVO que moram nessas tabelas —
 #    referência ilegível suspende a varredura (nada é apagado).
-rh_employee_vaccines      SELECT(file_path,employee_id),UPDATE(file_path,file_original_name,batch,manufacturer,notes,reason) sql-opcional
-rh_vaccine_requests       SELECT(employee_id,status,closed_at),UPDATE(message,employee_note,status,closed_at) sql-opcional
 rh_requests               SELECT(employee_id),UPDATE(subject,body,response) sql-opcional
 rh_public_submissions     SELECT(submitted_at),DELETE sql-opcional
 rh_candidates             SELECT(resume_path) sql-opcional
 rh_announcements          SELECT(attachment_path,image_path) sql-opcional
 rh_rewards                SELECT(image_path) sql-opcional
+
+# ---- RH (parte b, webapp/docs/porte-rh.md §19 a §28) ----------------------
+# Tabelas de vencimentos, férias, escalas e vacinação, declaradas no schema
+# Drizzle na especificação da parte (b) (§27). Ainda sem rota no Node: as
+# cinco novas ficam sem privilégio ("-") até a etapa da API da parte (b), que
+# troca o "-" pelas colunas do §26 (e o usuario-do-banco.test.ts confere com
+# estes GRANT). As duas de vacina já tinham, na parte (a), o que a
+# anonimização estendida (DR10) e a referência dos órfãos (U3) pedem — por
+# SQL à mão, como "sql-opcional"; agora são do schema e entram como
+# "drizzle" com os MESMOS privilégios (o provisionar.sh passa a exigir as
+# duas tabelas, como as outras rh_* do schema).
+rh_expiration_history     -                              drizzle
+rh_vacations              -                              drizzle
+rh_shift_templates        -                              drizzle
+rh_shifts                 -                              drizzle
+rh_vaccines               -                              drizzle
+rh_employee_vaccines      SELECT(file_path,employee_id),UPDATE(file_path,file_original_name,batch,manufacturer,notes,reason) drizzle
+rh_vaccine_requests       SELECT(employee_id,status,closed_at),UPDATE(message,employee_note,status,closed_at) drizzle

@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { RH } from '@unificar/shared';
+import { TABELAS_FORA_DO_NODE } from '../../src/admin/checkup';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { rh } from '../../src/modulos/rh/modulo';
 import { construirApp } from '../../src/servidor';
@@ -127,6 +128,11 @@ describe('§3.1 do porte do RH × rotas registradas pelo módulo', () => {
  * §8 (colunas lidas e gravadas) × deploy/vps/mariadb/webapp-privilegios.txt:
  * a lista que a etapa 11 vai levantar sai daqui, e a §8 da especificação
  * tinha ficado na versão do começo da etapa (conferência final).
+ *
+ * As tabelas novas da parte (b) entram no arquivo com "-" (nenhum
+ * privilégio) até a API delas e ficam em `TABELAS_FORA_DO_NODE` do checkup
+ * (§27.2): a parte (a) não as lê nem grava, então não estão na §8; o que a
+ * parte (b) vai ler e gravar nelas está na §26.
  */
 const PRIVILEGIOS = join(RAIZ, 'deploy/vps/mariadb/webapp-privilegios.txt');
 
@@ -137,7 +143,7 @@ function privilegiosRh(): Map<string, Ops> {
   const r = new Map<string, Ops>();
   for (const l of readFileSync(PRIVILEGIOS, 'utf8').split('\n')) {
     const m = /^(rh_\w+)\s+(\S+)\s+\S+\s*$/.exec(l);
-    if (!m) continue;
+    if (!m || TABELAS_FORA_DO_NODE.includes(m[1]!)) continue;
     const ops = new Set([...m[2]!.matchAll(/\b(SELECT|INSERT|UPDATE|DELETE)\b/g)].map((x) => x[1]!));
     const up = /\bUPDATE\(([^)]*)\)/.exec(m[2]!);
     r.set(m[1]!, { ops, update: up ? up[1]!.split(',').map((c) => c.trim()) : null });
@@ -188,5 +194,20 @@ describe('§8 do porte do RH × webapp-privilegios.txt', () => {
       expect([...update].sort(), tabela).toEqual([...(arquivo.get(tabela)!.update ?? [])].sort());
     }
     expect(conferidas).toBeGreaterThan(10);
+  });
+
+  it('as rh_* sem privilégio ("-") são as de TABELAS_FORA_DO_NODE e cada uma tem a sua linha na §26', () => {
+    const semPrivilegio = readFileSync(PRIVILEGIOS, 'utf8')
+      .split('\n')
+      .map((l) => /^(rh_\w+)\s+-\s+\S+\s*$/.exec(l)?.[1])
+      .filter((t): t is string => t !== undefined)
+      .sort();
+    expect(semPrivilegio).toEqual(TABELAS_FORA_DO_NODE.filter((t) => t.startsWith('rh_')).sort());
+    const texto = readFileSync(ESPEC, 'utf8');
+    const inicio = texto.indexOf('\n## 26. ');
+    const fim = texto.indexOf('\n## 27. ', inicio);
+    expect(inicio, 'a §26 da especificação sumiu').toBeGreaterThan(0);
+    const secao26 = texto.slice(inicio, fim);
+    for (const t of semPrivilegio) expect(secao26, t).toMatch(new RegExp(`^\\| \`${t}\``, 'm'));
   });
 });
