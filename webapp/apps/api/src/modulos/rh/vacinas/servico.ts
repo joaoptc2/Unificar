@@ -42,18 +42,43 @@ export type LinhaVacina = VacinaMotor & {
 };
 export type LinhaRegistro = RegistroMotor & { id: number; employee_id: number; vaccine_id: number };
 
+/**
+ * As colunas do catálogo que a API lê (etapa 6b, Deploy): todas as que o
+ * motor, a tela e a aba `vaccines` usam — não `sources` nem `created_at`, que
+ * nenhuma tela mostra. Lista explícita, e não `SELECT *`, porque o usuário do
+ * banco do Node tem SELECT por coluna (deploy/vps/mariadb/webapp-privilegios.txt):
+ * com `*`, uma coluna nova na tabela derrubaria a leitura inteira.
+ */
+const COLUNAS_VACINA = sql.raw(
+  'id, `key`, name, category, target, doses_total, schedule, next_dose_days, dose_schedule_days, ' +
+    'dose_min_gap_days, dose_min_from_first_days, booster_months, validity_rule, serology, ' +
+    'serology_required, applies_to_all, notes, active, sort_order',
+);
+
+/**
+ * As colunas dos registros de vacina que a API lê: todas menos `created_at` e
+ * `updated_at` (pelo mesmo motivo de COLUNAS_VACINA).
+ */
+const COLUNAS_REGISTRO = sql.raw(
+  'id, employee_id, vaccine_id, kind, dose_number, dose_label, applied_at, valid_until, batch, ' +
+    'manufacturer, result, reason, file_path, file_original_name, notes, verified, verified_by, ' +
+    'submitted_by_employee, alert_notified_at, expired_notified_at, created_by',
+);
+
 /** Vaccine::catalog: as ativas (ou todas), por sort_order e nome. */
 export async function catalogo(db: Db, soAtivas = true): Promise<LinhaVacina[]> {
   return linhas<LinhaVacina>(
     await db.execute(
-      sql`SELECT * FROM rh_vaccines${soAtivas ? sql` WHERE active = 1` : sql``} ORDER BY sort_order, name`,
+      sql`SELECT ${COLUNAS_VACINA} FROM rh_vaccines${soAtivas ? sql` WHERE active = 1` : sql``} ORDER BY sort_order, name`,
     ),
   );
 }
 
 export async function lerVacina(db: Db, id: number): Promise<LinhaVacina | null> {
   if (!(id > 0)) return null;
-  const [l] = linhas<LinhaVacina>(await db.execute(sql`SELECT * FROM rh_vaccines WHERE id = ${id} LIMIT 1`));
+  const [l] = linhas<LinhaVacina>(
+    await db.execute(sql`SELECT ${COLUNAS_VACINA} FROM rh_vaccines WHERE id = ${id} LIMIT 1`),
+  );
   return l ?? null;
 }
 
@@ -68,7 +93,7 @@ export async function registrosDeVarios(
     const lote = unicos.slice(i, i + 1000);
     const l = linhas<LinhaRegistro>(
       await db.execute(sql`
-        SELECT * FROM rh_employee_vaccines
+        SELECT ${COLUNAS_REGISTRO} FROM rh_employee_vaccines
          WHERE employee_id IN (${sql.join(
            lote.map((x) => sql`${x}`),
            sql`, `,

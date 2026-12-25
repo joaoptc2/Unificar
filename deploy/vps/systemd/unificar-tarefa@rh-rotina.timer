@@ -1,13 +1,17 @@
-# A rotina do RH (docs/porte-rh.md §3.3; parte a: só a limpeza do
-# cron/cleanup.php — notificações lidas, marcas de vencimento renovado,
-# envios do formulário público e arquivos órfãos) de hora em hora, aos 5
-# minutos — a hora do cron.php do PHP (o unificar-cron.timer), que chama o
+# A rotina do RH (docs/porte-rh.md §3.3 e §31), na ordem do module.php:
+# vencimentos (parte b: cron/check_expirations.php — avisos de vencimento e
+# de conselho de classe, e-mails pela fila), vacinas (parte b:
+# cron/check_vaccines.php — avisos de dose e pedido de renovação) e a limpeza
+# (parte a: cron/cleanup.php — notificações lidas, marcas de vencimento
+# renovado, envios do formulário público e arquivos órfãos), de hora em hora,
+# aos 5 minutos — a hora do cron.php do PHP (o unificar-cron.timer), que chama o
 # `cron` do modules/rh/module.php a cada execução. Executor único: só faz
 # algo com cron.executor = node; o PHP e o Node nunca rodam a rotina juntos
 # (GET_LOCK do núcleo). Persistent=true: se a máquina estava desligada, roda
 # na volta. Só é ativado no dia da virada (TAREFAS_NODE=1 no unificar.env).
 # A agenda é a do código (AGENDA_ROTINA_RH em src/modulos/rh/tarefas.ts;
-# o implantacao.test.ts confere).
+# o implantacao.test.ts confere). Medida da etapa 6b (5 mil funcionários):
+# menos de 2 min e 180 MiB por rodada, dentro dos tetos da unit modelo.
 [Unit]
 Description=Unificar - agenda da tarefa rh-rotina (de hora em hora)
 

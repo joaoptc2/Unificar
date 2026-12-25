@@ -71,6 +71,7 @@ import { FOLGA_DO_ENVELOPE_DA_IMPORTACAO } from '../../src/modulos/documentos/in
 import { PERFIL_CHAT } from '../../src/nucleo/arquivos';
 import { MENSAGENS_ENVIO_RH, SUBPASTAS_RH, TETO_PEDIDO_RH } from '../../src/modulos/rh/arquivos';
 import { rh } from '../../src/modulos/rh/modulo';
+import { SUBPASTA_VACINAS } from '../../src/modulos/rh/vacinas/rotas';
 import { SUBPASTA_DENUNCIAS, SUBPASTAS_PUBLICAS_RH } from '../../src/nucleo/arquivos/raizes';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
 import { TETO_PEDIDO_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
@@ -593,7 +594,7 @@ describe('Nginx × API do chat (etapa 10 da migração total, porte-chat.md §14
   });
 });
 
-describe('Nginx × API do RH (parte a, etapa 6a)', () => {
+describe('Nginx × API do RH (partes a e b, etapas 6a e 6b)', () => {
   const conf = ler('nginx/unificar-app.conf');
   const inicio = conf.indexOf('location /app/api/rh/ {');
   const bloco = conf.slice(inicio, conf.indexOf('\n    }', inicio) + 6);
@@ -633,13 +634,13 @@ describe('Nginx × API do RH (parte a, etapa 6a)', () => {
     expect(mb(fora)).toBe(1024 * 1024);
   });
 
-  it('ficha com arquivo: 10 MB, o TETO_PEDIDO_RH da API (arquivo de 5 MB e formulário)', () => {
+  it('rotas com arquivo: 10 MB, o TETO_PEDIDO_RH da API (arquivo de 5 MB e formulário)', () => {
     expect(mb(envio[2]!)).toBe(TETO_PEDIDO_RH);
     expect(TETO_PEDIDO_RH).toBe(10 * 1024 * 1024);
     expect(TETO_PEDIDO_RH).toBeLessThan(LIMITE_CORPO_GRAVACAO);
   });
 
-  it('a regra de 10 MB cobre exatamente as rotas com arquivo (foto, documento, atestado, certificado, advertência)', async () => {
+  it('a regra de 10 MB cobre exatamente as rotas com arquivo (foto, documento, atestado, certificado, advertência; vencimento e comprovante de vacina)', async () => {
     const re = new RegExp(envio[1]!.replace(/^~\s*/, '').trim());
     const rotas = await rotasDoModulo();
     expect(rotas.length).toBeGreaterThan(40);
@@ -655,13 +656,54 @@ describe('Nginx × API do RH (parte a, etapa 6a)', () => {
       'POST /app/api/rh/funcionarios/:id/atestados',
       'POST /app/api/rh/funcionarios/:id/documentos',
       'POST /app/api/rh/funcionarios/:id/treinamentos',
+      'POST /app/api/rh/vacinas/registros',
+      'POST /app/api/rh/vencimentos',
       'PUT /app/api/rh/funcionarios/:id',
+      'PUT /app/api/rh/vencimentos/:id',
     ]);
     // nenhuma rota do módulo aumenta o bodyLimit do Fastify (o multipart lê o próprio teto)
     for (const r of rotas)
       expect(r.bodyLimit ?? 1024 * 1024, `${String(r.method)} ${r.url}`).toBeLessThanOrEqual(1024 * 1024);
     // e as subpastas que essas rotas gravam são as do permissoes.sh / webapp_rh_escrita
-    expect(Object.values(SUBPASTAS_RH).sort()).toEqual(['certificates', 'documents', 'employees']);
+    // (a parte b grava o anexo do vencimento em documents/ e o comprovante em vaccines/)
+    expect([...Object.values(SUBPASTAS_RH), SUBPASTA_VACINAS].sort()).toEqual([
+      'certificates',
+      'documents',
+      'employees',
+      'vaccines',
+    ]);
+  });
+
+  it('etapa 6b: toda rota do RH que lê arquivo (varredura do código) cai na regra de 10 MB, e só elas', async () => {
+    // Uma rota nova com arquivo fora da regra pararia no 413 do Nginx (1 MB,
+    // em HTML) antes de chegar ao Node — o comprovante de vacina de 2 MB da
+    // parte (b) parava assim antes desta etapa. A varredura acha, em cada
+    // app.post/app.put do módulo, o handler que chama um leitor do multipart
+    // (ler(req, …), lerFuncionario(req, …) ou lerFormularioRh(req, …): no
+    // módulo, só eles começam com "ler" e recebem o pedido inteiro).
+    const raiz = fileURLToPath(new URL('../../src/modulos/rh/', import.meta.url));
+    const arquivos = (readdirSync(raiz, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+    const comArquivo = new Set<string>();
+    for (const f of arquivos) {
+      const fonte = readFileSync(join(raiz, f), 'utf8');
+      const partes = fonte.split(/(?=\bapp\.(?:get|post|put|delete|patch)\()/);
+      for (const parte of partes) {
+        const m = /^app\.(post|put)\(\s*'([^']+)'/.exec(parte);
+        if (m && /\bawait\s+ler\w*\(\s*req\s*,/.test(parte))
+          comArquivo.add(`${m[1]!.toUpperCase()} ${m[2]!.replace(/\/$/, '')}`);
+      }
+    }
+    expect(comArquivo.size).toBeGreaterThanOrEqual(9);
+    const re = new RegExp(envio[1]!.replace(/^~\s*/, '').trim());
+    const rotas = await rotasDoModulo();
+    for (const r of rotas.filter((x) => ['POST', 'PUT'].includes(String(x.method)))) {
+      const relativa = r.url.replace(/^\/app\/api\/rh/, '').replace(/\/$/, '');
+      const chave = `${String(r.method)} ${relativa}`;
+      const leArquivo = comArquivo.has(chave) || comArquivo.has(chave.replace(' /config/', ' /'));
+      expect(re.test(r.url.replace(/:[a-zA-Z]+/g, '123')), `${chave} (lê arquivo: ${leArquivo})`).toBe(
+        leArquivo,
+      );
+    }
   });
 
   it('acima de 10 MB, o 413 em JSON do Nginx é o mesmo da API; o fora do ar é repetido', () => {

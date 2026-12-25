@@ -4,7 +4,7 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH que a parte (a) não usa (o canal de denúncias, férias, escalas,
+#  as do RH que as partes (a) e (b) não usam (o canal de denúncias, o
 #  recrutamento...), que o PHP continua lendo com o usuário dele. Sem DDL (o
 #  código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
@@ -390,8 +390,9 @@ chat_presence             SELECT(status,last_seen_at),INSERT(user_id,status,last
 # (rh_digital_signatures: só gravados, como o PHP; a verificação não os
 # mostra); reescrever o autor (created_by) de qualquer linha; UPDATE onde o
 # PHP não reescreve (salário, advertência, dependente, documento: trocar é
-# apagar e lançar de novo); DELETE de histórico, atestado, vencimento e
-# agenda (só a anonimização os reescreve, sem o dado pessoal). O canal de
+# apagar e lançar de novo); DELETE de histórico e atestado (só a
+# anonimização os reescreve, sem o dado pessoal; o DELETE de vencimento e de
+# agenda é da parte b, com as telas deles, mais abaixo). O canal de
 # denúncias (rh_complaints e o que é dele) fica fora da lista inteira: o
 # usuário do Node não lê nada dele até a parte (c), que tem revisão própria.
 rh_departments            SELECT(id,name,description,active),INSERT(name,description,active),UPDATE(name,description,active),DELETE drizzle
@@ -413,11 +414,11 @@ rh_medical_certificates   SELECT(id,issue_date,days,cid,doctor_name,doctor_crm,f
 # número do título (U2). Parte (b), §26: a tela (lista, CSV, cadastro com
 # anexo, edição com renovação, exclusão) e a rotina de avisos, que reserva
 # as marcas notified_at/notified_expired_at (XR104).
-rh_expirations            SELECT,INSERT(employee_id,type,title,description,issue_date,expiry_date,alert_days,file_path,created_by),UPDATE(employee_id,type,title,description,issue_date,expiry_date,alert_days,file_path,notified_at,notified_expired_at),DELETE drizzle
+rh_expirations            SELECT(id,employee_id,type,title,description,issue_date,expiry_date,status,alert_days,file_path,notified_at,notified_expired_at,created_by),INSERT(employee_id,type,title,description,issue_date,expiry_date,alert_days,file_path,created_by),UPDATE(employee_id,type,title,description,issue_date,expiry_date,alert_days,file_path,notified_at,notified_expired_at),DELETE drizzle
 # Agenda: o "Retorno de afastamento" do atestado (sem o CID, XR2), os
 # vencimentos automáticos e (parte b) a tela da agenda, o bloco de férias
 # e a exclusão do evento do vencimento excluído.
-rh_schedules              SELECT,INSERT(employee_id,title,description,event_date,event_time,end_time,event_type,expiration_id,color,created_by),UPDATE(employee_id,title,description,event_date,event_time,end_time,event_type,color),DELETE drizzle
+rh_schedules              SELECT(id,employee_id,title,description,event_date,event_time,end_time,event_type,expiration_id,color,created_by),INSERT(employee_id,title,description,event_date,event_time,end_time,event_type,expiration_id,color,created_by),UPDATE(employee_id,title,description,event_date,event_time,end_time,event_type,color),DELETE drizzle
 rh_employee_scores        SELECT(id,points,category,reason,created_at,employee_id,created_by),INSERT(employee_id,points,reason,category,created_by),UPDATE(reason,category),DELETE drizzle
 rh_employee_compliments   SELECT(id,message,compliment_from,created_at,employee_id,created_by),INSERT(employee_id,message,compliment_from,created_by),UPDATE(message,compliment_from),DELETE drizzle
 rh_training_catalog       SELECT(id,title,description,category,hours,mandatory,validity_months,active,department_id),INSERT(title,description,category,hours,mandatory,validity_months,department_id) drizzle
@@ -447,7 +448,7 @@ rh_candidates             SELECT(resume_path) sql-opcional
 rh_announcements          SELECT(attachment_path,image_path) sql-opcional
 rh_rewards                SELECT(image_path) sql-opcional
 
-# ---- RH (parte b, webapp/docs/porte-rh.md §19 a §28) ----------------------
+# ---- RH (parte b, webapp/docs/porte-rh.md §19 a §28 e §31) ----------------
 # Vencimentos, férias, escalas e vacinação (§26; etapa 6b, API). Conferido
 # no código de apps/api/src/modulos/rh (vencimentos, agenda, ferias,
 # escalas, vacinas/, rotinaParteB) e pelo usuario-do-banco.test.ts, que
@@ -455,14 +456,25 @@ rh_rewards                SELECT(image_path) sql-opcional
 # do histórico de renovação vem pelo CASCADE do vencimento; os modelos de
 # turno só são lidos (sem tela, DR111); o catálogo de vacinas é da aba
 # vaccines da Administração (vaccines.config).
-rh_expiration_history     SELECT,INSERT(expiration_id,old_expiry_date,new_expiry_date,notes,renewed_by) drizzle
-rh_vacations              SELECT,INSERT(employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,notes,created_by),UPDATE(employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,approved_by,approved_at,notes),DELETE drizzle
-rh_shift_templates        SELECT                         drizzle
-rh_shifts                 SELECT,INSERT(employee_id,department_id,template_id,shift_date,start_time,end_time,type,notes,created_by),UPDATE(employee_id,status,swap_with_id,notes),DELETE drizzle
-rh_vaccines               SELECT,INSERT(key,name,category,target,doses_total,schedule,next_dose_days,dose_schedule_days,dose_min_gap_days,dose_min_from_first_days,booster_months,validity_rule,serology,serology_required,applies_to_all,notes,active,sort_order),UPDATE(name,category,target,doses_total,schedule,next_dose_days,dose_schedule_days,dose_min_gap_days,dose_min_from_first_days,booster_months,validity_rule,serology,serology_required,applies_to_all,notes,active,sort_order),DELETE drizzle
+# SELECT por coluna (etapa 6b, Deploy; porte-rh.md §31): o SQL dos testes do
+# RH (integração, diferenciais, rotina e o percurso deste usuário restrito)
+# foi capturado no driver e cada coluna citada numa consulta destas tabelas
+# virou SELECT — sobra só o que nenhuma tela nem a rotina lê: as datas de
+# criação e alteração da linha (created_at/updated_at; o histórico de
+# renovação e as solicitações de vacina mostram a data, essas ficam),
+# rh_expirations.renewed e rh_vaccines.sources. A vacinação lia com
+# "SELECT *" e passou a ler com a lista explícita (vacinas/servico.ts): com
+# SELECT por coluna, "*" falha assim que a tabela ganha uma coluna nova.
+# Coluna nova que o código passe a ler (a vacation_id de rh_schedules, na
+# lista da etapa 11, por exemplo) entra aqui junto com o código.
+rh_expiration_history     SELECT(id,expiration_id,old_expiry_date,new_expiry_date,notes,renewed_by,created_at),INSERT(expiration_id,old_expiry_date,new_expiry_date,notes,renewed_by) drizzle
+rh_vacations              SELECT(id,employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,approved_by,approved_at,notes,created_by),INSERT(employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,notes,created_by),UPDATE(employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,approved_by,approved_at,notes),DELETE drizzle
+rh_shift_templates        SELECT(id,name,work_hours,rest_hours,color,active) drizzle
+rh_shifts                 SELECT(id,employee_id,department_id,template_id,shift_date,start_time,end_time,type,status,swap_with_id,notes,created_by),INSERT(employee_id,department_id,template_id,shift_date,start_time,end_time,type,notes,created_by),UPDATE(employee_id,status,swap_with_id,notes),DELETE drizzle
+rh_vaccines               SELECT(id,key,name,category,target,doses_total,schedule,next_dose_days,dose_schedule_days,dose_min_gap_days,dose_min_from_first_days,booster_months,validity_rule,serology,serology_required,applies_to_all,notes,active,sort_order),INSERT(key,name,category,target,doses_total,schedule,next_dose_days,dose_schedule_days,dose_min_gap_days,dose_min_from_first_days,booster_months,validity_rule,serology,serology_required,applies_to_all,notes,active,sort_order),UPDATE(name,category,target,doses_total,schedule,next_dose_days,dose_schedule_days,dose_min_gap_days,dose_min_from_first_days,booster_months,validity_rule,serology,serology_required,applies_to_all,notes,active,sort_order),DELETE drizzle
 # Registros de vacina: a tela do RH (quatro tipos, validar, excluir), o
 # envio do comprovante pelo funcionário (serviço da parte c), as marcas de
 # aviso da rotina (alert_notified_at/expired_notified_at, reservadas, XR104)
 # e o UPDATE da anonimização (arquivo, lote, fabricante, notas, motivo).
-rh_employee_vaccines      SELECT,INSERT(employee_id,vaccine_id,kind,dose_number,dose_label,applied_at,valid_until,batch,manufacturer,result,reason,file_path,file_original_name,notes,verified,verified_by,submitted_by_employee,created_by),UPDATE(applied_at,dose_number,valid_until,verified,verified_by,alert_notified_at,expired_notified_at,file_path,file_original_name,batch,manufacturer,notes,reason),DELETE drizzle
-rh_vaccine_requests       SELECT,INSERT(employee_id,vaccine_id,kind,requested_by,due_date,message),UPDATE(status,employee_vaccine_id,employee_note,responded_at,closed_by,closed_at,notified_at,message) drizzle
+rh_employee_vaccines      SELECT(id,employee_id,vaccine_id,kind,dose_number,dose_label,applied_at,valid_until,batch,manufacturer,result,reason,file_path,file_original_name,notes,verified,verified_by,submitted_by_employee,alert_notified_at,expired_notified_at,created_by),INSERT(employee_id,vaccine_id,kind,dose_number,dose_label,applied_at,valid_until,batch,manufacturer,result,reason,file_path,file_original_name,notes,verified,verified_by,submitted_by_employee,created_by),UPDATE(applied_at,dose_number,valid_until,verified,verified_by,alert_notified_at,expired_notified_at,file_path,file_original_name,batch,manufacturer,notes,reason),DELETE drizzle
+rh_vaccine_requests       SELECT(id,employee_id,vaccine_id,kind,requested_by,due_date,message,status,employee_vaccine_id,employee_note,responded_at,closed_by,closed_at,notified_at,created_at),INSERT(employee_id,vaccine_id,kind,requested_by,due_date,message),UPDATE(status,employee_vaccine_id,employee_note,responded_at,closed_by,closed_at,notified_at,message) drizzle

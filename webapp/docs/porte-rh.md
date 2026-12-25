@@ -3557,3 +3557,141 @@ ganhou o tipo da resposta (`RH.CatalogoVacinasResposta`).
   `POST /rh/escalas/:id/troca/aprovar`).
 - Roteiro dos testadores da parte (b) e medições com volume: etapa Integrar.
 - O web-15 da Intranet na rodada completa (§30.3).
+
+## 31. Estado na publicação (etapa 6b — Deploy)
+
+Etapa Deploy da parte (b), 25/12/2026. **Preparado, não ligado**, como na
+§16: executor `php`, timer da `rh-rotina` só com `TAREFAS_NODE=1`. O
+runbook é o `deploy/vps/README.md`, §20 ("RH no servidor (etapa 6b)").
+
+### 31.1 Privilégios do banco
+
+As nove tabelas da parte (b) têm linha própria em
+`deploy/vps/mariadb/webapp-privilegios.txt`, agora **por coluna também no
+SELECT** (a §26 dizia "todas"). Método, o mesmo da §16: os testes de
+integração, diferenciais e de unidade do RH (partes a e b) e o
+`usuario-do-banco.test.ts` rodaram com a captura do SQL no driver (18 245
+consultas); cada tabela/coluna/operação vista virou GRANT. Ficam fora só as
+colunas que nada lê: `created_at`/`updated_at` de `rh_expirations`,
+`rh_schedules`, `rh_vacations`, `rh_shifts`, `rh_vaccines` e
+`rh_employee_vaccines`, o `updated_at` de `rh_vaccine_requests`, o
+`created_at` de `rh_shift_templates`, o `rh_expirations.renewed` e o
+`rh_vaccines.sources` (nenhuma tela do PHP lê ou grava essas duas). O
+`created_at` de `rh_expiration_history` (histórico de renovação) e de
+`rh_vaccine_requests` (lista de solicitações) é lido e fica. INSERT, UPDATE
+e DELETE seguem a §26; `rh_shift_templates` é só leitura e
+`rh_vaccine_requests` nunca é apagada. Sem visão nova
+(`webapp-visoes.sql` não muda). O `rh_requests` continua `sql-opcional`
+(é da parte c).
+
+Para o SELECT por coluna funcionar, a vacinação deixou de usar `SELECT *`
+(`src/modulos/rh/vacinas/servico.ts`: catálogo, uma vacina e os registros
+de vários funcionários): com privilégio por coluna o MariaDB recusa o `*`
+inteiro, e uma coluna nova na tabela quebraria a tela. As listas
+(`COLUNAS_VACINA`, `COLUNAS_REGISTRO`) são as do Drizzle menos as de fora.
+
+O `usuario-do-banco.test.ts` (caso "RH (parte b, §26)") passou a exigir
+toda operação por coluna (só o DELETE é da tabela), nenhum `updated_at` no
+SELECT, o `rh_shift_templates` exatamente com as seis colunas, sem `sources`
+nem `renewed`, e o `created_at` só onde é lido; o mesmo arquivo roda as
+rotas das partes (a) e (b) e a `rh-rotina` com o usuário restrito.
+
+### 31.2 Arquivos e Nginx
+
+- O documento do vencimento vai para `documents/` e o comprovante de vacina
+  para `vaccines/`, na raiz privada que a §16 já prepara (`RH_PRIVADAS` do
+  `permissoes.sh`; `ReadWritePaths` da raiz inteira na unit da API). Nada
+  muda no `permissoes.sh` nem na unit; até a etapa 11 esses envios falham no
+  VPS de testes como os da parte (a).
+- `deploy/vps/nginx/unificar-app.conf`: a regra dos 10 MB passou a pegar
+  também `POST /app/api/rh/vencimentos`, `PUT /app/api/rh/vencimentos/<id>`
+  e `POST /app/api/rh/vacinas/registros` (nove rotas multipart ao todo).
+  Antes um comprovante de 2 MB parava no 1 MB do Nginx com 413 em HTML. O
+  `implantacao.test.ts` agora acha as rotas multipart no código do módulo
+  (os `app.post`/`app.put` que leem o formulário) e confere que a regra
+  pega exatamente essas; a lista das subpastas privadas inclui `vaccines`.
+- Agenda: a grade de mês é o `GradeDoMes` do próprio app (o mesmo do
+  calendário da Manutenção). Nenhuma biblioteca de calendário, nenhum CDN,
+  nenhum host novo na CSP; nenhuma dependência nova nesta etapa.
+
+### 31.3 Rotina, unit e timer
+
+A `rh-rotina` roda `vencimentos` → `vacinas` → `limpeza` (§3.3, §21.4).
+Os passos da parte (b) só gravam no banco (notificações, marcas, fila de
+e-mail do núcleo, pedidos de renovação): o `rh.conf` não ganhou pasta. As
+marcas são reservadas na transação (XR104), o que vale para duas rodadas ao
+mesmo tempo e para as marcas que o PHP gravou antes da virada. Registro e
+saída só com contagens e ids (decisão de 23/12, item 2). O timer e o
+`rh.conf` só mudaram nos comentários.
+
+**Medição** (banco de 5 000 funcionários, 46 667 registros de vacina, 5 000
+vencimentos, 1 000 conselhos vencendo, 5 gestores; Node com
+`--max-old-space-size=256`, como na unit):
+
+| Rodada                | Tempo | Pico de memória | Efeito                                                                                 |
+| --------------------- | ----- | --------------- | -------------------------------------------------------------------------------------- |
+| primeira (avisa tudo) | 53 s  | 174 MiB         | 76 002 notificações, 30 000 e-mails na fila, 6 667 pedidos de renovação, 11 667 marcas |
+| segunda (nada novo)   | 79 s  | 172 MiB         | nada repetido                                                                          |
+
+Na segunda rodada o tempo vai quase todo para a deduplicação do aviso de
+conselho (§22): a consulta em `notifications` por `module`, `title`, `link`
+e `created_at` não tem índice que sirva (só `idx_notif_user`), e varre a
+tabela uma vez por conselho. Cabe com folga no `TimeoutStartSec=55min`, no
+`MemoryMax=512M` e na hora do timer; um hospital real tem bem menos
+conselhos na janela. **Tetos mantidos.** Um índice em `notifications` para
+essa conferência entra na lista das migrações da etapa 11.
+
+### 31.4 Smoke e ensaio
+
+- `smoke-test.sh --app`: as telas da parte (b) (vencimentos, agenda,
+  férias, escalas e a mensal, vacinas, solicitações e o catálogo da
+  Administração); 401 em JSON com `no-store` nas rotas da API delas,
+  inclusive a exportação dos vencimentos e os downloads (`expiration`,
+  `vaccine`); o 413 em JSON acima de 10 MB nas três rotas multipart novas;
+  2 MB chegando ao Node nelas; o 413 em JSON com 2 MB nas rotas JSON
+  (férias, escalas, agenda, catálogo).
+- `ensaio-local.sh tarefas` (função `tarefas_rh_b`): com dados fictícios, a
+  `rh-rotina` pela unit e com o usuário de banco de produção — executor
+  `php`: nada avisado nem marcado; `node`: um aviso de cada (vencimento
+  próximo, vencido, conselho, vacina), as três marcas, os e-mails dos
+  vencimentos na fila e o pedido de renovação, as contagens dos dois
+  passos no journal, a saída 1 do `PASTA_SEM_ACESSO` depois deles, journal
+  sem nome, conselho, vacina nem e-mail; a segunda rodada não repete; duas
+  rodadas ao mesmo tempo dão um aviso só; de volta ao `php`, o vencimento
+  sem marca não é avisado, e a marca gravada pelo PHP vale para o Node.
+- `ensaio-local.sh webapp-testar` aceita `ENSAIO_E2E_ARGS` (por exemplo
+  `--project=rh`) para rodar só parte do e2e contra o ensaio.
+- O registro da `rh-rotina` com as pastas ainda do PHP: a limpeza de
+  órfãos lança `FalhaDaLimpezaRh` (`PASTA_SEM_ACESSO`) depois dos passos, e
+  o núcleo grava o registro de quem lança como `"situacao":"falha"`,
+  `"motivo":"erro"` e `"contagens":{}`. As contagens dos vencimentos e das
+  vacinas ficam no journal (`[rh] vencimentos: …`, `[rh] vacinas: …`), não
+  no `unificar-tarefa situação`. Na etapa 11, com as pastas do Node, a
+  rotina termina e o registro volta a ter as contagens. O ensaio confere as
+  contagens no journal e o registro como falha.
+- No `ensaio-local.sh tarefas`, a parte (b) (`tarefas_rh_b`, bloco 5b)
+  roda antes da parte (a) (`tarefas_rh`, bloco 5c): ela usa as pastas do RH
+  ainda do PHP e deixa o registro em falha, e a (a) termina com a rotina
+  inteira `ok` (pastas do Node, etapa 11 imitada), que é o registro que o
+  `smoke-test.sh --tarefas` confere em seguida.
+- Resultado no ensaio local (25/12/2026). Primeira passada (`subir`,
+  `validar`, `webapp`, `webapp-testar` com `--project=rh`, `tarefas`): no
+  `webapp-testar`, o bloco da parte (b) do `smoke --app` passou inteiro; o
+  e2e deu 111 passados e 11 falhos, todos conhecidos: 4 envios de arquivo
+  do RH (atestado e foto da parte a, arquivo do vencimento e comprovante da
+  vacina da parte b), que gravam nas pastas do PHP até a etapa 11 (§16), e
+  7 da Aparência (`/app/api/aparencia/temas` dá 500 no ensaio), que já
+  falhavam no ensaio da integração da etapa 6a. Última passada (`subir`,
+  `validar`, `webapp`, `tarefas`, `parar`, `limpar`): tudo com código 0, os
+  cenários a–e das duas partes conferidos e o `smoke-test.sh --tarefas` com
+  as 102 conferências passando, inclusive a última execução da `rh-rotina`.
+
+### 31.5 Pendências
+
+- Etapa 11: o índice em `notifications` (§31.3); o `vacation_id` da agenda
+  (§28.2) entra com GRANT por coluna junto com o código; as raízes do RH ao
+  Node (§16).
+- A junção com a parte (c) (etapa 6c, em paralelo) toca as mesmas linhas
+  do `webapp-privilegios.txt` (cabeçalho), do `unificar-app.conf` (regra do
+  RH), do timer da `rh-rotina` e do README: conflito trivial, manter os dois
+  lados.

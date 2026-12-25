@@ -516,8 +516,11 @@ describe('a lista de privilégios do Node', () => {
       expect(l, `${t} na lista`).toBeDefined();
       expect(l!.privilegios, `${t} com privilégios`).not.toBe('-');
       const ops = daLista.get(t)!;
+      // SELECT também por coluna desde a etapa 6b (Deploy, porte-rh.md §31)
       for (const [op, cols] of Object.entries(ops))
-        if (op === 'INSERT' || op === 'UPDATE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+      // as datas de alteração da linha nenhuma tela nem a rotina lê
+      expect(ops.SELECT, `${t} SELECT updated_at`).not.toContain('updated_at');
       const upd = ops.UPDATE;
       if (Array.isArray(upd))
         for (const c of [
@@ -532,7 +535,18 @@ describe('a lista de privilégios do Node', () => {
     }
     expect(daLista.get('rh_expiration_history')!.UPDATE).toBeUndefined();
     expect(daLista.get('rh_expiration_history')!.DELETE).toBeUndefined();
-    expect(daLista.get('rh_shift_templates')).toEqual({ SELECT: 'tabela' });
+    expect(daLista.get('rh_shift_templates')).toEqual({
+      SELECT: ['id', 'name', 'work_hours', 'rest_hours', 'color', 'active'],
+    });
+    // a vacinação lê com lista explícita (vacinas/servico.ts), sem as fontes do
+    // catálogo nem as datas de criação; o histórico de renovação e as
+    // solicitações mostram a data (created_at fica nelas)
+    expect(daLista.get('rh_vaccines')!.SELECT).not.toContain('sources');
+    for (const t of ['rh_vaccines', 'rh_employee_vaccines', 'rh_expirations', 'rh_schedules', 'rh_vacations', 'rh_shifts'])
+      expect(daLista.get(t)!.SELECT, `${t} SELECT created_at`).not.toContain('created_at'); // prettier-ignore
+    expect(daLista.get('rh_expirations')!.SELECT).not.toContain('renewed');
+    for (const t of ['rh_expiration_history', 'rh_vaccine_requests'])
+      expect(daLista.get(t)!.SELECT, `${t} SELECT created_at`).toContain('created_at'); // prettier-ignore
     // a chave do catálogo nasce na criação e não muda (DR126)
     expect(daLista.get('rh_vaccines')!.UPDATE).not.toContain('key');
     // o pedido de férias e a decisão; rh_requests continua da parte (c), opcional

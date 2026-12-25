@@ -1197,7 +1197,10 @@ webapp_testar() {
         cd "$REPO/webapp"
         export E2E_URL="$URL/app/" E2E_INSEGURO=1 E2E_RESOLVER="$DOMINIO:127.0.0.1" DB_NAME="$DB"
         export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$DOMINIO" no_proxy="${no_proxy:+$no_proxy,}$DOMINIO"
-        pnpm --filter @unificar/web exec playwright test --trace off
+        # ENSAIO_E2E_ARGS (opcional): os argumentos do Playwright para rodar só
+        # parte do e2e (ex.: "--project=rh"); vazio, o e2e inteiro.
+        # shellcheck disable=SC2086  # dividido em palavras de propósito
+        pnpm --filter @unificar/web exec playwright test --trace off ${ENSAIO_E2E_ARGS:-}
     ) || rc=1
 
     msg "O sandbox do Chromium do PDF, nos processos do Node da caixa"
@@ -1712,7 +1715,7 @@ tarefas_rh() {
     local privada=$RAIZ/storage/uploads/rh legada=$RAIZ/uploads/rh
     local f_priv f_leg f_hoje f_duvida
     conf=$ETC/systemd/unificar-tarefa@rh-rotina.service.d/rh.conf
-    msg "5b. Rotina do RH (rh-rotina): só com o executor node e só apagando nas pastas de órfãos"
+    msg "5c. Rotina do RH (rh-rotina): só com o executor node e só apagando nas pastas de órfãos"
     local esperado="ReadWritePaths=-$privada/documents -$privada/certificates -$privada/resumes -$legada/documents -$legada/certificates -$legada/resumes"
     if [[ -f $conf ]] && [[ $(grep -c '^ReadWritePaths=' "$conf") -eq 1 ]] && grep -qxF "$esperado" "$conf"; then
         ok "complemento da unit: ReadWritePaths só nas três pastas de órfãos das duas raízes (nem complaints/ nem as públicas)"
@@ -1819,6 +1822,175 @@ SQL
     mariadb "$DB" -e "DELETE FROM notifications WHERE type = 'ensaio.rh';
         DELETE FROM rh_employees WHERE id = $fid;
         DELETE FROM rh_public_submissions WHERE ip_address = '192.0.2.91'"
+    return $rc
+}
+
+# tarefas_rh_b — os passos da parte (b) da rh-rotina (vencimentos e vacinas;
+# webapp/docs/porte-rh.md §21.4, RHB20–RHB27 e RHB65, e §31) pela unit, na
+# caixa imitada, com o usuário de banco de produção. Chamada de dentro de
+# tarefas() antes de tarefas_rh (usa ex, rodar, registro, codigo e saida de
+# lá). Dados fictícios: um gestor @example.com com expirations.edit e
+# vaccines.edit, um funcionário fictício (CPF do padrão de teste) com o
+# conselho vencendo em 15 dias, um vencimento na janela de aviso, um vencido
+# e o reforço da dT vencido. As pastas do RH são do PHP (como o permissoes.sh
+# as deixa até a etapa 11): a limpeza de órfãos sai com 1 (PASTA_SEM_ACESSO)
+# DEPOIS dos passos da parte (b), que rodam antes dela, na ordem do cron do
+# PHP, e o registro fica "falha" com as contagens vazias (elas ficam no
+# journal).
+#   a. executor php: nada é avisado, nenhuma marca;
+#   b. executor node: um aviso ao gestor por vencimento (próximo e vencido),
+#      um do conselho e um da vacina, as marcas notified_at /
+#      notified_expired_at / expired_notified_at gravadas, um e-mail por
+#      vencimento na fila (o e-mail do ensaio está ligado) e a renovação da
+#      vacina aberta; o journal e o registro só com ids e contagens;
+#   c. a rodada seguinte não repete nada (as marcas);
+#   d. sem a marca do vencimento próximo e sem o aviso dele, duas rodadas ao
+#      mesmo tempo avisam e enfileiram uma vez só (a reserva da marca, XR104);
+#   e. executor php de novo: sem a marca, nada é avisado (quem avisaria é o
+#      cron.php), e as marcas gravadas pelo PHP valem para o Node na virada.
+tarefas_rh_b() {
+    local rc=0 gid fid eaid ebid vid dose saida_a saida_b
+    msg "5b. Rotina do RH, parte (b): vencimentos e vacinas, só com o executor node, avisos e e-mails sem repetir"
+    rh_b_limpar() {
+        mariadb "$DB" <<'SQL'
+DELETE q FROM mail_queue q WHERE q.to_email IN ('ensaio-rh-gestor@example.com', 'ensaio-rh-func@example.com');
+DELETE n FROM notifications n JOIN users u ON u.id = n.user_id WHERE u.username = 'ensaio-rh-gestor';
+DELETE FROM rh_employees WHERE cpf = '000.000.092-92';
+DELETE g FROM permission_grants g JOIN users u ON g.subject_type = 'user' AND g.subject_id = u.id WHERE u.username = 'ensaio-rh-gestor';
+DELETE FROM users WHERE username = 'ensaio-rh-gestor';
+SQL
+    }
+    rh_b_limpar
+    # As datas em São Paulo (o "hoje" da rotina é o de -03:00; o cliente daqui pode estar em UTC).
+    local hoje
+    hoje=$(TZ=America/Sao_Paulo date +%F)
+    gid=$(mariadb -N -B "$DB" -e "INSERT INTO users (name, username, email, password_hash, active)
+        VALUES ('Gestor do RH fictício', 'ensaio-rh-gestor', 'ensaio-rh-gestor@example.com', 'x', 1); SELECT LAST_INSERT_ID()")
+    mariadb "$DB" -e "INSERT INTO permission_grants (subject_type, subject_id, module_slug, perm_key, allowed)
+        VALUES ('user', $gid, 'rh', 'expirations.edit', 1), ('user', $gid, 'rh', 'vaccines.edit', 1)"
+    fid=$(mariadb -N -B "$DB" -e "INSERT INTO rh_employees (full_name, cpf, birth_date, gender, admission_date, status, email,
+            regional_council, council_number, council_expiry)
+        VALUES ('Funcionário fictício b do ensaio', '000.000.092-92', '1990-01-01', 'O', '2015-01-01', 'ativo',
+            'ensaio-rh-func@example.com', 'COREN', 'ENSAIO-92', '$hoje' + INTERVAL 15 DAY); SELECT LAST_INSERT_ID()")
+    eaid=$(mariadb -N -B "$DB" -e "INSERT INTO rh_expirations (employee_id, type, title, expiry_date, alert_days)
+        VALUES ($fid, 'outro', 'Ensaio vencimento proximo', '$hoje' + INTERVAL 10 DAY, 30); SELECT LAST_INSERT_ID()")
+    ebid=$(mariadb -N -B "$DB" -e "INSERT INTO rh_expirations (employee_id, type, title, expiry_date, alert_days)
+        VALUES ($fid, 'outro', 'Ensaio vencimento vencido', '$hoje' - INTERVAL 1 DAY, 30); SELECT LAST_INSERT_ID()")
+    vid=$(mariadb -N -B "$DB" -e "SELECT id FROM rh_vaccines WHERE \`key\` = 'dt_dtpa' AND active = 1 LIMIT 1")
+    if [[ -n $vid ]]; then
+        mariadb "$DB" -e "INSERT INTO rh_employee_vaccines (employee_id, vaccine_id, kind, dose_number, applied_at, verified)
+            VALUES ($fid, $vid, 'dose', 1, '2010-01-04', 1), ($fid, $vid, 'dose', 2, '2010-03-08', 1), ($fid, $vid, 'dose', 3, '2010-05-10', 1)"
+        dose=$(mariadb -N -B "$DB" -e "INSERT INTO rh_employee_vaccines (employee_id, vaccine_id, kind, dose_number, dose_label, applied_at, verified)
+            VALUES ($fid, $vid, 'dose', 4, 'Reforço', '$hoje' - INTERVAL 10 YEAR - INTERVAL 30 DAY, 1); SELECT LAST_INSERT_ID()")
+    else
+        aviso "o catálogo do banco do ensaio não tem a dT (dt_dtpa): a parte da vacina fica de fora"; rc=1
+        dose=0
+    fi
+    local link_a="index.php?m=rh&page=expirations&action=edit&id=$eaid"
+    local link_b="index.php?m=rh&page=expirations&action=edit&id=$ebid"
+    local link_f="index.php?m=rh&page=employees&action=show&id=$fid"
+    # "aviso A/aviso B/conselho/vacina | marcas A,B,dose | e-mails A/B | renovações"
+    estado_rh_b() {
+        mariadb -N -B "$DB" -e "SELECT CONCAT(
+            (SELECT COUNT(*) FROM notifications WHERE user_id = $gid AND module = 'rh' AND link = '$link_a'), '/',
+            (SELECT COUNT(*) FROM notifications WHERE user_id = $gid AND module = 'rh' AND link = '$link_b'), '/',
+            (SELECT COUNT(*) FROM notifications WHERE user_id = $gid AND module = 'rh' AND link = '$link_f'), '/',
+            (SELECT COUNT(*) FROM notifications WHERE user_id = $gid AND module = 'rh' AND link = '$link_f#tabVacinas'), ' | ',
+            (SELECT IF(notified_at IS NULL, '-', 'A') FROM rh_expirations WHERE id = $eaid),
+            (SELECT IF(notified_expired_at IS NULL, '-', 'B') FROM rh_expirations WHERE id = $ebid),
+            COALESCE((SELECT IF(expired_notified_at IS NULL, '-', 'V') FROM rh_employee_vaccines WHERE id = $dose), '-'), ' | ',
+            (SELECT COUNT(*) FROM mail_queue WHERE to_email = 'ensaio-rh-gestor@example.com' AND ref_type = 'expiration' AND ref_id = $eaid), '/',
+            (SELECT COUNT(*) FROM mail_queue WHERE to_email = 'ensaio-rh-gestor@example.com' AND ref_type = 'expiration' AND ref_id = $ebid), ' | ',
+            (SELECT COUNT(*) FROM rh_vaccine_requests WHERE employee_id = $fid AND status IN ('aberta', 'enviada')))"
+    }
+    # O journal e o registro: só ids e contagens (decisão do dono de 23/12/2026,
+    # item 2): nada do nome, do título do vencimento, do conselho, da vacina ou do e-mail.
+    journal_rh_b_limpo() { ! grep -qiE 'fictício|Ensaio vencimento|ENSAIO-92|COREN|example\.com|Reforço|\bdT\b|difteria' <<<"$1"; }
+
+    ex php --confirmar >/dev/null || rc=1
+    rodar rh-rotina
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(estado_rh_b) == "0/0/0/0 | --- | 0/0 | 0" ]]; then
+        ok "a. executor php: saiu com 0, 'executor é o PHP'; nenhum aviso, nenhuma marca, nenhum e-mail, nenhuma renovação"
+    else
+        aviso "a. executor php: código $codigo, estado $(estado_rh_b)"; rc=1
+    fi
+
+    ex node --confirmar >/dev/null || rc=1
+    rodar rh-rotina
+    local esperado_b="1/1/1/1 | ABV | 1/1 | 1" reg_b
+    reg_b=$(registro rh-rotina)
+    # As contagens saem no journal a cada passo. No registro do núcleo elas só
+    # ficam quando a rotina termina: com a limpeza saindo por PASTA_SEM_ACESSO
+    # (pastas do PHP até a etapa 11), o registro é situacao "falha" com
+    # contagens vazias, e o journal guarda as contagens da parte (b).
+    if [[ $(estado_rh_b) == "$esperado_b" ]] \
+          && grep -qE '\[rh\] vencimentos: próximos [1-9][0-9]*, vencidos [1-9]' <<<"$saida" \
+          && grep -qE '\[rh\] vacinas: avaliados [0-9]+, avisos [1-9]' <<<"$saida"; then
+        ok "b. executor node: um aviso ao gestor por vencimento (próximo e vencido), um do conselho e um da vacina; as três marcas gravadas; um e-mail por vencimento na fila; a renovação da vacina aberta (estado $esperado_b); as contagens no journal"
+    else
+        aviso "b. executor node: código $codigo, estado $(estado_rh_b) (esperado $esperado_b), journal $(grep -o '\[rh\] v[a-z]*:.*' <<<"$saida" | head -2 | tr '\n' ' ' | head -c 240)"; rc=1
+    fi
+    if [[ $codigo -eq 1 && $saida == *'codigo=PASTA_SEM_ACESSO'* && $reg_b == *'"situacao":"falha"'* ]]; then
+        ok "b. com as pastas do RH ainda do PHP, a limpeza de órfãos (o último passo) saiu com 1 depois dos passos da parte (b), como antes da etapa 11; o registro diz falha (contagens só no journal)"
+    elif [[ $codigo -eq 0 && $reg_b == *'"vencimentosNotificacoes":'[1-9]* && $reg_b == *'"vacinasAvisos":'[1-9]* ]]; then
+        ok "b. a rh-rotina terminou com 0 e o registro traz as contagens da parte (b)"
+    else
+        aviso "b. a rh-rotina saiu com $codigo sem ser pela pasta do PHP, ou o registro não confere: $(head -c 240 <<<"$reg_b")"; rc=1
+    fi
+    if journal_rh_b_limpo "$saida$reg_b"; then
+        ok "o journal e o registro da parte (b) só com ids e contagens: $(grep -o '\[rh\] vencimentos:.*' <<<"$saida" | head -1 | head -c 160)"
+    else
+        aviso "o journal ou o registro da rh-rotina tem nome, título, conselho, vacina ou e-mail"; rc=1
+    fi
+
+    rodar rh-rotina
+    if [[ $(estado_rh_b) == "$esperado_b" ]]; then
+        ok "c. a rodada seguinte (a hora seguinte do timer) não repetiu aviso, e-mail nem renovação"
+    else
+        aviso "c. segunda rodada: estado $(estado_rh_b) (esperado $esperado_b)"; rc=1
+    fi
+
+    # Sem a marca e o aviso do vencimento próximo: duas rodadas AO MESMO TEMPO.
+    mariadb "$DB" -e "UPDATE rh_expirations SET notified_at = NULL WHERE id = $eaid;
+        DELETE FROM notifications WHERE user_id = $gid AND link = '$link_a';
+        DELETE FROM mail_queue WHERE ref_type = 'expiration' AND ref_id = $eaid"
+    saida_a=$RUN/rh-b-a.txt saida_b=$RUN/rh-b-b.txt
+    executar_tarefa_na_caixa rh-rotina >"$saida_a" 2>&1 &
+    local pa=$!
+    executar_tarefa_na_caixa rh-rotina >"$saida_b" 2>&1 &
+    local pb=$!
+    wait "$pa" || true
+    wait "$pb" || true
+    sed 's/^/      journal A: /' "$saida_a"
+    sed 's/^/      journal B: /' "$saida_b"
+    if [[ $(estado_rh_b) == "$esperado_b" ]]; then
+        ok "d. duas rodadas ao mesmo tempo: um aviso e um e-mail só do vencimento próximo$(grep -qh 'já há uma execução' "$saida_a" "$saida_b" && echo ' (a segunda saiu pela trava)')"
+    else
+        aviso "d. duas rodadas ao mesmo tempo: estado $(estado_rh_b) (esperado $esperado_b)"; rc=1
+    fi
+    rm -f "$saida_a" "$saida_b"
+
+    # O executor de volta ao PHP: sem a marca, o Node não avisa (quem avisa é o
+    # cron.php); com a marca do PHP gravada, o Node não repete na virada.
+    mariadb "$DB" -e "UPDATE rh_expirations SET notified_at = NULL WHERE id = $eaid;
+        DELETE FROM notifications WHERE user_id = $gid AND link = '$link_a';
+        DELETE FROM mail_queue WHERE ref_type = 'expiration' AND ref_id = $eaid"
+    ex php --confirmar >/dev/null || rc=1
+    rodar rh-rotina
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(estado_rh_b) == "0/1/1/1 | -BV | 0/1 | 1" ]]; then
+        ok "e. executor php: o vencimento sem marca não é avisado pelo Node"
+    else
+        aviso "e. executor php: código $codigo, estado $(estado_rh_b)"; rc=1
+    fi
+    mariadb "$DB" -e "UPDATE rh_expirations SET notified_at = NOW() WHERE id = $eaid"
+    ex node --confirmar >/dev/null || rc=1
+    rodar rh-rotina
+    if [[ $(estado_rh_b) == "0/1/1/1 | ABV | 0/1 | 1" ]]; then
+        ok "e. a marca gravada pelo PHP (notified_at) vale para o Node na virada: nenhum aviso nem e-mail repetido"
+    else
+        aviso "e. depois da marca do PHP: estado $(estado_rh_b)"; rc=1
+    fi
+    rh_b_limpar
     return $rc
 }
 
@@ -2214,6 +2386,12 @@ SQL
     rm -f "$saida_a" "$saida_b"
 
     tarefas_chat || rc=1
+
+    # A parte (b) antes da (a): ela roda com as pastas do RH ainda do PHP (a
+    # limpeza sai com PASTA_SEM_ACESSO e o registro fica "falha"); a (a)
+    # termina com a rotina inteira "ok" (pastas do Node, etapa 11 imitada),
+    # que é o registro que o smoke --tarefas confere logo abaixo.
+    tarefas_rh_b || rc=1
 
     tarefas_rh || rc=1
 

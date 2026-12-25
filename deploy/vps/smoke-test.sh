@@ -37,8 +37,9 @@
 #                       corpo das rotas com arquivo e, com --raiz, a raiz
 #                       privada storage/uploads/manutencao só do Node), o
 #                       chat (API e anexos só com sessão, 11 MB na mensagem
-#                       com anexo e 1 MB no resto), o RH (telas, API só com
-#                       sessão e os limites de corpo dele) e, com
+#                       com anexo e 1 MB no resto), o RH (partes a e b:
+#                       telas, API e downloads só com sessão e os limites
+#                       de corpo dele) e, com
 #                       --log-acesso, o canal sem rastro fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
@@ -1188,6 +1189,51 @@ if [[ $APP -eq 1 ]]; then
         falha "atestado com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
     fi
     for caminho in /app/api/rh/config/departamentos /app/api/rh/funcionarios/1/dependentes /app/api/rh/config/acessos/reenvio; do
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
+    done
+    # ---- RH (parte b: vencimentos, agenda, férias, escalas, vacinação) ----
+    # As telas do shell (a agenda usa a grade de mês do próprio app, sem
+    # biblioteca de calendário de fora: nada de CDN nem host novo na CSP); a
+    # API, os downloads do anexo do vencimento e do comprovante de vacina e a
+    # exportação só com sessão; 10 MB só no cadastro/edição do vencimento (com
+    # anexo) e no registro de vacina (com comprovante); 1 MB no resto.
+    for caminho in /app/rh/vencimentos /app/rh/agenda /app/rh/ferias /app/rh/escalas /app/rh/escalas/mensal \
+                   /app/rh/vacinas /app/rh/vacinas/solicitacoes /app/admin/rh/vacinas; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/rh/vencimentos /app/api/rh/vencimentos/exportar /app/api/rh/vencimentos/1 \
+                   /app/api/rh/agenda/eventos /app/api/rh/ferias /app/api/rh/escalas /app/api/rh/escalas/mensal \
+                   /app/api/rh/vacinas /app/api/rh/vacinas/solicitacoes /app/api/rh/funcionarios/1/vacinas \
+                   /app/api/rh/config/vacinas /app/api/rh/arquivos/expiration/1 /app/api/rh/arquivos/vaccine/1; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    for alvo in "POST /app/api/rh/vencimentos" "PUT /app/api/rh/vencimentos/1" "POST /app/api/rh/vacinas/registros"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 10485761' -H 'Expect:' --data-binary ''
+        if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q '(10 MB)' "$TMP/corpo"; then
+            ok "$alvo com mais de 10 MB → 413 em JSON, com a mensagem da API"
+        else
+            falha "$alvo com mais de 10 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    for alvo in "POST /app/api/rh/vacinas/registros" "PUT /app/api/rh/vencimentos/1"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+            ok "$alvo com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+        else
+            falha "$alvo com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+        fi
+    done
+    for caminho in /app/api/rh/ferias /app/api/rh/escalas /app/api/rh/agenda /app/api/rh/config/vacinas; do
         buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
         if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
     done
