@@ -28,9 +28,10 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
 
   // O Início e o topo mostram só os módulos que existem no app
   // (migracao-total.md, §6, item 2): o admin global alcança todos os do
-  // catálogo, mas RH, Meu espaço etc. não aparecem; e nenhum link da tela
+  // catálogo, mas Meu espaço etc. não aparecem; e nenhum link da tela
   // aponta para o PHP. A Manutenção (parte a) tem as telas no app (etapa 7a),
-  // e o Planejamento (etapa 9) e a Enfermagem (etapa 5) também.
+  // e o Planejamento (etapa 9), a Enfermagem (etapa 5) e o RH (parte a,
+  // etapa 6a, com o menu montado pelo módulo) também.
   const topo = page.getByRole('navigation', { name: 'Módulos' });
   const cartoes = await page.locator('.portal-module-card .fw-semibold').allInnerTexts();
   expect(cartoes.sort()).toEqual([
@@ -40,6 +41,7 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
     'Intranet',
     'Manutenção',
     'Planejamento',
+    'RH',
   ]);
   const noTopo = await topo.locator('.portal-module-nav .nav-link:not([target])').allInnerTexts();
   expect(noTopo.map((t) => t.trim()).sort()).toEqual([
@@ -49,12 +51,13 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
     'Intranet',
     'Manutenção',
     'Planejamento',
+    'RH',
   ]);
   for (const href of await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
     expect(href).not.toMatch(/index\.php/);
   // Um módulo do catálogo ainda não portado: a página de não encontrado, sem
   // falar em "migrar".
-  await page.goto('/app/rh');
+  await page.goto('/app/enfermagem');
   await expect(page.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
   await expect(page.getByText('O endereço não existe.')).toBeVisible();
   await page.goto('/app/');

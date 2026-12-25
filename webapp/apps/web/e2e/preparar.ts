@@ -32,6 +32,7 @@
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
  */
 import { devolverAparencia } from './apoio/aparencia';
+import { prepararRh } from './apoio/rh';
 import { limparAdministracao } from './apoio/administracao';
 import { abrirBanco } from './apoio/banco';
 import { limparChat } from './apoio/chat';
@@ -121,6 +122,7 @@ export default async function preparar(): Promise<void> {
     // Restos dos e2e do sino e da auditoria (apoio/nucleo.ts) de uma execução cortada.
     await limparNucleo(pool);
     await prepararManutencao(pool);
+    await prepararRh(pool);
     await prepararPlanejamento(pool);
     // A marca que um e2e da Aparência cortado deixou (cor, Início, menu, temas, unidade).
     await devolverAparencia(pool);

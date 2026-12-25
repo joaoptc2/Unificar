@@ -624,6 +624,58 @@ webapp_manutencao_escrita() {
     printf 'ReadWritePaths=-%s/uploads/manutencao\n' "${st%/}"
 }
 
+# RH: as três pastas em que a limpeza de órfãos procura (documents,
+# certificates e resumes; RH.PASTAS_DE_ORFAOS no código), nas DUAS raízes: a
+# privada <STORAGE_DIR>/uploads/rh (o Upload::privateDir do PHP, com as seis
+# subpastas de RH_PRIVADAS do permissoes.sh) e a pública legada
+# <UPLOADS_DIR>/rh. webapp/docs/porte-rh.md §16.
+RH_SUBPASTAS_ORFAOS=(documents certificates resumes)
+
+# webapp_rh_escrita WEBAPP_ENV [api|rotina] — a ReadWritePaths do RH, do
+# STORAGE_DIR e do UPLOADS_DIR do webapp.env:
+#  - api (a unit do Node): as duas raízes do RH, <STORAGE_DIR>/uploads/rh e
+#    <UPLOADS_DIR>/rh — a API grava a foto do funcionário na pública e os
+#    documentos, atestados, certificados de treinamento e anexos de
+#    advertência na privada, e apaga nas duas (o arquivo antigo pode estar na
+#    pública legada);
+#  - rotina (o complemento da tarefa rh-rotina): só as três pastas da
+#    limpeza de órfãos, nas duas raízes — nunca complaints/ nem as públicas.
+# O "-" deixa a unit subir sem a pasta. ATÉ o modo "sem PHP" do
+# permissoes.sh (etapa 11, plano §8.3) as pastas são do usuário do PHP e o
+# Node não grava nelas de qualquer jeito (nada de grupo dividido, plano
+# §4.5): o envio com arquivo é recusado e a rotina sai com erro, sem apagar.
+# Sem STORAGE_DIR, só a pública; sem os dois, nenhuma.
+webapp_rh_escrita() {
+    local env=$1 modo=${2:-api} st up raiz saida="" sub
+    st=$(valor_env "$env" STORAGE_DIR)
+    up=$(valor_env "$env" UPLOADS_DIR)
+    local -a raizes=()
+    if [[ -n $st ]]; then
+        [[ $st =~ ^/[A-Za-z0-9._/-]+$ && $st != / && $st != *..* ]] || erro "STORAGE_DIR: caminho inválido '$st'"
+        raizes+=("${st%/}/uploads/rh")
+    fi
+    if [[ -n $up ]]; then
+        [[ $up =~ ^/[A-Za-z0-9._/-]+$ && $up != / && $up != *..* ]] || erro "UPLOADS_DIR: caminho inválido '$up'"
+        raizes+=("${up%/}/rh")
+    fi
+    case $modo in
+        api)
+            for raiz in "${raizes[@]}"; do saida+=" -$raiz"; done
+            ;;
+        rotina)
+            for raiz in "${raizes[@]}"; do
+                for sub in "${RH_SUBPASTAS_ORFAOS[@]}"; do saida+=" -$raiz/$sub"; done
+            done
+            ;;
+        *) erro "webapp_rh_escrita: modo inválido '$modo'" ;;
+    esac
+    if [[ -z $saida ]]; then
+        printf '# STORAGE_DIR e UPLOADS_DIR vazios no webapp.env: o Node não tem pasta do RH\n# (envios com arquivo recusados; a limpeza de órfãos não acha pasta nenhuma).\n'
+    else
+        printf 'ReadWritePaths=%s\n' "${saida# }"
+    fi
+}
+
 # webapp_renderizar_tarefas MODELOS DESTINO CHAVE=valor...
 #
 # Grava em DESTINO (a /etc/systemd/system, ou a pasta do ensaio) a unit
@@ -631,7 +683,7 @@ webapp_manutencao_escrita() {
 # (os unificar-tarefa@<nome>.timer de MODELOS, a pasta deploy/vps/systemd) e
 # os complementos de cada tarefa (unificar-tarefa@<nome>.service.d/*.conf).
 # As chaves: USUARIO_WEBAPP WEBAPP_ENV WEBAPP_ATUAL NODE_BIN SMTP_REDE
-# LIMPEZA_ESCRITA CHAT_ESCRITA TAREFA_FALHOU_BIN. Deixa WEBAPP_TAREFAS_MUDOU=1 quando algum
+# LIMPEZA_ESCRITA CHAT_ESCRITA RH_ESCRITA TAREFA_FALHOU_BIN. Deixa WEBAPP_TAREFAS_MUDOU=1 quando algum
 # arquivo mudou (quem chama recarrega o systemd).
 webapp_renderizar_tarefas() {
     local modelos=${1%/} destino=${2%/} f rel
@@ -802,12 +854,49 @@ webapp_imap_rede() {
     printf '# %s, de mail.inbox.host (a tela de recebimento), resolvido no provisionamento.\nIPAddressAllow=%s\n' "$host" "$ips"
 }
 
+# webapp_cep_rede WEBAPP_ENV — as linhas IPAddressAllow= da consulta de CEP
+# do RH (DR1 de webapp/docs/porte-rh.md: a API consulta RH_CEP_URL, com só
+# os 8 dígitos saindo). RH_CEP_REDES (redes fixadas pela TI, em CIDR) vale
+# primeiro; senão, o host de RH_CEP_URL (sem a chave, o padrão da API, a
+# ViaCEP) resolvido no provisionamento. Um serviço atrás de CDN troca de
+# endereço: a busca do CEP no /app passa a dar "indisponível" (a tela segue,
+# sem preencher o endereço) até o provisionar rodar de novo — por isso
+# RH_CEP_REDES existe. Sem resolver: nada liberado, só o comentário.
+webapp_cep_rede() {
+    local env=$1 redes url host ips r
+    redes=$(valor_env "$env" RH_CEP_REDES)
+    if [[ -n $redes ]]; then
+        for r in $redes; do
+            [[ $r =~ ^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$ ]] || erro "RH_CEP_REDES: '$r' não é um endereço nem uma rede (CIDR)"
+        done
+        printf '# RH_CEP_REDES do webapp.env (consulta de CEP do RH; redes fixadas pela TI).\nIPAddressAllow=%s\n' "$redes"
+        return 0
+    fi
+    url=$(valor_env "$env" RH_CEP_URL)
+    url=${url:-https://viacep.com.br/ws}
+    host=${url#*://}
+    host=${host%%/*}
+    host=${host%%:*}
+    [[ $url == https://* && $host =~ ^[A-Za-z0-9.-]{1,253}$ ]] || erro "RH_CEP_URL inesperada (só https:// com um nome ou IPv4)"
+    if [[ $host =~ ^[0-9.]+$ ]]; then
+        ips=$host
+    else
+        ips=$(getent ahosts "$host" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
+    fi
+    if [[ -z $ips ]]; then
+        printf '# %s (RH_CEP_URL) não resolveu no provisionamento: nada liberado; a busca\n# do CEP no cadastro do RH fica "indisponível" (a tela segue sem preencher).\n' "$host"
+        return 0
+    fi
+    printf '# %s, de RH_CEP_URL (consulta de CEP do RH), resolvido no provisionamento.\nIPAddressAllow=%s\n' "$host" "$ips"
+}
+
 # webapp_rede_da_api WEBAPP_ENV BANCO [REDES_FIXAS] — a seção "Rede" da unit
 # da API: com o Moodle ligado, saída aberta (como antes); senão, só a
 # máquina, mais o servidor SMTP (o teste de entrega, o "Processar agora" da
 # fila e o diagnóstico de portas rodam no processo da API —
-# porte-administracao.md §3.7) e o da caixa de recebimento. Os endereços
-# saem da mesma resolução da tarefa fila-email (webapp_smtp_rede).
+# porte-administracao.md §3.7), o da caixa de recebimento e o da consulta
+# de CEP do RH (webapp_cep_rede). Os endereços do e-mail saem da mesma
+# resolução da tarefa fila-email (webapp_smtp_rede).
 webapp_rede_da_api() {
     local env=$1 banco=$2 fixas=${3:-}
     if [[ $(valor_env "$env" MOODLE_ENABLED) == 1 ]]; then
@@ -817,13 +906,15 @@ webapp_rede_da_api() {
     fi
     printf '%s\n' "# Moodle desligado no webapp.env: a API não fala com nada fora da máquina" \
         "# (banco pelo socket, Redis e Nginx no loopback) além do servidor de e-mail" \
-        "# das telas da Administração (abaixo). Um processo comprometido, ou um" \
-        "# Chromium que escapasse do sandbox, não tem para onde mandar dados." \
-        "# Trocou o servidor de e-mail (aqui ou na tela) ou ligou o Moodle: rode" \
-        "# 'provisionar.sh --somente webapp' de novo." \
+        "# das telas da Administração e da consulta de CEP do RH (abaixo). Um" \
+        "# processo comprometido, ou um Chromium que escapasse do sandbox, não tem" \
+        "# para onde mandar dados. Trocou o servidor de e-mail (aqui ou na tela)," \
+        "# o RH_CEP_URL ou ligou o Moodle: rode 'provisionar.sh --somente webapp'" \
+        "# de novo." \
         "IPAddressDeny=any" "IPAddressAllow=localhost"
     webapp_smtp_rede "$env" "$banco" "$fixas"
     webapp_imap_rede "$banco"
+    webapp_cep_rede "$env"
 }
 
 # ---- Instalação nova (provisionar.sh --instalar) -----------------------------------

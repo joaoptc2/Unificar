@@ -369,6 +369,29 @@ const EsquemaAmbiente = z
     /** Espera máxima por uma vaga, em ms (acima → 503). */
     MAN_PESADOS_ESPERA_MS: z.coerce.number().int().min(0).default(10_000),
 
+    // RH, parte (a) — docs/porte-rh.md §3.4 e DR1 (CEP pelo servidor do app).
+    /**
+     * Endereço base da consulta de CEP (`<base>/<8 dígitos>/json/`). Só o CEP
+     * sai; os testes apontam para um servidor falso local.
+     */
+    RH_CEP_URL: z.string().url().default('https://viacep.com.br/ws'),
+    /** Prazo da consulta de CEP, em ms (acima: "não respondeu"). */
+    RH_CEP_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(4_000),
+    /** Consultas de CEP por pessoa por minuto (acima: 429). */
+    RH_CEP_POR_MINUTO: z.coerce.number().int().min(1).max(1_000).default(30),
+    /** Teto de linhas do CSV de funcionários (XR13). */
+    RH_CSV_MAX_LINHAS: z.coerce.number().int().min(1).max(50_000).default(20_000),
+    /**
+     * Exportações CSV de funcionários (XR36, carga1-01 da revisão 1): saem em
+     * fluxo, em lotes de 500 linhas, mas cada uma segura uma conexão do banco
+     * e uma vaga: por pessoa (o resto recebe 429) e no processo, com fila
+     * curta e espera máxima (o resto recebe 503).
+     */
+    RH_CSV_POR_PESSOA: z.coerce.number().int().min(1).max(10).default(1),
+    RH_CSV_SIMULTANEOS: z.coerce.number().int().min(1).max(20).default(2),
+    RH_CSV_FILA: z.coerce.number().int().min(0).max(100).default(4),
+    RH_CSV_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
+
     // Envio e download de arquivos dos Documentos — docs/porte-documentos.md, §6 e X14.
     /** Envios (gravação com arquivo) em andamento por pessoa: o resto recebe 429. */
     DOCUMENTOS_ENVIOS_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),

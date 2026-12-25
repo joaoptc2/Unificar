@@ -182,9 +182,10 @@ test('web1-05: o foco fica na tela depois de "Marcar todas" e de abrir item sem 
   const vigia = vigiar(page);
   const a = await notificarPeloNucleo(banco, 'nucleoLeitora', { modulo: 'documentos', titulo: 'Uma' });
   const b = await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    modulo: 'rh',
+    // Um módulo ainda não portado (o RH já tem endereços no app desde a etapa 6a).
+    modulo: 'enfermagem',
     titulo: 'Sem endereço',
-    link: 'index.php?m=rh&page=vacations',
+    link: 'index.php?m=enfermagem&page=escala',
   });
   await entrar(page, 'nucleoLeitora');
   await page.goto('/app/notificacoes');

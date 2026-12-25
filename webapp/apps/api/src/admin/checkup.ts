@@ -73,7 +73,8 @@ export function tabelasDoSchema(): string[] {
  * privilégio, então o checkup não as procura — senão acusaria "Faltam ...
  * tabela(s)" e mandaria aplicar migrações que não faltam (revisão da junção
  * da etapa 3, rev3-02). brand_themes: os privilégios entram com a Aparência do
- * app na etapa 11 (porte-aparencia.md §3.8).
+ * app na etapa 11 (porte-aparencia.md §3.8). As rh_* da parte (a) ganharam os
+ * privilégios na etapa Publicar do RH (porte-rh.md §16) e voltaram à conta.
  */
 export const TABELAS_FORA_DO_NODE: readonly string[] = ['brand_themes'];
 

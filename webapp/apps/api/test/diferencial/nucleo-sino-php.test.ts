@@ -16,8 +16,8 @@
  *
  * Tudo vai para uma pessoa de teste, que entra no app: o feed do sino, a tela
  * geral e o abrir de cada uma devolvem o destino traduzido (o das
- * rotinas de Documentos, da Intranet e da Manutenção abre a tela do app; o
- * dos módulos não portados e o de outro host, nenhum), sempre `/app/...` sem esquema nem
+ * rotinas de Documentos, da Intranet, da Manutenção e do RH abre a tela do
+ * app; o dos módulos não portados e o de outro host, nenhum), sempre `/app/...` sem esquema nem
  * `//`, e o link cru nunca sai do servidor. A do canal só aparece a partir
  * da hora cheia seguinte (XN4).
  */
@@ -216,7 +216,9 @@ describe('o sino do app com as notificações que o PHP grava', () => {
 
     // As rotinas: Documentos abre a tela do documento; a Manutenção abre a OS (parte a), a
     // peça do estoque e a lista de calibrações na faixa do aviso (parte b, com o filtro do
-    // equipamento quando o PHP o põe no link); o RH (não portado), nenhum destino.
+    // equipamento quando o PHP o põe no link); o RH (parte a no servidor, etapa 6a) abre a
+    // ficha do funcionário e manda vencimentos e aniversariantes (partes b e c) para a
+    // entrada do módulo (porte-rh.md XR22).
     const destinosDoCron = itens.filter((i) => ['documentos', 'rh', 'manutencao'].includes(i.modulo));
     for (const i of destinosDoCron) {
       const link = gravadas.find((g) => Number(g.id) === i.id)!.link!;
@@ -239,11 +241,12 @@ describe('o sino do app com as notificações que o PHP grava', () => {
         // Nenhum outro formato sai da rotina da Manutenção (cron/run.php).
         expect.fail(`link da rotina da Manutenção sem destino conferido: ${link}`);
       } else if (link.startsWith('index.php?m=rh&')) {
-        expect(i.destino, link).toBeNull();
+        const ficha = /^index\.php\?m=rh&page=employees&action=show&id=(\d+)(#|$)/.exec(link);
+        expect(i.destino, link).toBe(ficha ? `/app/rh/funcionarios/${ficha[1]}` : '/app/rh');
       }
     }
     expect(destinosDoCron.some((i) => i.destino?.startsWith('/app/documentos/'))).toBe(true);
-    expect(destinosDoCron.some((i) => i.modulo === 'rh' && i.destino === null)).toBe(true);
+    expect(destinosDoCron.some((i) => i.modulo === 'rh' && i.destino?.startsWith('/app/rh'))).toBe(true);
 
     // Os outros formatos de NC16.
     expect(Object.fromEntries(porTitulo)).toMatchObject({

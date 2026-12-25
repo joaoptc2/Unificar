@@ -149,10 +149,13 @@ export function desligarFolhasDaMarca(): void {
  * portal-bare (entrada, erros sem sessão; `is-split` na entrada lado a
  * lado); papel-corpo é a tela do papel timbrado (barra + documento, sem o
  * shell); man-publico, as páginas públicas da Manutenção (o body.bg-light de
- * qr_scan.php, anonymous_os.php e track_os.php).
+ * qr_scan.php, anonymous_os.php e track_os.php); pdg-print-corpo, a
+ * impressão do diagrama; rh-print-corpo, a impressão da ficha do RH (o
+ * print.php, página solta, sem o espaço da barra do portal).
  */
 export function classeDoCorpo(
-  classe: 'portal-body' | 'portal-bare' | 'papel-corpo' | 'man-publico' | 'pdg-print-corpo',
+  classe:
+    'portal-body' | 'portal-bare' | 'papel-corpo' | 'man-publico' | 'pdg-print-corpo' | 'rh-print-corpo',
   extra: string[] = [],
 ): void {
   document.body.className = [classe, ...extra].join(' ');

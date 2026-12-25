@@ -24,10 +24,16 @@
 --  senha, o 2FA, os dados e a ativação de um ADMINISTRADOR são trocados pelo
 --  comando do servidor (unificar-contas), com uma conta do MariaDB que o
 --  Node não tem (mariadb/contas-privilegios.txt).
+--
+--  RH, parte (a) (etapa 6, porte-rh.md XR30, seg1-03 da revisão 1): a
+--  anonimização do funcionário zera também o avatar, o cargo e o setor da
+--  conta vinculada (não administradora) — as três entram na visão, com o
+--  mesmo filtro, só para serem apagadas.
 -- ============================================================================
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_contas` AS
   SELECT id, name, username, email, phone, password_hash, force_password_change, password_changed_at,
-         moodle_user_id, auth_source, active, two_factor_secret, two_factor_enabled
+         moodle_user_id, auth_source, active, two_factor_secret, two_factor_enabled,
+         avatar, job_title, sector
     FROM users
    WHERE is_admin = 0
   WITH CASCADED CHECK OPTION;

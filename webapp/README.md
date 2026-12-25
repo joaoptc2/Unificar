@@ -267,20 +267,24 @@ navegador aberto:
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed --no-deps
 ```
 
-O `playwright.config.ts` divide o e2e em duas faixas de um worker cada: a
+O `playwright.config.ts` divide o e2e em faixas de um worker cada: a
 `chromium`, com as specs de antes da Manutenção, que dividem contas e estado
 global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
 a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
-rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
-notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
-sem a opção, tudo vai em fila. Só os da Manutenção (84 casos: os 45 da
-parte (a), com os das revisões em `manutencao-revisao2.spec.ts` e
-`manutencao-revisao3.spec.ts`; os 14 da parte (b), os 18 das revisões dela,
+rodaram; a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
+notificações só do módulo); e a `rh`, com as `rh-*.spec.ts` (contas e
+funcionários fictícios só do RH, `e2e/apoio/rh.ts`). Com `--workers=2` duas
+faixas correm juntas; sem a opção, tudo vai em fila. Só os da Manutenção (84
+casos: os 45 da parte (a), com os das revisões em `manutencao-revisao2.spec.ts`
+e `manutencao-revisao3.spec.ts`; os 14 da parte (b), os 18 das revisões dela,
 em `manutencao-revisao-b1.spec.ts`, `-b2` e `-b3`, e os 7 dos avisos de lista
-cortada da conferência final, em `manutencao-listas-cortadas.spec.ts`):
+cortada da conferência final, em `manutencao-listas-cortadas.spec.ts`), ou só
+os do RH parte (a) (`docs/porte-rh.md`, §15; o caso do reenvio a todos é
+`@exclusivo` e roda na faixa `exclusivos-marcados`):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
+pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh
 ```
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
@@ -561,6 +565,35 @@ cd apps/web && AMBIENTE_URL=http://localhost:3100 AMBIENTE_VENCIMENTOS_RODOU=1 \
   npx playwright test -c playwright.ambiente.config.ts e2e-ambiente/documentos.roteiro.ts
 ```
 
+### RH (parte a): roteiro, rotina e medição
+
+O roteiro (`e2e-ambiente/rh.roteiro.ts`, `docs/roteiro-rh.md`) roda como os
+outros, contra um app no banco do ambiente de testes recém-zerado; o RH-53 (a
+rotina disparada à mão) só com `AMBIENTE_COMANDO_ROTINA` (o comando que dispara
+a `rh-rotina` com o executor do Node). O diferencial da rotina no banco semeado
+(`test/diferencial/rh-rotina-semeado.test.ts`) entra no `pnpm test`. A medição
+(10 000 funcionários, reenvio de 800 contas, rotina; resultados em
+`docs/porte-rh.md`, §17.6) fica pulada no `pnpm test`:
+
+```bash
+cd apps/api && MEDIR_RH=1 MEDIR_RH_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  [RH_PHP_PORTA=<porta>] npx vitest run test/integracao/rh-medicoes.test.ts
+```
+
+O reenvio da senha padrão para mais contas do que a tela aceita de uma vez
+(acima de 800, DR20 em `docs/porte-rh.md`) é um comando, o porte do
+`scripts/senhas-reenviar.php`. Sem opção ele só mostra a prévia (ids e
+contagens, nada é gravado); `--aplicar` redefine numa transação, audita e
+derruba as sessões; sem `--todos` só entram as contas com senha no formato
+antigo ou sem senha, com ele todas as dos funcionários ativos. Em
+desenvolvimento roda o TypeScript; no servidor, o build
+(`dist/rh-senhas-reenviar.js`, deploy/vps/README.md):
+
+```bash
+node apps/api/scripts/rh-senhas-reenviar.mjs [--todos]            # prévia
+node apps/api/scripts/rh-senhas-reenviar.mjs [--todos] --aplicar  # grava
+```
+
 ### Planejamento: roteiro, diferenciais e medição
 
 Os casos de `docs/roteiro-planejamento.md` (PLAN-01 a PLAN-18, reescritos
@@ -761,7 +794,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   calor e relatório ANVISA), o gráfico com o Chart.js empacotado
   (`src/componentes/Grafico.tsx`),
   `src/paginas/admin/manutencao` (setores e categorias) e as três páginas
-  públicas do QR em `src/paginas/publico/Manutencao.tsx`; e a
+  públicas do QR em `src/paginas/publico/Manutencao.tsx`; as do RH parte
+  (a) (`docs/porte-rh.md`, §15): `src/paginas/rh` (funcionários com
+  filtros, CSV, cadastro e edição com foto e CEP pelo servidor, ficha com
+  abas, atestados e documentos com arquivo, salário, pontos, elogios,
+  acesso ao portal, impressão e o catálogo de treinamentos) e
+  `src/paginas/admin/rh` (departamentos, cargos, acessos e reenvio da
+  senha padrão); e a
   Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca
   (`{BASE}/marca-sessao.css`, `css-livre.css`, `tema-inicial.js`, ligadas no
   `index.html` pelo `vite.config.ts` e trocadas pela versão em `src/marca.ts`),

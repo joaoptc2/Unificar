@@ -1,5 +1,6 @@
 export * from './login';
 export * from './senha';
+export * from './emailPhp';
 export * from './esquemas';
 export * from './permissoes';
 export * from './intranet';
@@ -19,3 +20,5 @@ export * as Administracao from './administracao';
 export * as Enfermagem from './enfermagem';
 // Comunicação (chat) como namespace: nomes como MensagemResposta coincidem com os de outros contratos.
 export * as Chat from './chat';
+// RH (etapa 6, parte a) como namespace: ParamId, Paginacao e outros coincidem com os de outros módulos.
+export * as RH from './rh';

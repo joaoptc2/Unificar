@@ -123,6 +123,9 @@ const SOZINHOS = [
   'nucleo-notificacoes.spec.ts',
 ].map((arquivo) => `**/${arquivo}`);
 
+/** Os specs do RH (e2e/rh-*.spec.ts) num projeto próprio, ao lado do chromium e da Manutenção. */
+const RH = /(?:^|\/)rh-[^/]*\.spec\.ts$/;
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/preparar.ts',
@@ -137,16 +140,17 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  // Seis faixas, cada uma com um worker. As specs de antes da Manutenção
+  // Sete faixas, cada uma com um worker. As specs de antes da Manutenção
   // dividem contas e estado global (nenhum layout ativo, a contagem do sino e
   // a auditoria de quem acabou de agir) e foram escritas para rodar uma de
   // cada vez: continuam assim na faixa "chromium". Os da Comunicação também
   // (chat, chat-revisao1 e chat-revisao2 usam as mesmas contas e apagam no
   // fim os canais "e2e-" e as mensagens delas, apoio/chat.ts: um ao lado do
   // outro, um apagava o que o outro usava). As da Manutenção (contas,
-  // dados e notificações só do módulo) andam ao lado, na faixa "manutencao".
-  // Os SOZINHOS (Documentos, parte 2) começam quando as duas acabam, sem nada
-  // ao lado ("chromium-sozinho"). As que desligam um módulo inteiro
+  // dados e notificações só do módulo) andam ao lado, na faixa "manutencao",
+  // e as do RH (e2e/rh-*.spec.ts, contas e dados só do módulo; etapa 6a), na
+  // faixa "rh". Os SOZINHOS (Documentos, parte 2) começam quando as três
+  // acabam, sem nada ao lado ("chromium-sozinho"). As que desligam um módulo inteiro
   // (MODULO_DESLIGADO) vêm depois; depois delas, um de cada vez, os testes
   // marcados com EXCLUSIVO_TAG (etapa 3: o cron que notifica todos os
   // gestores, a migração pendente que põe o aviso em toda tela do admin, a
@@ -156,7 +160,7 @@ export default defineConfig({
   // qual os outros dependem (o teardown roda mesmo depois de uma falha). Cada
   // faixa depende só da anterior na fila (as outras vêm por ela). Uma falha
   // numa faixa impede as seguintes (menos o teardown): conserte a origem e
-  // rode de novo. Com `--workers=2` as duas primeiras correm juntas; com o
+  // rode de novo. Com `--workers=2` duas das três primeiras correm juntas; com o
   // padrão (1 worker), tudo em fila. Um spec só, sem os exclusivos no fim:
   // --no-deps.
   projects: [
@@ -164,7 +168,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, EXCLUSIVOS, ...SOZINHOS],
+      testIgnore: [/manutencao-[^/]*\.spec\.ts$/, RH, EXCLUSIVOS, ...SOZINHOS],
       grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
       dependencies: ['base'],
       workers: 1,
@@ -178,11 +182,19 @@ export default defineConfig({
       workers: 1,
     },
     {
+      name: 'rh',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: RH,
+      grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
+      dependencies: ['base'],
+      workers: 1,
+    },
+    {
       name: 'chromium-sozinho',
       use: { ...devices['Desktop Chrome'] },
       testMatch: SOZINHOS,
       grepInvert: [MODULO_DESLIGADO, EXCLUSIVO],
-      dependencies: ['chromium', 'manutencao'],
+      dependencies: ['chromium', 'manutencao', 'rh'],
       workers: 1,
     },
     {
@@ -267,6 +279,10 @@ export default defineConfig({
             RATE_LIMIT_ESTATICO_PER_MIN: '100000',
             // Os e2e mexem na marca e em unidades direto no banco antes de abrir a página.
             MARCA_CACHE_MS: '0',
+            // O CEP do RH (DR1) nunca sai da máquina no e2e: porta local fechada,
+            // a tela mostra "A consulta de CEP não respondeu" (o preenchimento é
+            // testado com a resposta da rota simulada no navegador).
+            RH_CEP_URL: process.env.E2E_RH_CEP_URL ?? 'http://127.0.0.1:9/ws',
           },
         },
         {

@@ -1,0 +1,19 @@
+/**
+ * Contratos do módulo RH, parte (a): o módulo e o roteador, departamentos,
+ * cargos, o cadastro e a ficha do funcionário, o acesso ao portal e o
+ * reenvio da senha padrão, as gravações da ficha, os arquivos e a rotina de
+ * limpeza. Especificação: docs/porte-rh.md. As partes (b) e (c) acrescentam
+ * os seus arquivos a esta pasta.
+ *
+ * Exportados pelo @unificar/shared como o namespace `RH` (RH.FichaResposta...):
+ * vários nomes (ParamId, Paginacao, MensagemResposta) coincidem com os de
+ * outros módulos.
+ */
+export * from './catalogo';
+export * from './comum';
+export * from './mensagens';
+export * from './funcionarios';
+export * from './acessos';
+export * from './configuracao';
+export * from './ficha';
+export * from './rotina';

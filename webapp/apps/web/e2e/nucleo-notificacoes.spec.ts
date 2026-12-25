@@ -67,11 +67,12 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
     mensagem: 'Vence em 5 dias.',
     link: linkAntigoDoDocumento(pop),
   });
-  const ferias = await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    modulo: 'rh',
+  // Um módulo ainda não portado (a Enfermagem): o RH já tem endereços no app (etapa 6a).
+  const escala = await notificarPeloNucleo(banco, 'nucleoLeitora', {
+    modulo: 'enfermagem',
     tipo: 'info',
-    titulo: 'Férias aprovadas',
-    link: 'index.php?m=rh&page=vacations&action=show&id=3#ferias',
+    titulo: 'Escala publicada',
+    link: 'index.php?m=enfermagem&page=escala&action=show&id=3#hoje',
   });
 
   await entrar(page, 'nucleoLeitora');
@@ -87,8 +88,8 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
   const itens = listaDoSino(page).locator('.dropdown-item');
   await expect(itens).toHaveCount(2);
-  await expect(itens.nth(0)).toContainText(`rh`);
-  await expect(itens.nth(0)).toContainText(`Férias aprovadas ${MARCA}`);
+  await expect(itens.nth(0)).toContainText(`enfermagem`);
+  await expect(itens.nth(0)).toContainText(`Escala publicada ${MARCA}`);
   await expect(itens.nth(0)).toHaveClass(/fw-semibold/);
   await expect(itens.nth(1)).toContainText('documentos');
   await expect(itens.nth(1)).toContainText('agora');
@@ -121,10 +122,10 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
 
   // Link de módulo ainda não portado: marca como lida e fica na tela geral com o aviso (XN1).
   await sino(page).click();
-  await listaDoSino(page).locator('.dropdown-item', { hasText: 'Férias aprovadas' }).click();
+  await listaDoSino(page).locator('.dropdown-item', { hasText: 'Escala publicada' }).click();
   await expect(page).toHaveURL(/\/app\/notificacoes$/);
   await expect(page.getByRole('alert').filter({ hasText: SEM_ENDERECO })).toBeVisible();
-  await expect.poll(() => lida(banco.pool, ferias)).toBe(true);
+  await expect.poll(() => lida(banco.pool, escala)).toBe(true);
   await expect(contador(page)).toHaveText('1');
 
   // "marcar todas como lidas" (POST com CSRF, XN2): o contador some e a tela fica onde está.
@@ -259,11 +260,17 @@ test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum 
   notificarPeloPhp(await idDaConta(banco.pool, 'nucleoLeitora'), [
     // A rotina de vencimento de Documentos (http_build_query: a barra codificada).
     { modulo: 'documentos', titulo: 'Vence em breve (PHP)', link: linkAntigoDoDocumento(pop) },
-    // RH, ainda não portado, com fragmento.
+    // RH (parte a no servidor, etapa 6a), com fragmento: a ficha do funcionário no app.
     {
       modulo: 'rh',
       titulo: 'Vacina vencendo (PHP)',
       link: 'index.php?m=rh&page=employees&action=show&id=4#tabVacinas',
+    },
+    // A Enfermagem, ainda não portada: a tela geral.
+    {
+      modulo: 'enfermagem',
+      titulo: 'Escala do plantão (PHP)',
+      link: 'index.php?m=enfermagem&page=escala&action=show&id=4#hoje',
     },
     // O core_module_url com o host de quem fez o pedido: outro host não é nosso.
     {
@@ -287,7 +294,11 @@ test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum 
   expect(new URL(page.url()).origin).toBe(origem);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SEMEADOS.pop);
 
-  for (const titulo of ['Vacina vencendo (PHP)', 'Host de fora (PHP)']) {
+  await abrirPeloSino('Vacina vencendo (PHP)');
+  await expect(page).toHaveURL(/\/app\/rh\/funcionarios\/4$/);
+  expect(new URL(page.url()).origin).toBe(origem);
+
+  for (const titulo of ['Escala do plantão (PHP)', 'Host de fora (PHP)']) {
     await abrirPeloSino(titulo);
     await expect(page).toHaveURL(/\/app\/notificacoes$/);
     expect(new URL(page.url()).origin).toBe(origem);

@@ -154,7 +154,13 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     const fora = await inserir(idComum, {
       link: `https://atacante.test/index.php?m=documentos&${MARCA_LINK}=1`,
     });
+    // A Enfermagem ainda não está no app; o RH (parte a) já está (etapa 6a) e as páginas
+    // das partes (b) e (c), como as férias, caem na entrada do módulo.
     const naoPortado = await inserir(idComum, {
+      modulo: 'enfermagem',
+      link: `index.php?m=enfermagem&page=escala&${MARCA_LINK}=1`,
+    });
+    const doRh = await inserir(idComum, {
       modulo: 'rh',
       link: `index.php?m=rh&page=vacations&${MARCA_LINK}=1`,
     });
@@ -174,6 +180,7 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     expect(porId.get(interna)).toBe('/app/documentos/12');
     expect(porId.get(fora)).toBeNull();
     expect(porId.get(naoPortado)).toBeNull();
+    expect(porId.get(doRh)).toBe('/app/rh');
     expect(respostas[2]!.json()).toMatchObject({ destino: null });
     const aberta = await amb.app.inject({
       method: 'POST',

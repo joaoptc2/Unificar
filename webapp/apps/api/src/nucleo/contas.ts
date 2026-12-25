@@ -45,7 +45,11 @@ export function adminForaDoAlcance(tabela: string, conta: { isAdmin: boolean }):
 
 export type ModoGravador = 'visao' | 'direto' | 'privilegiado';
 
-/** As colunas de conta que a etapa 3 grava (porte-administracao.md §8). */
+/**
+ * As colunas de conta que a etapa 3 grava (porte-administracao.md §8) e as
+ * que a anonimização do RH zera (avatar, cargo, setor e o vínculo pelo
+ * Moodle: XR30 de docs/porte-rh.md, seg1-03 da revisão 1).
+ */
 export type ColunaConta =
   | 'name'
   | 'username'
@@ -56,6 +60,11 @@ export type ColunaConta =
   | 'active'
   | 'two_factor_secret'
   | 'two_factor_enabled'
+  | 'avatar'
+  | 'job_title'
+  | 'sector'
+  | 'moodle_user_id'
+  | 'auth_source'
   | 'is_admin';
 
 const COLUNAS: readonly ColunaConta[] = [
@@ -68,6 +77,11 @@ const COLUNAS: readonly ColunaConta[] = [
   'active',
   'two_factor_secret',
   'two_factor_enabled',
+  'avatar',
+  'job_title',
+  'sector',
+  'moodle_user_id',
+  'auth_source',
   'is_admin',
 ];
 

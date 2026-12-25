@@ -55,7 +55,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Administracao, Chat, Documentos, Manutencao, Nucleo } from '@unificar/shared';
+import { Administracao, Chat, Documentos, Manutencao, Nucleo, RH } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
 import { MODULOS } from '../../src/modulos';
 import { fontesDeImagem } from '../../src/nucleo/documentos/pagina';
@@ -69,6 +69,9 @@ import { MENSAGENS_ENVIO } from '../../src/modulos/manutencao/fotos';
 import { manutencao } from '../../src/modulos/manutencao/modulo';
 import { FOLGA_DO_ENVELOPE_DA_IMPORTACAO } from '../../src/modulos/documentos/indicadores/rotas';
 import { PERFIL_CHAT } from '../../src/nucleo/arquivos';
+import { MENSAGENS_ENVIO_RH, SUBPASTAS_RH, TETO_PEDIDO_RH } from '../../src/modulos/rh/arquivos';
+import { rh } from '../../src/modulos/rh/modulo';
+import { SUBPASTA_DENUNCIAS, SUBPASTAS_PUBLICAS_RH } from '../../src/nucleo/arquivos/raizes';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
 import { TETO_PEDIDO_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
 import { construirApp } from '../../src/servidor';
@@ -590,6 +593,126 @@ describe('Nginx × API do chat (etapa 10 da migração total, porte-chat.md §14
   });
 });
 
+describe('Nginx × API do RH (parte a, etapa 6a)', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  const inicio = conf.indexOf('location /app/api/rh/ {');
+  const bloco = conf.slice(inicio, conf.indexOf('\n    }', inicio) + 6);
+  const aninhados = [...bloco.matchAll(/\n {8}location ([^{]+)\{([\s\S]*?)\n {8}\}/g)];
+  const mb = (trecho: string) => Number(/client_max_body_size (\d+)m;/.exec(trecho)?.[1]) * 1024 * 1024;
+  const envio = aninhados.find((m) => m[1]!.startsWith('~'))!;
+  const reenvio = aninhados.find((m) => m[1]!.startsWith('='))!;
+
+  async function rotasDoModulo(): Promise<RouteOptions[]> {
+    const rotas: RouteOptions[] = [];
+    const deps = criarDependencias(configDeTeste());
+    const modulo = {
+      ...rh,
+      rotas: (async (app, opcoes) => {
+        app.addHook('onRoute', (r) => {
+          rotas.push(r);
+        });
+        await rh.rotas!(app, opcoes);
+      }) as typeof rh.rotas,
+    };
+    const app = await construirApp(deps, { modulos: [modulo], logger: false });
+    try {
+      await app.ready();
+    } finally {
+      await app.close();
+      await encerrarDependencias(deps);
+    }
+    return rotas;
+  }
+
+  it('o bloco existe, é prefixo comum (sem "^~") e o resto da API do RH fica em 1 MB', () => {
+    expect(inicio).toBeGreaterThan(-1);
+    expect(conf).toMatch(/\n {4}location \/app\/api\/rh\/ \{/);
+    expect(conf).not.toMatch(/location \^~ \/app\/api\/rh/);
+    let fora = bloco;
+    for (const a of aninhados) fora = fora.replace(a[0], '');
+    expect(mb(fora)).toBe(1024 * 1024);
+  });
+
+  it('ficha com arquivo: 10 MB, o TETO_PEDIDO_RH da API (arquivo de 5 MB e formulário)', () => {
+    expect(mb(envio[2]!)).toBe(TETO_PEDIDO_RH);
+    expect(TETO_PEDIDO_RH).toBe(10 * 1024 * 1024);
+    expect(TETO_PEDIDO_RH).toBeLessThan(LIMITE_CORPO_GRAVACAO);
+  });
+
+  it('a regra de 10 MB cobre exatamente as rotas com arquivo (foto, documento, atestado, certificado, advertência)', async () => {
+    const re = new RegExp(envio[1]!.replace(/^~\s*/, '').trim());
+    const rotas = await rotasDoModulo();
+    expect(rotas.length).toBeGreaterThan(40);
+    const com10 = rotas
+      .filter((r) => ['POST', 'PUT'].includes(String(r.method)))
+      .map((r) => ({ metodo: String(r.method), url: r.url.replace(/\/$/, '') }))
+      .filter((r) => re.test(r.url.replace(/:[a-zA-Z]+/g, '123')))
+      .map((r) => `${r.metodo} ${r.url}`)
+      .sort();
+    expect(com10).toEqual([
+      'POST /app/api/rh/funcionarios',
+      'POST /app/api/rh/funcionarios/:id/advertencias',
+      'POST /app/api/rh/funcionarios/:id/atestados',
+      'POST /app/api/rh/funcionarios/:id/documentos',
+      'POST /app/api/rh/funcionarios/:id/treinamentos',
+      'PUT /app/api/rh/funcionarios/:id',
+    ]);
+    // nenhuma rota do módulo aumenta o bodyLimit do Fastify (o multipart lê o próprio teto)
+    for (const r of rotas)
+      expect(r.bodyLimit ?? 1024 * 1024, `${String(r.method)} ${r.url}`).toBeLessThanOrEqual(1024 * 1024);
+    // e as subpastas que essas rotas gravam são as do permissoes.sh / webapp_rh_escrita
+    expect(Object.values(SUBPASTAS_RH).sort()).toEqual(['certificates', 'documents', 'employees']);
+  });
+
+  it('acima de 10 MB, o 413 em JSON do Nginx é o mesmo da API; o fora do ar é repetido', () => {
+    expect(envio[2]).toMatch(/error_page 413 = @unificar_rh_grande;/);
+    expect(envio[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    const nomeado = conf.slice(conf.indexOf('location @unificar_rh_grande {'));
+    const corpo = /return 413 '([^']+)';/.exec(nomeado)?.[1];
+    expect(JSON.parse(corpo!)).toEqual({ erro: 'grande', mensagem: MENSAGENS_ENVIO_RH.pedidoGrande });
+    expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
+  });
+
+  it('carga1-06 (revisão 1): o comentário do reenvio não diz que ele enfileira e-mails', () => {
+    const bloco = conf.slice(conf.indexOf('# ---- RH'), conf.indexOf('location /app/api/rh/ {'));
+    expect(bloco).toMatch(/reenvio em massa/);
+    expect(bloco).not.toMatch(/enfileira os e-mails|e-mails DENTRO/);
+    expect(bloco).toMatch(/nenhum e-mail é enviado nem enfileirado/);
+    expect(bloco).toMatch(/rh-senhas-reenviar/);
+  });
+
+  it('DR9: o reenvio em massa tem 300 s de resposta só na rota dele (que a API registra)', async () => {
+    expect(reenvio[1]!.replace(/^=\s*/, '').trim()).toBe('/app/api/rh/config/acessos/reenvio');
+    expect(reenvio[2]).toMatch(/proxy_read_timeout 300s;/);
+    expect(reenvio[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    // e o "criar acessos para todos" (§17.6: ~250 ms por funcionário); o resto do /app/ continua com 60 s
+    const criarTodos = aninhados.find((m) => m[1]!.trim() === '= /app/api/rh/config/acessos/criar-todos');
+    expect(criarTodos?.[2]).toMatch(/proxy_read_timeout 300s;/);
+    expect(criarTodos?.[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    expect(conf.match(/proxy_read_timeout 300s;/g)).toHaveLength(2);
+    expect(
+      (await rotasDoModulo())
+        .filter((r) => r.url === '/app/api/rh/config/acessos/criar-todos')
+        .map((r) => String(r.method)),
+    ).toEqual(['POST']);
+    const rotas = await rotasDoModulo();
+    const doReenvio = rotas
+      .filter((r) => r.url === '/app/api/rh/config/acessos/reenvio')
+      .map((r) => String(r.method))
+      .sort();
+    expect(doReenvio).toEqual(['GET', 'POST']);
+  });
+
+  it('o PHP continua servindo só as públicas do RH e negando as privadas antigas e o storage/', () => {
+    const php = ler('nginx/unificar.conf');
+    const publicas = SUBPASTAS_PUBLICAS_RH.join('|');
+    expect(php).toContain(`location ~* ^/uploads/rh/(${publicas})/`);
+    const rhPhp = php.slice(php.indexOf('location ^~ /uploads/rh/ {'));
+    expect(rhPhp.slice(0, rhPhp.indexOf('\n        }\n'))).toMatch(/\n {12}deny all;$/);
+    expect(php).toMatch(/location ~ \^\/\(core\|config\|sql\|storage\|/);
+  });
+});
+
 describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () => {
   it('o publicar confere /healthz/documentos, e o Nginx não a expõe', () => {
     expect(ler('publicar.sh')).toContain(
@@ -642,15 +765,19 @@ describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () 
 });
 
 describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', () => {
-  it('grava só em uploads/layouts, uploads/documentos e na raiz privada da Manutenção', () => {
+  it('grava só em uploads/layouts, uploads/documentos, na raiz privada da Manutenção e nas raízes do RH (a linha do webapp_rh_escrita)', () => {
     const unit = ler('systemd/unificar-webapp.service');
     expect(unit.match(/^ReadWritePaths=.*$/gm)).toEqual([
       'ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@',
     ]);
-    // a terceira, do STORAGE_DIR do webapp.env, na linha seguinte (webapp_manutencao_escrita)
+    // a terceira, do STORAGE_DIR do webapp.env, na linha seguinte (webapp_manutencao_escrita);
+    // a linha do RH (etapa 6a) vem logo depois, preenchida pelo provisionar e pelo ensaio
+    // com o webapp_rh_escrita "api" (o mesmo webapp.env)
     expect(unit).toMatch(
-      /^ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@\n@@MANUTENCAO_ESCRITA@@$/m,
+      /^ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@\n@@MANUTENCAO_ESCRITA@@\n@@RH_ESCRITA@@$/m,
     );
+    expect(ler('provisionar.sh')).toMatch(/escrita_rh=\$\(webapp_rh_escrita "\$WEBAPP_ENV" api\)/);
+    expect(ler('provisionar.sh')).toMatch(/RH_ESCRITA="\$escrita_rh"/);
     expect(unit).toMatch(/^ProtectSystem=strict$/m);
   });
 
@@ -690,6 +817,14 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     expect(ler('ensaio/ensaio-local.sh')).toContain('STORAGE_DIR="$RAIZ/storage"');
   });
 
+  it('RH: STORAGE_DIR no modelo do webapp.env (a raiz privada) e o lembrete do provisionar', () => {
+    const modelo = ler('webapp/webapp.env.modelo');
+    expect(modelo).toMatch(/^STORAGE_DIR=@@STORAGE_DIR@@$/m);
+    const provisionar = ler('provisionar.sh');
+    expect(provisionar).toMatch(/STORAGE_DIR="\$RAIZ\/storage"/);
+    expect(provisionar).toMatch(/\[\[ \$\(webapp_valor STORAGE_DIR\) == "\$RAIZ\/storage" \]\]/);
+  });
+
   it('o modelo do webapp.env leva os tetos de envio dos Documentos', () => {
     const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
     expect(Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA)).toBeGreaterThan(0);
@@ -704,6 +839,17 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     );
     expect(Number(env.DOCUMENTOS_CSV_FILA)).toBeGreaterThanOrEqual(0);
     expect(Number(env.DOCUMENTOS_CSV_ESPERA_MS)).toBeGreaterThan(0);
+  });
+
+  it('RH (carga1-01, XR36): o modelo e o .env.example levam as vagas do CSV de funcionários', () => {
+    const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
+    const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
+    for (const k of ['RH_CSV_MAX_LINHAS', 'RH_CSV_POR_PESSOA', 'RH_CSV_SIMULTANEOS', 'RH_CSV_ESPERA_MS']) {
+      expect(Number(env[k]), k).toBeGreaterThan(0);
+      expect(exemplo[k], k).toBe(env[k]);
+    }
+    expect(Number(env.RH_CSV_FILA)).toBeGreaterThanOrEqual(0);
+    expect(Number(env.RH_CSV_SIMULTANEOS)).toBeGreaterThanOrEqual(Number(env.RH_CSV_POR_PESSOA));
   });
 
   it('Manutenção (parte a): o modelo e o .env.example levam os limites das páginas públicas e o teto do CSV', () => {
@@ -875,6 +1021,7 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
       'unificar-tarefa@chat-retencao.service.d',
       'unificar-tarefa@fila-email.service.d',
       'unificar-tarefa@limpeza.service.d',
+      'unificar-tarefa@rh-rotina.service.d',
     ]);
     expect(ler('systemd/unificar-tarefa@fila-email.service.d/smtp.conf')).toMatch(
       /^\[Service\]\n@@SMTP_REDE@@$/m,
@@ -886,6 +1033,21 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     expect(chat).toMatch(/^\[Service\]\n@@CHAT_ESCRITA@@$/m);
     expect(valor(chat, 'After')).toEqual(['unificar-backup.service']);
     expect(chat).not.toMatch(/^(Requires|Wants|BindsTo|IPAddress\w*|ReadWritePaths)=/m);
+    expect(ler('systemd/unificar-tarefa@rh-rotina.service.d/rh.conf')).not.toMatch(/IPAddress/);
+  });
+
+  it('a rh-rotina espera o backup (After=, sem Requires=/Wants=) e grava só pelo complemento', () => {
+    const rhConf = ler('systemd/unificar-tarefa@rh-rotina.service.d/rh.conf');
+    expect(valor(rhConf, 'After')).toEqual(['unificar-backup.service']);
+    expect(rhConf).not.toMatch(/^(Requires|Wants|BindsTo)=/m);
+    expect(rhConf).toMatch(/^\[Service\]\n@@RH_ESCRITA@@$/m);
+    // o provisionar e o ensaio preenchem com o webapp_rh_escrita "rotina"
+    expect(ler('provisionar.sh')).toMatch(/escrita_rh=\$\(webapp_rh_escrita "\$WEBAPP_ENV" rotina\)/);
+    expect(ler('ensaio/ensaio-local.sh')).toMatch(
+      /escrita_rh=\$\(webapp_rh_escrita "\$ETC\/webapp\.env" rotina\)/,
+    );
+    // de hora em hora, aos :05 (a agenda do código)
+    expect(valor(ler('systemd/unificar-tarefa@rh-rotina.timer'), 'OnCalendar')).toEqual(['*-*-* *:05:00']);
   });
 
   it('um timer por tarefa do código, com a agenda do código, Persistent=true e a instância certa', () => {
@@ -1062,6 +1224,122 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('as pastas do RH (webapp_rh_escrita): a API nas duas raízes; a rh-rotina só nas três pastas da limpeza', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(
+        env,
+        'UPLOADS_DIR=/srv/unificar/portal/uploads\nSTORAGE_DIR="/srv/unificar/portal/storage/"\n',
+      );
+      expect(bashLib('webapp_rh_escrita "$1" api', env).stdout).toMatch(
+        /^ReadWritePaths=-\/srv\/unificar\/portal\/storage\/uploads\/rh -\/srv\/unificar\/portal\/uploads\/rh$/m,
+      );
+      const rotina = bashLib('webapp_rh_escrita "$1" rotina', env).stdout;
+      const pastas = /^ReadWritePaths=(.*)$/m.exec(rotina)![1]!.split(' ');
+      // as pastas da limpeza de órfãos do código (RH.PASTAS_DE_ORFAOS), privada primeiro
+      expect(pastas).toEqual([
+        ...RH.PASTAS_DE_ORFAOS.map((s) => `-/srv/unificar/portal/storage/uploads/rh/${s}`),
+        ...RH.PASTAS_DE_ORFAOS.map((s) => `-/srv/unificar/portal/uploads/rh/${s}`),
+      ]);
+      // nunca o canal de denúncias nem as públicas
+      expect(rotina).not.toContain(SUBPASTA_DENUNCIAS);
+      for (const p of SUBPASTAS_PUBLICAS_RH) expect(rotina).not.toContain(`/${p}`);
+      // sem STORAGE_DIR, só a pública; sem os dois, nenhuma
+      writeFileSync(env, 'UPLOADS_DIR=/srv/unificar/portal/uploads\nSTORAGE_DIR=\n');
+      expect(bashLib('webapp_rh_escrita "$1" api', env).stdout).toMatch(
+        /^ReadWritePaths=-\/srv\/unificar\/portal\/uploads\/rh$/m,
+      );
+      writeFileSync(env, 'UPLOADS_DIR=\nSTORAGE_DIR=\n');
+      const nada = bashLib('webapp_rh_escrita "$1" api', env);
+      expect(nada.status).toBe(0);
+      expect(nada.stdout).not.toMatch(/^ReadWritePaths/m);
+      // caminho estranho (espaço, raiz, subida) ou modo desconhecido: recusa
+      for (const ruim of ['/srv/x y', '/', '/srv/../etc', 'relativo']) {
+        writeFileSync(env, `UPLOADS_DIR=/srv/u\nSTORAGE_DIR=${ruim}\n`);
+        expect(bashLib('webapp_rh_escrita "$1" api', env).status, ruim).not.toBe(0);
+      }
+      writeFileSync(env, 'UPLOADS_DIR=/srv/u\nSTORAGE_DIR=/srv/s\n');
+      expect(bashLib('webapp_rh_escrita "$1" tudo', env).status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('RH, DR1: a rede da API libera a consulta de CEP (RH_CEP_REDES fixas ou o host de RH_CEP_URL), e só ela', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(env, 'RH_CEP_URL=https://192.0.2.80/ws\n');
+      expect(bashLib('webapp_cep_rede "$1"', env).stdout).toMatch(/^IPAddressAllow=192\.0\.2\.80$/m);
+      writeFileSync(env, 'RH_CEP_URL=https://192.0.2.80/ws\nRH_CEP_REDES="198.51.100.0/24 2001:db8::/32"\n');
+      expect(bashLib('webapp_cep_rede "$1"', env).stdout).toMatch(
+        /^IPAddressAllow=198\.51\.100\.0\/24 2001:db8::\/32$/m,
+      );
+      // nome que não resolve: nada liberado, só o comentário (a tela segue sem preencher)
+      writeFileSync(env, 'RH_CEP_URL=https://cep.invalido.example/ws\n');
+      const sem = bashLib('webapp_cep_rede "$1"', env);
+      expect(sem.status).toBe(0);
+      expect(sem.stdout).not.toMatch(/^IPAddress/m);
+      // recusas: http, caractere estranho, rede inválida
+      for (const ruim of [
+        'RH_CEP_URL=http://192.0.2.80/ws',
+        'RH_CEP_URL=https://a;b/ws',
+        'RH_CEP_REDES=evil;rm',
+      ]) {
+        writeFileSync(env, `${ruim}\n`);
+        expect(bashLib('webapp_cep_rede "$1"', env).status, ruim).not.toBe(0);
+      }
+      // dentro da seção de rede da API (Moodle desligado), depois da negação geral
+      writeFileSync(env, 'MAIL_LOCK=1\nMAIL_HOST=\nRH_CEP_URL=https://192.0.2.80/ws\n');
+      const rede = bashLib('webapp_rede_da_api "$1" banco_x', env).stdout;
+      expect(rede).toMatch(/^IPAddressDeny=any\nIPAddressAllow=localhost$/m);
+      expect(rede).toMatch(/^IPAddressAllow=192\.0\.2\.80$/m);
+      // a tarefa (a fila-email) não ganha o CEP: só a unit da API
+      expect(ler('systemd/unificar-tarefa@.service')).not.toMatch(/CEP/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('RH: o permissoes.sh cria a raiz privada (as seis subpastas) do site, sem grupo do Node, e as públicas são as do código', () => {
+    const script = ler('permissoes.sh');
+    const publicas = /^RH_PUBLICAS=\(([^)]*)\)$/m.exec(script)![1]!.split(' ');
+    const privadas = /^RH_PRIVADAS=\(([^)]*)\)$/m.exec(script)![1]!.split(' ');
+    expect(publicas).toEqual([...SUBPASTAS_PUBLICAS_RH]);
+    expect(privadas).toEqual([
+      'documents',
+      'certificates',
+      'resumes',
+      'announcement_files',
+      'vaccines',
+      'complaints',
+    ]);
+    // as gravadas pela API e as da limpeza estão entre as privadas; nenhuma é pública
+    for (const s of [
+      SUBPASTAS_RH.documentos,
+      SUBPASTAS_RH.atestados,
+      SUBPASTA_DENUNCIAS,
+      ...RH.PASTAS_DE_ORFAOS,
+    ])
+      expect(privadas).toContain(s);
+    for (const s of privadas) expect(publicas).not.toContain(s);
+    // criadas como as outras de storage/ (do site, 0770: o pasta_app acerta dono e modo de
+    // cada uma), depois da árvore de storage/ e antes de uploads/ (junção com a 7b: a árvore
+    // fica nos dois ramos do modo do app novo, o da Manutenção e o sem app)
+    const bloco = script.slice(script.indexOf('pasta_app "$RAIZ/storage/uploads/rh" 0770'));
+    expect(bloco).toMatch(
+      /^pasta_app "\$RAIZ\/storage\/uploads\/rh" 0770\nfor sub in "\$\{RH_PRIVADAS\[@\]\}"; do\n {4}pasta_app "\$RAIZ\/storage\/uploads\/rh\/\$sub" 0770\ndone\n\n# ---- uploads\/ ----/,
+    );
+    const antes = script.slice(0, script.indexOf('pasta_app "$RAIZ/storage/uploads/rh" 0770'));
+    expect(antes).toMatch(
+      /\n {4}arvore "\$RAIZ\/storage" 0770 0660 "\$RAIZ\/storage\/uploads\/manutencao"\n/,
+    );
+    expect(antes).toMatch(/\n {4}arvore "\$RAIZ\/storage" 0770 0660\n/);
+    // nada de grupo dividido com o Node na raiz do RH (plano §4.5)
+    expect(script).not.toMatch(/storage\/uploads\/rh[^\n]*USUARIO_WEBAPP/);
   });
 
   it('o APP_KEY é conferido contra a app.key do config.php sem mostrar nenhuma das duas', () => {
@@ -1394,11 +1672,13 @@ function rodarBlocoDoStorage(manutencaoWebapp: 0 | 1, preparar: (raiz: string) =
   const bIni = script.indexOf('if [[ $manutencao_webapp -eq 1 ]]; then\n    pasta_travessia "$RAIZ/storage"');
   const bFim = script.indexOf('# ---- uploads/ ----', bIni);
   const subpastas = /^MANUTENCAO_SUBPASTAS=\(.*\)$/m.exec(script)?.[0];
+  const privadasRh = /^RH_PRIVADAS=\(.*\)$/m.exec(script)?.[0];
   expect(fIni).toBeGreaterThan(-1);
   expect(fFim).toBeGreaterThan(fIni);
   expect(bIni).toBeGreaterThan(fFim);
   expect(bFim).toBeGreaterThan(bIni);
   expect(subpastas).toBeDefined();
+  expect(privadasRh).toBeDefined();
   const tmp = mkdtempSync(join(tmpdir(), 'perm-storage-'));
   try {
     const bin = join(tmp, 'bin');
@@ -1435,6 +1715,7 @@ function rodarBlocoDoStorage(manutencaoWebapp: 0 | 1, preparar: (raiz: string) =
           'USUARIO_APP=daemon',
           'USUARIO_WEBAPP=bin',
           subpastas ?? '',
+          privadasRh ?? '',
           script.slice(fIni, fFim),
           // depois das funções do script: o usuário trocado vira chamada direta
           'como_app() { "$@"; }',

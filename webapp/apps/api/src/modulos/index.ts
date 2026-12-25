@@ -11,6 +11,7 @@ import { enfermagem } from './enfermagem/modulo';
 import { intranet } from './intranet/modulo';
 import { manutencao } from './manutencao/modulo';
 import { planejamento } from './planejamento/modulo';
+import { rh } from './rh/modulo';
 
 export const MODULOS: readonly ModuloDefinido[] = [
   intranet,
@@ -19,4 +20,5 @@ export const MODULOS: readonly ModuloDefinido[] = [
   planejamento,
   enfermagem,
   chat,
+  rh,
 ];

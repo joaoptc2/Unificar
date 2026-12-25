@@ -414,7 +414,7 @@ describe('falha no meio (§3.4)', () => {
     expect(Number(livre[0][0]!.livre)).toBe(1);
   });
 
-  it('carga2-04 (manutenção): a falha DEVOLVIDA pela tarefa sai com 1 e o registro guarda as contagens e os passos com erro', async () => {
+  it('carga2-04 (manutenção) e carga1-04 (etapa 6a): a falha DEVOLVIDA pela tarefa sai com 1 e o registro guarda as contagens e os passos com erro', async () => {
     await definirSettings(banco.db, { 'cron.executor': 'node' });
     const parcial = defineModule({
       slug: 'intranet',

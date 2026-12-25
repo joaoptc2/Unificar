@@ -547,8 +547,9 @@ webapp_conferir_env() {
         || lembrar "BACKUP_ESTADO=$BACKUP_ESTADO falta (ou difere) no webapp.env: a tela de status do backup mostra 'Nenhum backup registrado'. Acrescente à mão."
     [[ $(webapp_valor SMOKE_ESTADO) == "$SMOKE_ESTADO" ]] \
         || lembrar "SMOKE_ESTADO=$SMOKE_ESTADO falta (ou difere) no webapp.env: o checkup não mostra a exposição das pastas. Acrescente à mão."
+    # Manutenção (DM4/DM105) e RH (docs/porte-rh.md §16): a raiz privada dos arquivos.
     [[ $(webapp_valor STORAGE_DIR) == "$RAIZ/storage" ]] \
-        || lembrar "STORAGE_DIR=$RAIZ/storage falta (ou difere) no webapp.env: sem ele o Node não tem a raiz privada da Manutenção e recusa as fotos de OS, de limpeza e de inspeção e os certificados de calibração (o registro é gravado sem o arquivo). Acrescente à mão e rode --somente webapp de novo (a unit ganha a pasta)."
+        || lembrar "STORAGE_DIR=$RAIZ/storage falta (ou difere) no webapp.env: sem ele o Node não tem a raiz privada da Manutenção nem a do RH (<STORAGE_DIR>/uploads/rh) e recusa as fotos de OS, de limpeza e de inspeção e os certificados de calibração (o registro é gravado sem o arquivo) e os documentos, atestados e certificados do RH enviados pelo /app. Acrescente à mão e rode --somente webapp de novo (a unit e a rotina rh-rotina ganham as pastas)."
 }
 
 webapp_apparmor() {
@@ -651,20 +652,22 @@ webapp_operador() {
 }
 
 webapp_unit() {
-    local rede escrita_man mudou=0 unit=/etc/systemd/system/unificar-webapp.service
+    local rede escrita_man escrita_rh mudou=0 unit=/etc/systemd/system/unificar-webapp.service
     # Só a máquina, mais o servidor SMTP e o da caixa de recebimento das telas
     # de e-mail da Administração (teste de entrega, "Processar agora",
     # diagnóstico de portas, teste de recebimento rodam no processo da API);
     # com o Moodle ligado, a saída fica aberta (lib/webapp.sh).
     rede=$(webapp_rede_da_api "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
-    # A raiz privada da Manutenção, do STORAGE_DIR do webapp.env (numa
-    # atribuição: um caminho inválido para o provisionar, pelo set -e).
+    # A raiz privada da Manutenção, do STORAGE_DIR do webapp.env, e as duas
+    # raízes do RH, do STORAGE_DIR e do UPLOADS_DIR (numa atribuição: um
+    # caminho inválido para o provisionar, pelo set -e).
     escrita_man=$(webapp_manutencao_escrita "$WEBAPP_ENV")
+    escrita_rh=$(webapp_rh_escrita "$WEBAPP_ENV" api)
     if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
         UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
-        MANUTENCAO_ESCRITA="$escrita_man" \
+        MANUTENCAO_ESCRITA="$escrita_man" RH_ESCRITA="$escrita_rh" \
         WEBAPP_MEMORIA_ALTA="$WEBAPP_MEMORIA_ALTA" WEBAPP_MEMORIA_MAX="$WEBAPP_MEMORIA_MAX" WEBAPP_REDE="$rede"; then
         mudou=1
         systemctl daemon-reload
@@ -696,11 +699,12 @@ timers_das_tarefas() {
 
 # webapp_tarefas — a unit modelo unificar-tarefa@.service, o aviso de falha,
 # um timer por tarefa e os complementos (a rede do SMTP para a fila-email;
-# o After= do backup e as pastas da limpeza), a partir de deploy/vps/systemd.
+# o After= do backup e as pastas da limpeza e da rh-rotina), a partir de
+# deploy/vps/systemd.
 # Os timers só ligam com TAREFAS_NODE=1 (plano §8.5): até o dia da virada,
 # ficam instalados e desligados.
 webapp_tarefas() {
-    local smtp escrita chat t nome
+    local smtp escrita chat escrita_rh t nome
     install -d -m 0755 /usr/local/lib/unificar
     install -m 0644 "$AQUI/lib/comum.sh" /usr/local/lib/unificar/comum.sh
     install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
@@ -711,9 +715,10 @@ webapp_tarefas() {
     fi
     escrita=$(webapp_limpeza_escrita "$WEBAPP_ENV")
     chat=$(webapp_chat_escrita "$WEBAPP_ENV")
+    escrita_rh=$(webapp_rh_escrita "$WEBAPP_ENV" rotina)
     webapp_renderizar_tarefas "$AQUI/systemd" /etc/systemd/system \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
-        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" CHAT_ESCRITA="$chat" \
+        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" CHAT_ESCRITA="$chat" RH_ESCRITA="$escrita_rh" \
         TAREFA_FALHOU_BIN=/usr/local/sbin/unificar-tarefa-falhou
     # Tarefa que saiu do código (o timer ficou de uma versão anterior): para e sai.
     for t in $(timers_das_tarefas); do
@@ -732,6 +737,7 @@ webapp_tarefas() {
         || lembrar "systemd-analyze verify reclamou das units das tarefas (acima)."
     printf '    fila-email, rede: %s\n' "$(grep -h '^IPAddress' /etc/systemd/system/unificar-tarefa@fila-email.service.d/smtp.conf 2>/dev/null | tr '\n' ' ' || echo '?')"
     printf '    chat-retencao, gravação: %s\n' "$(grep -h '^ReadWritePaths' /etc/systemd/system/unificar-tarefa@chat-retencao.service.d/anexos.conf 2>/dev/null || echo 'nenhuma (UPLOADS_DIR vazio)')"
+    printf '    rh-rotina, gravação: %s\n' "$(grep -h '^ReadWritePaths=' /etc/systemd/system/unificar-tarefa@rh-rotina.service.d/rh.conf 2>/dev/null | cut -d= -f2- || echo '?')"
     # Toda tarefa do código publicado tem o seu timer?
     if [[ -f $WEBAPP_ATUAL/api/dist/tarefas.js ]]; then
         while IFS= read -r nome; do

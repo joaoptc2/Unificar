@@ -273,7 +273,7 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=chat&page=profile', '/app/perfil', true],
     ['m=chat&page=channels&action=create', '/app/chat/canais/novo', true],
     ['m=chat&page=canal&id=1', null],
-    // módulos ainda não portados
+    // canal de denúncias (RH parte c) e módulos ainda não portados
     ['m=rh&page=complaints&action=show&id=5', null],
   ];
   for (const [q, caminho, exato] of casos) {
@@ -306,7 +306,8 @@ describe('os links gravados (NC16, NC60)', () => {
     ['index.php', '/app/'],
     ['', null],
     [null, null],
-    ['index.php?m=rh&page=vacations#ferias', null],
+    // RH parte (a) portado: Férias (parte b) cai na entrada do módulo.
+    ['index.php?m=rh&page=vacations#ferias', '/app/rh'],
   ];
   for (const [link, caminho] of casos) {
     it(String(link), () => expect(destinoDoLink(link, DO_LINK)?.caminho ?? null).toBe(caminho));
