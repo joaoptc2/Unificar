@@ -320,6 +320,8 @@ exit 0
         'unificar-tarefa@limpeza.timer',
         'unificar-tarefa@documentos-vencimentos.timer',
         'unificar-tarefa@chat-retencao.timer',
+        'unificar-tarefa@manutencao-rotina.timer',
+        'unificar-tarefa@rh-rotina.timer',
       ])
         copyFileSync(fileURLToPath(new URL(`systemd/${u}`, VPS)), join(units, u));
       // O complemento da retenção do chat como o provisionar.sh o escreve (a gravação só nos anexos).
@@ -327,6 +329,19 @@ exit 0
       writeFileSync(
         join(units, 'unificar-tarefa@chat-retencao.service.d', 'anexos.conf'),
         '[Service]\nReadWritePaths=-/srv/unificar/uploads/chat/attachments\n',
+      );
+      // O complemento da rh-rotina como o provisionar.sh o escreve (webapp_rh_escrita ... rotina):
+      // só as três pastas da limpeza de órfãos nas duas raízes do RH, no lugar de @@RH_ESCRITA@@.
+      const escritaRh = ['/srv/unificar/storage/uploads/rh', '/srv/unificar/uploads/rh']
+        .flatMap((raiz) => ['documents', 'certificates', 'resumes'].map((sub) => `-${raiz}/${sub}`))
+        .join(' ');
+      mkdirSync(join(units, 'unificar-tarefa@rh-rotina.service.d'), { recursive: true });
+      writeFileSync(
+        join(units, 'unificar-tarefa@rh-rotina.service.d', 'rh.conf'),
+        readFileSync(
+          fileURLToPath(new URL('systemd/unificar-tarefa@rh-rotina.service.d/rh.conf', VPS)),
+          'utf8',
+        ).replace('@@RH_ESCRITA@@', `ReadWritePaths=${escritaRh}`),
       );
       const comprovante = join(dir, 'comprovante.json');
       const hora = (minutosAtras: number) =>
@@ -364,6 +379,10 @@ exit 0
       registro('documentos-vencimentos', 4 * 60);
       // chat-retencao é diária (03:40), como a limpeza: o prazo de 26 h.
       registro('chat-retencao', 2 * 24 * 60);
+      // manutencao-rotina e rh-rotina também rodam de hora em hora (aos :05): o prazo de 3 h, não o
+      // de 26 h da diária (fora do case, uma rotina horária parada passaria 26 h sem alerta).
+      registro('manutencao-rotina', 4 * 60);
+      registro('rh-rotina', 4 * 60);
       const velho = smoke().stdout;
       expect(velho).toMatch(/FALHA.*tarefa fila-email: última execução ok, mas há 4\d min \(prazo 15 min\)/);
       expect(velho).toMatch(/FALHA.*tarefa limpeza: última execução ok, mas há \d+ min \(prazo 1560 min\)/);
@@ -373,11 +392,17 @@ exit 0
       expect(velho).toMatch(
         /FALHA.*tarefa chat-retencao: última execução ok, mas há \d+ min \(prazo 1560 min\)/,
       );
+      expect(velho).toMatch(
+        /FALHA.*tarefa manutencao-rotina: última execução ok, mas há 24\d min \(prazo 180 min\)/,
+      );
+      expect(velho).toMatch(/FALHA.*tarefa rh-rotina: última execução ok, mas há 24\d min \(prazo 180 min\)/);
       expect(velho).toContain('esta máquina (só --tarefas)');
       registro('fila-email', 2);
       registro('limpeza', 3 * 60);
       registro('documentos-vencimentos', 70);
       registro('chat-retencao', 20 * 60);
+      registro('manutencao-rotina', 70);
+      registro('rh-rotina', 70);
       const recente = smoke().stdout;
       expect(recente).toMatch(/ok.*tarefa fila-email: última execução ok, há [23] min \(prazo 15\)/);
       expect(recente).toMatch(/ok.*tarefa limpeza: última execução ok, há 18\d min \(prazo 1560\)/);
@@ -388,7 +413,13 @@ exit 0
       expect(recente).toMatch(/ok.*tarefa chat-retencao: última execução ok, há 120\d min \(prazo 1560\)/);
       expect(recente).toMatch(/ok.*tarefa chat-retencao tem timer instalado \(\*-\*-\* 03:40\)/);
       expect(recente).toMatch(/ok.*chat-retencao grava só em -\/srv\/unificar\/uploads\/chat\/attachments/);
-      expect(recente).not.toMatch(/FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos|chat-retencao)/);
+      expect(recente).toMatch(/ok.*tarefa manutencao-rotina: última execução ok, há 7\d min \(prazo 180\)/);
+      expect(recente).toMatch(/ok.*tarefa manutencao-rotina tem timer instalado \(\*-\*-\* \*:05:00\)/);
+      expect(recente).toMatch(/ok.*tarefa rh-rotina: última execução ok, há 7\d min \(prazo 180\)/);
+      expect(recente).toMatch(/ok.*tarefa rh-rotina tem timer instalado \(\*-\*-\* \*:05:00\)/);
+      expect(recente).not.toMatch(
+        /FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos|chat-retencao|manutencao-rotina|rh-rotina)/,
+      );
       // carga2-02: a fila que parou na configuração do e-mail registra "retida", e o smoke reprova
       const v = JSON.stringify({
         tarefa: 'fila-email',

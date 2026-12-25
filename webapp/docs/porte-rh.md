@@ -1454,6 +1454,15 @@ Acertos que a comparação apontou e que esta etapa corrigiu:
 **Defeitos do PHP achados nesta etapa**: nenhum novo além dos de §6 (PDR16
 e PDR17 viraram XR23, XR24 e XR26 na tela).
 
+**Junção com o branch principal (25/12/2026)**: o RH entra no menu pela
+`sort_order` dos módulos (Documentos, Comunicação, RH, Manutenção), na barra
+superior e em "Configuração dos módulos" da Administração; `layouts.spec.ts`
+e `shell.spec.ts` conferem as listas inteiras. As três referências do
+`aparencia-visual.spec.ts` (galeria clara e escura, tela de Aparência) foram
+regravadas no projeto `exclusivos` com o item "RH" nos dois menus: só a
+barra superior e o menu lateral mudaram, conferidos na tela; antes, o teste
+passava pela tolerância (`maxDiffPixelRatio` 0,003) com o menu sem o RH.
+
 ## 16. Estado na publicação (etapa 6a — Deploy)
 
 Etapa Deploy da parte (a), 24/12/2026. **Preparado, não ligado**: o executor
@@ -1506,7 +1515,11 @@ se lê — o caso de hoje, com as pastas do PHP) e `ORFAOS_NAO_APAGADOS`
 (EROFS sem o complemento, ou dono errado), depois de tratar as linhas do
 banco; a saída só leva contagens (`test/unidade/rh-limpeza-pastas.test.ts`).
 O `smoke-test.sh --tarefas` espera o timer da `rh-rotina` e o registro
-recente (3 h).
+recente (3 h). Desde a junção com o branch principal (25/12/2026), o
+`integracao/executor-unico.test.ts` (caso carga1-05) confere isso com o timer
+e o `rh.conf` como o provisionar os escreve: reprova o registro de 4 h atrás
+(prazo 180 min) e aprova o de 70 min, como para a `manutencao-rotina`; sem a
+tarefa na linha de 180 min do `prazo_da_tarefa`, o teste falha.
 
 **Nginx** (`deploy/vps/nginx/unificar-app.conf`): `location /app/api/rh/`
 com 1 MB; 10 MB (`TETO_PEDIDO_RH`) só nas seis rotas multipart, com o 413
@@ -1598,6 +1611,17 @@ ficha, cadastro, edição, impressão, treinamentos, configurações e acessos) 
 para a tela nova; as das partes (b) e (c) caem na entrada do módulo com
 `exato: false`; as denúncias não são traduzidas (anonimato estrutural).
 Teste: `test/diferencial/rh-tradutor.test.ts`.
+
+> **Junção com o branch principal (25/12/2026).** O `action` dos endereços
+> antigos do painel passa pelo `minusculasPhp` do núcleo, como o `strtolower`
+> do PHP 8 em `admin_panel.php` (só A–Z): o sinal de Kelvin (U+212A) e o İ
+> (U+0130) não viram "k" e "i" e caem no filtro, com os dois casos no
+> `rh-tradutor` (com `toLowerCase()` de volta, os dois falham). Os outros
+> `toLowerCase()` do RH ficam: o de `acessos.ts` (e-mail livre para a conta)
+> e o de `rotasFuncionarios.ts` (e-mail substituto) são o par do
+> `mb_strtolower` do PHP (`EmployeeAccess.php:678` e `:36`), que também baixa
+> o que não é A–Z; o de `anonimizacao.ts` é a comparação da collation, não
+> um `strtolower` do PHP.
 
 ### 17.5 Colunas lidas e gravadas
 

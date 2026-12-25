@@ -101,8 +101,9 @@ const EXCLUSIVOS = new RegExp(
  * outro worker cai no 404 "Módulo não encontrado ou desativado." (achado da
  * etapa Integrar da Enfermagem, docs/porte-enfermagem.md §15.7: o "colar" da
  * interoperação com o PHP falhava assim com `--workers=2`). Ficam num projeto
- * à parte, que só começa depois das faixas "chromium" e "manutencao" e antes
- * dos exclusivos; num spec de EXCLUSIVOS, o teste roda com o spec, no fim.
+ * à parte, que só começa depois das faixas "chromium", "manutencao" e "rh" e
+ * antes dos exclusivos; num spec de EXCLUSIVOS, o teste roda com o spec, no
+ * fim.
  */
 const MODULO_DESLIGADO = /@modulo-desligado/;
 
@@ -111,7 +112,7 @@ const MODULO_DESLIGADO = /@modulo-desligado/;
  * estado global (o contador do sino, que soma os módulos de contas que outros
  * arquivos também usam) ou medem tempo contra o PHP vivo e o envio com a rede
  * estrangulada. Rodam no projeto `chromium-sozinho`, depois das faixas
- * "chromium" e "manutencao", um de cada vez e sem nada ao lado. Os demais
+ * "chromium", "manutencao" e "rh", um de cada vez e sem nada ao lado. Os demais
  * specs que a parte 2 também queria sozinhos (documentos-correcoes2,
  * documentos-listas, documentos-permissoes, intranet-permissoes,
  * nucleo-auditoria) já estão em EXCLUSIVOS e rodam no fim. Arquivo novo usa

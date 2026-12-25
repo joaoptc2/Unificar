@@ -420,6 +420,9 @@ export async function vincular(
  * substituto.
  */
 async function emailDisponivel(db: Db, email: string | null, cpf: string): Promise<string> {
+  // mb_strtolower do PHP (EmployeeAccess.php:678), não strtolower: aqui o
+  // toLowerCase() é o par certo (baixa também o que não é A–Z) e fica; o
+  // minusculasPhp do núcleo é só para os strtolower (só A–Z).
   const e = trimPhp(email ?? '').toLowerCase();
   if (e !== '' && emailValidoPhp(e)) {
     const [dup] = linhas<{ id: number }>(

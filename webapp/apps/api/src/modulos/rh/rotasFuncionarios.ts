@@ -193,6 +193,7 @@ async function opcoes(
 
 /** EmployeeAccess::isPlaceholderEmail: vazio ou o substituto `@sem-email.local` não é e-mail de verdade. */
 export function emailDeVerdade(email: string | null): string | null {
+  // mb_strtolower do PHP (EmployeeAccess.php:36): toLowerCase() é o par certo, não o minusculasPhp.
   if (!email || email.toLowerCase().endsWith(DOMINIO_SEM_EMAIL)) return null;
   return email;
 }

@@ -94,7 +94,11 @@ export type Limpador = (t: Db, pessoa: PessoaAnonimizada) => Promise<string[]>;
 /** Conectores que ficam entre as partes de um nome ("Maria da Silva") e sozinhos não identificam ninguém. */
 const CONECTORES = new Set(['da', 'de', 'do', 'das', 'dos', 'du', 'di', 'e', 'd']);
 
-/** Sem acento e em minúsculas: a collation do banco (utf8mb4_unicode_ci) compara assim. */
+/**
+ * Sem acento e em minúsculas: a collation do banco (utf8mb4_unicode_ci) compara assim.
+ * É comparação (a collation), não o par de um strtolower do PHP: o
+ * toLowerCase() fica, e o minusculasPhp do núcleo não entra aqui.
+ */
 function normalizar(s: string): string {
   return s
     .normalize('NFD')
