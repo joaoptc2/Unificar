@@ -591,7 +591,11 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       sql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ${BANCO} ORDER BY table_name`,
     )) as unknown as [{ t: string }[]];
     const fora = outras.map((o) => o.t).filter((t) => !listadas.has(t));
-    expect(fora.length).toBeGreaterThan(50); // o banco do PHP tem ~140 tabelas
+    // O banco do PHP tem ~140 tabelas, e a lista cresce a cada módulo que
+    // passa ao Node: com o RH parte (a) (junção da etapa 6a) ficaram 48 de
+    // fora, e o piso de 50 de antes deixou de valer. O piso só confere que a
+    // lista não cobre o banco inteiro; a recusa é conferida nas 40 primeiras.
+    expect(fora.length).toBeGreaterThan(20);
     for (const t of fora.slice(0, 40)) {
       await expect(conexao.query(`SELECT 1 FROM \`${t}\` LIMIT 1`), t).rejects.toMatchObject({
         code: 'ER_TABLEACCESS_DENIED_ERROR',
