@@ -40,3 +40,4 @@ modules/*/logs/*
 
 # Bytecode do Python (scripts/imap_falso.py e outros auxiliares de teste)
 __pycache__/
+dump.rdb

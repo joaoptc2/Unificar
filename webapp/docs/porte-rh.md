@@ -45,9 +45,11 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
   XR201–XR299.
 - **PDR**_n_ é um **defeito do PHP achado neste porte** (§6), com a
   reprodução. Pela regra da migração total (plano, §2), o defeito é
-  corrigido **só no app novo**; o PHP só recebe o que for urgente de
-  segurança, LGPD ou perda de dado — e isso é decisão do orquestrador, não
-  desta frente. Mesmas faixas (PDR1–PDR99 na parte a).
+  corrigido **só no app novo**, com teste e divergência registrada; por
+  decisão do dono de 24/12/2026
+  ([`migracao-total.md`](migracao-total.md#2-princípios), §2, item 3), o
+  PHP não é corrigido, nem o PDR1, que é urgente de segurança: os PDR ficam
+  no PHP até a virada. Mesmas faixas (PDR1–PDR99 na parte a).
 - **DR**_n_ é uma **decisão tomada por padrão** (§4), registrada como
   "padrão a confirmar pelo dono" e escrita de forma a ser trocada sem refazer
   o resto. Mesmas faixas.
@@ -856,7 +858,16 @@ conta_administrador` (XR10 estendido ao cadastro, não só ao vincular e
 ## 6. Defeitos do PHP achados
 
 > **PDR1 é urgente de segurança no PHP em produção** e vai no topo do
-> relatório desta etapa; a correção no PHP é decisão do orquestrador.
+> relatório desta etapa. Por decisão do dono de 24/12/2026
+> ([`migracao-total.md`](migracao-total.md#2-princípios), §2, item 3), o
+> PHP não é corrigido: o PDR1, como o PDR2 ao PDR28, fica no PHP até a
+> virada. O app já fecha o caminho dele: a conta de administrador não é
+> listada, vinculada nem redefinida pelo RH (XR10), vincular e redefinir só
+> valem para a conta "comum" (DR19) e, em produção, o gravador pela visão
+> `unificar_webapp_contas` nem enxerga administradores. O que o PDR1 já
+> pode ter feito em produção é achado antes da virada pela consulta somente
+> leitura `sql/consultas/rh-vinculos-de-risco-producao.sql` (etapa 11 do
+> plano).
 
 - **PDR1 — Tomada de conta de administrador pelo RH (segurança, urgente).**
   `EmployeeAccess::linkExisting` (`H/EmployeeAccess.php:533-553`) não
@@ -1264,7 +1275,10 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
 
 ## 13. Pendências e riscos
 
-- **PDR1** é urgente no PHP em produção (relatório da etapa, no topo).
+- **PDR1** é urgente de segurança no PHP em produção (relatório da etapa,
+  no topo); por decisão do dono de 24/12/2026 o PHP não é corrigido até a
+  virada (§6). Antes da virada, rodar
+  `sql/consultas/rh-vinculos-de-risco-producao.sql` (etapa 11 do plano).
 - ~~Conferir na etapa API se a limpeza do núcleo já apaga as notificações
   lidas~~ — conferido: o passo RHA102 apaga as do módulo `rh` com o prazo da
   limpeza do núcleo (`cleanup.notifications_days`, desligada = nada) e o
@@ -1744,8 +1758,9 @@ RHA107 (XR37) — implementados e cobertos pelos testes acima. Os demais
 continuam como em §17.8.
 
 **Defeitos do PHP registrados nesta rodada:** extensão do PDR1, PDR20,
-PDR21 e PDR22 (§6). Nenhum foi corrigido no PHP (fora do escopo desta
-frente).
+PDR21 e PDR22 (§6). Nenhum foi corrigido no PHP: por decisão do dono de
+24/12/2026 ([`migracao-total.md`](migracao-total.md#2-princípios)), ficam
+no PHP até a virada.
 
 ### 17.10 Revisão, rodada 2
 
@@ -1852,7 +1867,9 @@ estendidas (§5).
 **Defeitos do PHP registrados nesta rodada:** PDR23–PDR28 (§6). Nenhum é
 urgente a ponto de parar a frente (dois são de LGPD — PDR23 e PDR24 — e
 dependem de um anonimizado receber dado novo ou ter título livre com o nome);
-nenhum foi corrigido no PHP (fora do escopo desta frente).
+nenhum foi corrigido no PHP: por decisão do dono de 24/12/2026
+([`migracao-total.md`](migracao-total.md#2-princípios)), ficam no PHP até
+a virada.
 
 ### 17.11 Revisão: correção das correções
 

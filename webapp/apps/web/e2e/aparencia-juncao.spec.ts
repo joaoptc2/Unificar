@@ -19,7 +19,10 @@
  * da Manutenção parte (b) — Painel, Preventivas, Calibração, Calendário,
  * Estoque e a peça, Técnicos, Limpeza, Inspeções, Indicadores, Mapa de calor
  * e ANVISA —, com um setor na barra amarela do mapa de calor (o número
- * escuro do PDM123 dentro do AA com a paleta escura de verdade).
+ * escuro do PDM123 dentro do AA com a paleta escura de verdade). Na da
+ * etapa 6a, as do RH (parte a) — lista, formulário, ficha com as abas,
+ * impressão, treinamentos e as abas da Administração › RH —, com a paleta
+ * conferida em cada tela.
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -34,6 +37,7 @@ import type { NomeConta } from './apoio/contas';
 import { idDaCirurgia, PACIENTES } from './apoio/enfermagem';
 import { INDICADORES_SEMEADOS, idDoIndicador } from './apoio/indicadores';
 import { idDaOs, idDoEquipamento, MAN, TOKENS } from './apoio/manutencao';
+import { RH_E2E } from './apoio/rh';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 
 test.describe.configure({ mode: 'serial' });
@@ -226,10 +230,10 @@ const MODOS = [
 const esquemaNaTela = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--portal-esquema').trim());
 
-async function medirTela(page: Page, caminho: string, escopo: string): Promise<string[]> {
+async function medirTela(page: Page, caminho: string, escopo: string, espera = escopo): Promise<string[]> {
   await page.goto(caminho);
   await page.waitForLoadState('networkidle');
-  await expect(page.locator(escopo).first()).toBeVisible();
+  await expect(page.locator(espera).first()).toBeVisible();
   return abaixoDoMinimo(await medirContraste(page, escopo)).map((m) => `${caminho}: ${m.onde} ${m.razao}:1`);
 }
 
@@ -606,6 +610,61 @@ for (const { modo, aparelho, esquema } of MODOS) {
     await page.waitForLoadState('networkidle');
     await page.mouse.move(0, 0);
     await medirAqui('conversa direta');
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await contexto.close();
+  });
+}
+
+/**
+ * RH parte (a) (junção da etapa 6a): a lista de funcionários, o formulário
+ * (novo e edição), a ficha com as abas (Dados, Salário com o quadro do
+ * salário atual, Vencimentos com o selo "próximo"), a impressão da ficha, os
+ * treinamentos e as abas da Administração › RH (departamentos, cargos,
+ * acessos e o reenvio da senha padrão nos dois escopos), nos três modos do
+ * tema, com a paleta aplicada conferida em cada tela do shell. O
+ * aparencia-rh.spec.ts do branch continua: é o teste da frente para os itens
+ * web1-02/web1-03 da revisão dela e cresce com as partes (b) e (c) no
+ * worktree dela; aqui entram o formulário, que ele não mede, e a prova de que
+ * a paleta escura está mesmo aplicada (--portal-esquema). Só lê: os
+ * funcionários são os semeados pelo apoio/rh.ts.
+ */
+async function idDaAna(): Promise<number> {
+  const [linhas] = (await banco.pool.query('SELECT id FROM rh_employees WHERE cpf = ?', [
+    RH_E2E.funcionarios.ana.cpf.replace(/\D/g, ''),
+  ])) as unknown as [{ id: number }[]];
+  expect(linhas.length, 'a Ana do e2e (apoio/rh.ts)').toBe(1);
+  return Number(linhas[0]!.id);
+}
+
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`RH (parte a) no tema ${modo} (aparelho ${aparelho}): lista, formulário, ficha com abas, impressão, treinamentos, departamentos, cargos, acessos e reenvio sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const ana = await idDaAna();
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'rhCompleto');
+    const falhas: string[] = [];
+    for (const [caminho, espera] of [
+      ['/app/rh/funcionarios', 'main table'],
+      ['/app/rh/funcionarios/novo', 'main form'],
+      [`/app/rh/funcionarios/${ana}`, 'main'],
+      [`/app/rh/funcionarios/${ana}#tabSalario`, 'main .display-6'],
+      [`/app/rh/funcionarios/${ana}#tabVencimentos`, 'main .badge'],
+      [`/app/rh/funcionarios/${ana}/editar`, 'main form'],
+      ['/app/rh/treinamentos', 'main'],
+      ['/app/admin/rh/departamentos', 'main table'],
+      ['/app/admin/rh/cargos', 'main table'],
+      ['/app/admin/rh/acessos', 'main table'],
+      ['/app/admin/rh/acessos/reenvio', 'main .nav-pills'],
+      ['/app/admin/rh/acessos/reenvio?escopo=todos', 'main .nav-pills'],
+    ] as const) {
+      falhas.push(...(await medirTela(page, caminho, 'main', espera)));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    // A impressão da ficha: página própria, fora do shell.
+    falhas.push(...(await medirTela(page, `/app/rh/funcionarios/${ana}/impressao`, 'body', '.rh-impressao')));
     expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
     vigia.conferir();
     await contexto.close();

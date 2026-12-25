@@ -24,7 +24,12 @@
  */
 import { RH } from '@unificar/shared';
 import { TIPOS_DOWNLOAD_RH } from './arquivos';
-import { nomeNormalizadoPhp, type ConsultaAntiga, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
+import {
+  minusculasPhp,
+  nomeNormalizadoPhp,
+  type ConsultaAntiga,
+  type MapaEnderecosAntigos,
+} from '../../nucleo/tradutor';
 
 const ENTRADA = { caminho: '/rh', exato: false } as const;
 
@@ -103,10 +108,8 @@ function painel(aba: string, acao: string, id: number | null = null) {
 export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via) => {
   if (via === 'admin') {
     // index.php?m=admin&a=module&slug=rh&tab=...&action=... (admin_panel.php:31-32)
-    const acao =
-      get(q, 'action', 'index')
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '') || 'index';
+    // strtolower() do PHP 8 (só A–Z): toLowerCase() baixaria o sinal de Kelvin e o İ.
+    const acao = minusculasPhp(get(q, 'action', 'index')).replace(/[^a-z0-9_]/g, '') || 'index';
     const d = painel(nomeNormalizadoPhp(q.texto('tab')), acao, idPositivo(q, 'id'));
     if (d.caminho === '/admin/rh/acessos/reenvio' && get(q, 'escopo') === 'todos') {
       return { ...d, consulta: [['escopo', 'todos']] };

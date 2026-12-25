@@ -70,6 +70,10 @@ describe('endereços antigos do RH (parte a)', () => {
     ['m=admin&a=module&slug=rh&tab=departments&action=edit', '/app/admin/rh/departamentos', false],
     ['m=admin&a=module&slug=rh&tab=access', '/app/admin/rh/acessos', true],
     ['m=admin&a=module&slug=rh&tab=access&action=reenvio', '/app/admin/rh/acessos/reenvio', true],
+    // A ação passa pelo strtolower do PHP 8, que só baixa A–Z (junção da 6a, como a int5r-04 da
+    // Manutenção): o sinal de Kelvin (U+212A) e o İ (U+0130) não viram "k"/"i" e caem no filtro.
+    ['m=admin&a=module&slug=rh&tab=access&action=reenvio%E2%84%AA', '/app/admin/rh/acessos/reenvio', true],
+    ['m=admin&a=module&slug=rh&tab=access&action=%C4%B0ndex', '/app/admin/rh/acessos', false],
     [
       'm=admin&a=module&slug=rh&tab=access&action=reenvio&escopo=todos',
       '/app/admin/rh/acessos/reenvio?escopo=todos',

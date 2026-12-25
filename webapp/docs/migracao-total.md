@@ -226,6 +226,22 @@ backup externo tem cópias recentes e um ensaio de restauração.
      5 vezes e grava o plano e a OS na mesma transação (XM9), e a consulta
      somente leitura dos planos que já perderam a OS fica para a etapa 11
      (§5, junção da etapa 7b).
+   - Os do RH parte (a)
+     ([`porte-rh.md`](porte-rh.md#6-defeitos-do-php-achados), §6), PDR1 a
+     PDR28, também ficam no PHP até a virada; o app já corrige todos, cada
+     um com teste. Isso vale para o **PDR1**, que é segurança e está em
+     produção: quem opera o RH (`employees.edit` ou
+     `employee_access.manage`) vincula a um funcionário a conta de um
+     administrador sem 2FA, ou uma conta comum de outra pessoa sem vínculo,
+     redefine a senha dela para a data de nascimento do funcionário e entra
+     com a conta. Vale também para os que tocam LGPD (**PDR11**, **PDR20**,
+     **PDR22**, **PDR23** e **PDR24**: anonimização incompleta, a conta do
+     anonimizado com dados da pessoa ou ativa de novo, o nome em títulos
+     livres e a ficha do anonimizado recebendo dados). Por decisão do dono
+     de 24/12/2026, o PHP não é corrigido; o app fecha o caminho do PDR1
+     (XR10, DR19 e a visão `unificar_webapp_contas` sem administradores), e
+     a consulta somente leitura dos vínculos de risco já gravados fica para
+     a etapa 11 (§5, junção da etapa 6a).
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).
@@ -837,8 +853,9 @@ navegador).
 > §8.1 na etapa 11); a falha de envio é erro e nada é gravado (XR5); as
 > rotas sem tela continuam sem tela (DR3) e a aba Treinamentos da ficha
 > continua mostrando os documentos (DR4). O PDR1 (o RH toma a conta de um
-> administrador no PHP em produção) é urgente e ficou com o orquestrador;
-> no app, o vínculo e a senha padrão só valem para "conta comum" (DR19). As
+> administrador no PHP em produção) é urgente, mas por decisão do dono de
+> 24/12/2026 fica no PHP até a virada (§2, item 3); no app, o vínculo e a
+> senha padrão só valem para "conta comum" (DR19). As
 > partes (b) e (c) acrescentam requisitos ao mesmo documento (§12 de lá:
 > rotina, anonimização, valor inativo de vaga, comunicado e pesquisa, tipos
 > de download, abas e menu). Na junção ao principal, os arquivos que outras
@@ -1690,6 +1707,25 @@ o plano antes de gravar a OS e, na colisão do número, o plano fica sem ela)
 — `sql/consultas/manutencao-planos-sem-os-producao.sql`, só ids e
 contagens — e passar a lista à manutenção, que confere cada plano pela tela
 de Preventivas e abre a OS que faltou (`porte-manutencao.md` §18.16).
+
+**Etapa 11: RH parte (a) (junção da etapa 6a, 25/12/2026).** Três passos da
+preparação e do dia da virada:
+
+- antes do dia da troca, rodar a consulta somente leitura dos vínculos de
+  conta de risco (PDR1: o RH vincula a um funcionário a conta de um
+  administrador ou de outra pessoa e redefine a senha para a data de
+  nascimento) — `sql/consultas/rh-vinculos-de-risco-producao.sql`, só ids,
+  contagens e marcas 0/1 —, conferir cada conta listada pela Administração e
+  desfazer o vínculo ou trocar a senha onde for o caso (`porte-rh.md` §6);
+- no dia D, levar
+  `webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql`
+  (XR29: tira o CID que o PHP copiou para o histórico e para a agenda;
+  idempotente) para `sql/migrations/node/`, na lista fechada das migrações do
+  D (§8.1); até lá ela fica onde está;
+- na virada, o modo "sem PHP" do `permissoes.sh` passa ao Node as duas raízes
+  de arquivo do RH (`<STORAGE_DIR>/uploads/rh` e `<UPLOADS_DIR>/rh`); até lá
+  as pastas são do PHP, o envio de arquivo do RH pelo app é recusado e a
+  rotina `rh-rotina` sai com erro sem apagar nada (`porte-rh.md` §16).
 
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
@@ -2766,6 +2802,8 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 | Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)          |                              ~240 |
 | ... com a verificação independente e a correção das correções                             |                              ~225 |
 | Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento) |                              ~250 |
+| RH (etapa 6: parte (a) concluída; (b) e (c) pendentes), parte (a) no nível 1              |                              ~370 |
+| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)      |                              ~320 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
 O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos
