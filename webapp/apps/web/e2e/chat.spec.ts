@@ -118,6 +118,11 @@ test('conversa entre duas pessoas: digitando, Enter e Shift+Enter, colar, HTML l
   await expect(caixa).toHaveAttribute('aria-expanded', 'true');
   await opcao.click();
   await expect(caixa).toHaveValue('oi @Ana.Conversa ');
+  // A escolha devolve o cursor para depois da menção num requestAnimationFrame
+  // (Compositor, `escolher`): o que se digita antes desse quadro fica com o
+  // cursor puxado para trás ("oi @Ana.Conversa o bem?tud"). Espera o quadro —
+  // o callback registrado pela escolha roda antes deste.
+  await bia.page.evaluate(() => new Promise<void>((pronto) => requestAnimationFrame(() => pronto())));
   await caixa.pressSequentially('tudo bem?');
   await caixa.press('Enter');
   await expect(mensagem(bia.page, 'tudo bem?')).toBeVisible();
