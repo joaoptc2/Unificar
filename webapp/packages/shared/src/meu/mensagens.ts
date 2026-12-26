@@ -127,6 +127,8 @@ export const NOVAS_MENSAGENS_MEU = {
   tarefaNaoEncontrada: 'Tarefa não encontrada.',
   portaNaoPermitida: 'Porta de servidor de e-mail não permitida nesta instalação.',
   emailDesligado: 'A caixa de e-mail pessoal está desligada nesta instalação.',
+  /** XMS8: conta antiga gravada com 'nenhuma' não conecta. */
+  semCriptografia: 'Esta caixa foi configurada sem criptografia: reconfigure-a com SSL ou STARTTLS.',
   semModelos:
     'Nenhum modelo do assistente está configurado. Cadastre a lista de modelos e preços em Administração › Assistente.',
   previaVencida: 'O texto mudou ou a prévia venceu. Revise o que será enviado e confirme de novo.',

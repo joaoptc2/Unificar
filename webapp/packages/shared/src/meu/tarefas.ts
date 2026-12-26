@@ -15,7 +15,6 @@ import {
   bytesUtf8,
   cortarCaracteres,
   textoDoCampo,
-  vazioPhp,
 } from './comum';
 import { MENSAGENS_MEU, NOVAS_MENSAGENS_MEU } from './mensagens';
 
@@ -52,7 +51,8 @@ function dataValida(iso: string): boolean {
 /**
  * POST criar/editar (tarefas.php): título obrigatório; prazo inválido →
  * sem prazo (XMS3: só AAAA-MM-DD real; o strtotime aceitava mais formas);
- * prioridade fora da lista → normal; detalhe vazio → null.
+ * prioridade fora da lista → normal; detalhe vazio → null (só a cadeia
+ * vazia: o PHP compara com '' e o detalhe "0" continua "0").
  */
 export function normalizarTarefa(
   t: TarefaEntrada,
@@ -65,7 +65,8 @@ export function normalizarTarefa(
     ok: true,
     valores: {
       titulo: cortarCaracteres(t.titulo, LIMITES_MEU.caracteresTitulo),
-      detalhe: vazioPhp(t.detalhe) ? null : t.detalhe,
+      // tarefas.php: `$det !== '' ? $det : null` — "0" fica "0" (não é o `?:`).
+      detalhe: t.detalhe === '' ? null : t.detalhe,
       prazo: dataValida(t.prazo) ? t.prazo : null,
       prioridade: (PRIORIDADES as readonly string[]).includes(p) ? (p as Prioridade) : 'normal',
     },

@@ -219,7 +219,7 @@ negado() {
 # entra na lista ao lado.
 prazo_da_tarefa() {
     case $1 in
-        fila-email) printf '15' ;;
+        fila-email | meu-lembretes) printf '15' ;; # meu-lembretes: a cada 5 min (etapa 8)
         manutencao-rotina | documentos-vencimentos | rh-rotina) printf '180' ;;
         limpeza | chat-retencao) printf '1560' ;;
         *) printf '1560' ;;
@@ -267,7 +267,7 @@ conferir_tarefas() {
     # modelo) e, no mínimo, as desta versão — um timer que faltou na
     # instalação (a rotina da Manutenção parada, sem aviso) reprova aqui.
     USUARIO_WEBAPP_T=${USUARIO_WEBAPP:-unificar-webapp}
-    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos chat-retencao rh-rotina)
+    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos chat-retencao rh-rotina meu-lembretes)
     exec_t=$(sed -n 's/^ExecStart=//p' "$UNITS/unificar-tarefa@.service" 2>/dev/null | head -1)
     node_t=${exec_t%% *}
     js_t=$(grep -o '[^ ]*/dist/tarefas\.js' <<<"$exec_t" | head -1)

@@ -132,7 +132,8 @@ export const ConsultaPessoas = z.object({ q: z.string().max(LIMITES_MEU.caracter
 export const PessoaResposta = z.object({
   id: IdRegistro,
   nome: z.string(),
-  usuario: z.string(),
+  /** users.job_title e users.sector, como o meu_pessoas seleciona (o usuário de login não sai). */
+  cargo: z.string().nullable(),
   setor: z.string().nullable(),
 });
 
@@ -152,6 +153,9 @@ export const SolicitacaoResposta = z.object({
   /** Nome da outra ponta; inativa leva " (inativo)" (decisão de 23/12; XMS1). */
   contraparte: z.string(),
   contraparteAtiva: z.boolean(),
+  /** Os dois nomes do detalhe ("De … para …"), com " (inativo)" quando é o caso. */
+  remetenteNome: z.string(),
+  destinatarioNome: z.string(),
   formularioId: z.number().int().nullable(),
   formularioTitulo: z.string().nullable(),
   titulo: z.string(),

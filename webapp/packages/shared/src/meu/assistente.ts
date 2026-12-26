@@ -251,3 +251,42 @@ export const ConfiguracaoAssistenteResposta = z.object({
   atualizadoEm: DataHoraBanco.nullable(),
 });
 export type ConfiguracaoAssistenteResposta = z.infer<typeof ConfiguracaoAssistenteResposta>;
+
+/** Tela do Assistente (GET /meu/assistente): as funções, o saldo e o teto do texto (MS111–MS113, MS123). */
+export const AssistenteTela = z.object({
+  funcoes: z.array(
+    z.object({
+      id: z.enum(FUNCOES_ASSISTENTE),
+      rotulo: z.string(),
+      ajuda: z.string(),
+      entrada: z.enum(['livre', 'solicitacoes']),
+    }),
+  ),
+  /** null = sem teto (a tela não mostra "Resta US$ X no mês"). */
+  saldoCentavos: z.number().nullable(),
+  tamanhoMax: z.number().int().positive(),
+});
+export type AssistenteTela = z.infer<typeof AssistenteTela>;
+
+/** Validade da prévia assinada (XMS9): passado o prazo, a pessoa revê o texto. */
+export const VALIDADE_PREVIA_S = 15 * 60;
+
+/** Resposta do "Testar a conexão" da administração (MS135). */
+export const TesteAssistenteResposta = z.object({ ok: z.boolean(), mensagem: z.string() });
+export type TesteAssistenteResposta = z.infer<typeof TesteAssistenteResposta>;
+
+/** Resposta do salvar da administração (MS134): o aviso de "não foi ligado" e a configuração. */
+export const GravacaoAssistenteResposta = z.object({
+  mensagem: z.string(),
+  aviso: z.string().nullable(),
+  configuracao: ConfiguracaoAssistenteResposta,
+});
+export type GravacaoAssistenteResposta = z.infer<typeof GravacaoAssistenteResposta>;
+
+/** O "Testar a conexão" da administração (admin_assistente.php:58-65): instrução e texto do PHP. */
+export const TESTE_DA_ADMINISTRACAO = {
+  sistema:
+    'Você está sendo testado pela tela de configuração de um portal hospitalar. ' +
+    'Responda em português, em uma única frase curta, confirmando que a conexão funciona.',
+  texto: 'Responda apenas: a conexão está funcionando.',
+} as const;

@@ -192,3 +192,11 @@ export const MensagemLida = z.object({
   citacao: z.string(),
 });
 export type MensagemLida = z.infer<typeof MensagemLida>;
+
+/** A lista da caixa aberta; `erro` é o motivo sem a senha; `trancou` = a senha foi recusada e esquecida (MS101). */
+export const ListaEmailResposta = z.object({
+  mensagens: z.array(ResumoMensagem),
+  erro: z.string().nullable(),
+  trancou: z.boolean(),
+});
+export type ListaEmailResposta = z.infer<typeof ListaEmailResposta>;

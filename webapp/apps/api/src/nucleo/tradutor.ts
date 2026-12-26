@@ -342,6 +342,17 @@ export function traduzirEnderecoAntigo(
   // index.php: o MODULE_SLUG sai de $_GET['m'] com as mesmas regras do PHP
   // (minúsculas, só [a-z0-9_-]); ausente = o portal.
   const m = nomeNormalizadoPhp(q.texto('m'));
+  // Meu espaço e Assistente (etapa 8): início — Administração › Assistente
+  // (IA) (index.php?m=admin&a=assistente; docs/porte-meu-espaco.md §6): a
+  // tela é da etapa das telas do Meu espaço (DMS12); enquanto o módulo está
+  // sem telas, nenhum destino, como antes.
+  if (m === 'admin' && minusculasPhp(q.texto('a') ?? '').replace(/[^a-z0-9_]/g, '') === 'assistente') {
+    const meu = opcoes.modulos.find((x) => x.slug === 'meu');
+    return meu && !meu.semTelas
+      ? montar(opcoes.basePath, { caminho: '/admin/assistente', exato: true })
+      : null;
+  }
+  // Meu espaço e Assistente (etapa 8): fim
   const nucleo = mapaDoNucleo(q, m);
   if (nucleo === null) return null;
   if (nucleo !== 'modulo') return montar(opcoes.basePath, nucleo);

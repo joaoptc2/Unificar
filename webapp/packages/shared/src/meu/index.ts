@@ -5,6 +5,7 @@
 export * from './comum';
 export * from './mensagens';
 export * from './agenda';
+export * from './hoje';
 export * from './notas';
 export * from './tarefas';
 export * from './solicitacoes';

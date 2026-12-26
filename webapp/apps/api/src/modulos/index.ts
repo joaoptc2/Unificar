@@ -10,6 +10,9 @@ import { documentos } from './documentos/modulo';
 import { enfermagem } from './enfermagem/modulo';
 import { intranet } from './intranet/modulo';
 import { manutencao } from './manutencao/modulo';
+// Meu espaço e Assistente (etapa 8): início
+import { meu } from './meu/modulo';
+// Meu espaço e Assistente (etapa 8): fim
 import { planejamento } from './planejamento/modulo';
 import { rh } from './rh/modulo';
 
@@ -21,4 +24,5 @@ export const MODULOS: readonly ModuloDefinido[] = [
   enfermagem,
   chat,
   rh,
+  meu, // Meu espaço e Assistente (etapa 8)
 ];

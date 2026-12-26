@@ -164,11 +164,169 @@ export type EventoResposta = z.infer<typeof EventoResposta>;
 /** Período pedido: os compromissos que TOCAM o intervalo (inicio ≤ até e fim ≥ de; meu_eventos). */
 export const AgendaResposta = z.object({
   vista: z.enum(VISOES_AGENDA),
+  /** O dia pedido (ou hoje): âncora dos botões Mês/Semana/Ano. */
+  base: DataBanco,
   ref: DataBanco,
   de: DataHoraBanco,
   ate: DataHoraBanco,
+  /** Âncoras dos botões anterior e próximo (uma unidade da vista; MS22). */
+  anterior: DataBanco,
+  proximo: DataBanco,
   rotulo: z.string(),
   totalNoPeriodo: z.number().int().nonnegative(),
   eventos: z.array(EventoResposta),
+  /** Ids dos compromissos de cada dia da faixa (MS24). */
+  porDia: z.record(DataBanco, z.array(IdRegistro)),
 });
 export type AgendaResposta = z.infer<typeof AgendaResposta>;
+
+/** Nomes dos meses do rótulo da vista mês (agenda.php, $mesesNome). */
+export const MESES_AGENDA = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+] as const;
+
+/** Período de uma vista (agenda.php:81-197): a faixa consultada, a âncora, a navegação e o rótulo. */
+export interface PeriodoAgenda {
+  vista: VisaoAgenda;
+  /** O dia pedido (ref válido) ou hoje: a âncora dos botões de vista. */
+  base: string;
+  /** A âncora que o formulário usa como dia padrão ($refAtual). */
+  ref: string;
+  de: string;
+  ate: string;
+  /** Só na vista mês: o mês real, que conta o total ($mesIniTs..$mesFimTs). */
+  mesDe: string | null;
+  mesAte: string | null;
+  anterior: string;
+  proximo: string;
+  rotulo: string;
+}
+
+function somarDiasIso(iso: string, dias: number): string {
+  const [a, m, d] = iso.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
+}
+
+/** strtotime('monday this week'): a segunda da semana ISO (domingo volta seis dias). */
+function segundaDaSemana(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const dia = new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+  return somarDiasIso(iso, -((dia + 6) % 7));
+}
+
+function ultimoDoMes(a: number, m: number): string {
+  const d = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${String(a).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** strtotime("Y-m-01 ±1 month"): o dia 1 do mês vizinho. */
+function primeiroDoMesVizinho(a: number, m: number, delta: number): string {
+  const t = new Date(Date.UTC(a, m - 1 + delta, 1));
+  return t.toISOString().slice(0, 10);
+}
+
+const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+/**
+ * A vista e a âncora como o PHP: `semana=` antigo sem `vista` abre a
+ * semana; vista desconhecida vira mês; a âncora é `ref` (ou `semana`) só
+ * quando é AAAA-MM-DD de calendário real (XMS3), senão hoje.
+ */
+export function periodoDaAgenda(consulta: ConsultaAgenda, hoje: string): PeriodoAgenda {
+  let vista = consulta.vista ?? '';
+  if (vista === '' && consulta.semana !== undefined) vista = 'semana';
+  const v: VisaoAgenda = (VISOES_AGENDA as readonly string[]).includes(vista)
+    ? (vista as VisaoAgenda)
+    : 'mes';
+  const pedido = consulta.ref ?? consulta.semana ?? '';
+  const base = diaValido(pedido) ? pedido : hoje;
+  const [a, m] = base.split('-').map(Number) as [number, number, number];
+  const ano = String(a).padStart(4, '0');
+  if (v === 'semana') {
+    const seg = segundaDaSemana(base);
+    const dom = somarDiasIso(seg, 6);
+    return {
+      vista: v,
+      base,
+      ref: seg,
+      de: `${seg} 00:00:00`,
+      ate: `${dom} 23:59:59`,
+      mesDe: null,
+      mesAte: null,
+      anterior: somarDiasIso(seg, -7),
+      proximo: somarDiasIso(seg, 7),
+      rotulo: `${dm(seg)} a ${dm(dom)}`,
+    };
+  }
+  if (v === 'ano') {
+    return {
+      vista: v,
+      base,
+      ref: `${ano}-01-01`,
+      de: `${ano}-01-01 00:00:00`,
+      ate: `${ano}-12-31 23:59:59`,
+      mesDe: null,
+      mesAte: null,
+      anterior: `${String(a - 1).padStart(4, '0')}-01-01`,
+      proximo: `${String(a + 1).padStart(4, '0')}-01-01`,
+      rotulo: ano,
+    };
+  }
+  const primeiro = `${base.slice(0, 7)}-01`;
+  const ultimo = ultimoDoMes(a, m);
+  const gradeIni = segundaDaSemana(primeiro);
+  const gradeFim = somarDiasIso(segundaDaSemana(ultimo), 6);
+  return {
+    vista: v,
+    base,
+    ref: primeiro,
+    de: `${gradeIni} 00:00:00`,
+    ate: `${gradeFim} 23:59:59`,
+    mesDe: `${primeiro} 00:00:00`,
+    mesAte: `${ultimo} 23:59:59`,
+    anterior: primeiroDoMesVizinho(a, m, -1),
+    proximo: primeiroDoMesVizinho(a, m, 1),
+    rotulo: `${MESES_AGENDA[m - 1]} de ${ano}`,
+  };
+}
+
+/**
+ * Cada compromisso em TODOS os dias que ele cobre dentro da faixa
+ * (agenda.php:132-140): do dia do início (ou do começo da faixa) até o fim
+ * (ou o fim da faixa); o dia entra quando a meia-noite dele não passa do fim.
+ */
+export function distribuirPorDia(
+  eventos: readonly { id: number; inicio: string; fim: string }[],
+  de: string,
+  ate: string,
+): Record<string, number[]> {
+  const porDia: Record<string, number[]> = {};
+  for (const e of eventos) {
+    const d = e.inicio > de ? e.inicio : de;
+    const f = e.fim < ate ? e.fim : ate;
+    for (let dia = d.slice(0, 10); `${dia} 00:00:00` <= f; dia = somarDiasIso(dia, 1)) {
+      (porDia[dia] ??= []).push(e.id);
+    }
+  }
+  return porDia;
+}
+
+/** Total do período nomeado (agenda.php:171-197): no mês, só os que tocam o mês real. */
+export function totalDoPeriodo(
+  eventos: readonly { inicio: string; fim: string }[],
+  p: Pick<PeriodoAgenda, 'mesDe' | 'mesAte'>,
+): number {
+  if (p.mesDe === null || p.mesAte === null) return eventos.length;
+  return eventos.filter((e) => e.inicio <= p.mesAte! && e.fim >= p.mesDe!).length;
+}

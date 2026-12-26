@@ -34,6 +34,7 @@ import { modules as tabelaModulos, type Db } from '@unificar/db';
 import type { Permissoes } from './permissoes';
 import type { DeclaracaoTarefa } from './tarefas/tipos';
 import type { MapaEnderecosAntigos } from './tradutor';
+import type { Config } from '../config'; // Meu espaço e Assistente (etapa 8)
 
 /**
  * Tarefa agendada de um módulo — o 'cron' do module.php. Roda pelo comando
@@ -74,7 +75,36 @@ export interface DefinicaoModulo<S extends Slug> {
    * (docs/migracao-total.md, §6, item 2). A etapa das telas tira a marca.
    */
   semTelas?: boolean;
+  // Meu espaço e Assistente (etapa 8): início
+  /**
+   * Itens do menu que dependem da CONFIGURAÇÃO, além da permissão (o
+   * Assistente só ligado, a caixa de e-mail só com o interruptor;
+   * docs/porte-meu-espaco.md MS5, MS112): devolve quem fica pela `chave` do
+   * item. Ausente = todos os itens que a permissão deixou.
+   */
+  filtroDoMenu?: (ctx: ContextoDoFiltroDoMenu) => Promise<(chave: string) => boolean>;
+  // Meu espaço e Assistente (etapa 8): fim
 }
+
+// Meu espaço e Assistente (etapa 8): início
+export interface ContextoDoFiltroDoMenu {
+  db: Db;
+  config: Pick<Config, 'APP_KEY' | 'IA_MODELOS'>;
+}
+
+/** Aplica o filtro de configuração do módulo às seções do menu (seção vazia sai). */
+export async function filtrarMenu(
+  def: Pick<DefinicaoModulo<Slug>, 'filtroDoMenu'>,
+  menu: SecaoMenu[],
+  ctx: ContextoDoFiltroDoMenu | null,
+): Promise<SecaoMenu[]> {
+  if (!def.filtroDoMenu || !ctx) return menu;
+  const fica = await def.filtroDoMenu(ctx);
+  return menu
+    .map((s) => ({ ...s, itens: s.itens.filter((i) => fica(i.chave)) }))
+    .filter((s) => s.itens.length > 0);
+}
+// Meu espaço e Assistente (etapa 8): fim
 
 /**
  * O módulo já registrado. As chaves do menu deixam de ser tipadas por
@@ -156,6 +186,10 @@ export interface ContextoMenu {
   usuario: { id: number; nome: string };
   /** Os módulos definidos no app (modulos/index.ts). */
   definidos: readonly ModuloDefinido[];
+  // Meu espaço e Assistente (etapa 8): início
+  /** A configuração que o filtroDoMenu de um módulo consulta (sem ela, o filtro não roda). */
+  config?: Pick<Config, 'APP_KEY' | 'IA_MODELOS'>;
+  // Meu espaço e Assistente (etapa 8): fim
 }
 
 /** Um módulo do catálogo como Modules::all() o enxerga (manifesto + tabela modules). */
@@ -261,7 +295,12 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
       icone: m.icone,
       descricao: m.descricao,
       noTopo: m.noTopo,
-      menu: def.menu((chave: string) => efetivas.has(chave)),
+      // Meu espaço e Assistente (etapa 8): o filtro de configuração do módulo.
+      menu: await filtrarMenu(
+        def,
+        def.menu((chave: string) => efetivas.has(chave)),
+        ctx.config ? { db: ctx.db, config: ctx.config } : null,
+      ),
     });
   }
   // fid-07: a tela confere "desativado" antes de "sem acesso", como o index.php

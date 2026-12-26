@@ -191,6 +191,26 @@ const EsquemaAmbiente = z
      * (fid1-04) — para um config.php sem app.key, APP_KEY=sem-chave.
      */
     APP_KEY: z.string().default(''),
+    // Meu espaço e Assistente (etapa 8; docs/porte-meu-espaco.md §3.5): início
+    /**
+     * Portas de saída permitidas da caixa de e-mail pessoal (DMS3, XMS8):
+     * listas separadas por vírgula; o host vem da pessoa, a porta só destas.
+     */
+    MEU_EMAIL_PORTAS_IMAP: z
+      .string()
+      .default('993,143')
+      .refine((v) => /^\s*\d{1,5}(\s*,\s*\d{1,5})*\s*$/.test(v), 'lista de portas inválida'),
+    MEU_EMAIL_PORTAS_SMTP: z
+      .string()
+      .default('465,587')
+      .refine((v) => /^\s*\d{1,5}(\s*,\s*\d{1,5})*\s*$/.test(v), 'lista de portas inválida'),
+    /**
+     * Lista de modelos e preços do Assistente (JSON `[{id, rotulo, entrada,
+     * saida}]`), usada quando `ia.modelos` não está gravada em settings
+     * (DMS6). Ausente nas duas → Assistente indisponível. Nunca no repositório.
+     */
+    IA_MODELOS: z.string().default(''),
+    // Meu espaço e Assistente (etapa 8): fim
     /**
      * A camada "arquivo" da configuração de e-mail (o bloco mail do
      * config.php; NC17): vale para a chave que settings não tem. Vazio =

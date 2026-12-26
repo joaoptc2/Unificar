@@ -113,6 +113,10 @@ describe('notas, tarefas e solicitações', () => {
       valores: { titulo: 'T', detalhe: null, prazo: null, prioridade: 'normal' },
     });
   });
+  it('tarefa: detalhe "0" continua "0" (o PHP compara com \'\', não usa o ?:)', () => {
+    const r = Meu.normalizarTarefa(Meu.TarefaEntrada.parse({ titulo: 'T', detalhe: '0' }));
+    expect(r.ok && r.valores.detalhe).toBe('0');
+  });
   it('solicitação: ordem das mensagens do PHP (pessoa, você mesmo, título)', () => {
     const p = (o: object) => Meu.normalizarSolicitacao(Meu.SolicitacaoEntrada.parse(o), 7);
     expect(p({ destinatario_id: '0', titulo: '' })).toEqual({

@@ -87,6 +87,13 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_redefinicoes` AS
 --  senha). A linha marcada "só com MAIL_LOCK=0" é tirada pelo
 --  webapp_sql_privilegios (lib/webapp.sh) quando o webapp.env tem
 --  MAIL_LOCK=1. Nunca security.%, cron.executor nem brand.%.
+--
+--  Meu espaço (etapa 8, porte-meu-espaco.md): a marca d'água dos lembretes
+--  da agenda (meu.lembretes.ate, gravada pela tarefa meu-lembretes na mesma
+--  transação dos avisos) e as chaves da Administração › Assistente (ia.ativo,
+--  ia.chave — cifrada com a APP_KEY —, ia.modelo, ia.teto_centavos e a lista
+--  de modelos e preços ia.modelos). O interruptor meu.email.ativo NÃO entra:
+--  o Node só o lê.
 -- ============================================================================
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
   SELECT setting_key, setting_value
@@ -103,6 +110,10 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
       OR setting_key LIKE 'mail.layout.%'
       OR setting_key LIKE 'mail.inbox.%'
       OR setting_key LIKE 'rh.birthdays.%' -- RH parte (c): o cartaz dos aniversariantes (RHC80)
+      -- Meu espaço e Assistente (etapa 8): início — a marca d'água da tarefa
+      -- meu-lembretes (DMS1) e a Administração › Assistente (MS134, DMS6)
+      OR setting_key IN ('meu.lembretes.ate', 'ia.ativo', 'ia.chave', 'ia.modelo', 'ia.teto_centavos', 'ia.modelos')
+      -- Meu espaço e Assistente (etapa 8): fim
       OR setting_key IN ('mail.enabled', 'mail.host', 'mail.port', 'mail.encryption', 'mail.user', 'mail.pass', 'mail.from', 'mail.from_name', 'mail.reply_to', 'mail.ehlo', 'mail.timeout', 'mail.fallback_mail') -- só com MAIL_LOCK=0
   WITH CASCADED CHECK OPTION;
 
