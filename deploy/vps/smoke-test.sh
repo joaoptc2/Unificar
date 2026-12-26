@@ -37,10 +37,12 @@
 #                       corpo das rotas com arquivo e, com --raiz, a raiz
 #                       privada storage/uploads/manutencao só do Node), o
 #                       chat (API e anexos só com sessão, 11 MB na mensagem
-#                       com anexo e 1 MB no resto), o RH (partes a e b:
+#                       com anexo e 1 MB no resto), o RH (partes a, b e d:
 #                       telas, API e downloads só com sessão e os limites
-#                       de corpo dele) e, com
-#                       --log-acesso, o canal sem rastro fora do log.
+#                       de corpo dele; na parte d, a busca global só por
+#                       POST, sem ecoar o termo), o service worker (a API
+#                       fora do cache) e, com --log-acesso, o canal sem
+#                       rastro e o termo da busca do RH fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
@@ -606,6 +608,7 @@ if [[ -n $RAIZ ]]; then
     alvos=("uploads/teste-$s8.php" "uploads/branding/teste-$s8.php"
            "uploads/rh/announcements/teste-$s8.php" "uploads/chat/emojis/teste-$s8.php"
            "uploads/rh/photos/teste-$s8.php" "uploads/manutencao/teste-$s8.php"
+           "uploads/rh/rewards/teste-$s8.php"
            "uploads/teste-$s8.phtml" "uploads/teste-$s8.phar" "uploads/teste-$s8.php5"
            "uploads/teste-$s8.PHP" "uploads/teste-$s8.phps")
     if [[ -e $RAIZ/uploads/.user.ini ]]; then
@@ -651,6 +654,15 @@ if [[ -n $RAIZ ]]; then
         plantar_png "$RAIZ/$rel/smoke-$s8.png"
         buscar "$BASE/$rel/smoke-$s8.png"
         if [[ $COD == 200 ]]; then ok "/$rel/<imagem> → 200 (público continua público)"; else falha "/$rel/<imagem> → HTTP $COD (deveria sair)"; fi
+    done
+    # As imagens dos brindes (RH parte d, rewards/: a subpasta pública que o
+    # Upload.php do PHP e o serviço de arquivos do app gravam) saem; qualquer
+    # outra coisa na mesma pasta, não — só imagem, como as outras públicas do
+    # RH (o SVG pode levar script; HTML e PDF não são o que vai num <img>).
+    for ext in svg html pdf txt; do
+        seg=$(rnd)
+        plantar "$RAIZ/uploads/rh/rewards/smoke-${seg:0:12}.$ext" "$seg"
+        negado "/uploads/rh/rewards/smoke-${seg:0:12}.$ext" "$seg"
     done
     # SVG da identidade visual: sai (é o logotipo), mas com a CSP sem script
     # (U8): um SVG com script gravado antes da limpeza nova não roda aberto
@@ -1239,6 +1251,82 @@ if [[ $APP -eq 1 ]]; then
     done
     rm -f "$TMP/2mb.bin"
 
+    # ---- RH (parte d: Minha Área, solicitações, brindes, painel, busca) ----
+    # webapp/docs/porte-rh-parte-d.md §3. Nenhuma página nova responde sem
+    # login (a Minha Área é do funcionário com conta). As telas do shell; a
+    # API, a foto da Minha Área e a imagem do brinde (as duas saem como data:
+    # pela rota autenticada, DR311/DR312) só com sessão e no-store; 10 MB só
+    # no cadastro/edição do brinde (com a imagem) e no comprovante de vacina
+    # enviado pelo próprio funcionário; 1 MB no resto (resgate, solicitação,
+    # resposta, pedido de férias e a busca, que vai no corpo de um POST).
+    for caminho in /app/rh /app/rh/minha-area /app/rh/solicitacoes /app/rh/brindes /app/rh/brindes/novo \
+                   /app/rh/brindes/1/editar /app/rh/painel; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/rh/minha-area /app/api/rh/minha-area/foto /app/api/rh/solicitacoes /app/api/rh/brindes \
+                   /app/api/rh/brindes/1 /app/api/rh/brindes/1/imagem /app/api/rh/painel; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    # A busca global (RHD44, DR309) é um POST com o termo no corpo: sem
+    # sessão, 401 sem ecoar o termo; GET nem existe (o termo nunca vai na URL).
+    termo_rhd="smoke-termo-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+    buscar "$BASE/app/api/rh/busca" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' \
+        --data-binary "{\"termo\":\"$termo_rhd\"}"
+    if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && ! grep -qF "$termo_rhd" "$TMP/corpo" \
+        && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+        ok "POST /app/api/rh/busca sem sessão → 401 em JSON, no-store, sem ecoar o termo"
+    else
+        falha "POST /app/api/rh/busca sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+    fi
+    buscar "$BASE/app/api/rh/busca?termo=$termo_rhd"
+    if [[ $COD == 401 || $COD == 404 ]] && ! grep -qF "$termo_rhd" "$TMP/corpo"; then
+        ok "GET /app/api/rh/busca → $COD (a busca não aceita termo na URL)"
+    else
+        falha "GET /app/api/rh/busca → HTTP $COD (esperado 401/404, sem ecoar o termo)"
+    fi
+    for alvo in "POST /app/api/rh/brindes" "PUT /app/api/rh/brindes/1" "POST /app/api/rh/minha-area/vacinas/comprovante"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 10485761' -H 'Expect:' --data-binary ''
+        if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q '(10 MB)' "$TMP/corpo"; then
+            ok "$alvo com mais de 10 MB → 413 em JSON, com a mensagem da API"
+        else
+            falha "$alvo com mais de 10 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    for alvo in "POST /app/api/rh/brindes" "POST /app/api/rh/minha-area/vacinas/comprovante"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+            ok "$alvo com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+        else
+            falha "$alvo com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+        fi
+    done
+    for caminho in /app/api/rh/solicitacoes /app/api/rh/solicitacoes/1/resposta /app/api/rh/brindes/1/resgate \
+                   /app/api/rh/brindes/resgates/1/resposta /app/api/rh/minha-area/ferias /app/api/rh/busca; do
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
+    done
+    rm -f "$TMP/2mb.bin"
+    # O service worker (vite-plugin-pwa) guarda só o shell e os estáticos: a
+    # API passa direto à rede (NetworkOnly) e nenhum endereço da API está no
+    # precache — a Minha Área (pontos, férias, solicitações, vacinas) nunca
+    # fica no Cache Storage do navegador.
+    buscar "$BASE/app/sw.js"
+    if [[ $COD == 200 ]] && grep -Eq 'registerRoute\(/\^https\?:\\/\\/\[\^/\]\+\\/app\\/api\\//,new [A-Za-z_$]+\.NetworkOnly' "$TMP/corpo" \
+        && ! grep -Eo 'url:"[^"]*"' "$TMP/corpo" | grep -q 'api/'; then
+        ok "/app/sw.js: a API é NetworkOnly e nada de /app/api/ no precache"
+    else
+        falha "/app/sw.js → HTTP $COD, sem a regra NetworkOnly da API ou com /app/api/ no precache"
+    fi
+
     if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
         m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
         buscar "$BASE/app/api/sem-rastro/x" -A "smoke-semrastro-$m"
@@ -1248,6 +1336,19 @@ if [[ $APP -eq 1 ]]; then
         sleep 1
         if grep -qF "smoke-app-$m" "$LOG_ACESSO"; then ok "pedido comum a /app/ registrado (o log certo está sendo lido)"; else falha "pedido a /app/api/healthz NÃO apareceu em $LOG_ACESSO"; fi
         if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal sem rastro (/app/api/sem-rastro) apareceu no access log"; else ok "nenhum pedido a /app/api/sem-rastro foi registrado (com e sem a barra)"; fi
+        # RH parte (d): o termo da busca global nunca chega ao access log —
+        # nem no corpo do POST da busca, nem na query string da Minha Área ou
+        # do endereço antigo do PHP (index.php?m=rh&page=search&q=...): o
+        # formato unificar_sem_args grava só o caminho e m/page/a/action. Os
+        # três pedidos aparecem (o controle pelo User-Agent); o termo, não.
+        termo_log="smoke-termo-$m"
+        buscar "$BASE/app/api/rh/busca" -X POST -A "smoke-rhd-$m" -H "Origin: $BASE" -H 'Content-Type: application/json' \
+            --data-binary "{\"termo\":\"$termo_log\"}"
+        buscar "$BASE/app/rh/minha-area?aba=inicio&q=$termo_log" -A "smoke-rhd-$m"
+        buscar "$BASE/index.php?m=rh&page=search&action=q&q=$termo_log" -A "smoke-rhd-$m"
+        sleep 1
+        if [[ $(grep -cF "smoke-rhd-$m" "$LOG_ACESSO") -ge 3 ]]; then ok "busca, Minha Área e a busca antiga do PHP registradas (só o caminho)"; else falha "os pedidos da busca do RH não apareceram em $LOG_ACESSO"; fi
+        if grep -qF "$termo_log" "$LOG_ACESSO"; then falha "o termo da busca do RH apareceu no access log"; else ok "o termo da busca do RH não aparece no access log (corpo nem query string)"; fi
     fi
 fi
 

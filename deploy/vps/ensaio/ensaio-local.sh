@@ -1233,6 +1233,12 @@ conferir_sandbox_chromium() {
         --data '{"login":"admin","senha":"Admin@12345"}' "$URL/app/api/auth/login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')
     [[ -n $csrf ]] || { aviso "não consegui entrar como admin pela API"; return 1; }
     doc=$(mariadb -N -B "$DB" -e "SELECT id FROM intra_documents ORDER BY id DESC LIMIT 1")
+    if [[ -z $doc && -n ${ENSAIO_E2E_ARGS:-} ]]; then
+        # O e2e filtrado (ENSAIO_E2E_ARGS) pode não criar documento da
+        # Intranet: a conferência fica para a rodada com o e2e inteiro.
+        printf '    pulado: nenhum documento da Intranet (o e2e filtrado por ENSAIO_E2E_ARGS não cria um); o e2e inteiro confere o sandbox\n'
+        return 0
+    fi
     [[ -n $doc ]] || { aviso "nenhum documento para gerar PDF (o e2e rodou?)"; return 1; }
     local renderer="" cod
     for _ in 1 2 3 4 5 6 7 8; do
@@ -1347,6 +1353,17 @@ conferir_webapp_isolamento() {
                'UPDATE doc_indicators SET hospital_id = 2 WHERE id = 0' 'DELETE FROM doc_indicator_data WHERE id = 0' \
                'DELETE FROM doc_indicator_actions WHERE id = 0' "UPDATE doc_indicator_actions SET title = 'x' WHERE id = 0" \
                'SELECT root_cause FROM doc_indicator_actions LIMIT 1' 'SELECT verification FROM doc_indicator_actions LIMIT 1'; do
+        resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
+        if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
+    done
+    # RH parte (d) (webapp/docs/porte-rh-parte-d.md §8 e §16): a solicitação
+    # e o resgate nunca são apagados pelo Node (só pelo CASCADE da ficha) nem
+    # mudam de funcionário; o resgate não muda de brinde nem de custo depois
+    # de pedido; o brinde não troca de autor.
+    for cmd in 'DELETE FROM rh_requests WHERE id = 0' 'UPDATE rh_requests SET employee_id = 0 WHERE id = 0' \
+               'DELETE FROM rh_reward_redemptions WHERE id = 0' 'UPDATE rh_reward_redemptions SET employee_id = 0 WHERE id = 0' \
+               'UPDATE rh_reward_redemptions SET reward_id = 0 WHERE id = 0' 'UPDATE rh_reward_redemptions SET points_spent = 0 WHERE id = 0' \
+               'UPDATE rh_rewards SET created_by = 0 WHERE id = 0'; do
         resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
         if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
     done

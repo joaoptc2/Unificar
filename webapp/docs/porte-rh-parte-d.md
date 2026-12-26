@@ -32,6 +32,7 @@ corrigido no app e mantido no PHP até a virada.
 13. Pendências
 14. Estado no servidor (etapa 6d — API)
 15. Estado na web (etapa 6d — web)
+16. Estado na implantação (etapa 6d — deploy)
 
 ## 1. Escopo e fontes lidas
 
@@ -815,10 +816,11 @@ blocos delimitados `// parte (c): início … fim`.
   (marcados "padrão a confirmar pelo dono"; cada um é uma função ou uma
   constante).
 - Privilégios por coluna (§8): feitos na etapa API (§14) e conferidos com o
-  usuário restrito; a etapa de implantação confere o smoke-test e o README
-  do `deploy/vps` com as rotas novas (a regra de 10 MB do Nginx já as tem).
+  usuário restrito; o smoke-test e o README do `deploy/vps` com as rotas
+  novas: **feito** na etapa de implantação (§16).
 - Roteiro RH-xx reescrito na etapa de integração.
-- As pendências da etapa API estão no §14.4; as da etapa Web, no §15.6.
+- As pendências da etapa API estão no §14.4; as da etapa Web, no §15.6; as
+  da implantação, no §16.4.
 
 ## 14. Estado no servidor (etapa 6d — API)
 
@@ -957,8 +959,8 @@ transação.
 - Junção com a parte (c) (§12.2): abas Comunicados, Pesquisas e Denúncias,
   blocos de vagas, candidatos, aniversariantes e denúncias, grupo
   "Candidatos" da busca, e o carregador do cartão "Pendências".
-- Implantação: o smoke-test e o README do `deploy/vps` com as rotas novas
-  (a regra de 10 MB do Nginx já as tem).
+- Implantação: o smoke-test e o README do `deploy/vps` com as rotas novas:
+  **feito** (§16).
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309.
 
 ## 15. Estado na web (etapa 6d — web)
@@ -1121,3 +1123,106 @@ telas da parte (d).
   `rh-parte-d-fluxos` e `rh-parte-d-corrida`).
 - Junção com a parte (c) (§12.2, §15.4).
 - Roteiro RH-xx reescrito para o app na etapa de integração (§7.7).
+
+## 16. Estado na implantação (etapa 6d — deploy)
+
+Etapa Deploy da parte (d), 26/12/2026. O VPS ficou preparado para a parte
+(d) **sem ligar nada em produção**: o executor continua `php`, nenhum timer
+novo (a parte d não tem rotina) e o `/app` só existe onde a seção 20 do
+`deploy/vps/README.md` foi seguida (subseção "RH no servidor (etapa 6d)").
+O que já tinha vindo das etapas API e Web (privilégios por coluna, a regra
+dos 10 MB do Nginx, `rewards/` pública só com imagem, a API `NetworkOnly`)
+foi conferido e ganhou testes que amarram o servidor ao código; o que faltava
+era o smoke-test, as recusas do ensaio, o README e o e2e do service worker.
+
+| Área           | Estado                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Prova                                                                                                                                                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Banco          | Sem mudança nesta etapa: `rh_requests`, `rh_rewards` e `rh_reward_redemptions` já estavam em `webapp-privilegios.txt` **por coluna** com a origem `drizzle` (etapa API, §14). Sem `DELETE` de solicitação nem de resgate; sem `UPDATE` do funcionário, do brinde, do custo do resgate nem do autor do brinde. `rh_employee_scores` usa o `INSERT`/`DELETE` que a parte (a) já dava. Nenhuma visão nova; `TABELAS_FORA_DO_NODE` continua só com `brand_themes`        | `usuario-do-banco.test.ts` e `privilegios-webapp.test.ts` (etapa API); `implantacao-rh-parte-d.test.ts` (as três linhas `drizzle`, procuradas pelo checkup, e cada recusa do ensaio de fato fora da lista); ensaio (abaixo)                              |
+| Nginx          | Sem mudança: a regra dos 10 MB do RH já tinha `brindes(/[0-9]+)?` e `minha-area/vacinas/comprovante` (etapa API); o resto da parte (d) é JSON, no 1 MB. A busca vai no corpo de um POST (DR309) e o formato `unificar_sem_args` não grava query string: o `?q=` da busca antiga do PHP e o `?aba=` da Minha Área também ficam fora do log                                                                                                                            | `implantacao-rh-parte-d.test.ts` (as três rotas com arquivo casam com a regra e mais nenhuma; a busca só POST e sem querystring no schema; o formato sem `$request_uri`/`$args`/`$query_string`/`$request`, e todo `access_log` com ele ou `off`); smoke |
+| Arquivos       | Sem mudança: `rewards/` (`SUBPASTA_BRINDES`) em `RH_PUBLICAS` do `permissoes.sh` e servida pelo `unificar.conf` só com png, jpg, gif e webp. O tipo e o tamanho da imagem são conferidos pela API (`OPCOES_IMAGEM` sobre o `PERFIL_RH`: extensão jpg, jpeg ou png, o MIME real casado com ela e a imagem decodificável; arquivo até 5 MB, pedido até 10 MB); até a etapa 11 a raiz do RH é do PHP e o envio pelo `/app` falha por desenho, como nas partes (a) e (b) | `implantacao-rh-parte-d.test.ts`; smoke com `--raiz` (SVG, HTML, PDF, texto e PHP em `rewards/` negados; imagem servida); integração da API (etapa API)                                                                                                  |
+| Service worker | Sem mudança no `vite.config.ts`: só o shell e os estáticos no precache; a API `NetworkOnly` e `no-store`                                                                                                                                                                                                                                                                                                                                                             | e2e novo `rh-parte-d-sw.spec.ts`; smoke (o `/app/sw.js` publicado); `implantacao-rh-parte-d.test.ts` (a regra no `vite.config.ts`)                                                                                                                       |
+| Rotina         | Nenhuma: a parte (d) não tem cron no PHP; o painel fica no Redis (`rh:painel:*`, 300 s, DR308). `esperadas_t` e `prazo_da_tarefa` do smoke-test mantidos                                                                                                                                                                                                                                                                                                             | `implantacao-rh-parte-d.test.ts` (as tarefas que o código declara = `esperadas_t`); ensaio, `tarefas`                                                                                                                                                    |
+| Smoke-test     | `--app`: as sete telas da parte (d) com o shell (nenhuma página nova sem login); 401 em JSON `no-store` nos sete GETs da API; a busca por POST sem ecoar o termo e o GET sem termo na URL; 413 acima de 10 MB nas três rotas com arquivo, 2 MB chegando ao Node nelas, 413 com 2 MB nas seis rotas JSON; o `/app/sw.js`. `--log-acesso`: o termo da busca fora do log (POST, Minha Área e a busca antiga do PHP). `--raiz`: `rewards/`                               | `bash -n`, `shellcheck -x`; `implantacao-rh-parte-d.test.ts` (toda rota e toda tela da parte d no smoke, tiradas do código); ensaio                                                                                                                      |
+| Ensaio         | `conferir_webapp_isolamento`: o usuário de produção não apaga solicitação nem resgate, não troca o funcionário de uma solicitação ou de um resgate, nem o brinde ou o custo de um resgate, nem o autor de um brinde                                                                                                                                                                                                                                                  | ensaio (abaixo)                                                                                                                                                                                                                                          |
+| README         | Seção 20: subseção "RH no servidor (etapa 6d)" (banco, arquivos, Nginx, service worker, rotina, smoke, pendências); a tabela do `webapp-testar` e o diagnóstico do envio de arquivo do RH com a parte (d); como repetir só o e2e da parte (d) no ensaio (`ENSAIO_E2E_ARGS`)                                                                                                                                                                                          | —                                                                                                                                                                                                                                                        |
+
+### 16.1 Testes desta etapa
+
+- `apps/api/test/unidade/implantacao-rh-parte-d.test.ts` (13 casos): as
+  rotas da parte (d) tiradas do próprio módulo (o `onRoute` do Fastify) e as
+  telas tiradas de `rotasParteD.tsx`, cada uma conferida no trecho da parte
+  (d) do smoke-test; a regra dos 10 MB pega exatamente as três rotas com
+  arquivo; a busca é só POST e sem querystring; o formato do access log e
+  cada `access_log`; `rewards/` no Nginx e no `permissoes.sh`; as três
+  tabelas `drizzle` no arquivo e no checkup; cada recusa do ensaio fora da
+  lista; as tarefas iguais ao `esperadas_t`; a API `NetworkOnly` no
+  `vite.config.ts`. Uma rota nova sem smoke, uma tela nova sem shell
+  conferido, um access log com query string ou uma recusa do ensaio que o
+  arquivo de privilégios passe a permitir fazem o teste falhar.
+- `apps/web/e2e/rh-parte-d-sw.spec.ts` (faixa `rh`): como a funcionária com
+  vínculo, com o service worker no controle, abre as cinco abas da Minha
+  Área, recarrega e reabre pelo `#hash`; o Cache Storage não ganha chave,
+  nenhuma chave tem `/api/`, nenhum corpo guardado tem o nome, o CPF (com e
+  sem pontuação), o e-mail, o motivo dos pontos nem o elogio; a Minha Área
+  veio da API nas duas aberturas e toda resposta da API do RH é `no-store`.
+- `pnpm e2e` inteiro (dois trabalhadores): 548 passaram. Numa rodada
+  anterior, com a máquina carregada, o `enfermagem-revisao1.spec.ts`
+  (web1-02, que trava `enf_procedimentos` e espera o aviso "Gravando a
+  importação…" em 5 s) falhou uma vez e deixou 41 testes dependentes sem
+  rodar; isolado passou três vezes seguidas e passou na rodada inteira
+  seguinte. Não toca nada desta parte.
+
+### 16.2 Ensaio
+
+Por `ensaio.sh` com roteiro próprio (banco `unificar_rh6d_dep`, apagado no
+fim; o roteiro roda uma cópia do worktree numa pasta temporária
+atravessável, como na parte c): `subir --recriar-banco`, `validar`,
+`webapp`, `webapp-testar` com `ENSAIO_E2E_ARGS="--no-deps --project=rh
+rh-parte-d --grep-invert=imagem|comprovante"`, `tarefas`, `parar` e `limpar`,
+e no fim as chaves do Redis do prefixo da rodada apagadas.
+
+- Terceira rodada (a que vale): o roteiro saiu com 0. `validar` sem erro
+  (`nginx -t` com e sem `/app/`, `php-fpm -t`, `systemd-analyze verify` das
+  units de produção, exposição 3.2/2.7, shellcheck sem avisos); os 10 testes
+  passaram atrás do Nginx (os 9 da parte d sem envio de arquivo e o do
+  service worker); smoke `--app` com `--raiz` e `--log-acesso`: 389
+  conferências, as da parte (d) todas (telas, 401, busca por POST e GET 404
+  sem eco, 413 de 10 MB e de 2 MB, `sw.js`, o termo fora do access log,
+  `rewards/` só com imagem); as 7 recusas novas do usuário de produção;
+  `tarefas` com 102 conferências (com o executor `php` a `rh-rotina` e as
+  outras saem com "executor é o PHP" sem gravar nada; com o `node` rodam
+  pelas units, e voltam a não fazer nada no retorno); Redis: 27 chaves do
+  prefixo da rodada apagadas, nenhuma sobrou.
+- Primeira rodada: o e2e do service worker falhou só na conferência das
+  respostas da API (contava as respostas na página; com o service worker no
+  controle o pedido à rede é dele e o Chromium o reporta no contexto):
+  corrigido para ouvir o contexto e conferido local e no ensaio. A segunda
+  rodada saiu com 1 só porque a conferência do sandbox do Chromium do PDF não
+  achou documento da Intranet (o e2e filtrado não cria um): a mesma correção
+  da parte (c) (pular, com aviso, quando `ENSAIO_E2E_ARGS` está definido e
+  não há documento) entrou aqui, idêntica.
+
+### 16.3 Decisões desta etapa
+
+- Nada mudou no Nginx, no `permissoes.sh`, na unit nem no `vite.config.ts`:
+  o que a parte (d) pede já estava lá (as etapas API e Web o fizeram). A
+  etapa ficou nos testes que amarram o servidor ao código, no smoke-test, nas
+  recusas do ensaio e no README.
+- O GET de `/app/api/rh/busca` é conferido no smoke como 401 ou 404, sem
+  ecoar o termo: a rota não existe (só POST) e o Fastify responde 404 antes
+  da sessão; o que importa é o termo não voltar nem ir ao log.
+- O e2e do ensaio repete só a parte (d) sem os envios de arquivo
+  (`--grep-invert=imagem|comprovante`): as raízes do RH são do PHP até a
+  etapa 11, e o Node recebe `EACCES` de propósito.
+
+### 16.4 Pendências desta etapa
+
+- **Etapa 11**: `rewards/` e `vaccines/` passam ao Node no modo "sem PHP"
+  do `permissoes.sh` (o envio da imagem do brinde e do comprovante pelo
+  `/app`); a negação de tudo o que não é imagem em `/uploads/rh/` continua
+  no Nginx sem o PHP.
+- **Junção com a parte (c)**: o `publicar.filtro` da parte (c) troca
+  `/.git/` por `/.git` (num `git worktree` o `.git` é um arquivo); o ensaio
+  deste ramo ainda avisa "`.git` foi copiado" ao rodar de uma cópia do
+  worktree. Não é desta parte e chega com a junção.
+- Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309 (§13).
