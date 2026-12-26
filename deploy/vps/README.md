@@ -1643,15 +1643,18 @@ ligado, com os acertos que o ensaio pediu:
   a mensagem e o tempo ao código e ao modelo do `webapp.env`, e confere que
   a regra pega só a rota da importação. Mudou o teto no `webapp.env`? Mude
   aqui (e a mensagem) junto.
-- **RH** (`location /app/api/rh/`, etapas 6a e 6b): **1 MB** para a API inteira
-  do RH e **10 MB** (`TETO_PEDIDO_RH`, o teto do Node) só nas nove rotas
+- **RH** (`location /app/api/rh/`, etapas 6a, 6b e 6d): **1 MB** para a API inteira
+  do RH e **10 MB** (`TETO_PEDIDO_RH`, o teto do Node) só nas doze rotas
   multipart — cadastrar e editar funcionário (`POST
   /app/api/rh/funcionarios`, `PUT .../funcionarios/<id>`), os envios da
-  ficha (`POST .../funcionarios/<id>/{documentos,atestados,treinamentos,advertencias}`)
-  e, da parte (b), o vencimento com documento (`POST .../vencimentos`,
+  ficha (`POST .../funcionarios/<id>/{documentos,atestados,treinamentos,advertencias}`),
+  da parte (b), o vencimento com documento (`POST .../vencimentos`,
   `PUT .../vencimentos/<id>`) e o comprovante de vacina (`POST
-  .../vacinas/registros`). Férias, escalas, agenda e o catálogo de vacinas
-  são JSON e ficam no 1 MB. Acima de 10 MB, o mesmo 413 em JSON do Node (`{"erro":"grande",...
+  .../vacinas/registros`) e, da parte (d), o brinde com a imagem (`POST
+  .../brindes`, `PUT .../brindes/<id>`) e o comprovante enviado pelo próprio
+  funcionário (`POST .../minha-area/vacinas/comprovante`). Férias, escalas,
+  agenda, o catálogo de vacinas, as solicitações, o resgate e a busca são
+  JSON e ficam no 1 MB. Acima de 10 MB, o mesmo 413 em JSON do Node (`{"erro":"grande",...
   (10 MB)...}`). O reenvio em massa dos acessos (`/app/api/rh/config/acessos/reenvio`,
   até 800 funcionários dentro do pedido, DR9) tem `proxy_read_timeout 300s`,
   o único do arquivo. O `implantacao.test.ts` enumera as rotas do RH e falha
@@ -2586,6 +2589,82 @@ servir os arquivos do app sem log no Nginx (um bloco de estáticos dentro do
 rotas de arquivo do contexto estático em `logLevel: 'silent'`). Detalhes em
 `webapp/docs/porte-rh-parte-c.md` (DR221).
 
+### RH no servidor (etapa 6d)
+
+O que a etapa 6d (RH parte d: Minha Área do funcionário, solicitações ao RH,
+brindes com resgate por pontos, painel, busca global e notificações;
+`webapp/docs/porte-rh-parte-d.md` §16) acrescenta ao VPS, também **sem ligar
+nada**: executor `php`, nenhum timer novo, `/app` não publicado em produção.
+
+**Banco**: `rh_requests`, `rh_rewards` e `rh_reward_redemptions` entram no
+schema Drizzle e em `webapp-privilegios.txt` **por coluna**, com a origem
+`drizzle` (as duas primeiras eram `sql-opcional`, só para a anonimização e a
+limpeza). Ficam de fora, de propósito: apagar uma solicitação ou um resgate
+(somem só com a ficha, pelo `ON DELETE CASCADE` do próprio banco), trocar o
+funcionário de uma solicitação ou de um resgate, trocar o brinde ou o custo
+de um resgate depois de pedido e trocar o autor de um brinde; o `DELETE` do
+brinde existe, mas só passa sem resgates (o `RESTRICT` da chave estrangeira).
+O resgate e a resposta travam as linhas de `rh_employees`, `rh_rewards` e
+`rh_reward_redemptions` (`SELECT ... FOR UPDATE`, DR306/DR307): o
+`usuario-do-banco.test.ts` percorre a parte (d) inteira com o usuário
+restrito, a trava incluída, e o ensaio confere as recusas acima com o usuário
+de produção. O ponto negativo da aprovação e a devolução usam o `INSERT` e o
+`DELETE` de `rh_employee_scores` que a parte (a) já dava; a anonimização apaga
+os avisos do RH com o nome (DR322) pelo `DELETE` de `notifications` do
+núcleo. Nenhuma visão nova; o `TABELAS_FORA_DO_NODE` do checkup continua só
+com `brand_themes` (as três tabelas têm privilégio).
+
+**Arquivos**: a imagem do brinde vai para a subpasta **pública**
+`uploads/rh/rewards` (a do `Upload.php`: na convivência o PHP a mostra pelo
+Nginx), que o `permissoes.sh` já cria (`RH_PUBLICAS`) e o `unificar.conf` já
+serve **só como imagem** (png, jpg, gif, webp; qualquer outra coisa na pasta é
+negada, e o smoke-test com `--raiz` confere SVG, HTML, PDF, texto e PHP). O
+app a mostra pela rota autenticada `/app/api/rh/brindes/<id>/imagem`, como
+`data:` (DR311); o PHP não tem rota de download para ela, então nada entra em
+`TIPOS_DOWNLOAD`. A foto da Minha Área sai por `/app/api/rh/minha-area/foto`
+(DR312) e o comprovante de vacina enviado pela Minha Área vai para
+`vaccines/` da raiz privada, como o da parte (b). Até a etapa 11 as duas
+raízes são do PHP: cadastrar ou trocar a imagem de um brinde e enviar o
+comprovante pelo `/app` falham como os envios das partes (a) e (b); o brinde
+sem imagem e o resto das telas funcionam.
+
+**Nginx**: a regra dos 10 MB do RH ganha as três rotas multipart (acima); o
+resto, JSON, fica no 1 MB. A busca global vai no **corpo de um POST** (DR309,
+o mesmo cuidado do XE3 da Enfermagem): o termo nunca vai à URL, e o formato
+`unificar_sem_args` já não grava query string nenhuma — nem o `?q=` da busca
+antiga do PHP (`index.php?m=rh&page=search&q=…`), nem o `?aba=` da Minha
+Área. Não houve o que mudar no log; o smoke-test com `--log-acesso` prova.
+
+**Service worker**: só o shell e os estáticos no precache; a API é
+`NetworkOnly` e responde `no-store`; a única exceção é a imagem do brinde,
+um arquivo sem dado pessoal, que sai com `private, no-cache` e validadores
+para o navegador revalidar com 304 (XR319). A Minha Área (pontos, férias,
+solicitações, vacinas, foto) nunca entra no Cache Storage: o e2e
+`rh-parte-d-sw.spec.ts` confere com o service worker no controle, e o
+smoke-test lê o `/app/sw.js` publicado.
+
+**Rotina**: nenhuma. A parte (d) não tem cron no PHP; o painel fica em cache
+no Redis por 300 s por bloco (`rh:painel:*`, sob o `REDIS_PREFIX` da
+instalação) e se invalida pelas gravações (DR308) — nada a configurar além do
+Redis que já existe. O `esperadas_t` e o `prazo_da_tarefa` do smoke-test não
+mudam (o `implantacao-rh-parte-d.test.ts` confere que as tarefas que o código
+declara — as do `dist/tarefas.js --listar` — continuam as mesmas seis do
+`esperadas_t`).
+
+**Smoke-test** (`--app`): as telas da parte (d) com o shell (nenhuma
+responde sem login: a Minha Área é do funcionário com conta); 401 em JSON com
+`no-store` sem sessão na Minha Área, na foto, nas solicitações, nos brindes,
+na imagem do brinde e no painel; a busca por POST sem ecoar o termo e sem
+aceitar termo na URL; 413 em JSON acima de 10 MB nas três rotas multipart, 2
+MB chegando ao Node nelas e 413 com 2 MB nas rotas JSON; o `/app/sw.js` com a
+API `NetworkOnly` e nada de `/app/api/` no precache; com `--log-acesso`, o
+termo da busca fora do access log; com `--raiz`, a pasta `rewards/` só com
+imagem.
+
+**Pendente para a etapa 11**: o mesmo das partes (a), (b) e (c) — `rewards/` (e
+`vaccines/`) passam ao Node no modo "sem PHP" do `permissoes.sh`, e a negação
+de tudo o que não é imagem em `/uploads/rh/` continua no Nginx sem PHP.
+
 ### Publicar, voltar atrás, desligar
 
 Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
@@ -2648,7 +2727,7 @@ versão publicada (e o Node e o Nginx os negam).
 | certificado de calibração ou foto de limpeza, de inspeção ou de OS recusado ("não gravado") | `grep STORAGE_DIR /etc/unificar/webapp.env` (tem de ser `<raiz>/storage`); `grep ReadWritePaths /etc/systemd/system/unificar-webapp.service` (tem de ter `-<raiz>/storage/uploads/manutencao`; senão `sudo provisionar.sh --somente webapp`); `ls -ld <raiz>/storage{,/uploads,/uploads/manutencao}` (`unificar:unificar-webapp 710` nas duas primeiras, `unificar-webapp 750` na última: `sudo unificar-permissoes` e reiniciar o `unificar-webapp`, porque a pasta criada depois da partida não entra na caixa) |
 | certificado de 1 a 6 MB dá "Erro 413" em vez da mensagem | o `unificar-app.conf` instalado é anterior à parte (b) da Manutenção: `sudo provisionar.sh --somente nginx` |
 | `unificar-tarefa@rh-rotina` em `failed` com `codigo=PASTA_SEM_ACESSO` | esperado antes da etapa 11: as pastas do RH são do PHP (`ls -ld /srv/unificar/portal/storage/uploads/rh/*`); as linhas do banco foram tratadas. `ORFAOS_NAO_APAGADOS`: o `rh.conf` falta (`sudo provisionar.sh --somente webapp`) ou um arquivo é de outro dono |
-| envio de arquivo do RH falha no `/app` (ou erro 500) | esperado antes da etapa 11 (as pastas do RH são do PHP; "RH no servidor" acima) |
+| envio de arquivo do RH falha no `/app` (ou erro 500) | esperado antes da etapa 11 (as pastas do RH são do PHP; "RH no servidor" acima) — inclusive a imagem do brinde e o comprovante enviado pela Minha Área (parte d) |
 | tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK(CONCAT('unificar:tarefa:<nome>', ':', LEFT(MD5(DATABASE()), 7)))`, no banco da instalação, mostra a conexão |
 
 ### Ensaio local do app novo
@@ -2662,6 +2741,12 @@ sudo deploy/vps/ensaio/ensaio-local.sh tarefas        # tarefas agendadas, execu
 sudo deploy/vps/ensaio/ensaio-local.sh parar
 # ou tudo de uma vez: ensaio-local.sh tudo-webapp
 ```
+
+`ENSAIO_E2E_ARGS` (opcional) passa ao Playwright do `webapp-testar` os
+argumentos para rodar só parte do e2e — por exemplo, as specs da parte (d) do
+RH que não enviam arquivo (as raízes do RH são do PHP até a etapa 11):
+`ENSAIO_E2E_ARGS='--no-deps --project=rh rh-parte-d --grep-invert=imagem|comprovante'`.
+Vazio, o e2e inteiro.
 
 O repositório tem de estar numa pasta que o usuário `deploy` atravesse (o
 build e o `publicar.sh` rodam como ele e leem `deploy/vps/lib` dali): um clone
@@ -2692,8 +2777,8 @@ a rodada inteira quando o e2e filtrado não criou documento da Intranet):
 |---|---|
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações; da parte 2, o Dashboard, os indicadores, o lançamento, a importação CSV, os modelos e os planos de ação), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado; no RH, as telas do shell, 401 sem sessão com `no-store` (inclusive download e exportação), o 413 em JSON acima de 10 MB nas rotas multipart, 2 MB chegando ao Node no envio da ficha e 1 MB no resto; da parte (b), as telas de vencimentos, agenda, férias, escalas e vacinas (e o catálogo da Administração), 401 sem sessão com `no-store` nas rotas delas (inclusive a exportação dos vencimentos e o download do documento do vencimento e do comprovante), o 413 em JSON acima de 10 MB no vencimento e no comprovante, 2 MB chegando ao Node neles e o 413 em JSON com 2 MB nas rotas JSON (férias, escalas, agenda, catálogo); na parte (c) do RH, o bilhete e as telas do canal (`/app/canal/`) fora do access log e o 413 em JSON do comunicado (14 MB), da candidatura pública (10 MB) e da abertura de denúncia (6 MB) |
-| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa apagar denúncia ou mensagem do canal do RH e reescrever a abertura ou a mensagem (`rh_complaints`, `rh_complaint_messages`, parte c) e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado; no RH, as telas do shell, 401 sem sessão com `no-store` (inclusive download e exportação), o 413 em JSON acima de 10 MB nas rotas multipart, 2 MB chegando ao Node no envio da ficha e 1 MB no resto; da parte (b), as telas de vencimentos, agenda, férias, escalas e vacinas (e o catálogo da Administração), 401 sem sessão com `no-store` nas rotas delas (inclusive a exportação dos vencimentos e o download do documento do vencimento e do comprovante), o 413 em JSON acima de 10 MB no vencimento e no comprovante, 2 MB chegando ao Node neles e o 413 em JSON com 2 MB nas rotas JSON (férias, escalas, agenda, catálogo); na parte (c) do RH, o bilhete e as telas do canal (`/app/canal/`) fora do access log e o 413 em JSON do comunicado (14 MB), da candidatura pública (10 MB) e da abertura de denúncia (6 MB); da parte (d), as telas da Minha Área, das solicitações, dos brindes e do painel, 401 sem sessão com `no-store` (inclusive a foto e a imagem do brinde), a busca só por POST e sem ecoar o termo, o 413 em JSON acima de 10 MB no brinde e no comprovante da Minha Área, 2 MB chegando ao Node neles e o 413 com 2 MB nas rotas JSON, o `/app/sw.js` com a API fora do cache, o termo da busca fora do access log e `uploads/rh/rewards` só com imagem |
+| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa apagar denúncia ou mensagem do canal do RH e reescrever a abertura ou a mensagem (`rh_complaints`, `rh_complaint_messages`, parte c) e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações; do RH parte d, apagar uma solicitação ou um resgate, trocar o funcionário deles, trocar o brinde ou o custo de um resgate e o autor de um brinde) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
 | canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |

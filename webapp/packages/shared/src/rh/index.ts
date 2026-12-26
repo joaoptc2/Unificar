@@ -38,3 +38,11 @@ export * from './onboarding';
 export * from './aniversariantes';
 export * from './respostasParteC';
 // parte (c): fim
+// parte (d): início
+export * from './minhaArea';
+export * from './solicitacoes';
+export * from './brindes';
+export * from './painel';
+export * from './busca';
+export * from './mensagensParteD';
+// parte (d): fim

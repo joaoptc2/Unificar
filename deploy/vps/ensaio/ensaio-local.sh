@@ -1375,6 +1375,17 @@ conferir_webapp_isolamento() {
         resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
         if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
     done
+    # RH parte (d) (webapp/docs/porte-rh-parte-d.md §8 e §16): a solicitação
+    # e o resgate nunca são apagados pelo Node (só pelo CASCADE da ficha) nem
+    # mudam de funcionário; o resgate não muda de brinde nem de custo depois
+    # de pedido; o brinde não troca de autor.
+    for cmd in 'DELETE FROM rh_requests WHERE id = 0' 'UPDATE rh_requests SET employee_id = 0 WHERE id = 0' \
+               'DELETE FROM rh_reward_redemptions WHERE id = 0' 'UPDATE rh_reward_redemptions SET employee_id = 0 WHERE id = 0' \
+               'UPDATE rh_reward_redemptions SET reward_id = 0 WHERE id = 0' 'UPDATE rh_reward_redemptions SET points_spent = 0 WHERE id = 0' \
+               'UPDATE rh_rewards SET created_by = 0 WHERE id = 0'; do
+        resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
+        if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
+    done
     return $rc
 }
 

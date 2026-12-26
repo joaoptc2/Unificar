@@ -45,6 +45,9 @@ import { travarFuncionario } from './funcionarios';
 // parte (c): início
 import { LIMPADORES_PARTE_C } from './anonimizacaoParteC';
 // parte (c): fim
+// parte (d): início
+import { LIMPADORES_PARTE_D } from './anonimizacaoParteD';
+// parte (d): fim
 
 /** Colunas de rh_employees que a anonimização apaga ou substitui (Lgpd::CAMPOS_ANONIMIZADOS + o nascimento, XR9). */
 export const CAMPOS_ANONIMIZADOS = [
@@ -487,6 +490,11 @@ export async function anonimizarFuncionario(
       WHERE id = ${funcionarioId}`);
     await limparConselho(t, funcionarioId, emp.council_number ?? '');
     const arquivos: string[] = emp.photo ? [emp.photo] : [];
+    // parte (d): início — os resgates de brinde e os avisos (RHD47, DR316, DR322). Antes dos da
+    // parte (a): os avisos das solicitações são achados pelo assunto, que o limpador de
+    // rh_requests troca por "[anonimizado]", e os nomes antigos, pelo histórico (seg1-03).
+    for (const limpar of LIMPADORES_PARTE_D) arquivos.push(...(await limpar(t, pessoa)));
+    // parte (d): fim
     for (const limpar of LIMPADORES) arquivos.push(...(await limpar(t, pessoa)));
     // parte (c): início — os limpadores das tabelas da parte (c) (RHC83, DR205)
     for (const limpar of LIMPADORES_PARTE_C) arquivos.push(...(await limpar(t, pessoa)));

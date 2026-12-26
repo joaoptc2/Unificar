@@ -6,12 +6,14 @@
  * `vencimentos` e `vacinas` da rotina. Parte (c) (docs/porte-rh-parte-c.md):
  * canal de denúncias, comunicados, pesquisas, recrutamento, banco de
  * talentos, onboarding e aniversariantes (com a aba na Administração) e os
- * passos `canal` e `aniversarios` da rotina.
+ * passos `canal` e `aniversarios` da rotina. Parte (d)
+ * (docs/porte-rh-parte-d.md): Minha Área, solicitações, brindes, painel e
+ * busca global.
  *
  * Menu igual ao 'menu' de modules/rh/module.php (R/module.php:356-395) —
  * mesmos critérios, seção, ordem, rótulos, ícones e chaves —, só com os
- * itens que existem no app (as partes a, b e c; RHB1 e RHC3); os da parte (d)
- * entram nas MESMAS posições quando forem portados.
+ * itens que existem no app (as partes a, b, c e d; RHB1, RHC3 e RHD5), cada
+ * um na posição do manifesto.
  * "Configurações do módulo" é o link que o núcleo do PHP acrescenta no fim
  * quando a pessoa alcança uma aba do painel (core/src/Layout.php:57-72):
  * departments.view, positions.view, employee_access.view, vaccines.config ou
@@ -29,7 +31,20 @@ import { rotasPublicasDoRh } from './rotasPublicasRh';
 
 export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] {
   const secoes: SecaoMenu[] = [];
+  // parte (d): início — o portal do funcionário, seção antes da do RH (R/module.php:363-370; RHD5)
+  if (pode('my.view')) {
+    secoes.push({
+      titulo: 'Minha Área',
+      itens: [{ rotulo: 'Minha Área', rota: '/rh/minha-area', icone: 'bi-person-badge', chave: 'my' }],
+    });
+  }
+  // parte (d): fim
   const principal: ItemMenu[] = [];
+  // parte (d): início — o Dashboard é o primeiro item da seção do RH (R/module.php:373)
+  if (pode('dashboard.view')) {
+    principal.push({ rotulo: 'Dashboard', rota: '/rh/painel', icone: 'bi-speedometer2', chave: 'dashboard' });
+  }
+  // parte (d): fim
   if (pode('employees.view')) {
     principal.push({
       rotulo: 'Funcionários',
@@ -68,6 +83,22 @@ export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] 
   principal.push(
     ...itensDaParteC(pode, ['birthdays', 'recruitment', 'talent_pool', 'announcements', 'surveys']),
   );
+  // parte (c): fim
+  // parte (d): início — Solicitações e Brindes logo depois de Pesquisas e antes de Onboarding,
+  // as duas da parte (c) (R/module.php:385-386; RHD5).
+  if (pode('requests.view')) {
+    principal.push({
+      rotulo: 'Solicitações',
+      rota: '/rh/solicitacoes',
+      icone: 'bi-envelope-paper',
+      chave: 'requests',
+    });
+  }
+  if (pode('rewards.view')) {
+    principal.push({ rotulo: 'Brindes', rota: '/rh/brindes', icone: 'bi-bag-heart', chave: 'rewards' });
+  }
+  // parte (d): fim
+  // parte (c): início
   principal.push(...itensDaParteC(pode, ['onboarding']));
   // parte (c): fim
   // Vacinas: depois de Onboarding e antes de Denúncias (R/module.php:388).

@@ -47,6 +47,9 @@ import { TIPOS_DOWNLOAD_RH } from './arquivos';
 // parte (c): início
 import { destinoDaParteC, painelDaParteC, tipoDeDownloadDaParteC } from './enderecosAntigosParteC';
 // parte (c): fim
+// parte (d): início
+import { destinoDaParteD } from './enderecosAntigosParteD';
+// parte (d): fim
 import {
   minusculasPhp,
   nomeNormalizadoPhp,
@@ -328,6 +331,15 @@ export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via, fragmento) =>
     case 'departments':
     case 'positions':
       return painel(pagina, acao === 'create' || acao === 'edit' ? acao : 'index', idPositivo(q, 'id'));
+    // parte (d): início — Minha Área, solicitações, brindes, painel, busca e notificações (porte-rh-parte-d.md §3.3)
+    case 'my':
+    case 'requests':
+    case 'rewards':
+    case 'dashboard':
+    case 'search':
+    case 'notifications':
+      return destinoDaParteD(pagina, acao, q, fragmento) ?? ENTRADA;
+    // parte (d): fim
     default:
       return ENTRADA;
   }

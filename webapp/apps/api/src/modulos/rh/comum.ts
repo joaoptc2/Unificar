@@ -176,10 +176,36 @@ export function chavePainel(dia = hoje()): string {
   return `${PREFIXO_REDIS_RH}painel:global:${dia}`;
 }
 
+// parte (d): início — o bloco de vacinas do painel tem cache próprio (DR308, docs/porte-rh-parte-d.md)
+/** A chave do bloco do painel com cache próprio (só quem tem a chave do bloco o lê). */
+export function chaveDoBlocoDoPainel(bloco: string, dia = hoje()): string {
+  return `${PREFIXO_REDIS_RH}painel:${bloco}:${dia}`;
+}
+
+/**
+ * Os cálculos do painel em andamento no processo, no máximo UM por chave do
+ * cache (docs/porte-rh-parte-d.md §17.7 e carga1-01 da revisão 1): com o
+ * cache vazio, os pedidos que chegam juntos esperam o mesmo cálculo em vez
+ * de repetir cada um o bloco de vacinas (todos os ativos × todos os
+ * registros, na memória). `esquecerPainel` só avança a geração: o cálculo em
+ * andamento fica velho (não é servido a quem chega depois da gravação nem
+ * gravado no cache), mas continua sendo o único da chave — quem chega depois
+ * espera ele acabar e então um recálculo só começa. Antes, a gravação soltava
+ * o cálculo (`clear()`) e o pedido seguinte abria outro ao lado: com
+ * gravações frequentes, as avaliações pesadas se empilhavam sem teto.
+ */
+export const calculosDoPainel = new Map<string, { geracao: number; valor: Promise<unknown> }>();
+let geracaoDoPainel = 0;
+export const geracaoAtualDoPainel = (): number => geracaoDoPainel;
+// parte (d): fim
+
 /** Cadastro, edição, atestado e anonimização invalidam o painel do dia. Falha do Redis não derruba a gravação. */
 export async function esquecerPainel(redis: Redis, req?: FastifyRequest): Promise<void> {
+  // parte (d): os cálculos em andamento ficam velhos, sem ser soltos (§17.7 de docs/porte-rh-parte-d.md).
+  geracaoDoPainel++;
   try {
-    await redis.del(chavePainel());
+    // parte (d): o bloco de vacinas (cache próprio) sai junto com o comum (DR308).
+    await redis.del(chavePainel(), chaveDoBlocoDoPainel('vacinas'));
   } catch (e) {
     req?.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel não invalidado');
   }

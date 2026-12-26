@@ -21,7 +21,8 @@ interface Conta {
 }
 
 /** Os presets do RH (modules/rh/module.php) com os curingas abertos em chaves. */
-const presetRh = (nome: 'rh' | 'gestor' | 'visualizador') => expandir('rh', RH.PRESETS_RH[nome].chaves);
+const presetRh = (nome: 'rh' | 'gestor' | 'visualizador' | 'funcionario') =>
+  expandir('rh', RH.PRESETS_RH[nome].chaves);
 
 /** As chaves de um recurso inteiro de Documentos ('documents.*' do preset). */
 const DOC = {
@@ -387,6 +388,22 @@ export const CONTAS = {
     nome: 'Estela Escalas (e2e)',
     concessoes: { rh: expandir('rh', ['shifts.view', 'schedules.view']) },
   },
+  // parte (d): início — RH parte (d) (docs/porte-rh-parte-d.md §15): a funcionária com
+  // vínculo (preset "Funcionário": Minha Área, solicitações e brindes do portal; o
+  // apoio/rhParteD.ts liga a conta à ficha) e quem tem a Minha Área sem vínculo (com o
+  // Dashboard, para o link "Ir para o Dashboard" do aviso, sem laço).
+  rhFuncionaria: {
+    usuario: 'e2e_rh_funcionaria',
+    nome: 'Helena Portal (e2e)',
+    email: 'helena.portal@example.com',
+    concessoes: { rh: presetRh('funcionario') },
+  },
+  rhSemVinculo: {
+    usuario: 'e2e_rh_sem_vinculo',
+    nome: 'Sílvio Sem Vínculo (e2e)',
+    concessoes: { rh: [...presetRh('funcionario'), 'dashboard.view'] },
+  },
+  // parte (d): fim
   /** Planejamento, preset "Gestor" do modules/planejamento/module.php (as 20 chaves). */
   plaGestor: {
     usuario: 'e2e_pla_gestor',

@@ -4,9 +4,8 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH que nenhuma parte portada usa ainda (as da parte d), que o
-#  PHP continua lendo com o usuário dele. Sem DDL (o
-#  código novo nunca altera
+#  as que nenhum módulo portado usa ainda, que o PHP continua lendo com o
+#  usuário dele. Sem DDL (o código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
@@ -430,10 +429,9 @@ rh_salary_history         SELECT(id,salary,effective_date,reason,employee_id,cre
 rh_digital_signatures     SELECT(id,employee_id,document_type,document_id,document_title,content_hash,signed_at),INSERT(employee_id,document_type,document_id,document_title,content_hash,signer_ip,signer_user_agent),DELETE drizzle
 rh_employee_dependents    SELECT(id,employee_id),INSERT(employee_id,full_name,cpf,birth_date,relationship,for_health_plan,for_ir,notes),DELETE drizzle
 rh_warnings               SELECT(id,file_path,employee_id),INSERT(employee_id,type,reason,incident_date,witnesses,file_path,created_by),DELETE drizzle
-# Tabelas da parte (d) que as partes (a) e (b) já tocam, por SQL à mão (fora
-# do schema Drizzle até a parte delas; "sql-opcional": numa instalação sem a
-# tabela, o provisionar.sh pula e avisa; as da parte (c) que a limpeza já
-# usava foram para o bloco dela, mais abaixo):
+# Tabelas da parte (d) que as partes (a) e (b) também tocam (até a parte (d)
+# eram "sql-opcional", por SQL à mão; as da parte (c) que a limpeza já usava
+# foram para o bloco dela, mais abaixo):
 #  - a anonimização estendida (DR10) tira o dado pessoal das solicitações ao
 #    RH do desligado;
 #  - a rotina rh-rotina lê, como referência dos órfãos (U3), a coluna de
@@ -444,8 +442,17 @@ rh_warnings               SELECT(id,file_path,employee_id),INSERT(employee_id,ty
 #  - parte (b): o pedido de férias do funcionário (serviço; a tela é da
 #    parte d) grava a solicitação ligada às férias, e a decisão das férias
 #    fecha as solicitações pendentes dela (RHB39, RHB42, RHB43).
-rh_requests               SELECT(id,employee_id,vacation_id,status,requested_by,subject),INSERT(employee_id,type,vacation_id,subject,body,requested_by,status),UPDATE(subject,body,response,status,responded_by,responded_at) sql-opcional
-rh_rewards                SELECT(image_path) sql-opcional
+# Parte (d) (docs/porte-rh-parte-d.md §8, DR301): rh_requests, rh_rewards e
+# rh_reward_redemptions entraram no schema Drizzle ("drizzle"), com as
+# colunas da API da parte (d): a lista e a resposta das solicitações (tipo,
+# texto, resposta, quem e quando), o catálogo dos brindes (cadastro, edição,
+# baixa e devolução do estoque, exclusão sem resgates), o resgate, a
+# resposta e a anonimização (DR316). O SELECT ... FOR UPDATE do resgate e da
+# resposta trava linhas onde há UPDATE (rh_employees, rh_rewards,
+# rh_reward_redemptions, rh_requests).
+rh_requests               SELECT(id,employee_id,type,vacation_id,subject,body,requested_by,status,response,responded_by,responded_at,created_at),INSERT(employee_id,type,vacation_id,subject,body,requested_by,status),UPDATE(subject,body,response,status,responded_by,responded_at) drizzle
+rh_reward_redemptions     SELECT(id,reward_id,employee_id,points_spent,status,notes,response,score_id,responded_by,responded_at,created_at),INSERT(reward_id,employee_id,points_spent,status),UPDATE(status,notes,response,score_id,responded_by,responded_at) drizzle
+rh_rewards                SELECT(id,name,description,points_cost,stock,image_path,active),INSERT(name,description,points_cost,stock,active,image_path,created_by),UPDATE(name,description,points_cost,stock,active,image_path),DELETE drizzle
 
 # ---- RH (parte b, webapp/docs/porte-rh.md §19 a §28 e §31) ----------------
 # Vencimentos, férias, escalas e vacinação (§26; etapa 6b, API). Conferido

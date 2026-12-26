@@ -12,3 +12,4 @@ export * from './rh-parte-b';
 // desde a etapa Deploy, com os privilégios por coluna da lista do VPS)
 export * from './rh-parte-c';
 // parte (c) do RH: fim
+export * from './rh-parte-d';

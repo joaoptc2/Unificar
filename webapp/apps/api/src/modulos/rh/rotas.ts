@@ -23,6 +23,9 @@ import { rotasDosVencimentos } from './vencimentos';
 // parte (c): início
 import { rotasDaParteC } from './rotasParteC';
 // parte (c): fim
+// parte (d): início
+import { rotasDaParteD } from './rotasParteD';
+// parte (d): fim
 
 export const rotasDoRh: FastifyPluginAsyncZod = async (app) => {
   await app.register(rotasDosFuncionarios);
@@ -38,4 +41,7 @@ export const rotasDoRh: FastifyPluginAsyncZod = async (app) => {
   // parte (c): início — docs/porte-rh-parte-c.md §3.1
   await app.register(rotasDaParteC);
   // parte (c): fim
+  // parte (d): início — Minha Área, solicitações, brindes, painel e busca (docs/porte-rh-parte-d.md §3.1)
+  await app.register(rotasDaParteD);
+  // parte (d): fim
 };

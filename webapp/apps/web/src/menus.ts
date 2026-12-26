@@ -182,6 +182,14 @@ export function chaveAtiva(caminho: string): string | null {
   ];
   for (const [er, chave] of PARTE_C) if (er.test(caminho)) return chave;
   // parte (c): fim
+  // parte (d): início — o 'page' de cada controller do PHP (Dashboard,
+  // Solicitações, Brindes com o formulário). A Minha Área no PHP abre no
+  // layout do portal, sem menu; no app ela fica no menu e marca o seu item.
+  if (/^\/rh\/painel(\/|$)/.test(caminho)) return 'dashboard';
+  if (/^\/rh\/minha-area(\/|$)/.test(caminho)) return 'my';
+  if (/^\/rh\/solicitacoes(\/|$)/.test(caminho)) return 'requests';
+  if (/^\/rh\/brindes(\/|$)/.test(caminho)) return 'rewards';
+  // parte (d): fim
   if (/^\/rh(\/|$)/.test(caminho)) return '';
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo

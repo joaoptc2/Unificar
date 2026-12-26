@@ -1,0 +1,252 @@
+/* ============================================================
+   Módulo RH, parte (d) (docs/porte-rh-parte-d.md): Minha Área,
+   Solicitações, Brindes, Dashboard e a busca global.
+   As classes são as do PHP (V/my/_top.php, A/rh/style.css e o modal
+   de V/layout/footer.php), com as cores trocadas pelas variáveis da
+   paleta (--portal-*), para o tema escuro e as paletas da Aparência.
+   Carrega com o pedaço da parte (d) (telasParteD.ts); as classes da
+   busca vão junto da janela, que importa este arquivo pelo mesmo pedaço
+   (a janela vai num portal no <body>, dentro de um .rh-modulo próprio).
+   ============================================================ */
+
+/* ---- Minha Área: o cartão de boas-vindas (.my-hero) ---- */
+.rh-modulo .my-hero {
+  background: linear-gradient(
+    135deg,
+    var(--portal-primary, #0d6efd) 0%,
+    var(--portal-primary-dark, #0a58ca) 100%
+  );
+  color: var(--portal-on-primary, #fff);
+  border-radius: 0.75rem;
+}
+.rh-modulo .my-hero h2 {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.rh-modulo .my-hero-sub {
+  opacity: 0.85;
+}
+.rh-modulo .my-hero-botao {
+  color: inherit;
+  border-color: currentColor;
+}
+.rh-modulo .my-hero-botao:hover,
+.rh-modulo .my-hero-botao:focus-visible {
+  background: var(--portal-on-primary, #fff);
+  color: var(--portal-primary, #0d6efd);
+}
+.rh-modulo .my-photo {
+  width: 96px;
+  height: 96px;
+  min-width: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--portal-on-primary, #fff);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.rh-modulo .my-photo-vazia {
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 2.5rem;
+}
+.rh-modulo .rh-quebra {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- As abas da Minha Área (pílulas, .my-tabs) ---- */
+.rh-modulo .my-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.rh-modulo .my-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--portal-surface, #fff);
+  color: var(--portal-camada-texto, var(--portal-text, #444));
+  text-decoration: none;
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--portal-border, transparent);
+}
+.rh-modulo .my-tabs a.active {
+  background: var(--portal-primary, #0d6efd);
+  color: var(--portal-on-primary, #fff);
+  border-color: var(--portal-primary, #0d6efd);
+}
+.rh-modulo .my-tabs a:focus-visible {
+  outline: 2px solid var(--portal-primary, #0d6efd);
+  outline-offset: 2px;
+}
+.rh-modulo .my-tabs a .badge {
+  font-size: 0.7rem;
+}
+
+/* ---- Início: pontos, elogios ---- */
+.rh-modulo .score-box {
+  background: var(--portal-surface, #fff);
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--portal-border, transparent);
+}
+.rh-modulo .compliment-card {
+  background: var(--portal-surface, #fff);
+  border-left: 4px solid var(--portal-warning, #ffc107);
+  border-radius: 6px;
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  overflow-wrap: anywhere;
+}
+.rh-modulo .compliment-card .quote,
+.rh-modulo .rh-coracao {
+  color: var(--portal-warning, #ffc107);
+  /* V/my/index.php: o coração menor que o número (style="font-size:1.8rem"). */
+  font-size: 1.8rem;
+}
+.rh-modulo .compliment-card .quote {
+  font-size: 1.4rem;
+}
+
+/* ---- Brindes: o catálogo e os meus resgates ---- */
+.rh-modulo .reward-img {
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 8px 8px 0 0;
+  background: var(--portal-surface-2, #f1f3f5);
+}
+.rh-modulo .reward-placeholder {
+  height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--portal-surface-2, #f1f3f5);
+  border-radius: 8px 8px 0 0;
+  color: var(--portal-muted, #adb5bd);
+  font-size: 2.5rem;
+}
+.rh-modulo .rh-meus-resgates {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.rh-modulo .rh-miniatura {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  object-fit: cover;
+}
+.rh-modulo .rh-col-imagem {
+  width: 64px;
+}
+/* O brinde inativo: o PHP apaga a linha inteira (opacity-50), o que deixava
+   o texto abaixo de 4,5:1 (revisão 1, web1-06). Aqui a linha fica com a cor
+   de sempre e ganha uma faixa à esquerda; o selo "Inativo" diz o resto. */
+.rh-modulo .rh-linha-inativa > td:first-child {
+  box-shadow: inset 4px 0 0 var(--portal-muted, #6c757d);
+}
+
+/* ---- Solicitações e resgates: a resposta na linha ---- */
+.rh-modulo .rh-resposta-curta {
+  width: 170px;
+  max-width: 100%;
+}
+.rh-modulo .rh-coluna-assunto {
+  min-width: 14rem;
+}
+
+/* ---- Dashboard ---- */
+.rh-modulo .stat-card .stat-icon {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  border-radius: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+}
+.rh-modulo .rh-cartao-link {
+  color: inherit;
+}
+.rh-modulo .rh-cartao-link:focus-visible {
+  outline: 2px solid var(--portal-primary, #0d6efd);
+  outline-offset: 2px;
+}
+.rh-modulo .rh-indicador strong {
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+/* ---- A busca global (o modal do footer.php) ---- */
+.rh-modulo .rh-busca .modal-dialog {
+  margin-top: 8vh;
+}
+.rh-modulo .rh-busca .modal-content {
+  background: var(--portal-surface, #fff);
+  color: var(--portal-camada-texto, var(--portal-text, #212529));
+}
+.rh-modulo .rh-busca .input-group-text,
+.rh-modulo .rh-busca .form-control {
+  background: var(--portal-surface, #fff);
+  color: inherit;
+}
+.rh-modulo .rh-busca-corpo {
+  min-height: 120px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.rh-modulo .rh-busca .search-item {
+  background: var(--portal-surface, #fff);
+  color: inherit;
+}
+.rh-modulo .rh-busca .search-item.active {
+  background: var(--portal-primary, #0d6efd);
+  color: var(--portal-on-primary, #fff);
+  border-color: var(--portal-primary, #0d6efd);
+}
+.rh-modulo .rh-busca-sub {
+  color: var(--portal-muted, #6c757d);
+}
+/* Sem opacidade no subtítulo do item ativo: com 0,85 ficava em 3,23:1 no tema
+   escuro (revisão 1, web1-04). */
+.rh-modulo .rh-busca .search-item.active .rh-busca-sub {
+  color: inherit;
+}
+.rh-modulo .rh-busca mark {
+  padding: 0;
+  background: var(--portal-warning, #ffc107);
+  color: var(--portal-on-warning, #1f2937);
+}
+
+@media (max-width: 575.98px) {
+  .rh-modulo .my-photo {
+    width: 72px;
+    height: 72px;
+    min-width: 72px;
+  }
+  .rh-modulo .my-tabs a {
+    padding: 6px 10px;
+  }
+  .rh-modulo .rh-busca .modal-dialog {
+    margin: 0.5rem;
+  }
+}
+
+/* O texto da aba ativa e do item ativo da busca pela luminância do fundo de
+   verdade, como a camada de contraste do portal (portal.css, web2-03): no
+   tema escuro a primária clareada com o --portal-on-primary ficava em 3,92:1
+   (e2e/aparencia-rh-parte-d.spec.ts; a busca, revisão 1, web1-04). Sem
+   suporte à cor relativa, vale o --portal-on-primary das regras acima. No fim
+   da folha para vencer as regras. */
+@supports (color: oklch(from red l c h)) {
+  .rh-modulo .my-tabs a.active,
+  .rh-modulo .rh-busca .search-item.active {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+}

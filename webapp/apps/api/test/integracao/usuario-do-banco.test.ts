@@ -112,6 +112,9 @@ import { definirSettings } from '../apoio/nucleo';
 import { limparPercursoRh, percorrerRh } from '../apoio/rh-banco';
 import { limparPercursoRhB, percorrerRhParteB } from '../apoio/rh-parte-b-banco';
 import { limparPercursoRhParteC, percorrerRhParteC } from '../apoio/rh-banco-parte-c';
+// parte (d): início
+import { limparPercursoRhD, percorrerRhParteD } from '../apoio/rh-parte-d-banco';
+// parte (d): fim
 import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
@@ -503,11 +506,13 @@ describe('a lista de privilégios do Node', () => {
     // trocar salário, advertência, dependente e documento é apagar e lançar de novo (como o PHP)
     for (const t of ['rh_salary_history', 'rh_warnings', 'rh_employee_dependents', 'rh_employee_documents', 'rh_digital_signatures'])
       expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined(); // prettier-ignore
-    // as tabelas da parte (d) que a parte (a) toca: só SQL à mão, opcionais (as da
-    // parte (b) entraram no schema com a especificação dela; as da parte (c), na
-    // etapa Deploy dela: testes abaixo)
-    for (const t of ['rh_requests', 'rh_rewards'])
-      expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('sql-opcional'); // prettier-ignore
+    // nenhuma tabela do RH ficou só no SQL à mão: as da parte (b) entraram no schema com a
+    // especificação dela, as da (c) na etapa Deploy dela (teste abaixo) e as da (d) com a dela
+    for (const l of lista.filter((x) => x.tabela.startsWith('rh_')))
+      expect(l.origem, l.tabela).not.toBe('sql-opcional');
+    // solicitações e brindes entraram no schema com a especificação da parte (d) (DR301)
+    for (const t of ['rh_requests', 'rh_rewards', 'rh_reward_redemptions'])
+      expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('drizzle'); // prettier-ignore
     // as duas de vacina entraram no schema com a especificação da parte (b):
     // "drizzle"; o que a anonimização estendida e os órfãos pedem continua lá
     for (const c of ['file_path', 'file_original_name', 'batch', 'manufacturer', 'notes', 'reason'])
@@ -522,8 +527,29 @@ describe('a lista de privilégios do Node', () => {
     expect(daLista.get('rh_announcements')!.SELECT).toEqual(
       expect.arrayContaining(['attachment_path', 'image_path']),
     );
-    expect(daLista.get('rh_rewards')).toEqual({ SELECT: ['image_path'] });
+    // parte (d): início — o catálogo dos brindes é gravado pela API da parte (d) (RHD31, RHD32, RHD35)
+    expect(daLista.get('rh_rewards')!.SELECT).toContain('image_path');
+    expect(daLista.get('rh_rewards')!.UPDATE).not.toContain('created_by');
+    // parte (d): fim
   });
+
+  // parte (d): início
+  it('RH (parte d, §8): solicitações e resgates sem reescrever autor, funcionário nem custo; resgate não se apaga', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const sol = daLista.get('rh_requests')!;
+    for (const c of ['employee_id', 'type', 'vacation_id', 'requested_by', 'created_at'])
+      expect(sol.UPDATE, `rh_requests.${c}`).not.toContain(c);
+    expect(sol.DELETE).toBeUndefined();
+    const res = daLista.get('rh_reward_redemptions')!;
+    for (const c of ['reward_id', 'employee_id', 'points_spent', 'created_at'])
+      expect(res.UPDATE, `rh_reward_redemptions.${c}`).not.toContain(c);
+    expect(res.DELETE).toBeUndefined();
+    // o brinde sem resgates é apagado (RHD32); o autor do cadastro não se reescreve
+    expect(daLista.get('rh_rewards')!.DELETE).toBeDefined();
+    for (const c of ['name', 'points_cost', 'stock', 'active', 'image_path'])
+      expect(daLista.get('rh_rewards')!.UPDATE, `rh_rewards.${c}`).toContain(c);
+  });
+  // parte (d): fim
 
   it('RH (parte b, §26): sem reescrever id, autor nem data de criação; histórico de renovação só acrescenta; modelos de turno só leitura', () => {
     const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
@@ -565,8 +591,8 @@ describe('a lista de privilégios do Node', () => {
       expect(daLista.get(t)!.SELECT, `${t} SELECT created_at`).toContain('created_at'); // prettier-ignore
     // a chave do catálogo nasce na criação e não muda (DR126)
     expect(daLista.get('rh_vaccines')!.UPDATE).not.toContain('key');
-    // o pedido de férias e a decisão; rh_requests é da parte (d) (solicitações), opcional
-    expect(lista.find((l) => l.tabela === 'rh_requests')?.origem).toBe('sql-opcional');
+    // o pedido de férias e a decisão; rh_requests declarada no Drizzle pela parte (d) (DR301)
+    expect(lista.find((l) => l.tabela === 'rh_requests')?.origem).toBe('drizzle');
     expect(daLista.get('rh_requests')!.DELETE).toBeUndefined();
     // a rotina reserva as marcas de aviso (XR104)
     for (const c of ['notified_at', 'notified_expired_at'])
@@ -2112,6 +2138,64 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     }
   });
   // parte (c) do RH: fim
+
+  // parte (d): início
+  it('RH (parte d) com esse usuário: Minha Área, solicitações, brindes (resgate com trava), painel e busca', async () => {
+    const db = raiz.deps.banco.db;
+    const PRD = `${P}rhd_`;
+    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'rh'`)) as unknown as [
+      { active: number }[],
+    ];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'rh', true);
+    try {
+      await limparPercursoRhD(db, PRD);
+      const hash = await gerarHashSenha('Senha@Forte1');
+      const usuarioId = await criarUsuario(db, {
+        username: `${PRD}adm`,
+        hash,
+        admin: true,
+        email: `${PRD}adm@example.com`,
+      });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${PRD}adm`, 'Senha@Forte1')).sessao as Sessao;
+      const f = await percorrerRhParteD({
+        app: restrito.app,
+        raiz: db,
+        sessao,
+        usuarioId,
+        prefixo: PRD,
+        cpf: 86,
+      });
+      // O que o percurso gravou com esse usuário: o resgate cancelado devolveu o ponto e o estoque.
+      const [r] = (await db.execute(
+        sql`SELECT status, score_id, response FROM rh_reward_redemptions WHERE id = ${f.resgate}`,
+      )) as unknown as [{ status: string; score_id: number | null; response: string | null }[]];
+      expect(r[0]).toEqual({ status: 'cancelada', score_id: null, response: 'Sem retirada' });
+      const [b] = (await db.execute(
+        sql`SELECT stock, active FROM rh_rewards WHERE id = ${f.brinde}`,
+      )) as unknown as [{ stock: number; active: number }[]];
+      expect(b[0]).toEqual({ stock: 2, active: 0 });
+      const [s] = (await db.execute(
+        sql`SELECT status, responded_by FROM rh_requests WHERE id = ${f.solicitacao}`,
+      )) as unknown as [{ status: string; responded_by: number }[]];
+      expect(s[0]).toEqual({ status: 'aprovada', responded_by: usuarioId });
+      // O que fica de fora da lista é recusado: apagar resgate, reescrever o funcionário da solicitação.
+      await expect(
+        conexao.query('DELETE FROM rh_reward_redemptions WHERE id = ?', [f.resgate]),
+      ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+      await expect(
+        conexao.query('UPDATE rh_requests SET employee_id = employee_id WHERE id = ?', [f.solicitacao]),
+      ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+    } finally {
+      await limparPercursoRhD(db, PRD);
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'rh' AND user_id IN (SELECT id FROM users WHERE username = ${`${PRD}adm`})`,
+      );
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'rh', false);
+    }
+  });
+  // parte (d): fim
 
   it('carga1-04: Planejamento com esse usuário — planos, itens, quadros, cartões, colunas, diagramas, versões e modelos', async () => {
     const db = raiz.deps.banco.db;

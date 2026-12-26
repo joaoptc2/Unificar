@@ -281,7 +281,11 @@ em `manutencao-revisao-b1.spec.ts`, `-b2` e `-b3`, e os 7 dos avisos de lista
 cortada da conferência final, em `manutencao-listas-cortadas.spec.ts`), ou só
 os do RH (parte a, `docs/porte-rh.md` §15 — o caso do reenvio a todos é
 `@exclusivo` e roda na faixa `exclusivos-marcados`; parte b, §30:
-`rh-parte-b.spec.ts`, com a conta `rhEscalas` do caso RH-45):
+`rh-parte-b.spec.ts`, com a conta `rhEscalas` do caso RH-45; parte d,
+`docs/porte-rh-parte-d.md` §15: `rh-parte-d.spec.ts`, com as contas
+`rhFuncionaria` e `rhSemVinculo`, o `rh-parte-d-sw.spec.ts`, a Minha Área com
+o service worker no controle, §16, e o contraste em
+`aparencia-rh-parte-d.spec.ts`, na faixa `exclusivos`):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
@@ -670,6 +674,28 @@ cd apps/api && MEDIR_PLANEJAMENTO=1 MEDIR_PLANEJAMENTO_SAIDA=/caminho/medicoes.j
   npx vitest run test/integracao/planejamento-medicoes.test.ts
 ```
 
+### RH (parte d): roteiro e medição
+
+O roteiro da parte (d) (`e2e-ambiente/rh-parte-d.roteiro.ts`,
+`docs/roteiro-rh-parte-d.md`: RH-01, RH-02, RH-25, RH-30, RH-37 a RH-40,
+RH-42, RH-43, RH-49, RH-50 e RH-70 a RH-73) roda como os outros, contra um
+app no banco do ambiente de testes recém-zerado, só por HTTP, antes dos casos
+de vacinas da parte (b) (o RH-43 lê a sorologia que o RH-16 registra). A
+parte (d) não tem rotina. A medição (Minha Área, solicitações, brindes,
+painel frio e quente, busca, resgate e painéis frios ao mesmo tempo, com
+10 000 funcionários; resultados em `docs/porte-rh-parte-d.md`, §17.6) fica
+pulada no `pnpm test`. O roteiro também fica fora do `pnpm e2e`: depois de
+mexer nas telas desta parte, rode-o de novo (a conferência final o achou
+quebrado desde a revisão 1; `porte-rh-parte-d.md`, §20):
+
+```bash
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts rh-parte-d
+cd apps/api && MEDIR_RH=1 MEDIR_RH_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  [RH_PHP_PORTA=<porta>] [MEDIR_RH_PAINEIS_JUNTOS=40] \
+  npx vitest run test/integracao/rh-medicoes-parte-d.test.ts
+```
+
 ### Medição da Aparência
 
 Só com `MEDIR_APARENCIA=1` (fora do `pnpm test`), numa cópia do banco de
@@ -850,7 +876,14 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   férias, escalas (semana, mensal e a folha impressa fora do shell) e
   vacinação (painel, solicitações e a aba Vacinas da ficha) em
   `src/paginas/rh`, e o catálogo de vacinas em
-  `src/paginas/admin/rh/CatalogoVacinas.tsx`; e a
+  `src/paginas/admin/rh/CatalogoVacinas.tsx`; as do RH parte (d)
+  (`docs/porte-rh-parte-d.md`, §15), num pedaço próprio do JavaScript: a
+  Minha Área do funcionário com as abas Início, Férias, Solicitações,
+  Brindes e Vacinas (`src/paginas/rh/minhaArea`), as solicitações ao RH
+  (`src/paginas/rh/solicitacoes`), os brindes trocados por pontos com
+  resgates e formulário (`src/paginas/rh/brindes`), o Dashboard com os
+  gráficos (`src/paginas/rh/painel`) e a busca global do RH no Ctrl+K e no
+  botão "Buscar" (`src/paginas/rh/busca`); e a
   Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca
   (`{BASE}/marca-sessao.css`, `css-livre.css`, `tema-inicial.js`, ligadas no
   `index.html` pelo `vite.config.ts` e trocadas pela versão em `src/marca.ts`),

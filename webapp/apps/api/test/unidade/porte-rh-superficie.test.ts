@@ -30,6 +30,8 @@ import { configDeTeste } from '../apoio/ambiente';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const ESPEC = join(RAIZ, 'webapp/docs/porte-rh.md');
+const ESPEC_PARTE_C = join(RAIZ, 'webapp/docs/porte-rh-parte-c.md');
+const ESPEC_PARTE_D = join(RAIZ, 'webapp/docs/porte-rh-parte-d.md');
 
 interface Linha {
   metodo: string;
@@ -40,13 +42,15 @@ interface Linha {
 }
 
 /**
- * As linhas da tabela da §3.1 do porte do RH e da §3.1 da parte (c)
- * (docs/porte-rh-parte-c.md); a rota que as duas citam (o download por tipo)
- * fica numa linha só, com as portas das duas.
+ * As linhas da tabela da §3.1 do porte do RH, da §3.1 da parte (c)
+ * (docs/porte-rh-parte-c.md) e, a partir da parte (d), as da §3.1 do
+ * documento dela (porte-rh-parte-d.md, DR301): as rotas dessas partes moram
+ * lá. A rota que duas tabelas citam (o download por tipo) fica numa linha
+ * só, com as portas das duas.
  */
 function tabela31(): Linha[] {
   const juntas = new Map<string, Linha>();
-  for (const l of [...tabela31De(ESPEC), ...tabela31De(join(RAIZ, 'webapp/docs/porte-rh-parte-c.md'))]) {
+  for (const l of [...linhasDa31(ESPEC), ...linhasDa31(ESPEC_PARTE_C), ...linhasDa31(ESPEC_PARTE_D)]) {
     const id = `${l.metodo} ${l.caminho}`;
     const ja = juntas.get(id);
     juntas.set(id, ja ? { ...ja, porta: `${ja.porta} ${l.porta}` } : l);
@@ -54,7 +58,7 @@ function tabela31(): Linha[] {
   return [...juntas.values()];
 }
 
-function tabela31De(arquivo: string): Linha[] {
+function linhasDa31(arquivo: string): Linha[] {
   const texto = readFileSync(arquivo, 'utf8');
   const inicio = texto.indexOf('\n### 3.1 ');
   const fim = texto.indexOf('\n### 3.2 ', inicio);
@@ -183,23 +187,31 @@ function privilegiosRh(): Map<string, Ops> {
   return r;
 }
 
+/** As tabelas que a parte (d) declarou no Drizzle (DR301): a linha da §8 dela é a que vale. */
+const TABELAS_DA_PARTE_D = ['rh_requests', 'rh_rewards', 'rh_reward_redemptions'];
+
 /**
  * As linhas da tabela da §8 do porte do RH unidas às da §8 da parte (c),
  * com o canal de denúncias (no arquivo desde a etapa Deploy da parte c,
- * num bloco próprio, depois da revisão do §7.7).
+ * num bloco próprio, depois da revisão do §7.7), e às da §8 da parte (d)
+ * (porte-rh-parte-d.md, DR301): dela entram as tabelas que as outras duas
+ * não têm e as três tabelas da parte (d), cuja linha completa (as colunas da
+ * API dela) vale por cima das linhas antigas do porte-rh.md (a anonimização
+ * e a referência dos órfãos da parte a, o pedido de férias da parte b).
  */
 function tabela8(): Map<string, Ops> {
-  const r = tabela8De(ESPEC);
-  for (const [t, c] of tabela8De(join(RAIZ, 'webapp/docs/porte-rh-parte-c.md'))) {
+  const r = linhasDa8(ESPEC);
+  for (const [t, c] of linhasDa8(ESPEC_PARTE_C)) {
     const a = r.get(t);
     // As tabelas que a limpeza da parte (a) já tocava e que a parte (c) estende: a união.
     r.set(t, a ? { ops: new Set([...a.ops, ...c.ops]), update: c.update ?? a.update } : c);
   }
+  for (const [t, o] of linhasDa8(ESPEC_PARTE_D)) if (!r.has(t) || TABELAS_DA_PARTE_D.includes(t)) r.set(t, o);
   return r;
 }
 
 /** "Lê" vira SELECT; "Grava", as operações e o UPDATE(`a`, `b`). */
-function tabela8De(arquivo: string): Map<string, Ops> {
+function linhasDa8(arquivo: string): Map<string, Ops> {
   const texto = readFileSync(arquivo, 'utf8');
   const inicio = texto.indexOf('\n## 8. ');
   const fim = texto.indexOf('\n## 9. ', inicio);

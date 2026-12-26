@@ -198,7 +198,12 @@ decodifica a URL, e `/app/%61pi/auth/me` chega à rota `/app/api/auth/me` com
 no-store (achado da revisão, coberto em
 `test/integracao/revisao-adversarial.test.ts`). Pelo mesmo motivo, URL de API
 desconhecida cai num curinga do próprio escopo (`/api/*`, 404 em JSON), e não
-no curinga do shell.
+no curinga do shell. A única exceção ao no-store é marcada pela própria rota
+(`cacheProprioNaApi`, `apps/api/src/nucleo/cacheDaApi.ts`, desde a etapa 6d):
+um arquivo sem dado pessoal — hoje só a imagem do brinde do RH — sai com
+`private, no-cache`, `ETag` e `Last-Modified`, e o navegador revalida com 304
+(`porte-rh-parte-d.md`, XR319); a foto de uma pessoa e o resto da API
+continuam `no-store`.
 
 **Log sem dados pessoais** (`nucleo/logSeguro.ts`): o log do Node vai para o
 journald e ninguém o audita como audita o banco. O serializador de `req` grava
@@ -937,6 +942,32 @@ privilégios por coluna (etapa Deploy, §16), e as telas do canal
 (`/app/canal/...`) são servidas pelo contexto estático sem log nem limite
 por IP.
 
+**RH, parte (d) — servidor (etapa 6d, 26/12/2026;
+[`porte-rh-parte-d.md`](porte-rh-parte-d.md#14-estado-no-servidor-etapa-6d--api), §14).**
+Minha Área, solicitações ao RH, brindes trocados por pontos, painel e busca
+global entram no módulo `rh` (`minhaArea.ts`, `solicitacoes.ts`,
+`brindes.ts`, `painel.ts`, `busca.ts`, registrados em `rotasParteD.ts`; o
+apoio comum em `parteD.ts`). Minha Área, painel e busca são registros (abas,
+blocos e grupos com a chave de cada um), para a parte (c) acrescentar os
+seus sem mexer nos desta parte. O resgate e as respostas correm numa
+transação READ COMMITTED com `SELECT … FOR UPDATE` em ordem fixa
+(funcionário → brinde → resgate; férias → solicitação), e a baixa do estoque
+confere as linhas afetadas: pedidos simultâneos nunca deixam o saldo ou o
+estoque disponível negativos. O painel guarda no Redis o bloco comum e o de
+vacinas (este só para quem tem a chave), 300 s, e as gravações chamam
+`esquecerPainel`; com o cache vazio, um só cálculo por chave corre no
+processo (os pedidos que chegam juntos esperam o mesmo), e o bloco de vacinas
+entra nas vagas das leituras pesadas do RH — sem vaga, só ele vem
+"indisponível agora" e o resto do painel abre (DR323, XR328). A busca recebe o termo no corpo (fora da URL e do log) e
+nunca devolve CPF nem e-mail. Avisos pelo `notificar()`, sem e-mail; a
+anonimização ganha os limpadores desta parte (`anonimizacaoParteD.ts`),
+inclusive os avisos com o nome da pessoa. Na web (etapa Web, §15 do mesmo
+documento), as telas ficam num pedaço próprio do build (`telasParteD`, por
+causa do teto de 2 MiB do precache do service worker), com os mesmos
+registros de abas e blocos para a parte (c); a entrada `/app/rh` decide pelo
+`destinoDaEntradaRh` e a busca Ctrl+K é uma janela montada em toda a área do
+RH.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -1338,7 +1369,13 @@ rodam lado a lado na mesma máquina. A parte (b) do RH (etapa 6b) soma
 `rh-vacinas-golden.test.ts` (o motor × golden e V10; V3/V6 só no app),
 `rh-parte-b-fluxos.test.ts` (PHP vivo × app no mesmo banco, cada gravação
 e a auditoria) e `rh-parte-b.test.ts` (integração), e estende o
-`rh-rotina` e o `rh-rotina-semeado` aos três cron do RH.
+`rh-rotina` e o `rh-rotina-semeado` aos três cron do RH. A parte (d) (etapa
+6d) soma `rh-parte-d-fluxos.test.ts` (PHP vivo × app, com o harness
+`diferencial/php/rh-parte-d.php` que chama os controladores do PHP com uma
+`View` falsa e devolve os dados da tela), `rh-parte-d-tradutor.test.ts`,
+`rh-parte-d.test.ts` (integração) e `rh-parte-d-corrida.test.ts` (dez
+pedidos simultâneos de resgate e de resposta, com as invariantes de saldo e
+estoque conferidas depois de cada cenário).
 
 A Enfermagem/CCIH segue o mesmo desenho: `enfermagem-golden.test.ts` (os
 goldens da caracterização com `excecoes.json` e as divergências só do app,

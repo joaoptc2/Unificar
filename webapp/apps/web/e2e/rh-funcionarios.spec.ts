@@ -36,8 +36,10 @@ test('lista: o menu leva à lista, filtra, volta pelo histórico, busca pelo CPF
     void d.dismiss();
   });
   await entrar(page, 'rhCompleto');
+  // DR304 (porte-rh-parte-d.md §12.1): quem tem dashboard.view entra no Dashboard.
   await page.goto('/app/rh');
-  await expect(page).toHaveURL(/\/app\/rh\/funcionarios$/);
+  await expect(page).toHaveURL(/\/app\/rh\/painel$/);
+  await page.goto('/app/rh/funcionarios');
   const menu = page.getByRole('complementary', { name: 'Menu: RH' });
   await expect(menu.getByRole('link', { name: 'Funcionários' })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Treinamentos' })).toBeVisible();
