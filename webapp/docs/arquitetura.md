@@ -131,7 +131,8 @@ o primeiro job real (os `cron` de documentos, RH e manutenção).
 > produção, SMTP e IMAP nunca em endereço interno ou reservado, conectando
 > no IP conferido) e dois comandos novos do build: `dist/migracoes.js`
 > (`--status | --aplicar | --marcar-todas`, com a conta de DDL de
-> `/etc/unificar/migracoes.env` e `GET_LOCK('unificar:migracoes', 0)`) e
+> `/etc/unificar/migracoes.env` e a trava `unificar:migracoes`, com o banco
+> no nome desde a junção da etapa 6b) e
 > `dist/contas.js` (as contas de administrador, que a visão de contas do
 > Node não alcança: decisão DA2). Toda gravação em `users` passa pelo
 > `GravadorDeContas` (`nucleo/contas.ts`): pela visão em produção, direto
@@ -973,7 +974,8 @@ byte a byte contra `Core\Branding`/`Core\Tokens` pelo harness
 leem duas marcas de propósito: a do **portal** (tela, gravações, exportação,
 temas, entrada, manifesto) e a da **sessão** (shell e Início, com a
 sobreposição da unidade). Toda gravação roda numa transação com a trava
-`GET_LOCK('unificar:aparencia')`, pega antes do BEGIN e solta depois do
+`unificar:aparencia` (com o banco no nome, `Nucleo.SQL_NOME_DA_TRAVA`, desde
+a junção da etapa 6b), pega antes do BEGIN e solta depois do
 COMMIT na mesma conexão (o PHP não tinha nenhuma), e grava
 `settings` pela visão de configurações. As folhas são arquivos do contexto
 estático, versionadas pelo SHA-256 (`MarcaDaTela.versao`); o CSS livre é

@@ -202,10 +202,15 @@ export interface PedidoDeTeste {
   ca?: string | Buffer;
 }
 
+/** Base do nome da trava do "Testar entrega"; o nome completo leva o banco. */
+export const TRAVA_EMAIL_TESTE = 'unificar:email-teste';
+
 /**
  * MailTester::run (N/MailTester.php:46-105) com o limite ATÔMICO (PDA19):
- * GET_LOCK('unificar:email-teste') em volta da contagem e da linha
- * 'running', que é gravada ANTES do envio. Devolve o resultado da tela.
+ * GET_LOCK('unificar:email-teste:<banco>') em volta da contagem e da linha
+ * 'running', que é gravada ANTES do envio. Devolve o resultado da tela. O
+ * nome leva o banco (Nucleo.SQL_NOME_DA_TRAVA): o GET_LOCK vale para o
+ * servidor inteiro, e o limite é de cada banco (a contagem é de mail_tests).
  *
  * A contagem e o INSERT rodam na MESMA conexão que segura a trava
  * (carga_deploy2-01): quem tinha a trava pedia outra conexão ao pool, e com
@@ -241,9 +246,9 @@ export async function executarTeste(
   const conexao = await pegarConexao();
   let id: number;
   try {
-    const [trava] = (await conexao.query("SELECT GET_LOCK('unificar:email-teste', 5) AS ok")) as [
-      { ok: number | null }[],
-    ];
+    const [trava] = (await conexao.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 5) AS ok`, [
+      TRAVA_EMAIL_TESTE,
+    ])) as [{ ok: number | null }[]];
     if (Number(trava[0]?.ok) !== 1) {
       return { id: null, ok: false, codigo: 'OCUPADO', mensagem: M.testeOcupado };
     }
@@ -266,7 +271,7 @@ export async function executarTeste(
       )) as [{ insertId: number }];
       id = res.insertId;
     } finally {
-      await conexao.query("SELECT RELEASE_LOCK('unificar:email-teste')");
+      await conexao.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_EMAIL_TESTE]);
     }
   } finally {
     conexao.release();

@@ -20,7 +20,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { asc, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { enfCirurgias, enfTentativas } from '@unificar/db';
-import { Enfermagem } from '@unificar/shared';
+import { Enfermagem, Nucleo } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import {
   fichaDaCirurgia,
@@ -148,9 +148,12 @@ describe('carga2-01: importação recusada sem ler o corpo', () => {
   it('40 envios de 5 MiB ao mesmo tempo com a trava ocupada: todos 409, connection: close, e o processo não guarda os corpos', async () => {
     const outra = await amb.deps.banco.pool.getConnection();
     try {
-      // A trava é do servidor MariaDB inteiro: outra instalação de teste na
-      // mesma máquina pode estar com ela neste instante. Espera e confere.
-      const [pegou] = await outra.query('SELECT GET_LOCK(?, 60) AS ok', [TRAVA_IMPORTACAO]);
+      // A trava leva o banco no nome (Nucleo.SQL_NOME_DA_TRAVA): outra
+      // instalação de teste no mesmo MariaDB não a segura; a espera cobre
+      // uma importação deste banco que ainda esteja terminando.
+      const [pegou] = await outra.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 60) AS ok`, [
+        TRAVA_IMPORTACAO,
+      ]);
       expect(Number((pegou as { ok: number | null }[])[0]?.ok)).toBe(1);
       const { valor: respostas, picoMb } = await picoDeBuffers(() =>
         Promise.all(
@@ -169,7 +172,7 @@ describe('carga2-01: importação recusada sem ler o corpo', () => {
       // antes da trava — 40 × 5 MiB em Buffers ao mesmo tempo (~200 MB).
       expect(picoMb, `pico de Buffers: ${picoMb.toFixed(0)} MB`).toBeLessThan(40);
     } finally {
-      await outra.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
+      await outra.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_IMPORTACAO]);
       outra.release();
     }
   }, 120_000);

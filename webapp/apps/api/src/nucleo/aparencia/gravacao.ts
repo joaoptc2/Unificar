@@ -12,15 +12,15 @@
  * PDA4); CSS ou mural que passam do TEXT depois do filtro são recusados com
  * mensagem, sem gravar nada (XA14); o aviso do CSS considera o enviado
  * aparado (PDA6). Cada gravação roda numa transação com a trava
- * `unificar:aparencia` (GET_LOCK) pega antes do BEGIN e solta depois do
- * COMMIT: duas gravações ao mesmo tempo não misturam valores — o PHP não
- * tinha trava nenhuma.
+ * `unificar:aparencia:<banco>` (GET_LOCK, com o banco no nome como as travas
+ * das tarefas) pega antes do BEGIN e solta depois do COMMIT: duas gravações
+ * ao mesmo tempo não misturam valores — o PHP não tinha trava nenhuma.
  */
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { schema, type Banco } from '@unificar/db';
 import { cssMudaria, sanitizarCss, sanitizarHtml } from '@unificar/documentos';
-import { Aparencia, trimPhp } from '@unificar/shared';
+import { Aparencia, Nucleo, trimPhp } from '@unificar/shared';
 import type { Config } from '../../config';
 import { jsonComoPhp } from '../auditoria';
 import { agoraSaoPaulo } from '../datas';
@@ -35,7 +35,11 @@ const M = A.MENSAGENS_APARENCIA;
 /** Os filtros do mural (HtmlSanitizer::clean) e do CSS livre (CssSanitizer::clean). */
 export const FILTROS: Aparencia.FiltrosDaMarca = { html: sanitizarHtml, css: sanitizarCss };
 
-/** Nome da trava das gravações da marca (GET_LOCK do MariaDB). */
+/**
+ * Base do nome da trava das gravações da marca (GET_LOCK do MariaDB); o nome
+ * completo leva o banco (Nucleo.SQL_NOME_DA_TRAVA), porque o GET_LOCK vale
+ * para o servidor inteiro e a marca é de cada banco.
+ */
 export const TRAVA_APARENCIA = 'unificar:aparencia';
 
 export class GravacaoRecusada extends Error {
@@ -99,7 +103,10 @@ export async function comTravaDaMarca<T>(
     let travada = false;
     try {
       const espera = Math.max(1, Math.ceil((prazo - Date.now()) / 1000));
-      const [linhas] = await conexao.query('SELECT GET_LOCK(?, ?) AS ok', [TRAVA_APARENCIA, espera]);
+      const [linhas] = await conexao.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, ?) AS ok`, [
+        TRAVA_APARENCIA,
+        espera,
+      ]);
       travada = Number((linhas as { ok: unknown }[])[0]?.ok) === 1;
       if (!travada) throw ocupada();
       return await drizzle(conexao, { schema, mode: 'default' }).transaction(fazer);
@@ -107,7 +114,7 @@ export async function comTravaDaMarca<T>(
       let devolver = true;
       if (travada) {
         try {
-          await conexao.query('SELECT RELEASE_LOCK(?)', [TRAVA_APARENCIA]);
+          await conexao.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_APARENCIA]);
         } catch {
           devolver = false;
         }

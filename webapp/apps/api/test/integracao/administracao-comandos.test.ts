@@ -17,12 +17,13 @@ import { join, resolve } from 'node:path';
 import { createConnection } from 'mysql2/promise';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Administracao } from '@unificar/shared';
+import { Administracao, Nucleo } from '@unificar/shared';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar } from '../apoio/http';
 import { apagarBanco, bancoDaCopia, copiarBanco, nomeDaCopia } from '../apoio/nucleo';
 import { executarSubcomando, type Entrada } from '../../src/contas';
+import { TRAVA_MIGRACOES } from '../../src/migracoes';
 import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { conferirSenha } from '../../src/nucleo/senhas';
 
@@ -143,10 +144,35 @@ describe('migracoes (AD94–AD101; XA24)', () => {
       database: COPIA,
     });
     try {
-      await c.query("SELECT GET_LOCK('unificar:migracoes', 0)");
+      await c.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0)`, [TRAVA_MIGRACOES]);
       const r = await rodar(['--aplicar'], env());
       expect(r.codigo).toBe(0);
       expect(r.saida).toContain('já há uma aplicação de migrações em andamento');
+    } finally {
+      await c.end();
+    }
+  }, 30000);
+
+  it('a trava de migrações de OUTRO banco no mesmo MariaDB não barra as deste (o nome leva o banco)', async () => {
+    // information_schema existe sempre: o DATABASE() da conexão é outro, e a
+    // trava que ela pega tem outro nome. Antes (o nome sem o banco), as
+    // migrações de um banco saíam com "já há uma aplicação" por causa das de
+    // outro banco no mesmo servidor.
+    const c = await createConnection({
+      socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
+      user: 'root',
+      database: 'information_schema',
+    });
+    try {
+      const [pegou] = await c.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0) AS ok`, [
+        TRAVA_MIGRACOES,
+      ]);
+      expect(Number((pegou as { ok: number | null }[])[0]?.ok)).toBe(1);
+      const r = await rodar(['--status'], env());
+      expect(r.codigo).toBe(0);
+      const a = await rodar(['--aplicar'], env());
+      expect(a.saida).not.toContain('já há uma aplicação de migrações em andamento');
+      expect(a.saida).toContain('Migrações em');
     } finally {
       await c.end();
     }

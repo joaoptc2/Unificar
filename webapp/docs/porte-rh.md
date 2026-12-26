@@ -3140,8 +3140,12 @@ até a virada e são corrigidos só no app (a XR citada). Gravidade: **alta**
 | PDR132 | baixa     | Validar comprovante não confere se o registro ainda existe (`C/VaccineController.php:167-196`): o `UPDATE rh_employee_vaccines … WHERE id = ?` roda sobre a linha lida antes; se o registro foi recusado (apagado) por outra pessoa no meio, o `UPDATE` não acha nada e ainda assim o PHP audita `verify` e mostra "Comprovante validado.".                                                                                                          | Duas abas no mesmo comprovante pendente: em uma, "Recusar"; na outra, já aberta, "Validar": "Comprovante validado." e uma linha `verify` em `audit_log` para um registro que não existe mais.                                                                                                                                                                                                                                | XR134                                       |
 
 Os três de gravidade alta (PDR105, PDR111 e PDR123, este achado na primeira
-revisão) ficam no PHP até a virada pela decisão de 24/12/2026; a receita de
-reprodução está acima. O PDR132 foi achado na conferência final (§35).
+revisão) ficam no PHP até a virada pela decisão de 24/12/2026: o PHP não é
+corrigido, o defeito continua nele até a virada, e o app já corrige cada um
+(XR109, XR111 e XR122, com teste). Não há nada para o orquestrador ou o dono
+decidir sobre corrigir o PHP; a receita de reprodução e a gravidade ficam
+acima para quem usar o PHP até lá. O PDR132 foi achado na conferência final
+(§35).
 
 ---
 
@@ -3419,8 +3423,9 @@ painel, da parte (c), o usa.
   rotina não entram.
 - A rotina de vacinas roda a cada hora sobre todos os ativos (DR121): medir
   cedo.
-- PDR105 e PDR111 (gravidade alta) ficam no PHP até a virada; quem usa o
-  PHP até lá convive com eles.
+- PDR105 e PDR111 (gravidade alta) ficam no PHP até a virada (decisão de
+  24/12/2026: o PHP não é corrigido; o app já corrige, XR109 e XR111); quem
+  usa o PHP até lá convive com eles.
 - O e-mail de vencimento passa a sair pela fila (XR102): depende do
   executor da fila estar ligado na virada (§8.5 do plano).
 - A agenda perde as visões semana/dia (XR106); se o dono pedir, DR112 traz a
@@ -4076,7 +4081,8 @@ limites da produção (256 MB, 120 s), tempo e pico do próprio pedido.
   servidor, importava na mesma hora. Não é defeito do RH nem desta etapa (o
   código da Enfermagem não mudou): o `enfermagem-fluxos.spec.ts` sozinho
   passou, e o e2e repetido sem a outra frente rodando está na §32.1. A trava
-  e as outras do mesmo tipo ficam na §32.9.
+  e as outras do mesmo tipo ficam na §32.9 (desde a junção da etapa 6b, com
+  o banco no nome).
 
 Defeito do PHP achado nesta etapa (registrado; decisão de 24/12/2026):
 
@@ -4147,6 +4153,22 @@ o PDR122 (§32.7), registrados sem correção no PHP (decisão de 24/12/2026).
   de produção). Nenhuma é do RH: cabe ao módulo de cada uma pôr o banco no
   nome, como o executor de tarefas faz. O PHP não usa nenhuma delas (a única
   trava comum aos dois, a do reenvio de senhas do RH, já leva o banco).
+  **Feito na junção da etapa 6b:** as cinco passaram ao nome do núcleo,
+  `CONCAT(<base>, ':', LEFT(MD5(DATABASE()), 7))` (`Nucleo.SQL_NOME_DA_TRAVA`,
+  o mesmo das tarefas), com a base exportada por cada módulo
+  (`TRAVA_MIGRACOES`, `TRAVA_EMAIL_TESTE`, `TRAVA_APARENCIA`,
+  `TRAVA_IMPORTACAO`, `travaDaDireta`). Testes:
+  `test/integracao/travas-com-o-banco.test.ts` (para cada base, o mesmo
+  banco continua exclusivo e outro banco no mesmo servidor não bloqueia; a
+  Aparência, a conversa direta e o "Testar entrega" pela função de verdade),
+  os casos novos de outro banco nas migrações (`administracao-comandos`) e na
+  importação da Enfermagem (`enfermagem-rotas`), e a guarda estática
+  `test/unidade/travas-com-o-banco.test.ts` (nenhum `GET_LOCK` do `src/` com
+  o nome em literal ou só o parâmetro). Com o nome antigo de volta (mutante),
+  os casos do mesmo banco e a guarda falham. Durante a junção, uma conexão
+  parada de outra frente segurava a trava antiga da importação da
+  Enfermagem havia mais de cinco minutos: com o nome antigo, a importação
+  deste banco respondia 409 de imediato; com o novo, passou.
 
 ## 33. Revisão, rodada 1 (parte b)
 
@@ -4473,7 +4495,11 @@ fez o Playwright parar ao montar a raiz pública do PHP: o
 `e2e/apoio/uploads.ts` pergunta `existsSync`, que segue o atalho e diz que
 ele não existe, e o `symlinkSync` falha com EEXIST. Apagada a pasta, a
 rodada correu. O apoio é comum às frentes; trocar o `existsSync` por
-`lstatSync` fica registrado para quem mexer nele.
+`lstatSync` fica registrado para quem mexer nele. (Feito na junção da etapa
+6b: o `montarRaizPublica` olha o próprio atalho com `lstatSync`, apaga o
+atalho quebrado e o recria; com um atalho quebrado na pasta, a versão
+anterior parava com EEXIST e a nova monta a raiz, também numa segunda
+chamada.)
 
 Na conferência do `git status --ignored`, nada sensível está fora do
 `.gitignore`: só o `config/config.php` local, os logs do PHP, `dist`,

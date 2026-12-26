@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/mysql2';
 import { createPool } from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '@unificar/db';
-import { Aparencia } from '@unificar/shared';
+import { Aparencia, Nucleo } from '@unificar/shared';
 import { cssLivre } from '../../src/nucleo/aparencia/folhas';
 import {
   bolinhasDoTema,
@@ -18,6 +18,7 @@ import {
   listarTemas,
   salvarTema,
 } from '../../src/nucleo/aparencia/temas';
+import { TRAVA_APARENCIA } from '../../src/nucleo/aparencia/gravacao';
 import { baseAbsolutaDosUploads } from '../../src/nucleo/uploads';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { PNG_1X1 } from '../apoio/aparencia';
@@ -330,7 +331,7 @@ describe('carga1-04: esperar a trava da marca não ocupa o pool', () => {
     });
     try {
       const con = await fora.getConnection();
-      await con.query("SELECT GET_LOCK('unificar:aparencia', 0)");
+      await con.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0)`, [TRAVA_APARENCIA]);
       const gravacoes = Array.from({ length: 12 }, (_, i) => put({ home_subtitle: `Linha fictícia ${i}` }));
       await new Promise((r) => setTimeout(r, 400));
       const inicio = performance.now();
@@ -339,7 +340,7 @@ describe('carga1-04: esperar a trava da marca não ocupa o pool', () => {
       expect(me.statusCode).toBe(200);
       expect(ms).toBeLessThan(2_000);
       await new Promise((r) => setTimeout(r, 2_500));
-      await con.query("SELECT RELEASE_LOCK('unificar:aparencia')");
+      await con.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_APARENCIA]);
       con.release();
       const fim = await Promise.all(gravacoes);
       expect(fim.every((r) => r.statusCode === 200)).toBe(true);

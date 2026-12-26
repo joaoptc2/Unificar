@@ -7,7 +7,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Banco, Db } from '@unificar/db';
-import { Chat } from '@unificar/shared';
+import { Chat, Nucleo } from '@unificar/shared';
 import { notificar } from '../../nucleo/notificacoes';
 import { comoDb, comRetentativa, RecusaChat, type Pessoa, type Pode } from './comum';
 import {
@@ -368,6 +368,14 @@ async function acharDireta(db: Db, a: number, b: number): Promise<number | null>
 }
 
 /**
+ * Base do nome da trava da conversa direta do par; o nome completo leva o
+ * banco (Nucleo.SQL_NOME_DA_TRAVA): o GET_LOCK vale para o servidor inteiro,
+ * e o mesmo par de ids em outro banco é outra conversa.
+ */
+export const travaDaDireta = (menor: number, maior: number): string =>
+  `unificar:chat:direta:${menor}-${maior}`;
+
+/**
  * direct: acha ou cria a conversa direta, sob a trava do par no MariaDB
  * (XC2): dois pedidos ao mesmo tempo para o mesmo par dão uma conversa só.
  * A procura e a criação depois da trava rodam na MESMA conexão da trava: quem
@@ -383,10 +391,10 @@ export async function abrirDireta(banco: Banco, pessoa: Pessoa, alvo: number): P
 
   const menor = Math.min(pessoa.id, alvo);
   const maior = Math.max(pessoa.id, alvo);
-  const trava = `unificar:chat:direta:${menor}-${maior}`;
+  const trava = travaDaDireta(menor, maior);
   const conexao = await banco.pool.getConnection();
   try {
-    const [r] = await conexao.query('SELECT GET_LOCK(?, 10) AS ok', [trava]);
+    const [r] = await conexao.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 10) AS ok`, [trava]);
     if (Number((r as { ok: number | null }[])[0]?.ok) !== 1)
       throw new Error('trava da conversa direta ocupada');
     try {
@@ -414,7 +422,7 @@ export async function abrirDireta(banco: Banco, pessoa: Pessoa, alvo: number): P
         throw e;
       }
     } finally {
-      await conexao.query('SELECT RELEASE_LOCK(?)', [trava]);
+      await conexao.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [trava]);
     }
   } finally {
     conexao.release();

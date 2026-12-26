@@ -22,7 +22,11 @@
  * escuro do PDM123 dentro do AA com a paleta escura de verdade). Na da
  * etapa 6a, as do RH (parte a) — lista, formulário, ficha com as abas,
  * impressão, treinamentos e as abas da Administração › RH —, com a paleta
- * conferida em cada tela.
+ * conferida em cada tela. Na da etapa 6b, as do RH (parte b) — vencimentos
+ * (lista e formulário), Agenda com a grade do mês (a mesma do calendário da
+ * Manutenção, componentes/GradeDoMes.tsx), Férias, escala semanal, mensal e
+ * impressa, painel de vacinas, solicitações, aba Vacinas da ficha e o
+ * catálogo de vacinas na Administração —, também com a paleta conferida.
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -691,6 +695,94 @@ for (const { modo, aparelho, esquema } of MODOS) {
     }
     // A impressão da ficha: página própria, fora do shell.
     falhas.push(...(await medirTela(page, `/app/rh/funcionarios/${ana}/impressao`, 'body', '.rh-impressao')));
+    expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    vigia.conferir();
+    await contexto.close();
+  });
+}
+
+/**
+ * Junção da etapa 6b (RH parte b): as telas da parte (b) nos três modos do
+ * tema, com a paleta conferida em cada tela do shell — a mesma escolha da
+ * junção da 6a (aqui, e não no aparencia-rh.spec.ts da frente, que é o teste
+ * dos itens da revisão dela). O aparencia-rh-parte-b.spec.ts do branch
+ * continua: mede a escala semanal e a mensal com um modelo azul próprio num
+ * mês distante, a folha impressa e os formulários (web1-01..07); aqui entram
+ * as outras telas da parte (b) e as escalas com os dados semeados de hoje.
+ * Só lê: os dados são os do apoio/rh.ts (férias, escala de hoje, compromisso
+ * de hoje, doses de Hepatite B da Ana e a solicitação aberta).
+ */
+async function idsDaParteB(): Promise<{
+  vencimento: number;
+  ferias: number;
+  compromisso: number;
+  setor: number;
+  hoje: string;
+}> {
+  const um = async (sql: string, valores: unknown[]): Promise<Record<string, unknown>> => {
+    const [linhas] = (await banco.pool.query(sql, valores)) as unknown as [Record<string, unknown>[]];
+    expect(linhas.length, sql).toBe(1);
+    return linhas[0]!;
+  };
+  const ana = await idDaAna();
+  const v = await um('SELECT id FROM rh_expirations WHERE employee_id = ? AND title = ?', [
+    ana,
+    'ASO periódico (e2e)',
+  ]);
+  const f = await um("SELECT id FROM rh_vacations WHERE employee_id = ? AND status = 'solicitada'", [ana]);
+  const c = await um('SELECT id FROM rh_schedules WHERE title = ? AND employee_id IS NULL', [
+    RH_E2E.compromisso,
+  ]);
+  const d = await um('SELECT id FROM rh_departments WHERE name = ?', [RH_E2E.departamentos.enfermagem]);
+  const h = await um("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS hoje", []);
+  return {
+    vencimento: Number(v.id),
+    ferias: Number(f.id),
+    compromisso: Number(c.id),
+    setor: Number(d.id),
+    hoje: String(h.hoje),
+  };
+}
+
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`RH (parte b) no tema ${modo} (aparelho ${aparelho}): vencimentos, agenda, férias, escalas, vacinas, solicitações, aba Vacinas e catálogo sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const ana = await idDaAna();
+    const ids = await idsDaParteB();
+    const mes = ids.hoje.slice(0, 7);
+    const { contexto, vigia, page } = await abrir(browser, aparelho, 'rhCompleto');
+    const falhas: string[] = [];
+    for (const [caminho, espera] of [
+      ['/app/rh/vencimentos', 'main table'],
+      ['/app/rh/vencimentos/novo', 'main form'],
+      [`/app/rh/vencimentos/${ids.vencimento}`, 'main form'],
+      ['/app/rh/agenda', 'main td.calendar-day.today'],
+      ['/app/rh/agenda/novo', 'main form'],
+      [`/app/rh/agenda/${ids.compromisso}`, 'main form'],
+      ['/app/rh/ferias', 'main table'],
+      [`/app/rh/ferias/${ids.ferias}`, 'main form'],
+      [`/app/rh/escalas?departamento=${ids.setor}&semana=${ids.hoje}`, 'main .badge'],
+      [`/app/rh/escalas/mensal?mes=${mes}&departamento=${ids.setor}`, 'main .esc-cel.esc-P'],
+      ['/app/rh/vacinas', 'main table'],
+      ['/app/rh/vacinas/solicitacoes', 'main table'],
+      [`/app/rh/funcionarios/${ana}#tabVacinas`, '#tabVacinas table'],
+      ['/app/admin/rh/vacinas', 'main table'],
+    ] as const) {
+      falhas.push(...(await medirTela(page, caminho, 'main', espera)));
+      expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+    }
+    // A escala impressa: página própria, fora do shell.
+    falhas.push(
+      ...(await medirTela(
+        page,
+        `/app/rh/escalas/mensal/imprimir?mes=${mes}&departamento=${ids.setor}`,
+        'body',
+        '.rh-escala-impressa',
+      )),
+    );
     expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
     vigia.conferir();
     await contexto.close();

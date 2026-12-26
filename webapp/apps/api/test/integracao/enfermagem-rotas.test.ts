@@ -22,12 +22,13 @@
  *    (seg1-01).
  */
 import { Writable } from 'node:stream';
+import { createConnection } from 'mysql2/promise';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { EventEmitter } from 'node:events';
 import { and, desc, eq, gt, gte, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { auditLog, enfCirurgias, enfMedicos, enfProcedimentos, enfTentativas } from '@unificar/db';
-import { Enfermagem } from '@unificar/shared';
+import { Enfermagem, Nucleo } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import { TRAVA_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
 import { lerConfigRegras, tentativasEmBloco } from '../../src/modulos/enfermagem/consultas';
@@ -1388,16 +1389,45 @@ describe('importação', () => {
     ).toEqual([]);
     const outra = await amb.deps.banco.pool.getConnection();
     try {
-      // A trava é do servidor MariaDB inteiro: outra instalação de teste na
-      // mesma máquina pode estar com ela neste instante. Espera e confere.
-      const [pegou] = await outra.query('SELECT GET_LOCK(?, 60) AS ok', [TRAVA_IMPORTACAO]);
+      // A trava leva o banco no nome (Nucleo.SQL_NOME_DA_TRAVA): só uma
+      // importação deste banco a segura; a espera curta cobre uma importação
+      // deste mesmo banco que ainda esteja terminando.
+      const [pegou] = await outra.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 10) AS ok`, [
+        TRAVA_IMPORTACAO,
+      ]);
       expect(Number((pegou as { ok: number | null }[])[0]?.ok)).toBe(1);
       const ocupada = await enviar(csv([cab, `${diasAtras(3)};D;${PAC}IMP X;;;P;`]));
       expect(ocupada.statusCode).toBe(409);
       expect(ocupada.json()).toMatchObject({ mensagem: M.importacaoEmAndamento });
     } finally {
-      await outra.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
+      await outra.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_IMPORTACAO]);
       outra.release();
+    }
+  });
+
+  it('a trava de importação de OUTRO banco no mesmo MariaDB não barra a deste (o nome leva o banco)', async () => {
+    const cfg = amb.deps.config;
+    // Uma conexão em outro banco (information_schema existe sempre): o
+    // DATABASE() dela é outro, e a trava que ela pega tem outro nome.
+    const fora = await createConnection({
+      socketPath: cfg.DB_SOCKET || undefined,
+      host: cfg.DB_SOCKET ? undefined : cfg.DB_HOST,
+      port: cfg.DB_PORT,
+      user: cfg.DB_USER,
+      password: cfg.DB_PASSWORD,
+      database: 'information_schema',
+    });
+    try {
+      const [pegou] = await fora.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0) AS ok`, [
+        TRAVA_IMPORTACAO,
+      ]);
+      expect(Number((pegou as { ok: number | null }[])[0]?.ok)).toBe(1);
+      const r = await enviar(csv([cab, `${diasAtras(3)};D;${PAC}IMP OUTRO BANCO;;;P;`]));
+      expect(r.statusCode).toBe(200);
+      expect(r.json<Enfermagem.ResultadoImportacao>().inseridos).toBe(1);
+    } finally {
+      await fora.end();
+      await amb.deps.banco.db.delete(enfCirurgias).where(like(enfCirurgias.paciente, `${PAC}IMP OUTRO%`));
     }
   });
 

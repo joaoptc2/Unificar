@@ -11,7 +11,10 @@
  * Conecta com a conta de DDL do servidor (MIGRACOES_DB_USER e
  * MIGRACOES_DB_PASSWORD, de /etc/unificar/migracoes.env, root 0600), nunca
  * com a do Node; o banco e o socket vêm do webapp.env. Segura
- * GET_LOCK('unificar:migracoes', 0): ocupada, sai com 0 e o aviso (PDA18).
+ * GET_LOCK('unificar:migracoes:<md5 do banco, 7>', 0): ocupada, sai com 0 e
+ * o aviso (PDA18). O nome leva o banco, como as travas das tarefas
+ * (Nucleo.SQL_NOME_DA_TRAVA): o GET_LOCK vale para o servidor inteiro, e as
+ * migrações de um banco não podem barrar as de outro no mesmo MariaDB.
  * Audita migrations.apply como o PHP, com usuário nulo e IP vazio.
  *
  * Depois de --aplicar e --marcar-todas, com REDIS_URL e REDIS_PREFIX (o
@@ -27,13 +30,15 @@
 import { Redis } from 'ioredis';
 import { createConnection, type Connection } from 'mysql2/promise';
 import { z } from 'zod';
-import { Administracao } from '@unificar/shared';
+import { Administracao, Nucleo } from '@unificar/shared';
 import { jsonComoPhp } from './nucleo/auditoria';
 import { arquivosDeMigracao, dividirSql, esquecerPendencia, lerArquivoDeMigracao } from './admin/migracoes';
 
 const A = Administracao;
 const USO = 'uso: node dist/migracoes.js --status | --aplicar | --marcar-todas';
 export const SAIDA_MIGRACOES = { ok: 0, falha: 1, uso: 2, recusada: 3 } as const;
+/** Base do nome da trava; o nome completo leva o banco (Nucleo.SQL_NOME_DA_TRAVA). */
+export const TRAVA_MIGRACOES = 'unificar:migracoes';
 
 const Ambiente = z.object({
   DB_HOST: z.string().default('localhost'),
@@ -174,7 +179,7 @@ export async function principal(
         saida(`  [${feitas.has(f) ? 'x' : ' '}] ${f}${feitas.has(f) ? `  (${feitas.get(f)})` : ''}`);
       return SAIDA_MIGRACOES.ok;
     }
-    const [trava] = await c.query("SELECT GET_LOCK('unificar:migracoes', 0) AS ok");
+    const [trava] = await c.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0) AS ok`, [TRAVA_MIGRACOES]);
     if (Number((trava as { ok: number | null }[])[0]?.ok) !== 1) {
       saida('já há uma aplicação de migrações em andamento; esta não faz nada.');
       return SAIDA_MIGRACOES.ok;
@@ -225,7 +230,7 @@ export async function principal(
       await esquecerAvisoDoTopo(a, saida);
       return falhas > 0 ? SAIDA_MIGRACOES.falha : SAIDA_MIGRACOES.ok;
     } finally {
-      await c.query("SELECT RELEASE_LOCK('unificar:migracoes')");
+      await c.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_MIGRACOES]);
     }
   } finally {
     await c.end();

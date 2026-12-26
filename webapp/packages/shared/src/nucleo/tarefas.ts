@@ -44,7 +44,13 @@ export function executorNormalizado(valor: string | null | undefined): string {
  */
 export const travaDaTarefa = (nome: NomeTarefa): string => `unificar:tarefa:${nome}`;
 
-/** A expressão SQL do nome completo da trava (o `?` é o travaDaTarefa). */
+/**
+ * A expressão SQL do nome completo da trava (o `?` é o travaDaTarefa, ou a
+ * base do nome de outra trava do app: migrações, teste de e-mail, Aparência,
+ * importação da Enfermagem, conversa direta do chat). O GET_LOCK vale para o
+ * servidor inteiro; o banco no nome faz dois bancos no mesmo MariaDB não se
+ * barrarem, e o mesmo banco continua exclusivo.
+ */
 export const SQL_NOME_DA_TRAVA = "CONCAT(?, ':', LEFT(MD5(DATABASE()), 7))";
 
 /** Chave de settings do registro da última execução. */

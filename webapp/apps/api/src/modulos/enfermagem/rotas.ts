@@ -21,7 +21,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { enfCirurgias, enfMedicos, enfProcedimentos, enfTentativas, type Db } from '@unificar/db';
-import { Enfermagem, ErroApi, inteiroPhp, trimPhp, type PermKey } from '@unificar/shared';
+import { Enfermagem, ErroApi, Nucleo, inteiroPhp, trimPhp, type PermKey } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { hojeSaoPaulo } from '../../nucleo/datas';
 import { emailValidoPhp } from '../../nucleo/email/enderecos';
@@ -80,7 +80,12 @@ const LISTAS: PermKey = 'enfermagem:ccih.config';
 /** PE2: trocar a constante do catálogo liga a auditoria da abertura da ficha (só o id). */
 const AUDITAR_FICHA: boolean = E.AUDITAR_LEITURA_DA_FICHA;
 
-/** A trava das importações (uma por vez, XE8): GET_LOCK numa conexão própria. */
+/**
+ * A trava das importações (uma por vez, XE8): GET_LOCK numa conexão própria.
+ * Esta é a base do nome; o nome completo leva o banco
+ * (Nucleo.SQL_NOME_DA_TRAVA), para a importação de um banco não barrar a de
+ * outro no mesmo MariaDB.
+ */
 export const TRAVA_IMPORTACAO = 'unificar:enfermagem:importacao';
 
 /**
@@ -1084,13 +1089,15 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       try {
         const conexao = await app.deps.banco.pool.getConnection();
         try {
-          const [linhas] = await conexao.query('SELECT GET_LOCK(?, 0) AS ok', [TRAVA_IMPORTACAO]);
+          const [linhas] = await conexao.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0) AS ok`, [
+            TRAVA_IMPORTACAO,
+          ]);
           if (Number((linhas as { ok: number | null }[])[0]?.ok) !== 1) return importacaoOcupada(reply);
           try {
             const r = await importar(req, reply);
             return r === RESPONDIDA ? reply : r;
           } finally {
-            await conexao.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
+            await conexao.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [TRAVA_IMPORTACAO]);
           }
         } finally {
           conexao.release();

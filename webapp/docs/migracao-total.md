@@ -242,6 +242,15 @@ backup externo tem cópias recentes e um ensaio de restauração.
      (XR10, DR19 e a visão `unificar_webapp_contas` sem administradores), e
      a consulta somente leitura dos vínculos de risco já gravados fica para
      a etapa 11 (§5, junção da etapa 6a).
+   - Os do RH parte (b)
+     ([`porte-rh.md`](porte-rh.md#24-defeitos-do-php-achados-na-parte-b),
+     §24, §29.4 e §32.7), PDR101 a PDR132, também ficam no PHP até a virada;
+     o app já corrige todos, cada um com teste. Isso vale para os três de
+     gravidade alta: **PDR105** (excluir férias apaga da agenda os bloqueios
+     de outras férias; XR109), **PDR111** (a troca de plantão não confere de
+     quem é o plantão nem quem aprova; XR111) e **PDR123** ("Recusar
+     comprovante" apaga um registro de vacina já validado; XR122). Por
+     decisão do dono de 24/12/2026, o PHP não é corrigido.
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).
@@ -1734,7 +1743,10 @@ passos do dia D:
   `webapp/packages/db/migracoes-do-d/002_rh_agenda_ligada_as_ferias.sql`
   (DR109: a coluna `rh_schedules.vacation_id` com índice e FK para
   `rh_vacations` com ON DELETE CASCADE, preenchida só pelo título exato
-  `Ferias: … [vac:N]`; idempotente) para `sql/migrations/node/`, junto com o
+  `Ferias: … [vac:N]`; idempotente) para `sql/migrations/node/`, na lista
+  fechada das migrações do D junto da 001 (junção da etapa 6a, acima) — até
+  lá ela fica onde está e o app liga férias e agenda pelo título
+  `[vac:N]` (DR109) —, com o
   que depende dela: o código do app que liga e apaga o bloco de férias pela
   coluna (ainda reconhecendo o título antigo), a coluna no Drizzle com o
   `schema-confere`, o `UPDATE` da coluna em
@@ -2765,6 +2777,19 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     está na DM106 de `porte-manutencao.md`.)
 24. **Avisos de vencimento de Documentos** para gestores de setores que eles
     não veem: manter (como hoje) ou restringir ao escopo.
+25. **RH parte (b): as decisões DR101 a DR140**
+    ([`porte-rh.md`](porte-rh.md#22-decisões-da-parte-b-padrão-a-confirmar-pelo-dono),
+    §22, mais DR136–DR138 na §29.4, DR139 na §33.2 e DR140 na §34.2),
+    tomadas por padrão na etapa 6b e já aplicadas no app; cada uma se troca
+    sem refazer o resto. As que mais pesam: a ligação férias–agenda pela
+    coluna `vacation_id`, aplicada no D, e até lá pelo título `[vac:N]`
+    (DR109); o aviso do conselho um por destinatário × funcionário × janela,
+    contando o que o PHP já gravou (DR104, DR136); troca de plantão e modelos
+    de turno sem tela no RH, como no PHP (DR110, DR111); a Agenda na grade do
+    mês da Manutenção, sem as visões de semana e dia (DR112); o e-mail da
+    vacina pela fila (DR138); as vagas das leituras pesadas, com 503 e
+    `Retry-After` quando lotadas (DR139); e o compromisso que passa da
+    meia-noite com a caixa "termina no dia seguinte" (DR140).
 
 > **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
 > (`porte-nucleo.md` §19.4): ~~no item 11, a fila a cada 5 min com as 3
@@ -2810,19 +2835,19 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 
 ### 11.2 Ritmos medidos
 
-| Medição                                                                                        | Linhas de PHP por hora de relógio |
-| ---------------------------------------------------------------------------------------------- | --------------------------------: |
-| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)           |                              ~464 |
-| ... com a verificação independente e a conferência final                                       |                              ~352 |
-| ... com as sondas de carga ao vivo                                                             |                              ~309 |
-| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)         |                              ~190 |
-| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)               |                              ~240 |
-| ... com a verificação independente e a correção das correções                                  |                              ~225 |
-| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)      |                              ~250 |
-| RH (etapa 6: partes (a) e (b) concluídas; (c) pendente), parte (a) no nível 1                  |                              ~370 |
-| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
-| ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
-| ... parte (b) com a verificação independente e a correção das correções                        |                              ~180 |
+| Medição                                                                                         | Linhas de PHP por hora de relógio |
+| ----------------------------------------------------------------------------------------------- | --------------------------------: |
+| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)            |                              ~464 |
+| ... com a verificação independente e a conferência final                                        |                              ~352 |
+| ... com as sondas de carga ao vivo                                                              |                              ~309 |
+| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)          |                              ~190 |
+| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)                |                              ~240 |
+| ... com a verificação independente e a correção das correções                                   |                              ~225 |
+| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)       |                              ~250 |
+| RH (etapa 6: partes (a) e (b) concluídas; (c) em andamento; (d) pendente), parte (a) no nível 1 |                              ~370 |
+| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)            |                              ~320 |
+| ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só)  |                              ~200 |
+| ... parte (b) com a verificação independente e a correção das correções                         |                              ~180 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
 O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos

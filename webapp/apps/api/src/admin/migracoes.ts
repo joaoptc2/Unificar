@@ -7,7 +7,8 @@
  * A API só LÊ (a tela de Atualizações, o aviso de pendência no topo e o
  * checkup): o usuário do banco do Node não tem DDL (plano §6 item 16). Quem
  * aplica é o comando `node dist/migracoes.js` (src/migracoes.ts), com a conta
- * de DDL do servidor e a trava GET_LOCK('unificar:migracoes').
+ * de DDL do servidor e a trava GET_LOCK('unificar:migracoes:<banco>'), com o
+ * banco no nome (Nucleo.SQL_NOME_DA_TRAVA).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';

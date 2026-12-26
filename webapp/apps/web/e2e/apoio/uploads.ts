@@ -11,7 +11,7 @@
  * grava em <repositório>/uploads (docs/porte-documentos.md, §7.5).
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,8 +39,14 @@ export function montarRaizPublica(repositorio: string): void {
   for (const arquivo of ['index.php', 'localizar.php', 'cron.php']) {
     copyFileSync(join(repositorio, arquivo), join(RAIZ_PUBLICA_E2E, arquivo));
   }
-  if (!existsSync(join(RAIZ_PUBLICA_E2E, 'assets'))) {
-    symlinkSync(join(repositorio, 'assets'), join(RAIZ_PUBLICA_E2E, 'assets'));
+  // lstatSync vê o próprio atalho; o existsSync segue o atalho e dá false
+  // num atalho quebrado (o de uma rodada anterior que apontava para uma cópia
+  // já apagada), e o symlinkSync falhava com EEXIST.
+  const atalho = join(RAIZ_PUBLICA_E2E, 'assets');
+  const existente = lstatSync(atalho, { throwIfNoEntry: false });
+  if (existente?.isSymbolicLink() && !existsSync(atalho)) unlinkSync(atalho);
+  if (!lstatSync(atalho, { throwIfNoEntry: false })) {
+    symlinkSync(join(repositorio, 'assets'), atalho);
   }
 }
 
