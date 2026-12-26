@@ -331,7 +331,7 @@ test('RH-08: criar acesso padrão pela ficha', async ({ browser }) => {
   await abrirFicha(page, JOAO);
   const acesso = painelAcesso(page);
   await expect(acesso).toContainText(
-    'Login 000.000.010-82 (CPF) · senha inicial: data de nascimento (ddmmaaaa), com troca obrigatória no primeiro acesso.',
+    'Login 000.000.010-82 (CPF) · senha inicial: data de nascimento (ddmmaaaa; sem data válida, o CPF só com números), com troca obrigatória no primeiro acesso.',
   );
   await expect(acesso).not.toContainText('25011987');
   await acesso.getByRole('button', { name: 'Criar acesso padrão' }).click();

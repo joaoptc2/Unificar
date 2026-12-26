@@ -176,6 +176,10 @@ test('ENF-02 lista: a busca nunca vai para a URL (XE3), voltar mantém e recarre
   // Mês da cirurgia: o lote de 26 em duas páginas de 25.
   const { mes, ano } = mesDoLote();
   await page.getByRole('link', { name: 'Limpar' }).click();
+  // Espera a lista limpa, como no bloco de cima: escolher o mês antes de a
+  // navegação do "Limpar" terminar perdia a escolha quando a tela se refazia.
+  await expect(page).toHaveURL(/\/app\/enfermagem\/pacientes$/);
+  await expect(page.getByLabel('Buscar')).toHaveValue('');
   await page
     .getByRole('group', { name: 'Mês da cirurgia' })
     .getByLabel('Mês')

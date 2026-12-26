@@ -20,7 +20,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
-import { rhEmployeeDocuments, rhMedicalCertificates } from '@unificar/db';
+import {
+  rhEmployeeDocuments,
+  rhEmployeeVaccines,
+  rhExpirations,
+  rhMedicalCertificates,
+  rhUserProfile,
+} from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
 import type { Config } from '../../config';
 import {
@@ -184,9 +190,11 @@ export async function desfazerEnvio(r: ResultadoEnvio | null): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
- * `document` (employee_documents.view) e `certificate` (certificates.view).
- * Os tipos das partes (b) e (c) — expiration, vaccine, announcement, resume,
- * complaint — entram aqui com as permissões de cada um (§12).
+ * `document` (employee_documents.view) e `certificate` (certificates.view) da
+ * parte (a); `expiration` (expirations.view, RHB4: o nome baixado é o título
+ * do vencimento) e `vaccine` (vaccines.view OU o próprio funcionário, RHB5) da
+ * parte (b). Os da parte (c) — announcement, resume, complaint — entram aqui
+ * com as permissões de cada um (§12).
  */
 export const TIPOS_DOWNLOAD_RH: Readonly<Record<string, TipoDeDownload>> = {
   document: {
@@ -211,6 +219,45 @@ export const TIPOS_DOWNLOAD_RH: Readonly<Record<string, TipoDeDownload>> = {
         .where(eq(rhMedicalCertificates.id, id))
         .limit(1);
       return l ? { token: l.token, nome: null } : null;
+    },
+  },
+  expiration: {
+    perfil: PERFIL_RH,
+    perms: ['rh:expirations.view'],
+    async buscar(db, id) {
+      const [l] = await db
+        .select({ token: rhExpirations.filePath, nome: rhExpirations.title })
+        .from(rhExpirations)
+        .where(eq(rhExpirations.id, id))
+        .limit(1);
+      return l ? { token: l.token, nome: l.nome } : null;
+    },
+  },
+  vaccine: {
+    perfil: PERFIL_RH,
+    perms: ['rh:vaccines.view'],
+    /** O comprovante do PRÓPRIO funcionário (EmployeeAccess::employeeIdOf), sem vaccines.view. */
+    async ouSe(ctx, db, id) {
+      const [r] = await db
+        .select({ funcionario: rhEmployeeVaccines.employeeId })
+        .from(rhEmployeeVaccines)
+        .where(eq(rhEmployeeVaccines.id, id))
+        .limit(1);
+      if (!r) return false;
+      const [v] = await db
+        .select({ funcionario: rhUserProfile.employeeId })
+        .from(rhUserProfile)
+        .where(eq(rhUserProfile.userId, ctx.usuario.id))
+        .limit(1);
+      return !!v?.funcionario && Number(v.funcionario) === Number(r.funcionario);
+    },
+    async buscar(db, id) {
+      const [l] = await db
+        .select({ token: rhEmployeeVaccines.filePath, nome: rhEmployeeVaccines.fileOriginalName })
+        .from(rhEmployeeVaccines)
+        .where(eq(rhEmployeeVaccines.id, id))
+        .limit(1);
+      return l ? { token: l.token, nome: l.nome } : null;
     },
   },
 };

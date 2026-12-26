@@ -21,10 +21,11 @@ import { fileURLToPath } from 'node:url';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { RH } from '@unificar/shared';
+import { TABELAS_FORA_DO_NODE } from '../../src/admin/checkup';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { rh } from '../../src/modulos/rh/modulo';
 import { construirApp } from '../../src/servidor';
-import { chavesDaPerm, type PermRota } from '../../src/tipos';
+import { QUALQUER_USUARIO, chavesDaPerm, type PermRota } from '../../src/tipos';
 import { configDeTeste } from '../apoio/ambiente';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
@@ -34,6 +35,8 @@ interface Linha {
   metodo: string;
   caminho: string;
   porta: string;
+  /** Linha que atualiza uma rota já listada acima (parte b: "a mesma rota de cima"). */
+  atualiza: boolean;
 }
 
 /** As linhas da tabela da §3.1 (do título até a §3.2). */
@@ -45,8 +48,14 @@ function tabela31(): Linha[] {
   expect(fim, 'a §3.2 da especificação sumiu').toBeGreaterThan(inicio);
   const linhas: Linha[] = [];
   for (const l of texto.slice(inicio, fim).split('\n')) {
-    const m = /^\| `(GET|POST|PUT|DELETE) (\/[^`?\s]+)[^`]*`[^|]*\|([^|]+)\|/.exec(l);
-    if (m) linhas.push({ metodo: m[1]!, caminho: m[2]!, porta: m[3]!.trim() });
+    const m = /^\| `(GET|POST|PUT|DELETE) (\/[^`?\s]+)[^`]*`([^|]*)\|([^|]+)\|/.exec(l);
+    if (m)
+      linhas.push({
+        metodo: m[1]!,
+        caminho: m[2]!,
+        porta: m[4]!.trim(),
+        atualiza: m[3]!.includes('a mesma rota de cima'),
+      });
   }
   return linhas;
 }
@@ -87,7 +96,10 @@ const chavesDaCelula = (celula: string) =>
 
 describe('§3.1 do porte do RH × rotas registradas pelo módulo', () => {
   it('cada linha é uma rota registrada e cada rota tem a sua linha', async () => {
-    const doc = tabela31().map((l) => `${l.metodo} ${l.caminho}`);
+    // A linha que atualiza uma rota de cima (a última vale) não conta como repetida.
+    const doc = tabela31()
+      .filter((l) => !l.atualiza)
+      .map((l) => `${l.metodo} ${l.caminho}`);
     const codigo = (await rotasDoModulo()).map((r) => `${r.metodo} ${r.caminho}`);
     expect(new Set(doc).size, 'linha repetida na §3.1').toBe(doc.length);
     expect([...doc].sort()).toEqual([...new Set(codigo)].sort());
@@ -99,6 +111,13 @@ describe('§3.1 do porte do RH × rotas registradas pelo módulo', () => {
       const id = `${r.metodo} ${r.caminho}`;
       const porta = doc.get(id);
       expect(porta, `${id} sem linha`).toBeDefined();
+      if (r.perm === QUALQUER_USUARIO) {
+        // Só a rota de arquivos (R/index.php: 'files' sem porta; o tipo decide,
+        // e o `vaccine` aceita o próprio funcionário, RHB5): a célula diz isso.
+        expect(id, 'só a rota de arquivos é de qualquer usuário').toBe('GET /arquivos/:tipo/:id');
+        expect(porta, id).toContain('qualquer usuário autenticado');
+        continue;
+      }
       const p = chavesDaPerm(r.perm);
       expect(p, `${id}: rota do RH sem chave no config.perm`).not.toBeNull();
       const citadas = chavesDaCelula(porta!);
@@ -127,6 +146,11 @@ describe('§3.1 do porte do RH × rotas registradas pelo módulo', () => {
  * §8 (colunas lidas e gravadas) × deploy/vps/mariadb/webapp-privilegios.txt:
  * a lista que a etapa 11 vai levantar sai daqui, e a §8 da especificação
  * tinha ficado na versão do começo da etapa (conferência final).
+ *
+ * As tabelas novas da parte (b) entram no arquivo com "-" (nenhum
+ * privilégio) até a API delas e ficam em `TABELAS_FORA_DO_NODE` do checkup
+ * (§27.2): a parte (a) não as lê nem grava, então não estão na §8; o que a
+ * parte (b) vai ler e gravar nelas está na §26.
  */
 const PRIVILEGIOS = join(RAIZ, 'deploy/vps/mariadb/webapp-privilegios.txt');
 
@@ -137,7 +161,7 @@ function privilegiosRh(): Map<string, Ops> {
   const r = new Map<string, Ops>();
   for (const l of readFileSync(PRIVILEGIOS, 'utf8').split('\n')) {
     const m = /^(rh_\w+)\s+(\S+)\s+\S+\s*$/.exec(l);
-    if (!m) continue;
+    if (!m || TABELAS_FORA_DO_NODE.includes(m[1]!)) continue;
     const ops = new Set([...m[2]!.matchAll(/\b(SELECT|INSERT|UPDATE|DELETE)\b/g)].map((x) => x[1]!));
     const up = /\bUPDATE\(([^)]*)\)/.exec(m[2]!);
     r.set(m[1]!, { ops, update: up ? up[1]!.split(',').map((c) => c.trim()) : null });
@@ -188,5 +212,20 @@ describe('§8 do porte do RH × webapp-privilegios.txt', () => {
       expect([...update].sort(), tabela).toEqual([...(arquivo.get(tabela)!.update ?? [])].sort());
     }
     expect(conferidas).toBeGreaterThan(10);
+  });
+
+  it('as rh_* sem privilégio ("-") são as de TABELAS_FORA_DO_NODE e cada uma tem a sua linha na §26', () => {
+    const semPrivilegio = readFileSync(PRIVILEGIOS, 'utf8')
+      .split('\n')
+      .map((l) => /^(rh_\w+)\s+-\s+\S+\s*$/.exec(l)?.[1])
+      .filter((t): t is string => t !== undefined)
+      .sort();
+    expect(semPrivilegio).toEqual(TABELAS_FORA_DO_NODE.filter((t) => t.startsWith('rh_')).sort());
+    const texto = readFileSync(ESPEC, 'utf8');
+    const inicio = texto.indexOf('\n## 26. ');
+    const fim = texto.indexOf('\n## 27. ', inicio);
+    expect(inicio, 'a §26 da especificação sumiu').toBeGreaterThan(0);
+    const secao26 = texto.slice(inicio, fim);
+    for (const t of semPrivilegio) expect(secao26, t).toMatch(new RegExp(`^\\| \`${t}\``, 'm'));
   });
 });

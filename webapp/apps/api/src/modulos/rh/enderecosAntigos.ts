@@ -16,9 +16,27 @@
  *    redirecionava para o painel, mantendo a ação e o id) e
  *    `m=admin&a=module&slug=rh&tab=departments|positions|access[&action=create|edit|reenvio][&id=]`.
  *
+ * Parte (b) (docs/porte-rh.md §21.3):
+ *  - `page=expirations[&search=&type=&status=&p=]`, `action=create
+ *    [&employee_id=]`, `action=edit&id=` (o link dos avisos da rotina) e
+ *    `action=export` (o CSV é um botão: o link antigo abre a lista);
+ *  - `page=schedules[&action=create&date=|edit&id=]`;
+ *  - `page=vacations[&status=&p=|action=create|edit&id=]`;
+ *  - `page=shifts[&department=&week=]`, `action=monthly|monthly_print
+ *    [&mes=&department=]`;
+ *  - `page=vaccines[&status=&vaccine_id=&department_id=]`,
+ *    `action=requests[&status=]` e `action=catalog[&id=]` (a rota GET do
+ *    catálogo no roteador do PHP, C/VaccineController.php:359-369: vai para a
+ *    mesma aba `vaccines` da Administração);
+ *  - `page=employees&action=show&id=N#tabVacinas` (o link dos avisos de
+ *    vacina) → a ficha com o fragmento `vacinas` (a aba da tela);
+ *  - `page=files&action=get&type=expiration|vaccine&id=`;
+ *  - a aba `vaccines` da Administração (`[&id=]` abre a vacina em edição).
+ *
  * As rotas só POST (salary_history, scores, compliments, dependents,
- * warnings, signatures) não têm endereço a traduzir; as páginas das partes
- * (b) e (c) e as desconhecidas caem na entrada com `exato: false`. Nada de
+ * warnings, signatures, shifts swap/approve, vaccines store/validate/…) não
+ * têm endereço a traduzir; as páginas da parte (c) e as desconhecidas caem
+ * na entrada com `exato: false`. Nada de
  * `complaint_*` aqui (canal de denúncias, parte c). Nenhum destino sai do
  * domínio: o tradutor do núcleo monta e confere o caminho.
  */
@@ -43,7 +61,7 @@ const idPositivo = (q: ConsultaAntiga, nome: string): number | null => {
 
 const LISTA = { caminho: '/rh/funcionarios', exato: false } as const;
 
-function funcionarios(q: ConsultaAntiga, acao: string) {
+function funcionarios(q: ConsultaAntiga, acao: string, fragmento?: string) {
   const id = idPositivo(q, 'id');
   switch (acao) {
     case 'index': {
@@ -64,7 +82,11 @@ function funcionarios(q: ConsultaAntiga, acao: string) {
     case 'create':
       return { caminho: '/rh/funcionarios/novo', exato: true };
     case 'show':
-      return id ? { caminho: `/rh/funcionarios/${id}`, exato: true } : LISTA;
+      if (!id) return LISTA;
+      // O link dos avisos de vacina (cron/check_vaccines.php:50) abre a aba Vacinas.
+      return fragmento === 'tabVacinas'
+        ? { caminho: `/rh/funcionarios/${id}`, fragmento: 'vacinas', exato: true }
+        : { caminho: `/rh/funcionarios/${id}`, exato: true };
     case 'edit':
       return id ? { caminho: `/rh/funcionarios/${id}/editar`, exato: true } : LISTA;
     case 'print':
@@ -99,13 +121,130 @@ function painel(aba: string, acao: string, id: number | null = null) {
     case 'access':
       if (acao === 'reenvio') return { caminho: '/admin/rh/acessos/reenvio', exato: true };
       return { caminho: '/admin/rh/acessos', exato: acao === 'index' };
+    case 'vaccines':
+      // O catálogo (V/admin/vaccines.php): `id` abre a vacina em edição (C/VaccineController.php:362).
+      return id
+        ? { caminho: '/admin/rh/vacinas', consulta: [['editar', String(id)]] as const, exato: true }
+        : { caminho: '/admin/rh/vacinas', exato: true };
     default:
-      // birthdays e vaccines são das partes (b) e (c).
+      // birthdays é da parte (c).
       return { caminho: '/admin/rh', exato: false };
   }
 }
 
-export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via) => {
+/** Sanitize::date (AAAA-MM-DD ou D/M/AAAA de calendário) → AAAA-MM-DD, ou ''. */
+function dataOuVazio(q: ConsultaAntiga, nome: string): string {
+  return RH.dataRh(get(q, nome)) ?? '';
+}
+
+function vencimentos(q: ConsultaAntiga, acao: string) {
+  const id = idPositivo(q, 'id');
+  switch (acao) {
+    case 'create': {
+      const emp = idPositivo(q, 'employee_id');
+      return {
+        caminho: '/rh/vencimentos/novo',
+        consulta: [['funcionario', emp ? String(emp) : '']] as const,
+        exato: true,
+      };
+    }
+    case 'edit':
+      return id
+        ? { caminho: `/rh/vencimentos/${id}`, exato: true }
+        : { caminho: '/rh/vencimentos', exato: false };
+    case 'export':
+      // O CSV sai por um botão da lista: o link antigo não baixa nada.
+      return { caminho: '/rh/vencimentos', exato: false };
+    default: {
+      const pagina = idPositivo(q, 'p');
+      return {
+        caminho: '/rh/vencimentos',
+        consulta: [
+          ['busca', get(q, 'search')],
+          ['tipo', get(q, 'type')],
+          ['situacao', get(q, 'status')],
+          ['pagina', pagina && pagina > 1 ? String(pagina) : ''],
+        ] as const,
+        exato: acao === 'index',
+      };
+    }
+  }
+}
+
+function agenda(q: ConsultaAntiga, acao: string) {
+  const id = idPositivo(q, 'id');
+  if (acao === 'create')
+    return { caminho: '/rh/agenda/novo', consulta: [['data', dataOuVazio(q, 'date')]] as const, exato: true };
+  if (acao === 'edit')
+    return id ? { caminho: `/rh/agenda/${id}`, exato: true } : { caminho: '/rh/agenda', exato: false };
+  return { caminho: '/rh/agenda', exato: acao === 'index' };
+}
+
+function ferias(q: ConsultaAntiga, acao: string) {
+  const id = idPositivo(q, 'id');
+  if (acao === 'create') return { caminho: '/rh/ferias/nova', exato: true };
+  if (acao === 'edit')
+    return id ? { caminho: `/rh/ferias/${id}`, exato: true } : { caminho: '/rh/ferias', exato: false };
+  const pagina = idPositivo(q, 'p');
+  return {
+    caminho: '/rh/ferias',
+    consulta: [
+      ['status', get(q, 'status')],
+      ['pagina', pagina && pagina > 1 ? String(pagina) : ''],
+    ] as const,
+    exato: acao === 'index',
+  };
+}
+
+function escalas(q: ConsultaAntiga, acao: string) {
+  const dep = idPositivo(q, 'department');
+  const departamento = dep ? String(dep) : '';
+  if (acao === 'monthly' || acao === 'monthly_print') {
+    const mes = get(q, 'mes');
+    return {
+      caminho: acao === 'monthly' ? '/rh/escalas/mensal' : '/rh/escalas/mensal/imprimir',
+      consulta: [
+        ['mes', /^\d{4}-\d{2}$/.test(mes) ? mes : ''],
+        ['departamento', departamento],
+      ] as const,
+      exato: true,
+    };
+  }
+  return {
+    caminho: '/rh/escalas',
+    consulta: [
+      ['departamento', departamento],
+      ['semana', dataOuVazio(q, 'week')],
+    ] as const,
+    exato: acao === 'index',
+  };
+}
+
+function vacinas(q: ConsultaAntiga, acao: string) {
+  // index.php?m=rh&page=vaccines&action=catalog[&id=N]: o PHP desenha o
+  // catálogo também fora da Administração (conferência final da parte b).
+  if (acao === 'catalog') return painel('vaccines', acao, idPositivo(q, 'id'));
+  if (acao === 'requests') {
+    return {
+      caminho: '/rh/vacinas/solicitacoes',
+      consulta: [['status', get(q, 'status')]] as const,
+      exato: true,
+    };
+  }
+  const vac = idPositivo(q, 'vaccine_id');
+  const dep = idPositivo(q, 'department_id');
+  return {
+    caminho: '/rh/vacinas',
+    consulta: [
+      ['situacao', get(q, 'status')],
+      ['vacina', vac ? String(vac) : ''],
+      ['departamento', dep ? String(dep) : ''],
+    ] as const,
+    exato: acao === 'index',
+  };
+}
+
+export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via, fragmento) => {
   if (via === 'admin') {
     // index.php?m=admin&a=module&slug=rh&tab=...&action=... (admin_panel.php:31-32)
     // strtolower() do PHP 8 (só A–Z): toLowerCase() baixaria o sinal de Kelvin e o İ.
@@ -130,7 +269,17 @@ export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via) => {
       return { caminho: '/', exato: false };
     case 'users':
     case 'employees':
-      return pagina === 'users' ? LISTA : funcionarios(q, acao);
+      return pagina === 'users' ? LISTA : funcionarios(q, acao, fragmento);
+    case 'expirations':
+      return vencimentos(q, acao);
+    case 'schedules':
+      return agenda(q, acao);
+    case 'vacations':
+      return ferias(q, acao);
+    case 'shifts':
+      return escalas(q, acao);
+    case 'vaccines':
+      return vacinas(q, acao);
     case 'documents': {
       const emp = idPositivo(q, 'employee_id');
       if (acao !== 'create' || !emp) return LISTA;
@@ -150,7 +299,7 @@ export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via) => {
     case 'files': {
       const tipo = get(q, 'type');
       const id = idPositivo(q, 'id');
-      // Só os tipos desta parte (os outros chegam nas partes b e c).
+      // Só os tipos das partes (a) e (b) (os outros chegam na parte c).
       if (!id || !Object.hasOwn(TIPOS_DOWNLOAD_RH, tipo)) return null;
       return { caminho: `/api/rh/arquivos/${tipo}/${id}`, exato: true };
     }

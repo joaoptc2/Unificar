@@ -38,6 +38,14 @@ export interface OpcoesLimpezaRh {
   linha: (texto: string) => void;
   /** Para os testes: o "agora" da margem de 24 h (segundos desde 1970). */
   agoraSegundos?: number;
+  /**
+   * Os vencimentos que o passo `vencimentos` desta mesma rodada acabou de
+   * avisar como próximos (XR121, PDR121): a marca `notified_at` deles não é
+   * zerada junto com a `notified_expired_at` do vencido renovado — o PHP
+   * zerava as duas e a rodada seguinte avisava de novo. A linha continua
+   * contando como resetada (a mesma contagem do PHP).
+   */
+  avisadosNestaRodada?: readonly number[];
 }
 
 export interface ResultadoLimpezaRh {
@@ -196,7 +204,14 @@ export async function limpezaRh(o: OpcoesLimpezaRh): Promise<ResultadoLimpezaRh>
         )
       : afetadas(
           await db.execute(
-            sql`UPDATE rh_expirations SET notified_at = NULL, notified_expired_at = NULL WHERE ${renovado}`,
+            sql`UPDATE rh_expirations SET notified_at = ${
+              o.avisadosNestaRodada && o.avisadosNestaRodada.length > 0
+                ? sql`CASE WHEN id IN (${sql.join(
+                    o.avisadosNestaRodada.map((i) => sql`${i}`),
+                    sql`, `,
+                  )}) THEN notified_at ELSE NULL END`
+                : sql`NULL`
+            }, notified_expired_at = NULL WHERE ${renovado}`,
           ),
         );
     o.linha(`  Flags de vencimento resetadas: ${rel.marcasDeVencimentoZeradas}`);

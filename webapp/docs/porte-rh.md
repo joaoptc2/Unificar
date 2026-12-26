@@ -85,6 +85,24 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
 16. [Estado na publicação (etapa 6a — Deploy)](#16-estado-na-publicação-etapa-6a--deploy)
 17. [Estado na integração (etapa 6a — Integrar)](#17-estado-na-integração-etapa-6a--integrar)
 18. [Velocidade do porte](#18-velocidade-do-porte)
+19. [Parte (b): escopo, fontes e encaixe no documento](#19-parte-b-escopo-fontes-e-encaixe-no-documento)
+20. [Requisitos da parte (b)](#20-requisitos-da-parte-b)
+21. [Superfície nova da parte (b)](#21-superfície-nova-da-parte-b)
+22. [Decisões da parte (b) (padrão a confirmar pelo dono)](#22-decisões-da-parte-b-padrão-a-confirmar-pelo-dono)
+23. [Divergências deliberadas da parte (b)](#23-divergências-deliberadas-da-parte-b)
+24. [Defeitos do PHP achados na parte (b)](#24-defeitos-do-php-achados-na-parte-b)
+25. [Testes da parte (b)](#25-testes-da-parte-b)
+26. [Colunas que a parte (b) lê e grava, e privilégios do banco](#26-colunas-que-a-parte-b-lê-e-grava-e-privilégios-do-banco)
+27. [Contratos Zod, schema Drizzle e dependências da parte (b)](#27-contratos-zod-schema-drizzle-e-dependências-da-parte-b)
+28. [Encaixe e pendências da parte (b)](#28-encaixe-e-pendências-da-parte-b)
+29. [Estado no servidor (etapa 6b — API)](#29-estado-no-servidor-etapa-6b--api)
+30. [Estado na web (etapa 6b — Web)](#30-estado-na-web-etapa-6b--web)
+31. [Estado na publicação (etapa 6b — Deploy)](#31-estado-na-publicação-etapa-6b--deploy)
+32. [Estado na integração (etapa 6b — Integrar)](#32-estado-na-integração-etapa-6b--integrar)
+33. [Revisão, rodada 1 (parte b)](#33-revisão-rodada-1-parte-b)
+34. [Revisão: correção das correções (parte b)](#34-revisão-correção-das-correções-parte-b)
+35. [Conferência final (parte b)](#35-conferência-final-parte-b)
+36. [Velocidade do porte (parte b)](#36-velocidade-do-porte-parte-b)
 
 ---
 
@@ -672,6 +690,61 @@ Toda gravação: CSRF do núcleo, 404 para id inexistente (XR15), 422 com a
 lista de mensagens na ordem do PHP (`ErroValidacaoRh`), tetos explícitos
 (XR13) e transação onde o PHP grava mais de uma tabela.
 
+**Parte (b) (etapa 6b, API; detalhe na §21.1).** As rotas de vencimentos,
+agenda, férias, escalas e vacinação, registradas pelo mesmo módulo (o
+`porte-rh-superficie.test.ts` confere estas linhas junto com as de cima).
+Onde o `R/index.php` tem porta na página (`expirations`, `schedules` e
+`shifts`, RHB2), a porta da rota soma a da página à da ação, como na parte
+(a); a coluna "Porta" da §21.1 dava só a da ação. A
+rota de arquivos acima passa a servir também `expiration` e `vaccine`
+(§21.1): como o `vaccine` aceita o próprio funcionário (RHB5), a porta da
+rota vira "qualquer usuário autenticado" e a decisão fica inteira no tipo.
+
+| Método e caminho                                 | Porta                                                                                                                                                                           | Requisitos                 |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `GET /vencimentos`                               | `expirations.view`                                                                                                                                                              | RHB7–RHB11, DR101, XR129   |
+| `GET /vencimentos/opcoes`                        | `expirations.create` ou `expirations.edit` (e `expirations.view` na ação)                                                                                                       | RHB12, RHB15, XR107        |
+| `GET /vencimentos/exportar`                      | `expirations.view` + `expirations.export`                                                                                                                                       | RHB18, XR128               |
+| `GET /vencimentos/:id`                           | `expirations.view` + `expirations.edit`                                                                                                                                         | RHB15                      |
+| `POST /vencimentos` (multipart)                  | `expirations.view` + `expirations.create`                                                                                                                                       | RHB13, RHB14, XR113, XR127 |
+| `PUT /vencimentos/:id` (multipart)               | `expirations.view` + `expirations.edit`                                                                                                                                         | RHB16, XR114, XR127        |
+| `DELETE /vencimentos/:id`                        | `expirations.view` + `expirations.delete`                                                                                                                                       | RHB17, XR117               |
+| `GET /agenda/eventos`                            | `schedules.view`                                                                                                                                                                | RHB29, DR131               |
+| `GET /agenda/opcoes`                             | `schedules.create` ou `schedules.edit` (e `schedules.view` na ação)                                                                                                             | RHB30, XR107               |
+| `GET /agenda/:id`                                | `schedules.view` + `schedules.edit`                                                                                                                                             | RHB31                      |
+| `POST /agenda`                                   | `schedules.view` + `schedules.create`                                                                                                                                           | RHB30, XR127               |
+| `PUT /agenda/:id`                                | `schedules.view` + `schedules.edit`                                                                                                                                             | RHB31, XR114, XR127        |
+| `DELETE /agenda/:id`                             | `schedules.view` + `schedules.delete`                                                                                                                                           | RHB32, XR116               |
+| `GET /ferias`                                    | `vacations.view`                                                                                                                                                                | RHB34                      |
+| `GET /ferias/opcoes`                             | `vacations.create` ou `vacations.edit`                                                                                                                                          | RHB35, XR107               |
+| `GET /ferias/:id`                                | `vacations.edit`                                                                                                                                                                | RHB35                      |
+| `POST /ferias`                                   | `vacations.create`                                                                                                                                                              | RHB36, RHB37, RHB40        |
+| `PUT /ferias/:id`                                | `vacations.edit`                                                                                                                                                                | RHB38, XR108               |
+| `POST /ferias/:id/decisao`                       | `vacations.edit`                                                                                                                                                                | RHB39, XR110, XR125        |
+| `DELETE /ferias/:id`                             | `vacations.delete`                                                                                                                                                              | RHB41, XR109               |
+| `GET /escalas`                                   | `shifts.view`                                                                                                                                                                   | RHB44                      |
+| `GET /escalas/modelos`                           | `shifts.view`                                                                                                                                                                   | RHB51, DR111               |
+| `GET /escalas/mensal`                            | `shifts.view`                                                                                                                                                                   | RHB50, XR120, XR126        |
+| `POST /escalas`                                  | `shifts.view` + `shifts.create`                                                                                                                                                 | RHB45, XR112               |
+| `DELETE /escalas/:id`                            | `shifts.view` + `shifts.delete`                                                                                                                                                 | RHB46                      |
+| `POST /escalas/:id/troca`                        | `shifts.view` (na ação: dono da escala, ou `shifts.edit`)                                                                                                                       | RHB47, XR111               |
+| `POST /escalas/:id/troca/aprovar`                | `shifts.view` + `shifts.edit`                                                                                                                                                   | RHB48, XR111               |
+| `GET /vacinas`                                   | `vaccines.view`                                                                                                                                                                 | RHB53, DR125, XR126        |
+| `GET /vacinas/solicitacoes`                      | `vaccines.view`                                                                                                                                                                 | RHB54                      |
+| `GET /funcionarios/:id/vacinas`                  | `employees.view` + `vaccines.view`                                                                                                                                              | RHB64                      |
+| `POST /vacinas/registros` (multipart)            | `vaccines.edit`                                                                                                                                                                 | RHB56, XR115               |
+| `POST /vacinas/registros/:id/validacao`          | `vaccines.edit`                                                                                                                                                                 | RHB57, XR122, XR131        |
+| `DELETE /vacinas/registros/:id`                  | `vaccines.delete`                                                                                                                                                               | RHB58                      |
+| `POST /vacinas/solicitacoes`                     | `vaccines.edit`                                                                                                                                                                 | RHB59, XR123               |
+| `POST /vacinas/solicitacoes/lote`                | `vaccines.edit`                                                                                                                                                                 | RHB60, XR124               |
+| `POST /vacinas/solicitacoes/:id/cancelar`        | `vaccines.edit`                                                                                                                                                                 | RHB61                      |
+| `GET /config/vacinas`                            | `vaccines.config`                                                                                                                                                               | RHB63                      |
+| `POST /config/vacinas`                           | `vaccines.config`                                                                                                                                                               | RHB63                      |
+| `PUT /config/vacinas/:id`                        | `vaccines.config`                                                                                                                                                               | RHB63, XR118               |
+| `POST /config/vacinas/:id/alternar`              | `vaccines.config`                                                                                                                                                               | RHB63                      |
+| `DELETE /config/vacinas/:id`                     | `vaccines.config`                                                                                                                                                               | RHB63, DR127               |
+| `GET /arquivos/:tipo/:id` (a mesma rota de cima) | qualquer usuário autenticado desde a parte b (a do tipo, na ação: `employee_documents.view`, `certificates.view`, `expirations.view`, `vaccines.view` ou o próprio funcionário) | RHB4, RHB5                 |
+
 ### 3.2 Rotas da web — `{BASE_PATH}/...`
 
 `/rh/funcionarios`, `/rh/funcionarios/novo`, `/rh/funcionarios/:id` (abas),
@@ -1180,6 +1253,28 @@ anonimização zerar a conta (XR30); a visão não enxerga administradores
 `permission_grants` — já concedido. As 17 tabelas da parte (a) saíram do "-"
 e de `TABELAS_FORA_DO_NODE` do checkup (`apps/api/src/admin/checkup.ts`, onde
 só `brand_themes` continua).
+
+### 8.1 Parte (b) (etapa 6b, API)
+
+A API da parte (b) completou as linhas das tabelas que ela lê e grava
+(§26). Para as tabelas que aparecem também na tabela de cima, **a linha que
+vale é a daqui** (o `porte-rh-superficie.test.ts` lê as duas tabelas em
+ordem e fica com a última linha de cada tabela). As cinco tabelas novas
+(`rh_expiration_history`, `rh_vacations`, `rh_shift_templates`,
+`rh_shifts`, `rh_vaccines`) saíram do "-" e de `TABELAS_FORA_DO_NODE`.
+
+| Tabela                  | Lê                                                                      | Grava                                                                                                                                                                                                                                                                                           | Para quê                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `rh_expirations`        | todas                                                                   | INSERT; UPDATE(`employee_id`, `type`, `title`, `description`, `issue_date`, `expiry_date`, `alert_days`, `file_path`, `notified_at`, `notified_expired_at`); DELETE                                                                                                                             | tela de vencimentos (RHB7–RHB19), rotina de avisos (marcas reservadas, XR104), limpeza, anonimização |
+| `rh_expiration_history` | todas                                                                   | INSERT                                                                                                                                                                                                                                                                                          | renovação (RHB16); a exclusão vem pelo CASCADE                                                       |
+| `rh_schedules`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `title`, `description`, `event_date`, `event_time`, `end_time`, `event_type`, `color`); DELETE                                                                                                                                                                    | agenda (RHB28–RHB33), evento do vencimento, bloco de férias (DR109), anonimização                    |
+| `rh_vacations`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `period_start`, `period_end`, `start_date`, `end_date`, `days`, `sold_days`, `installment`, `status`, `approved_by`, `approved_at`, `notes`); DELETE                                                                                                              | férias (RHB34–RHB43), pedido do funcionário (serviço), anonimização                                  |
+| `rh_shift_templates`    | todas                                                                   | —                                                                                                                                                                                                                                                                                               | modelos de turno, só leitura (DR111)                                                                 |
+| `rh_shifts`             | todas                                                                   | INSERT; UPDATE(`employee_id`, `status`, `swap_with_id`, `notes`); DELETE                                                                                                                                                                                                                        | escalas e troca (RHB44–RHB51), anonimização                                                          |
+| `rh_vaccines`           | todas                                                                   | INSERT; UPDATE(`name`, `category`, `target`, `doses_total`, `schedule`, `next_dose_days`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `booster_months`, `validity_rule`, `serology`, `serology_required`, `applies_to_all`, `notes`, `active`, `sort_order`); DELETE | catálogo (RHB63)                                                                                     |
+| `rh_employee_vaccines`  | todas                                                                   | INSERT; UPDATE(`applied_at`, `dose_number`, `valid_until`, `verified`, `verified_by`, `alert_notified_at`, `expired_notified_at`, `file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`); DELETE                                                                        | registros (RHB56–RHB58), envio do funcionário (serviço), rotina (RHB65), anonimização                |
+| `rh_vaccine_requests`   | todas                                                                   | INSERT; UPDATE(`status`, `employee_vaccine_id`, `employee_note`, `responded_at`, `closed_by`, `closed_at`, `notified_at`, `message`)                                                                                                                                                            | solicitações (RHB59–RHB61), renovação automática (RHB65), anonimização                               |
+| `rh_requests`           | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject` | INSERT; UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`)                                                                                                                                                                                                         | pedido de férias (serviço) e decisão (RHB42, RHB43); anonimização; continua `sql-opcional` (parte c) |
 
 ## 9. Contratos Zod
 
@@ -2177,3 +2272,2376 @@ não piso. As partes (b) e (c) têm mais telas e rotinas por linha (vencimentos,
 férias, escalas, vacinas, portal, recrutamento) e o canal de denúncias com a
 revisão de segurança própria; o ritmo desta parte é o teto razoável para elas,
 não a média.
+
+---
+
+## 19. Parte (b): escopo, fontes e encaixe no documento
+
+A parte (b) **acrescenta** ao porte do RH os itens RH4 a RH7 do plano
+([`migracao-total.md`](migracao-total.md), §3.6): **vencimentos** (tela,
+histórico de renovação, sincronia com a agenda, CSV e a rotina
+`check_expirations`), a **agenda** do RH, **férias** (cadastro do RH,
+aprovação, bloco na agenda e o serviço do pedido do funcionário), **escalas**
+(semana por setor, troca, escala mensal e impressão, modelos) e
+**vacinação** (catálogo, motor de situação, registros, comprovantes,
+solicitações e a rotina `check_vaccines`). O painel (dashboard) e as telas do
+funcionário (pedido de férias, troca pedida por ele, envio de comprovante pela
+Minha Área) são da parte (c); a parte (b) entrega os **serviços** e os
+registra no encaixe (§28).
+
+O estado final da parte (a) (§1 a §18) fica como está. Os mapas que testes
+conferem contra o código — a tabela da §3.1 (rotas × permissões,
+`unidade/porte-rh-superficie.test.ts`), a da §7.2 (fluxos com diferencial,
+`unidade/porte-rh-diferenciais.test.ts`) e a da §8 (colunas ×
+`deploy/vps/mariadb/webapp-privilegios.txt`) — **não** ganham linhas agora:
+as linhas da parte (b) ficam nas §21, §25 e §26 e entram naquelas tabelas na
+construção, junto com as rotas, os testes e os privilégios que elas
+descrevem (senão os testes de coerência acusariam rotas que ainda não
+existem).
+
+Convenções: as da parte (a) (topo deste documento). **RHB**_n_ é requisito da
+parte (b); faixas **XR101–XR199**, **PDR101–PDR199** e **DR101–DR199**. As
+linhas do PHP são as do commit `31df80d` (25/12/2026); `R/`, `C/`, `M/`
+(`modules/rh/app/models/`), `H/` e `V/` como na parte (a), e `cron/` quer
+dizer `modules/rh/cron/`.
+
+### 19.1 O que foi lido linha a linha
+
+- `C/ExpirationController.php` (335), `M/Expiration.php`,
+  `V/expirations/index.php` (120), `V/expirations/form.php` (124),
+  `cron/check_expirations.php` (163), `H/Mailer.php` (envio e casca do
+  e-mail de vencimento).
+- `C/ScheduleController.php` (201), `V/schedules/index.php` (107),
+  `V/schedules/form.php` (85).
+- `C/VacationController.php` (213), `M/Vacation.php`,
+  `V/vacations/index.php` (58), `V/vacations/form.php` (52); o trecho de
+  férias de `C/RequestController.php` (respond) e da Minha Área
+  (`V/my/index.php`, seção Férias, só para o serviço).
+- `C/ShiftController.php` (306), `M/Shift.php`, `M/ShiftTemplate.php`,
+  `V/shifts/index.php` (91), `V/shifts/monthly.php` (141),
+  `V/shifts/monthly_print.php` (108).
+- `C/VaccineController.php` (473), `M/Vaccine.php` (670),
+  `M/VaccineRequest.php`, `cron/check_vaccines.php` (70),
+  `V/vaccines/index.php` (57), `V/vaccines/requests.php` (34),
+  `V/vaccines/catalog.php` (67), `V/employees/_vaccines_tab.php`,
+  `V/my/_vacinas.php` (só para o serviço da parte c).
+- `R/index.php` (mapa do roteador), `R/module.php` (permissões, presets,
+  menu 373-389, abas da Administração 405-409, ordem do cron 418-428),
+  `R/admin_panel.php` (aba `vaccines`), `C/DownloadController.php` (tipos
+  `expiration` e `vaccine`), `sql/modules/rh.sql` (DDL das tabelas da parte
+  b e o catálogo semeado), os goldens `tests/caracterizacao/golden/vacina.json`
+  e `excecoes.json` e o roteiro `docs/roteiro-de-testes/rh.md` (RH-14 a RH-33,
+  RH-43, RH-45, RH-46, RH-51).
+- Correções já em produção que não podem ser desfeitas: U2 (auditoria do RH
+  com ids e nomes de campos — vencimentos e férias), U3 (limpeza de órfãos
+  considera `rh_expirations.file_path` e `rh_employee_vaccines.file_path`),
+  U6 (rotina de vencimentos grava pelo núcleo, título cortado em 189 + "…"),
+  D1/D9/D10/D11 (datas e meses), V1, V2, V7–V10, V13, V14, D2 e D6
+  (vacinação) — todas em [`correcoes-legado.md`](../../docs/correcoes-legado.md).
+
+### 19.2 O que se reaproveita (não reinventar)
+
+| Peça                                     | Onde está                                                                                              | Uso na parte (b)                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Rotina do RH                             | `apps/api/src/modulos/rh/tarefas.ts` (`rh-rotina`, GET_LOCK, registro com contagens)                   | passos `vencimentos` e `vacinas`, antes de `limpeza`                                   |
+| Aviso com e-mail                         | `apps/api/src/modulos/manutencao/avisos.ts` (`gestoresDoAviso`, `caberNoAviso`, `notificarUmComEmail`) | avisos da rotina e das solicitações de vacina; levar para o núcleo ou importar (DR133) |
+| Fila de e-mail                           | núcleo (`enfileirar`, respeita `mail.enabled`)                                                         | e-mail de vencimento (XR102) e de vacina (como o PHP)                                  |
+| Serviço de arquivos e raiz privada do RH | parte (a) (`arquivos.ts`, `GET /arquivos/:tipo/:id`)                                                   | anexo do vencimento (`documents/`) e comprovante (`vaccines/`)                         |
+| Datas                                    | `somarMeses`, D1/D9/D10/D11, fuso de São Paulo                                                         | período aquisitivo, validade das vacinas, semana e mês das escalas                     |
+| Calendário do mês                        | `apps/web/src/paginas/manutencao/Calendario.tsx`                                                       | agenda do RH (DR112)                                                                   |
+| Gráfico                                  | `Grafico` (chart.js empacotado)                                                                        | só o painel, que é da parte (c)                                                        |
+| Tradutor                                 | núcleo + `apps/api/src/modulos/rh/enderecosAntigos.ts`                                                 | endereços antigos da parte (b) (RHB67)                                                 |
+| Anonimização por parte                   | `apps/api/src/modulos/rh/anonimizacao.ts`                                                              | limpadores de vacinas, férias, escalas e agenda (§28)                                  |
+| Valor inativo                            | `OpcaoRh.inativo` (decisão de 23/12/2026, XR1)                                                         | funcionário e setor nos formulários da parte (b) (XR107)                               |
+| Contraste da Aparência                   | `apps/web/e2e/apoio/contraste.ts`                                                                      | e2e das telas novas                                                                    |
+
+---
+
+## 20. Requisitos da parte (b)
+
+### U. Módulo: menu, roteador, aba e downloads
+
+- **RHB1** — Menu do RH, na ordem de `R/module.php:373-389`: depois de
+  "Funcionários" vêm **Vencimentos** (`expirations.view`, `bi-clock-history`,
+  :375), **Férias** (`vacations.view`, `bi-sun`, :376), **Escalas**
+  (`shifts.view`, `bi-calendar2-week`, :377) e **Agenda** (`schedules.view`,
+  `bi-calendar3`, :378), antes de "Treinamentos"; **Vacinas**
+  (`vaccines.view`, `bi-shield-plus`, :388) vem depois de "Onboarding" e antes
+  de "Denúncias". Cada item só aparece com a sua permissão.
+- **RHB2** — Roteador (`R/index.php`, `ROTAS_RH`): `expirations` exige
+  `expirations.view`, `schedules` exige `schedules.view`, `shifts` exige
+  `shifts.view`; `vacations` e `vaccines` não têm porta (cada ação chama
+  `core_require` com a sua chave). A ação desconhecida cai na lista.
+- **RHB3** — Aba **"Vacinas (catálogo)"** da Administração (`bi-shield-plus`,
+  `vaccines.config`; `R/module.php:409`), ações `catalog`, `catalog_save`,
+  `catalog_toggle`, `catalog_delete` (`R/admin_panel.php:40`); a ação
+  `index` vira `catalog` (:52-53); aba desconhecida dá 404 "Aba de
+  configuração desconhecida." (como na parte a).
+- **RHB4** — Download tipo `expiration`: exige `expirations.view`; o nome do
+  arquivo baixado é o título do vencimento (`C/DownloadController.php:70-77`).
+  O arquivo mora em `documents/` (a mesma pasta dos documentos; U3).
+- **RHB5** — Download tipo `vaccine`: quem tem `vaccines.view` **ou** o
+  próprio funcionário (usuário vinculado pelo `EmployeeAccess::employeeIdOf`)
+  (`C/DownloadController.php:99-108`); raiz privada `vaccines/`.
+- **RHB6** — Permissões e presets da parte (b) (`R/module.php`, 'permissions'
+  e 'presets'; já em `PERMISSOES_RH`/`PRESETS_RH`): `expirations`
+  view/create/edit/delete/export; `schedules` view/create/edit/delete;
+  `vacations` view/create/edit ("Editar / aprovar")/delete; `shifts`
+  view/create/edit/delete; `vaccines` view/edit/delete/config. Preset
+  `gestor`: `expirations.view`, `schedules.view/create/edit`,
+  `vacations.view/edit`, `shifts.view/create/edit`, `vaccines.view`; preset
+  `rh`: todas.
+
+### V. Vencimentos (RH4)
+
+- **RHB7** — Lista "Vencimentos e Obrigações" (`V/expirations/index.php:2`),
+  botões **Exportar** (só com `expirations.export`, :6) e **Novo Vencimento**
+  (só com `expirations.create`, :11).
+- **RHB8** — Filtros (`C/ExpirationController.php:18-49`): **Buscar**
+  (placeholder "Funcionário ou título...", `LIKE %texto%` no nome do
+  funcionário **ou** no título), **Tipo** (igualdade; opções e rótulos de
+  `V/expirations/index.php:30-37`) e **Status**: `vencido` =
+  `expiry_date < hoje`; `proximo` = `hoje ≤ expiry_date ≤ hoje + alert_days`;
+  `valido` = `expiry_date > hoje + alert_days` (rótulos "Válido", "Próximo do
+  Vencimento", "Vencido", :44-46). "Hoje" é a data de São Paulo (D10). No
+  app a busca é literal: `%` e `_` não são curingas (XR129, que estende o
+  XR34 da parte a; no PHP, buscar `%` lista tudo).
+- **RHB9** — Ordem `expiry_date ASC`, 20 por página, parâmetro `p`
+  (`C/ExpirationController.php:56-63`); rodapé "N vencimento(s)"
+  (`V/expirations/index.php:116`).
+- **RHB10** — Colunas (`V/expirations/index.php:60-112`): Funcionário (link
+  para a ficha), Tipo (`ucfirst` com `_` → espaço), Título, Vencimento
+  (dd/mm/aaaa), Status (selo) e ações: baixar o anexo (só se houver), editar
+  (`expirations.edit`) e excluir (`expirations.delete`, confirmação "Excluir
+  este vencimento?"). Sem linhas: "Nenhum vencimento encontrado." (:73).
+- **RHB11** — Selo de situação na lista: no PHP, pelo `DateTime` com hora
+  (:76-82) — "Vencido" se a diferença é negativa, "Vence em {N}d" se
+  `N ≤ alert_days`, senão "Válido". O app calcula pela regra DR6/DR101 (data
+  sem hora; XR101), com os mesmos textos.
+- **RHB12** — Formulário novo (`C/ExpirationController.php:75-88`,
+  `V/expirations/form.php`): título "Novo Vencimento"/"Editar Vencimento"
+  (:7); campos Funcionário\*, Tipo\* (rótulos :42-49), Título\*, Descrição,
+  Data de Emissão, Data de Vencimento\*, Dias para Alerta (mínimo 1, padrão 30) e Arquivo (`.pdf,.jpg,.jpeg,.png`). No novo, o select traz só
+  funcionários `ativo` em ordem de nome (:80), com `?employee_id=` vindo
+  marcado (é o link da ficha).
+- **RHB13** — Gravar novo (`C/ExpirationController.php:90-128`): sem
+  funcionário, título ou vencimento, "Preencha todos os campos
+  obrigatórios."; o anexo vai por `Upload::handle('file', 'documents')` e a
+  falha é ignorada no PHP (PDR117; XR113 no app); emissão depois do
+  vencimento é gravada no PHP (PDR125) e recusada no app, também na edição
+  quando uma das datas muda ("A data de emissão não pode ser depois do
+  vencimento.", XR127; o gravado assim pelo PHP continua editável sem mexer
+  nas datas, XR133); `INSERT` com `created_by`;
+  sincroniza a agenda (RHB14); auditoria `create`/`expirations`/id (:124);
+  "Vencimento cadastrado com sucesso.".
+- **RHB14** — Sincronia com a agenda (`syncToSchedule`,
+  `C/ExpirationController.php:136-172`): título "Vencimento: " + título, cor
+  `#dc3545`, `event_type` `vencimento`, data = vencimento, descrição = a do
+  vencimento; atualiza o evento que tem o `expiration_id` ou cria um com
+  `created_by`; `expiration_id` 0 (treinamento da parte a) cria sem
+  `expiration_id`.
+- **RHB15** — Editar (`C/ExpirationController.php:174-206`): inexistente,
+  "Vencimento não encontrado."; o select traz **todos** os funcionários
+  (:190); o cartão "Histórico de Renovações" (`V/expirations/form.php:100-122`)
+  lista `rh_expiration_history` com o nome de quem renovou, em
+  `created_at DESC` (data e hora, "antiga → nova", "por <nome>").
+- **RHB16** — Atualizar (`C/ExpirationController.php:208-266`): inexistente,
+  "Vencimento não encontrado."; se o vencimento mudou, grava no histórico
+  (`notes` 'Renovação', `renewed_by`); anexo novo substitui e apaga o antigo;
+  `UPDATE` de funcionário, tipo, título, descrição, emissão, vencimento,
+  alerta e arquivo; sincroniza a agenda; auditoria
+  `AuditLog::campos('update', 'expirations', id, campos alterados (+
+file_path), {employee_id})` (U2); "Vencimento atualizado com sucesso.". As
+  marcas `notified_*` **não** são zeradas aqui: a limpeza da parte (a) zera
+  as dos renovados (RHA103; DR103).
+- **RHB17** — Excluir (`C/ExpirationController.php:268-289`): apaga o anexo,
+  o evento da agenda com o `expiration_id` e a linha; auditoria `delete`;
+  "Vencimento excluído."; inexistente volta à lista em silêncio (XR117 no
+  app).
+- **RHB18** — CSV (`C/ExpirationController.php:291-321`, `expirations.export`):
+  **todas** as linhas, sem os filtros da tela (DR102), em `expiry_date ASC`;
+  cabeçalho Funcionário, Tipo, Título, Emissão, Vencimento, Status; tipo com
+  `_` → espaço; datas dd/mm/aaaa; status "Vencido"/"Próximo"/"Válido" pelo
+  `DateTime` com hora (XR101); arquivo `vencimentos_AAAA-MM-DD.csv` com o
+  formato do `Export::csv` da parte (a). No app, a célula que começa com `-`,
+  `=`, `@` ou `+` sai com um apóstrofo na frente (XR128, que estende o XR11
+  da parte a); fora isso, byte a byte o CSV do PHP (§25.2).
+- **RHB19** — Dias para alerta: `max(1, (int))`, padrão 30
+  (`C/ExpirationController.php:323-334`).
+
+### W. Rotina de vencimentos (`check_expirations`)
+
+- **RHB20** — Próximos (`cron/check_expirations.php:29-39`): funcionário
+  `ativo`, `hoje ≤ expiry_date ≤ hoje + alert_days` e `notified_at IS NULL`.
+- **RHB21** — Vencidos (:43-53): funcionário `ativo`, `expiry_date < hoje` e
+  `notified_expired_at IS NULL`.
+- **RHB22** — Destinatários (:56-66): `Perms::usersWith('rh',
+'expirations.edit')` (inclui os administradores globais), com id, e-mail e
+  nome.
+- **RHB23** — Aviso de próximo (:77-101): título "Vencimento próximo:
+  {título}", mensagem "{funcionário} — {título} vence em {N} dia(s)
+  ({AAAA-MM-DD})." , link para editar o vencimento, tipo `warning`; para cada
+  destinatário, e-mail `Mailer::sendExpiryAlert` (assunto "Alerta de
+  Vencimento — {título}", casca "Alerta de Vencimento" com a tabela
+  Funcionário/Item/Vencimento dd/mm/aaaa e o rodapé "Este é um e-mail
+  automático do módulo RH — {app}."; `H/Mailer.php:26-40`) e depois a
+  notificação; marca `notified_at = NOW()` **uma vez** por vencimento.
+- **RHB24** — Aviso de vencido (:103-125): título "VENCIDO: {título}",
+  mensagem "{funcionário} — {título} VENCEU em dd/mm/aaaa.", tipo `danger`,
+  item do e-mail "{título} (VENCIDO)"; marca `notified_expired_at`.
+- **RHB25** — Conselho regional (:127-157): funcionários `ativo` com
+  `council_expiry` entre hoje e hoje + 30; título fixo "Conselho Regional
+  próximo do vencimento", mensagem "{nome} — {conselho} {número} vence em {N}
+  dia(s).", link para a ficha; sem e-mail e sem marca; o PHP pula o
+  destinatário que já tem notificação do módulo `rh` com **o mesmo título** e
+  `DATE(created_at) = hoje` (PDR103; DR104 e XR103 no app).
+- **RHB26** — Título da notificação cortado pelo núcleo do PHP (U6: 189
+  caracteres + "…"; mensagem e link ajustados à coluna); o assunto do e-mail
+  não é cortado. O app usa `caberNoAviso` (mesmo corte).
+- **RHB27** — Saída e ordem: o cron ecoa início, contagens e uma linha por
+  aviso com nome e título (:23, :41, :55, :101, :125, :156, :159); erro
+  vira "[ERRO] mensagem" (:162). Ordem do cron: aniversários (c) →
+  vencimentos (b) → vacinas (b) → limpeza (a) (`R/module.php:424-427`). No
+  app: passos `vencimentos` e `vacinas` da `rh-rotina`, antes de `limpeza`,
+  com registro **só de ids e contagens** (decisão de 23/12/2026, item 2;
+  XR105).
+
+### X. Agenda do RH
+
+- **RHB28** — Tela "Agenda" (`V/schedules/index.php`): botão "Novo
+  Compromisso" só com `schedules.create` (:6); calendário (FullCalendar 6.1.11
+  de CDN no PHP, :48; visões mês/semana/dia/lista, :56-74); clicar num dia
+  abre o novo com a data, se `schedules.create` (:75); clicar num evento abre
+  a janela (título no alto, :23) com Data, Funcionário, Tipo (rótulo),
+  Descrição e o link Editar se `schedules.edit` (:80-104). No app: DR112 e
+  XR106.
+- **RHB29** — Eventos (`C/ScheduleController.php:33-73`): `event_date` entre
+  início e fim, junta o nome do funcionário, título "{título} — {nome}" quando
+  há funcionário, dia inteiro quando não há hora, cor e descrição; ordem
+  `event_date, event_time`.
+- **RHB30** — Novo/gravar (`C/ScheduleController.php:76-121`,
+  `V/schedules/form.php`): título "Novo Compromisso"/"Editar Compromisso"
+  (:7); campos Título\*, Tipo (Compromisso, Vencimento, Reunião,
+  Treinamento, Outro), Funcionário ("Geral (sem funcionário)" + `ativo` em
+  ordem de nome), Cor, Data\*, Hora Início, Hora Fim, Descrição; `?date=`
+  preenche a data; sem título ou data, "Preencha os campos obrigatórios.";
+  auditoria `create`/`schedules`; "Compromisso cadastrado com sucesso.". O
+  PHP grava fim antes do início (PDR126); o app, com as duas horas
+  preenchidas, só aceita fim igual ou antes do início com a caixa "Termina no
+  dia seguinte" marcada (o compromisso passa da meia-noite; DR140), e recusa
+  sem ela ("O horário de fim não é depois do início. Se o compromisso termina
+  no dia seguinte, marque "Termina no dia seguinte"; senão, corrija o
+  horário.", XR127 revista pela XR133), no cadastro e na edição quando as
+  horas mudam; a agenda mostra "23:00 – 00:30 (dia seguinte)".
+- **RHB31** — Editar/atualizar (:123-171): inexistente, "Compromisso não
+  encontrado."; o `UPDATE` grava sem validar (PDR115; XR114 no app);
+  auditoria `update`; "Compromisso atualizado.".
+- **RHB32** — Excluir (:174-186): "Compromisso excluído."; auditoria
+  `delete`; o PHP não tem botão (XR116 no app).
+- **RHB33** — A agenda nunca mostra CID nem texto clínico: os eventos de
+  afastamento são os da parte (a) sem CID (XR2, XR4, XR29); o app não
+  acrescenta dado de saúde a título ou descrição.
+
+### Y. Férias (RH5)
+
+- **RHB34** — Lista "Férias" (`C/VacationController.php:7-26`,
+  `V/vacations/index.php`; `vacations.view`): filtro de status, junta
+  funcionário e departamento, `start_date DESC`, 20 por página; colunas
+  Funcionario, Departamento ("-" sem setor), Inicio, Fim, Dias, Status (rótulo
+  de `Vacation::STATUS_LABELS`, `M/Vacation.php:8-15`; selo verde para
+  aprovada/em_gozo/concluida, vermelho rejeitada, amarelo solicitada, cinza
+  planejada, :38); botão **Nova** com `vacations.create` (:5); o filtro de
+  status ("Todos os status" + os seis valores com `ucfirst` do código cru —
+  "Em_gozo", "Concluida" —, :15-16) e "Filtrar"; editar, aprovar e rejeitar
+  aparecem juntos e **só** com `vacations.edit` em `planejada`/`solicitada`
+  (:40-46), rejeitar com confirmação "Rejeitar estas ferias?" (:45); não há
+  botão de excluir (a rota existe, RHB41); sem linhas, "Nenhum registro."
+  (:30). Editar ou decidir férias inexistentes: "Férias não encontradas."
+  (`C/VacationController.php:65`, :95).
+- **RHB35** — Formulário (`V/vacations/form.php`; título "Novas Férias" /
+  "Editar Férias", :3): Funcionario\*, Parcela (1-3), Abono pecuniario
+  (0-10), Inicio e Fim do gozo\*, Per. aquisitivo início e fim, Status
+  (planejada…concluida), Observacoes; o select de funcionários traz só os
+  `ativo` no novo e na edição (`C/VacationController.php:31`, :66; PDR110 e
+  XR107).
+- **RHB36** — Gravar novo (`C/VacationController.php:38-59`): sem
+  funcionário, início ou fim, "Preencha funcionário, data de início e fim.";
+  sobreposição com férias do funcionário que não estejam `rejeitada` ou
+  `concluida` (`M/Vacation.php:28-41`), "Já existem férias no período para
+  este funcionário."; `INSERT`; bloco na agenda (RHB40); auditoria
+  `AuditLog::campos('create', 'vacations', id, campos preenchidos,
+{employee_id})` (U2); "Férias cadastradas.".
+- **RHB37** — Coleta (`C/VacationController.php:184-199`): dias =
+  `|fim − início| + 1` (mínimo 1; PDR107); período aquisitivo vazio vira
+  início/fim do gozo; abono inteiro sem teto no servidor; parcela entre 1 e 3;
+  status vazio vira `planejada` (sem conferir a lista; PDR106).
+- **RHB38** — Atualizar (`C/VacationController.php:73-84`): grava sem
+  conferir existência, sobreposição nem status (PDR106; XR108 no app), refaz
+  o bloco, auditoria `update` sem detalhes, "Férias atualizadas.".
+- **RHB39** — Aprovar/rejeitar (`C/VacationController.php:86-100`,
+  `M/Vacation.php:43-80`): `aprovar` → `aprovada`, qualquer outro valor →
+  `rejeitada`; grava `status`, `approved_by`, `approved_at`; as solicitações
+  `pendente`/`em_analise` ligadas (`rh_requests.vacation_id`) recebem o mesmo
+  status, a resposta e quem respondeu; avisa quem pediu (ou o usuário
+  vinculado): título "Férias aprovada"/"Férias rejeitada", mensagem "Sua
+  solicitação de férias (dd/mm/aaaa a dd/mm/aaaa) foi {status}.[ resposta]",
+  link para a Minha Área (`#ferias`), tipo `success`/`warning`; o bloco da
+  agenda só é refeito na aprovação (PDR108; XR110); auditoria `approve` com
+  `{status}`; aviso "Férias aprovada." ou "Férias rejeitada.".
+- **RHB40** — Bloco na agenda (`C/VacationController.php:201-213`): sem início
+  ou fim, nada; apaga `title LIKE "Ferias: % [vac:{id}]"` e cria "Ferias:
+  {nome} [vac:{id}]" (nome vazio vira "Funcionario") na data de início, sem
+  hora nem descrição, `compromisso`, cor `#6610f2`, `created_by`. Evento de
+  um dia só (DR118).
+- **RHB41** — Excluir (`C/VacationController.php:102-112`,
+  `vacations.delete`): apaga da agenda `title LIKE 'Ferias:%{id}%' AND
+event_type = 'compromisso'` (PDR105: leva blocos de **outras** férias),
+  apaga a linha, auditoria `delete`, "Férias excluídas.". O PHP não tem botão
+  que chame a rota (nenhuma view a usa). No app, só o bloco dessa férias
+  (XR109, DR109) e um botão "Excluir" no formulário de edição para quem tem
+  `vacations.delete` (DR134, XR119).
+- **RHB42** — Serviço do pedido do funcionário (tela da parte c;
+  `C/VacationController.php:120-182`): exige o vínculo ("Seu usuário não está
+  vinculado a um funcionário."); mensagens, na ordem: "Informe as datas de
+  início e fim das férias.", "A data final deve ser posterior à inicial.", "As
+  férias não podem começar em data passada.", "O período não pode exceder 30
+  dias.", "Dias de gozo + dias vendidos não podem exceder 30.", "Você já
+  possui férias (solicitadas ou aprovadas) nesse período."; período aquisitivo
+  padrão `somarMeses(início, −12)` a início (D1: 29/02 → 28/02 do ano
+  anterior); transação com a `rh_vacations` (`solicitada`) e a `rh_requests`
+  (assunto "Férias: dd/mm/aaaa a dd/mm/aaaa (N dias)"); falha, "Não foi
+  possível registrar a solicitação. Tente novamente."; auditoria `request`
+  com `{request_id}`; aviso aos responsáveis (serviço da parte c,
+  `EmployeeRequest::notifyResponders`); "Solicitação de férias enviada para
+  aprovação do RH.". A parte (b) porta o serviço; a (c) só põe a tela.
+- **RHB43** — Decisão pela tela Solicitações (`C/RequestController.php:54-56`,
+  parte c): chama a mesma decisão (RHB39) mas não refaz o bloco da agenda
+  (PDR109). No app, a decisão é um serviço só que sempre sincroniza a agenda
+  (XR110); a (c) chama esse serviço.
+
+### Z. Escalas (RH6)
+
+- **RHB44** — Semana por setor (`C/ShiftController.php:7-29`,
+  `V/shifts/index.php`): título "Escalas de Plantao" (:2) e o link "Escala
+  mensal (lista de presença)" (:3-5); "Departamento" ("Selecione o
+  departamento" + os setores **ativos**, que envia ao trocar, :11-17) é
+  obrigatório para listar — sem ele, "Selecione um departamento acima para
+  ver as escalas." (:90); `week` começa na **data pedida** (`Sanitize::date`,
+  sem normalizar para a segunda-feira) e, sem ela, na segunda-feira desta
+  semana (`strtotime('monday this week')`, semana ISO); vai até + 6 dias,
+  mostrada "dd/mm - dd/mm/aaaa" com setas de −7 e +7 dias (:20-23); colunas
+  Funcionario, Data, Horario ("HH:MM - HH:MM"), Template (selo na cor do
+  modelo, "-" sem modelo), Tipo (`ucfirst`), Status (`ucfirst` com `_` →
+  espaço; selo verde realizado, vermelho falta, amarelo troca_pendente) e
+  remover (:66-82); sem linhas, "Nenhuma escala na semana selecionada."
+  (:69); ordem `shift_date, start_time` (`M/Shift.php:7-19`).
+- **RHB45** — Adicionar (`shifts.create`; quadro "Adicionar escala", :31-59):
+  Funcionario ("Selecione" + os `ativo` do setor, :17, :37-40), Data (padrão:
+  o início da semana mostrada, :42), Inicio e Fim (padrão 07:00 e 19:00,
+  :43-44), Template ("Nenhum" + modelos ativos por nome, :46-50), Tipo
+  (Regular, Extra, Sobreaviso, Cobertura, :55); o setor vai oculto (:34). A
+  gravação lê `notes` (`C/ShiftController.php:54`), mas o formulário não tem
+  o campo. Sem os obrigatórios, "Preencha todos os campos obrigatorios."
+  (:42); conflito (`M/Shift.php:35-43`: mesmo funcionário e dia,
+  `start_time < fim` e `end_time > início`, fora `falta` e `trocado`),
+  "Conflito: funcionario ja tem escala neste horario." (:46) — nos dois erros
+  volta para o setor sem a semana; auditoria `create`; "Escala cadastrada.";
+  volta para o setor com `week` = a data da escala (a semana mostrada passa a
+  começar nela, RHB44). Início igual ao fim é gravado como plantão de 24 h
+  (o catálogo semeado tem o modelo "Plantonista 24h"); o app também aceita
+  e conta o conflito sobre as 24 h, no dia e no início do dia seguinte
+  (XR112; revisão 1, fid1-02).
+- **RHB46** — Remover (`shifts.delete`; :61-72): "Escala removida.";
+  auditoria `delete`; inexistente também diz sucesso (PDR115; XR117).
+- **RHB47** — Pedir troca (:74-86): só login + a porta `shifts.view`; recebe
+  `shift_id` e `swap_employee_id`; "Escala nao encontrada."; grava `status`
+  `troca_pendente` e `swap_with_id` = **id do funcionário** (a coluna guarda
+  um funcionário, não uma escala); auditoria `swap_request`; "Solicitacao de
+  troca enviada para aprovacao."; não há tela que chame (PDR111; XR111).
+- **RHB48** — Aprovar troca (`shifts.edit`; :88-102): só em
+  `troca_pendente`, senão "Troca invalida."; `employee_id = swap_with_id`,
+  `status` `trocado`, `swap_with_id` nulo; auditoria `swap_approved`; "Troca
+  aprovada." (PDR112; XR111).
+- **RHB49** — `events` (JSON, :104-131) não é chamado por nenhuma tela; não
+  é portado (DR111).
+- **RHB50** — Escala mensal e impressão (:133-297, `V/shifts/monthly.php`,
+  `V/shifts/monthly_print.php`): `mes` em `^\d{4}-\d{2}\z` com ano ≥ 1900 e
+  mês 1-12, senão o mês corrente (D11); "Setor" com "Todos os setores" (0) e
+  os ativos — o setor é **opcional**: sem ele entram todos os funcionários
+  (:184); funcionários `ativo` ou `afastado` não anonimizados, por nome, com o
+  selo "afastado" e o nome do setor embaixo (:93-94); setas mês anterior /
+  "Este mês" / próximo mês (:22-26); uma coluna por dia com o número e a
+  inicial do dia da semana (S T Q Q S S D, fim de semana sombreado, :75-82);
+  célula **P** (plantão de qualquer situação, na cor do modelo, com
+  "{modelo ou Plantão} HH:MM–HH:MM" no `title`; com dois no dia vale o
+  "primeiro" que a consulta devolver, sem `ORDER BY`, :196-208 — PDR120),
+  **F** (férias `aprovada`/`em_gozo`/`concluida`, datas com `COALESCE` para o
+  período aquisitivo) ou **A** (afastado entre `leave_date` — ou o dia 1 do
+  mês, se vazio — e `return_date` — ou o fim do mês, se vazio; :240-262), na
+  prioridade P > F > A; os plantões entram sem filtro de setor (a cobertura em
+  outro setor aparece na linha da pessoa, :190-195); três colunas finais com
+  os totais P, F e A (F e A vazios quando zero, :111-113); legenda P Plantão ·
+  F Férias · A Afastado · · Folga (:59-64); rótulo "setembro de 2026"
+  (`mesPorExtenso`, :299) e "· {setor}" ou "· todos os setores" (:19);
+  impressão (`monthly_print`, sem o layout do portal) com o nome da marca,
+  "Escala de plantão · {mês} · {setor ou Todos os setores}", título da página
+  "Escala de plantão — {mês}[ — {setor}]", "Emitido em dd/mm/aaaa HH:MM" e a
+  impressão automática ao carregar; sem funcionários, "Nenhum funcionário
+  ativo neste setor para {mês}." (monthly :67, print :61). Botões "Ver" e
+  "Imprimir" (nova aba, :49-53) para quem vê. No app, sem setor a escala
+  entra nas vagas das leituras pesadas (XR126) e a folha impressa mantém os
+  fundos sem "Gráficos de fundo" (XR130).
+- **RHB51** — Modelos (`rh_shift_templates`; `M/ShiftTemplate.php:7`): nome,
+  horas de trabalho e de descanso, cor e ativo; só leitura (lista do select);
+  o PHP não tem tela (cadastro por SQL; DR111).
+- **RHB52** — Situações (`agendado`, `confirmado`, `realizado`, `falta`,
+  `troca_pendente`, `trocado`) e tipos (`regular`, `extra`, `sobreaviso`,
+  `cobertura`) do `sql/modules/rh.sql`, com os selos de
+  `V/shifts/index.php:77`.
+
+### AA. Vacinação (RH7)
+
+- **RHB53** — Painel "Vacinas dos funcionários" (`C/VaccineController.php:22-60`,
+  `V/vaccines/index.php`; `vaccines.view`): botões "Solicitações" com o selo
+  "N p/ validar" (solicitações `enviada`, :8-9), "Catálogo" (só com
+  `vaccines.config`, :10) e "Solicitar renovações" (`vaccines.edit`, com a
+  confirmação "Enviar solicitação de renovação a TODOS os funcionários com
+  vacinas vencidas ou vencendo?", :11-15); seis cartões com os totais por
+  situação (Vencida, Vencendo, Esquema incompleto, Pendente, Em dia, Não
+  respondedor), cada um link para o filtro (:20-25); filtros Status ("Todos"
+  - os sete rótulos), Vacina ("Qualquer" + o catálogo ativo) e Departamento
+    ("Todos" + os setores ativos) (:27-36); funcionários `ativo`, por nome
+    (link para a ficha na aba Vacinas, setor embaixo); uma coluna por vacina
+    ativa com `applies_to_all = 1` (nome cortado em 14 caracteres com "…",
+    nome inteiro no `title`, :3, :42) e a coluna "Outras" (quantas vacinas
+    `applies_to_all = 0` fora de `nao_aplica`, ou "—"); a célula mostra o
+    símbolo da situação (✓ em dia, ! vencendo, ✗ vencida, n/n incompleta, —
+    pendente, n/a, NR) com o rótulo e " · válida até dd/mm/aaaa" no `title` e o
+    selo "validar" quando há comprovante não verificado (:50); o filtro por
+    vacina mantém a linha se a vacina tem a situação pedida; sem vacina, se o
+    funcionário tem alguma vacina na situação (:41-46); os totais contam todos
+    os funcionários antes do filtro; legenda (:57); sem linhas, "Nenhum
+    funcionário com esses filtros." (:55).
+- **RHB54** — Solicitações (`C/VaccineController.php:62-73`,
+  `M/VaccineRequest.php:116-130`, `V/vaccines/requests.php`): título
+  "Solicitações de vacina", voltar "Painel de vacinas"; filtro Status
+  ("Todas" + os rótulos); até 300 linhas, ordem `FIELD(status, enviada,
+aberta, concluida, cancelada), created_at DESC`; colunas Funcionário (link,
+  setor embaixo), Vacina, Tipo ("Renovação" ou "Regularização", com
+  "automática" quando sem `requested_by`), Prazo (dd/mm/aaaa ou "—"), Status
+  ("Aguardando o funcionário", "Comprovante enviado — validar", "Concluída",
+  "Cancelada"), "Aberta em" (dd/mm/aaaa HH:MM) e cancelar (`vaccines.edit`, só
+  `aberta`/`enviada`, confirmação "Cancelar esta solicitação?"); sem linhas,
+  "Nenhuma solicitação." (:33).
+- **RHB55** — Motor de situação (`M/Vaccine.php:143-400` e auxiliares
+  :401-655; constantes :35-66): `computeDates`, `evaluate` (só registros
+  verificados; dispensa → `nao_aplica`; sorologia reagente → `em_dia`; V10
+  intervalo mínimo com folga de 4 dias; segunda série; `nao_respondedor`;
+  sem doses → `pendente` ou `nao_aplica`; `incompleta` pelo próximo prazo;
+  sorologia 30 dias depois; esquema prévio; validade com janela de 60 dias ou
+  180 nos reforços ≥ 60 meses), `evaluateEmployee` (ativos e inativos com
+  registros), `addDays`, `addMonths` (= `somarMeses`), listas de dias.
+  Paridade **total** com o golden `vacina.json` (2 576 casos, seis datas de
+  referência) e com as 11 saídas V10 do `excecoes.json` antes do D; V3 (4
+  casos: última dose sem data → `pendente` com a nota "Última dose sem data:
+  confira o comprovante.") e V6 (1 caso: reforço negativo → `max(0, …)`)
+  existem só no app, num arquivo de divergências do lado TS (como o da
+  Enfermagem). V1, V2, V7–V10, V13, V14, D2 e D6 ficam.
+- **RHB56** — Registrar (`C/VaccineController.php:75-165`; `vaccines.edit`):
+  tipos dose, dispensa, sorologia, esquema prévio; mensagens "Vacina ou
+  funcionário inválido.", "Informe a data.", "Informe o resultado da
+  sorologia.", a da sorologia sem associação no catálogo (:105) e a do
+  esquema prévio repetido (:113); número da dose = registros + 1 (0 a 20);
+  datas pelo catálogo (`computeDates`) ou validade informada; tetos
+  `dose_label` 40, `batch` 60, `manufacturer` 80, `reason` 200 (padrão
+  "Dispensa"/rótulo), `notes` 2000; comprovante recusado, "Comprovante
+  recusado: {erro}" (:132); `verified = 1`; fecha as solicitações resolvidas
+  (:341-357); auditoria `create`/`employee_vaccines` (XR115: sem o `kind`);
+  "Registro de vacina salvo.".
+- **RHB57** — Validar/recusar comprovante (:167-197): inexistente, "Registro
+  não encontrado."; recusar apaga arquivo e registro, devolve as solicitações
+  para `aberta` (sem `employee_vaccine_id`), auditoria `reject`, "Comprovante
+  recusado; a solicitação voltou a aguardar o funcionário."; validar recalcula
+  aplicação, dose e validade, grava `verified = 1` e `verified_by`, auditoria
+  `verify`, "Comprovante validado.". O PHP recusa (apaga) qualquer registro,
+  validado ou lançado pelo RH, só com `vaccines.edit` (PDR123), e a
+  solicitação não volta para `aberta` porque o `UPDATE` vem depois do
+  `DELETE` e a FK já zerou o `employee_vaccine_id` (PDR130). No app, recusar
+  só vale para comprovante pendente (`verified = 0`; validado → 409 "Só
+  comprovante pendente pode ser recusado.", XR122) e a solicitação volta
+  antes de apagar o registro (XR131).
+- **RHB58** — Excluir registro (`vaccines.delete`; :199-215): apaga o arquivo e
+  a linha, auditoria `delete`, "Registro excluído.".
+- **RHB59** — Pedir comprovante (:217-234; `M/VaccineRequest.php:49-99`):
+  "Vacina ou funcionário inválido."; mensagem até 2000; prazo opcional;
+  `INSERT` e aviso ao funcionário: título "Vacina pendente: {vacina}" ou
+  "Renovação de vacina: {vacina}", mensagem "O RH solicita o comprovante de
+  vacinação[ até dd/mm/aaaa].[ mensagem]", link Minha Área (aba vacinas),
+  tipo `warning`; e-mail pela **fila** (`MailQueue::enqueue`) se o e-mail for
+  real: assunto "[RH] " + título, corpo "Olá, {nome}." + mensagem + "Envie o
+  comprovante pela Minha Área (aba Vacinas) do portal."; marca `notified_at`;
+  auditoria `request`; "Solicitação enviada ao funcionário.". A conferência
+  da solicitação aberta e o `INSERT` não têm trava no PHP (PDR124); no app
+  ficam numa transação com trava por funcionário, e o aviso e o e-mail saem
+  depois do `COMMIT`, só para a solicitação nova (XR123); a reconferência,
+  depois da trava, é uma leitura que trava (`FOR UPDATE`), também quando a
+  chamada vem de dentro da transação da rotina (XR132).
+- **RHB60** — Pedir a todos (:236-258): para o funcionário dado ou todos os
+  `ativo`; alvo = `vencida`/`vencendo` (ou também `pendente`/`incompleta` com
+  "incluir pendentes"); pula quem já tem solicitação aberta; tipo `renovacao`
+  ou `pendente`; auditoria `request_all` com `{count, employee_id}`; "N
+  solicitação(ões) enviada(s).". No app, uma execução por vez no banco (409
+  "Já há um pedido a todos em andamento. Aguarde e confira as
+  solicitações.") e N conta só as solicitações novas (XR124).
+- **RHB61** — Cancelar (:260-270): só `aberta`/`enviada` passam a `cancelada`
+  com quem e quando; auditoria `cancel`; "Solicitação cancelada.".
+- **RHB62** — Serviço do envio pelo funcionário (tela da parte c; :275-320):
+  data futura ou vacina ausente, "Informe a vacina e a data de aplicação (não
+  pode ser futura)."; sem arquivo, "Anexe o comprovante (foto do
+  cartão/carteira ou PDF)."; registro não verificado
+  (`submitted_by_employee = 1`); solicitação aberta → `enviada`; aviso ao RH
+  "Comprovante de vacina para validar: {vacina}" / "{nome} enviou o
+  comprovante."; "Comprovante enviado. O RH vai validar o registro.".
+- **RHB63** — Catálogo (`vaccines.config`; :359-470, `V/vaccines/catalog.php`):
+  lista por `sort_order, name`; formulário "Editar vacina"/"Adicionar outra
+  vacina" (:28); nome obrigatório (até 120, "Informe o nome da vacina."),
+  categoria (padrão `recomendada`; rótulos de `M/Vaccine.php:52-56`), listas
+  de dias validadas ("{rótulo}: use dias separados por vírgula, um por dose
+  (ex.: 0,30,180)."), doses 1 a 10, chave ASCII de até 36 + sufixo; "Vacina
+  atualizada." / "Vacina adicionada ao catálogo." / "Não foi possível
+  adicionar a vacina (nome já existente?)."; alternar ativo sem aviso;
+  excluir com registros ou solicitações, "Esta vacina tem registros ou
+  solicitações de funcionários — inative em vez de excluir.", senão "Vacina
+  removida do catálogo."; auditorias `create`/`update`/`toggle`/`delete`.
+- **RHB64** — Aba Vacinas da ficha (`V/employees/_vaccines_tab.php`;
+  `C/EmployeeController.php:321-322`; `employees.view` + `vaccines.view`: a
+  aba só existe dentro da ficha, que exige `employees.view`, e só aparece com
+  `vaccines.view`; revisão 1, seg1-01): situação por vacina,
+  histórico recolhível, selo "validar" no comprovante enviado pelo
+  funcionário (:74), botões de pedir (um e todos, :12-13, :80) e a lista
+  "Solicitações" (:120).
+- **RHB65** — Rotina de vacinas (`cron/check_vaccines.php:20-69`): todos os
+  funcionários `ativo` (com o usuário vinculado, se houver: `LEFT JOIN
+rh_user_profile`), o catálogo ativo e os registros de todos de uma vez;
+  para cada vacina `vencendo`/`vencida` com última dose, pula se a marca da
+  dose (`alert_notified_at` para vencendo, `expired_notified_at` para vencida)
+  já existe; título "Vacina vencendo: "/"Vacina vencida: " + vacina; mensagem
+  ao RH "{nome} — {vacina} vence em dd/mm/aaaa." / "… venceu em dd/mm/aaaa."
+  (sem validade: "{nome} — {vacina}: " + a nota ou "confira o registro da
+  última dose."), para cada usuário com `vaccines.edit` (link ficha
+  `#tabVacinas`, tipo `info` vencendo / `warning` vencida); ao funcionário
+  vinculado: "Sua vacina {vacina} vence em dd/mm/aaaa. Envie o comprovante da
+  renovação pela Minha Área." (ou "venceu em", ou "precisa ser conferida pelo
+  RH"), link Minha Área aba vacinas, `warning`; marca a dose; abre a
+  renovação automática (`renovacao`, sem `requested_by`, mensagem
+  "Renovação automática por vencimento.", prazo = validade) se não houver
+  solicitação aberta — e essa abertura avisa o funcionário de novo e enfileira
+  o e-mail como RHB59; saída "Avisos gerados: N. Solicitações de renovação
+  abertas: M." (N conta só os avisos ao RH); erro: "ERRO em check_vaccines:
+  {mensagem}" e `error_log`. Executa a cada hora, depois de vencimentos
+  (RHB27).
+
+### AB. Auditoria, anonimização e endereços antigos
+
+- **RHB66** — Auditoria da parte (b): `expirations`
+  create/update(campos)/delete, `schedules` create/update/delete,
+  `vacations` create(campos)/update/approve/delete/request, `shifts`
+  create/delete/swap_request/swap_approved, `employee_vaccines`
+  create/verify/reject/delete, `vaccine_requests`
+  request/request_all/cancel, `vaccines` create/update/toggle/delete. No app:
+  só ids e nomes de campos (U2; XR115), sem texto livre, sem CID, sem o tipo
+  do registro de vacina.
+- **RHB67** — Endereços antigos (tradutor): `?m=rh&page=expirations`
+  [`&action=create|edit&id=N|export`], `page=schedules`
+  [`&action=create&date=…|edit&id=N`], `page=vacations`
+  [`&action=create|edit&id=N`], `page=shifts`
+  [`&department=N&week=AAAA-MM-DD`], `page=shifts&action=monthly`
+  [`&mes=AAAA-MM&department=N`] e `monthly_print`, `page=vaccines`
+  [`&action=requests&status=…`], `page=employees&action=show&id=N#tabVacinas`
+  e a aba `vaccines` da Administração; destinos na §21.3.
+
+---
+
+## 21. Superfície nova da parte (b)
+
+### 21.1 API autenticada — `{BASE_PATH}/api/rh/...`
+
+Todas exigem sessão e CSRF nas gravações (como a parte a). Esta tabela é o
+desenho da especificação; desde a construção (§29) a tabela que vale é a da
+§3.1, conferida contra as rotas registradas pelo
+`unidade/porte-rh-superficie.test.ts`.
+
+| Método e caminho                          | Porta                                            | Requisitos                                                 |
+| ----------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- |
+| `GET /vencimentos`                        | `expirations.view`                               | RHB7–RHB11 (filtros `busca`, `tipo`, `status`, `p`), XR129 |
+| `GET /vencimentos/opcoes`                 | `expirations.create` ou `expirations.edit`       | RHB12, RHB15, XR107                                        |
+| `GET /vencimentos/exportar`               | `expirations.export`                             | RHB18, XR128                                               |
+| `GET /vencimentos/:id`                    | `expirations.edit`                               | RHB15 (com o histórico)                                    |
+| `POST /vencimentos`                       | `expirations.create`                             | RHB13, RHB14 (multipart), XR127                            |
+| `PUT /vencimentos/:id`                    | `expirations.edit`                               | RHB16 (multipart), XR127                                   |
+| `DELETE /vencimentos/:id`                 | `expirations.delete`                             | RHB17                                                      |
+| `GET /agenda/eventos`                     | `schedules.view`                                 | RHB29 (`inicio`, `fim`)                                    |
+| `GET /agenda/opcoes`                      | `schedules.create` ou `schedules.edit`           | RHB30, XR107                                               |
+| `GET /agenda/:id`                         | `schedules.edit`                                 | RHB31                                                      |
+| `POST /agenda`                            | `schedules.create`                               | RHB30, XR127                                               |
+| `PUT /agenda/:id`                         | `schedules.edit`                                 | RHB31, XR114, XR127                                        |
+| `DELETE /agenda/:id`                      | `schedules.delete`                               | RHB32, XR116                                               |
+| `GET /ferias`                             | `vacations.view`                                 | RHB34                                                      |
+| `GET /ferias/opcoes`                      | `vacations.create` ou `vacations.edit`           | RHB35, XR107                                               |
+| `GET /ferias/:id`                         | `vacations.edit`                                 | RHB35                                                      |
+| `POST /ferias`                            | `vacations.create`                               | RHB36, RHB37, RHB40                                        |
+| `PUT /ferias/:id`                         | `vacations.edit`                                 | RHB38, XR108                                               |
+| `POST /ferias/:id/decisao`                | `vacations.edit`                                 | RHB39, XR110, XR125                                        |
+| `DELETE /ferias/:id`                      | `vacations.delete`                               | RHB41, XR109                                               |
+| `GET /escalas`                            | `shifts.view`                                    | RHB44 (`departamento`, `semana`)                           |
+| `GET /escalas/modelos`                    | `shifts.view`                                    | RHB51                                                      |
+| `POST /escalas`                           | `shifts.create`                                  | RHB45, XR112                                               |
+| `DELETE /escalas/:id`                     | `shifts.delete`                                  | RHB46                                                      |
+| `POST /escalas/:id/troca`                 | `shifts.view` + dono da escala, ou `shifts.edit` | RHB47, XR111                                               |
+| `POST /escalas/:id/troca/aprovar`         | `shifts.edit`                                    | RHB48, XR111                                               |
+| `GET /escalas/mensal`                     | `shifts.view`                                    | RHB50 (`mes`, `departamento`), XR126                       |
+| `GET /vacinas`                            | `vaccines.view`                                  | RHB53, XR126                                               |
+| `GET /vacinas/solicitacoes`               | `vaccines.view`                                  | RHB54                                                      |
+| `GET /funcionarios/:id/vacinas`           | `employees.view` + `vaccines.view`               | RHB64                                                      |
+| `POST /vacinas/registros`                 | `vaccines.edit`                                  | RHB56 (multipart)                                          |
+| `POST /vacinas/registros/:id/validacao`   | `vaccines.edit`                                  | RHB57, XR122, XR131                                        |
+| `DELETE /vacinas/registros/:id`           | `vaccines.delete`                                | RHB58                                                      |
+| `POST /vacinas/solicitacoes`              | `vaccines.edit`                                  | RHB59, XR123                                               |
+| `POST /vacinas/solicitacoes/lote`         | `vaccines.edit`                                  | RHB60, XR124                                               |
+| `POST /vacinas/solicitacoes/:id/cancelar` | `vaccines.edit`                                  | RHB61                                                      |
+| `GET /config/vacinas`                     | `vaccines.config`                                | RHB63                                                      |
+| `POST /config/vacinas`                    | `vaccines.config`                                | RHB63                                                      |
+| `PUT /config/vacinas/:id`                 | `vaccines.config`                                | RHB63, XR118                                               |
+| `POST /config/vacinas/:id/alternar`       | `vaccines.config`                                | RHB63                                                      |
+| `DELETE /config/vacinas/:id`              | `vaccines.config`                                | RHB63                                                      |
+
+A rota de arquivos da parte (a) (`GET /arquivos/:tipo/:id`) passa a servir
+`expiration` (`expirations.view`, RHB4) e `vaccine` (`vaccines.view` ou o
+próprio funcionário, RHB5): a porta da rota deixa de ser só
+`employee_documents.view ou certificates.view` e vira a lista das chaves dos
+tipos, com a decisão final por tipo dentro da rota (como no PHP).
+
+Serviços sem rota nesta parte (a tela é da parte c, que registra a rota da
+Minha Área): `pedirFerias` (RHB42), `pedirTrocaDeEscala` pelo funcionário
+(RHB47), `enviarComprovanteDeVacina` (RHB62), `decidirFerias` chamado pela
+tela Solicitações (RHB43).
+
+### 21.2 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                                                               | Tela                                                                         |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `/rh/vencimentos`, `/rh/vencimentos/novo`, `/rh/vencimentos/:id`   | lista, novo (com `?funcionario=`), editar com histórico                      |
+| `/rh/agenda`, `/rh/agenda/novo`, `/rh/agenda/:id`                  | calendário do mês (`?mes=AAAA-MM`) e a lista do mês; novo (`?data=`); editar |
+| `/rh/ferias`, `/rh/ferias/nova`, `/rh/ferias/:id`                  | lista (`?status=`), nova, editar                                             |
+| `/rh/escalas`, `/rh/escalas/mensal`, `/rh/escalas/mensal/imprimir` | semana por setor; escala mensal; impressão                                   |
+| `/rh/vacinas`, `/rh/vacinas/solicitacoes`                          | painel; solicitações                                                         |
+| aba `vaccines` da Administração do RH                              | catálogo (mesma tela das abas da parte a)                                    |
+| aba Vacinas de `/rh/funcionarios/:id`                              | situação, histórico, pedir, validar                                          |
+
+### 21.3 Endereços antigos → destino
+
+A coluna "Antigo" é a consulta de `index.php?m=rh&…`; colchetes marcam o que é
+opcional. O teste é o `diferencial/rh-tradutor.test.ts`.
+
+| Antigo (`index.php?m=rh&…`)                                                     | Novo                                                                     |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `page=expirations` (com filtros e `p`)                                          | `/rh/vencimentos` com os mesmos filtros                                  |
+| `page=expirations&action=create[&employee_id=N]`                                | `/rh/vencimentos/novo[?funcionario=N]`                                   |
+| `page=expirations&action=edit&id=N` (link dos avisos)                           | `/rh/vencimentos/N`                                                      |
+| `page=expirations&action=export`                                                | `/rh/vencimentos` (o CSV é um botão; não se baixa por link antigo)       |
+| `page=schedules`, `…&action=create&date=D`, `…&action=edit&id=N`                | `/rh/agenda`, `/rh/agenda/novo?data=D`, `/rh/agenda/N`                   |
+| `page=vacations[&status=S]`, `…&action=create`, `…&action=edit&id=N`            | `/rh/ferias[?status=S]`, `/rh/ferias/nova`, `/rh/ferias/N`               |
+| `page=shifts[&department=N&week=D]`                                             | `/rh/escalas?departamento=N&semana=D`                                    |
+| `page=shifts&action=monthly[&mes=M&department=N]`                               | `/rh/escalas/mensal?mes=M&departamento=N`                                |
+| `page=shifts&action=monthly_print[…]`                                           | `/rh/escalas/mensal/imprimir?…`                                          |
+| `page=vaccines`, `…&action=requests&status=S`                                   | `/rh/vacinas`, `/rh/vacinas/solicitacoes?status=S`                       |
+| `page=vaccines&action=catalog[&id=N]` (rota GET do roteador, conferência final) | a aba `vaccines` da Administração do RH (`/admin/rh/vacinas[?editar=N]`) |
+| `page=employees&action=show&id=N#tabVacinas` (link dos avisos)                  | `/rh/funcionarios/N` na aba Vacinas                                      |
+| `page=admin…&tab=vaccines`                                                      | a aba `vaccines` da Administração do RH                                  |
+
+### 21.4 Comando da tarefa
+
+Nenhum comando novo: `dist/tarefas.js rh-rotina` ganha os passos
+`vencimentos` e `vacinas`, nesta ordem, antes de `limpeza` (o de
+`aniversarios` é da parte c). Mesma trava e mesmo timer (`*-*-* *:05:00`). A
+saída (o journal) leva, por passo, as contagens e uma linha com os ids; o
+registro da tarefa guarda só os números, porque o esquema do núcleo não
+aceita texto (§29.2) (RHB27, XR105):
+`vencimentos` — `{proximos, vencidos, conselhos, notificacoes, emails,
+ignoradosPorMarca, comErro}` e os ids dos vencimentos marcados; `vacinas` —
+`{avaliados, avisos, renovacoesAbertas, ignoradosPorMarca, comErro}` e os ids
+das doses marcadas. Passo com erro marca a rodada como `falha` (sai com
+código 1), como a limpeza.
+
+### 21.5 Divergências deliberadas da parte (b) — resumo
+
+Cada uma com o teste que a prova (detalhe na §23):
+
+| XR    | Em uma linha                                                                                          | Teste que prova                                                         |
+| ----- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| XR101 | situação do vencimento pela data, sem hora (lista e CSV iguais)                                       | unidade da situação + integração da lista e do CSV com relógio fixo     |
+| XR102 | e-mail de vencimento pela fila, um por aviso novo                                                     | rotina: linhas da fila × avisos; `mail.enabled` desligado não enfileira |
+| XR103 | aviso do conselho por funcionário × conselho × janela                                                 | rotina com dois funcionários no mesmo dia                               |
+| XR104 | reserva atômica da marca antes de avisar                                                              | duas rotinas ao mesmo tempo, avisos sem repetição                       |
+| XR105 | registro e saída da rotina só com ids e contagens                                                     | rotina com nomes de marcador: nada deles no registro nem na saída       |
+| XR106 | agenda sem FullCalendar (grade do mês e lista)                                                        | e2e da agenda sob a CSP do app                                          |
+| XR107 | valor inativo nos formulários da parte (b)                                                            | integração: gravado inativo aceito, novo inativo recusado               |
+| XR108 | férias validadas no cadastro e na edição                                                              | integração dos 422 e 404                                                |
+| XR109 | excluir férias apaga só o bloco dela                                                                  | fluxo: blocos de outras férias continuam                                |
+| XR110 | decisão de férias sempre sincroniza a agenda                                                          | fluxo: rejeitar tira o bloco; aprovar pela Solicitações cria            |
+| XR111 | troca de escala só da própria escala ou com `shifts.edit`                                             | integração: 403 para escala alheia; aprovar confere conflito            |
+| XR112 | conflito considera plantão que vira o dia; horários e tipo validados                                  | unidade do conflito + integração                                        |
+| XR113 | falha do anexo do vencimento é erro                                                                   | integração (anexo recusado → 422, nada gravado)                         |
+| XR114 | editar vencimento/compromisso valida e dá 404                                                         | integração                                                              |
+| XR115 | auditoria sem o tipo do registro de vacina e sem texto livre                                          | integração lendo `audit_log`                                            |
+| XR116 | botão Excluir no compromisso                                                                          | e2e                                                                     |
+| XR117 | excluir inexistente dá 404                                                                            | integração                                                              |
+| XR118 | salvar vacina inexistente do catálogo dá 404                                                          | integração                                                              |
+| XR119 | botão Excluir nas férias                                                                              | e2e + integração (blocos de outras férias ficam)                        |
+| XR120 | escala mensal com plantão do dia determinístico                                                       | unidade com dois plantões no mesmo dia                                  |
+| XR122 | recusar só comprovante pendente                                                                       | `rh-parte-b-revisao1` (seg1-02)                                         |
+| XR123 | pedido de comprovante atômico por funcionário (completada pela XR132)                                 | `rh-parte-b-revisao1` (seg1-03)                                         |
+| XR124 | "Pedir a todos" uma execução por vez, contando só as novas                                            | `rh-parte-b-revisao1` (carga1-01); `implantacao.test.ts` (Nginx)        |
+| XR125 | resposta da decisão de férias com teto em bytes; aviso cortado                                        | `rh-parte-b-revisao1` (seg1-04)                                         |
+| XR126 | painel de vacinas e escala mensal sem setor em vagas                                                  | `rh-parte-b-revisao1` (carga1-02)                                       |
+| XR127 | emissão ≤ vencimento; fim do compromisso depois do início (revista pela XR133)                        | `rh-parte-b-revisao1` (web1-07); e2e `aparencia-rh-parte-b`             |
+| XR128 | CSV dos vencimentos com as fórmulas neutralizadas                                                     | `rh-parte-b-fluxos` (fid1-03)                                           |
+| XR129 | busca da lista de vencimentos literal                                                                 | `rh-parte-b-fluxos` (fid1-04)                                           |
+| XR130 | folha da escala mensal impressa com os fundos                                                         | e2e `aparencia-rh-parte-b` (PDF sem gráficos de fundo)                  |
+| XR131 | recusar comprovante reabre a solicitação                                                              | `rh-parte-b-revisao1` (seg1-02)                                         |
+| XR132 | reconferência da solicitação de vacina com leitura que trava, também dentro da rotina                 | `rh-parte-b-correcoes` (seg1-03)                                        |
+| XR133 | compromisso que passa da meia-noite com "Termina no dia seguinte"; registro antigo invertido editável | `rh-parte-b-correcoes` (web1-07); e2e `rh-parte-b-correcoes`            |
+| XR134 | validar comprovante recusado ou excluído no meio responde 404, sem auditar                            | `rh-parte-b-fechamento` (conferência final)                             |
+
+---
+
+## 22. Decisões da parte (b) (padrão a confirmar pelo dono)
+
+Cada uma escrita para ser trocada sem refazer o resto.
+
+| DR    | Decisão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Por quê / como trocar                                                                                                                                                                            |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| DR101 | Situação do vencimento (lista, CSV, ficha) pela regra DR6: data de São Paulo sem hora; `vencido` só depois do dia; "Vence em {N}d" com N = dias de calendário até a data (hoje = 0, amanhã = 1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | O PHP mistura hora e data (PDR101, PDR102). Uma função só (`situacaoDoVencimento`) usada pelas três telas.                                                                                       |
+| DR102 | CSV exporta tudo, sem os filtros da tela, como o PHP; teto de linhas (padrão XR13 da parte a).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Para exportar com os filtros, basta passar os filtros da lista à consulta do CSV.                                                                                                                |
+| DR103 | Editar o vencimento não zera `notified_at`/`notified_expired_at`; a limpeza (RHA103) zera as marcas dos renovados, como no PHP.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Paridade; zerar na edição seria outra divergência.                                                                                                                                               |
+| DR104 | Aviso do conselho: **um por destinatário × funcionário × janela**, a janela sendo os 30 dias antes da validade do conselho (`council_expiry − 30` até `council_expiry`): o aviso sai se o destinatário ainda não tem notificação do módulo `rh` com esse título e esse link criada desde o início da janela; não sai se o funcionário já tem vencimento `conselho_regional` com a mesma data **que já avisou** (`notified_at` preenchido) **ou que avisa nesta janela** (`alert_days ≥ 30`, `RH.DIAS_AVISO_CONSELHO`): aí o aviso genérico RHB23 cobre, com o link para o vencimento — é o "avisado em dobro" do cadastro, RHA55, mais a rotina; com `alert_days` menor e ainda sem aviso, o aviso do conselho sai, com o link do vencimento (revisão 1, fid1-01: a cobertura só pela data deixava o funcionário sem aviso do conselho até o vencimento avisar, `alert_days` dias antes); o título fica o do PHP; o link vai para o vencimento `conselho_regional` do funcionário quando existe, senão para a ficha. Sem coluna nova: a própria `notifications` deduplica. Renovar o conselho para outra data abre outra janela (outro aviso). A limpeza das notificações lidas (RHA102) pode apagar a marca dentro da janela e repetir o aviso uma vez (registrado; o PHP repetia todo dia depois do primeiro).                                                                                         | Atende o padrão do dono (um aviso por funcionário × conselho × janela, link para o vencimento) e corrige o PDR103. Para voltar ao PHP, a chave de deduplicação vira (destinatário, título, dia). |
+| DR105 | Título igual para todos os avisos de conselho (como o PHP); a mensagem diferencia o funcionário.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | O título não entra mais na deduplicação (DR104).                                                                                                                                                 |
+| DR106 | E-mail de vencimento pela fila do núcleo, um por destinatário e aviso novo, depois de gravar o aviso e a marca, na mesma transação; respeita `mail.enabled`; assunto e corpo do PHP (RHB23/RHB24); destinatário sem e-mail válido só recebe o aviso.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | XR102. Para desligar o e-mail, basta não enfileirar.                                                                                                                                             |
+| DR107 | Reserva da marca por linha: `UPDATE … SET notified_at = NOW() WHERE id = ? AND notified_at IS NULL` (idem `notified_expired_at` e as marcas das doses); só quem afetou 1 linha avisa e enfileira, na mesma transação. As marcas já gravadas pelo PHP (na virada) são respeitadas.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | XR104.                                                                                                                                                                                           |
+| DR108 | Registro da rotina com contagens e ids (§21.4); nada de nome, título, e-mail ou vacina.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Decisão de 23/12/2026, item 2; XR105.                                                                                                                                                            |
+| DR109 | Ligação férias ↔ agenda: até o D, pelo título exato terminado em ` [vac:{id}]` (com os colchetes, escapando `%`/`_` e comparando o fim do título) — o formato do PHP, que continua lendo e gravando. A coluna `rh_schedules.vacation_id` (INT UNSIGNED NULL, FK para `rh_vacations` com ON DELETE CASCADE, índice) entra por migração do D, escrita no fechamento (§35) em `webapp/packages/db/migracoes-do-d/002_rh_agenda_ligada_as_ferias.sql` (ao lado da 001 da parte a; idempotente, provada pelo `rh-parte-b-fechamento`) e levada pela etapa 11 para `sql/migrations/node/`, com o preenchimento a partir do título exato; depois do D o app usa a coluna e ainda reconhece o título antigo nas linhas que o preenchimento não ligou. **Conferido:** o PHP de produção toleraria a coluna (todos os `INSERT INTO rh_schedules` têm lista de colunas — `C/ScheduleController.php:107`, `C/ExpirationController.php:163`, `C/CertificateController.php:116`, `C/VacationController.php:209`; os `SELECT *`/`s.*` de `C/ScheduleController.php:41` e `:128` só ganhariam um campo a mais), mas ir antes do D pede a exceção do plano (§2, itens 1 e 4: publicar o PHP só para levar a migração, aprovada pelo dono, espelhada em `sql/schema.sql`/`sql/modules/rh.sql`) e escrever fora de `webapp/`, o que esta frente não faz. O schema Drizzle segue o banco recém-criado (sem a coluna) até lá. | Padrão a confirmar pelo dono. Para levar antes do D: o dono aprova a exceção do §2 item 4 e a etapa 11 espelha a migração no `sql/`.                                                             |
+| DR110 | Troca de escala sem tela no RH (como o PHP); o funcionário pede pela Minha Área (parte c). Pedir: a escala tem de ser do funcionário vinculado ao usuário (ou quem pede tem `shifts.edit`), estar `agendado`/`confirmado`, e o colega tem de ser `ativo`, outro funcionário. Aprovar: `shifts.edit`, colega ainda válido e sem conflito no horário. Sem "recusar" (o PHP não tem).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | XR111; PDR111, PDR112.                                                                                                                                                                           |
+| DR111 | Modelos de escala: paridade (sem tela; cadastro por SQL); `events` (JSON sem uso) não é portado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Uma tela de modelos é acréscimo; fica para pedido do dono.                                                                                                                                       |
+| DR112 | Agenda: a grade mensal da Manutenção (`Calendario.tsx`) vira componente comum e é usada pelo RH, com a lista do mês embaixo e a janela do evento; sem FullCalendar e sem dependência nova.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | O FullCalendar vinha de CDN, que a CSP do app bloqueia; empacotar uma versão exata é a alternativa se o dono quiser as visões semana/dia (XR106).                                                |
+| DR113 | Quem tem `schedules.view` vê o nome do funcionário no evento (como o PHP: o próprio título "Ferias: {nome}" já o traz).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Para esconder, o filtro fica no serializador dos eventos (troca o nome por "Funcionário" e o título do bloco de férias).                                                                         |
+| DR114 | Valor inativo (decisão de 23/12/2026, item 1) em: funcionário das férias, do vencimento, do compromisso e da escala; setor da escala. O valor já gravado continua aceito e aparece "(inativo)"; escolher um novo inativo é recusado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | XR107.                                                                                                                                                                                           |
+| DR115 | Escala: o funcionário tem de ser `ativo` e do setor da semana; o setor tem de existir (inativo só se já for o da escala).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | O PHP lista só os ativos do setor, mas não confere no servidor.                                                                                                                                  |
+| DR116 | Férias no RH: fim ≥ início ("A data final deve ser posterior à inicial."), status da lista, abono 0–10 (o formulário já limita) e parcela 1–3; a edição tem as mesmas regras, a sobreposição sem contar a própria férias e 404.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | XR108; PDR106, PDR107.                                                                                                                                                                           |
+| DR117 | Rejeitar férias apaga o bloco dela na agenda; aprovar por qualquer tela (Férias ou Solicitações) refaz o bloco.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | XR110; PDR108, PDR109.                                                                                                                                                                           |
+| DR118 | O bloco de férias continua um evento de um dia, na data de início (como o PHP).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Para cobrir o período, o bloco ganharia `end_date`… que a tabela não tem; seria outra decisão.                                                                                                   |
+| DR119 | Motor de vacinas portado no servidor (`apps/api/src/modulos/rh/vacinas/`), puro (sem banco), com o golden e as exceções como testes; a web recebe a situação pronta.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | O motor é grande e é a regra de saúde; uma cópia só.                                                                                                                                             |
+| DR120 | Textos dos avisos e e-mails de vacina e de férias iguais aos do PHP: dizem só o necessário para agir (nome do funcionário para o RH, nome da vacina, datas); nada de CID, motivo de dispensa ou resultado de sorologia.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | O PHP já é assim; registrar impede acréscimo.                                                                                                                                                    |
+| DR121 | Custo da rotina de vacinas: uma leitura do catálogo e uma dos registros de todos os ativos (como o PHP), avaliação em memória; medir funcionários × vacinas na integração e pôr teto de tempo/memória no registro.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Paridade do algoritmo; o teto evita que a rotina horária se acumule.                                                                                                                             |
+| DR122 | Auditoria do registro de vacina sem o tipo (dispensa/sorologia) nos detalhes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | XR115; PDR119.                                                                                                                                                                                   |
+| DR123 | Catálogo de vacinas: paridade (chave gerada igual, mesmas mensagens e tetos).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | —                                                                                                                                                                                                |
+| DR124 | Vencimento: o anexo recusado (tipo/tamanho) é erro 422 com a mensagem do serviço de arquivos; nada é gravado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | XR113 (padrão XR5 da parte a).                                                                                                                                                                   |
+| DR125 | O painel do RH (dashboard: próximos vencimentos, vencidos, por tipo e por mês; contagem de vacinas em alerta) é da parte (c) (plano §5); a parte (b) deixa as consultas como funções de serviço (`resumoDeVencimentos`, `contagemDeVacinasEmAlerta`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Encaixe (§28).                                                                                                                                                                                   |
+| DR126 | Compromisso: botão "Excluir" no formulário de edição, para quem tem `schedules.delete`, com confirmação.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | XR116. O PHP tem a rota e não tem o botão.                                                                                                                                                       |
+| DR127 | Escala mensal: impressão pelo navegador (CSS de impressão, folha deitada), sem PDF no servidor.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Paridade com o `window.print()` do PHP.                                                                                                                                                          |
+| DR128 | A decisão de férias e o pedido do funcionário são serviços da parte (b) (`decidirFerias`, `pedirFerias`); o aviso aos responsáveis da solicitação (`avisarResponsaveis`, `EmployeeRequest::notifyResponders`) é da parte (c) — se a (b) for construída antes, ela o escreve num arquivo que a (c) assume.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Encaixe (§28).                                                                                                                                                                                   |
+| DR129 | `rh_requests` (solicitações) é declarada no Drizzle pela parte (c); a parte (b) lê e grava as colunas da decisão de férias por ela.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Evita duas declarações da mesma tabela.                                                                                                                                                          |
+| DR130 | Vencimentos: o select do novo traz os ativos (como o PHP); o da edição traz os ativos e o funcionário atual, se inativo, marcado "(inativo)" (o PHP traz todos, inclusive desligados e anonimizados).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | DR114; XR107.                                                                                                                                                                                    |
+| DR131 | Agenda: "Hoje" e os limites do mês em São Paulo; eventos sem hora são do dia inteiro; o feed limita o intervalo a 62 dias e a 2 000 eventos (teto explícito).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | D10; padrão XR13.                                                                                                                                                                                |
+| DR132 | Escalas: a semana começa na data pedida (`semana`), como o PHP (que não normaliza: depois de adicionar, mostra a semana a partir da data da escala); sem `semana`, a segunda-feira desta semana em São Paulo (semana ISO); setas de −7 e +7 dias.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Paridade (RHB44). Para normalizar para a segunda-feira, basta trocar a função que lê `semana`.                                                                                                   |
+| DR133 | `caberNoAviso`/`notificarUmComEmail` da Manutenção vão para o núcleo (`nucleo/avisos.ts`) na construção, e Manutenção e RH importam de lá.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Uma cópia só; se a Manutenção não puder mudar, o RH importa do módulo dela.                                                                                                                      |
+| DR134 | Férias: botão "Excluir" no formulário de edição, para quem tem `vacations.delete`, com a confirmação "Excluir estas férias?"; exclui a linha e só o bloco dela na agenda (DR109).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | XR119. O PHP tem a rota e não tem o botão; sem ele a correção do PDR105 não teria gesto.                                                                                                         |
+| DR135 | Escala mensal: com mais de um plantão do funcionário no dia, a célula mostra o de menor `start_time` (desempate pelo `id`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | XR120; PDR120. O PHP pega o "primeiro" que o banco devolver.                                                                                                                                     |
+
+---
+
+## 23. Divergências deliberadas da parte (b)
+
+| XR    | Divergência                                                                                                                                                                                                                                                                                                                                                | Justificativa                                                                                                                                                                                                                                                              | Teste que prova                                                                                                                                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| XR101 | Situação do vencimento pela data sem hora (DR101): lista "Vence em {N}d" com N de calendário e CSV "Vencido" só depois do dia.                                                                                                                                                                                                                             | PDR101 e PDR102: a lista e o CSV discordam no mesmo dia.                                                                                                                                                                                                                   | Unidade da função com as bordas (ontem, hoje, amanhã, hoje + alerta, + alerta + 1) e integração da lista e do CSV com relógio fixo.                                                                                |
+| XR102 | E-mail de vencimento pela fila (DR106), não síncrono.                                                                                                                                                                                                                                                                                                      | O PHP manda antes de gravar a marca e repete se a rotina cai (PDR104); a fila respeita `mail.enabled` e o executor único.                                                                                                                                                  | Rotina num banco com 2 destinatários e 3 vencimentos: linhas da fila = destinatários × avisos novos; segunda rodada não enfileira; `mail.enabled` desligado não enfileira.                                         |
+| XR103 | Aviso de conselho deduplicado por funcionário (DR104).                                                                                                                                                                                                                                                                                                     | PDR103.                                                                                                                                                                                                                                                                    | Rotina com dois funcionários com conselho vencendo no mesmo dia: os dois avisam; a segunda rodada não repete; com vencimento `conselho_regional` igual, só o genérico.                                             |
+| XR104 | Reserva atômica da marca (DR107).                                                                                                                                                                                                                                                                                                                          | Duas rodadas (ou PHP e Node na convivência) não podem avisar duas vezes.                                                                                                                                                                                                   | Duas `rh-rotina` em paralelo sobre o mesmo banco (sem a trava): cada vencimento avisa uma vez.                                                                                                                     |
+| XR105 | Registro e saída só com ids e contagens.                                                                                                                                                                                                                                                                                                                   | LGPD; decisão de 23/12/2026, item 2; o PHP ecoa nomes no journal (U6: fica no PHP).                                                                                                                                                                                        | Rotina com nomes e títulos marcadores: nenhum aparece no registro da tarefa, no stdout nem no log.                                                                                                                 |
+| XR106 | Agenda sem FullCalendar (DR112).                                                                                                                                                                                                                                                                                                                           | CSP do app bloqueia a CDN; sem dependência nova.                                                                                                                                                                                                                           | E2E: a grade do mês carrega sob a CSP, o clique no evento abre a janela com os campos do PHP, o clique no dia abre o novo.                                                                                         |
+| XR107 | Valor inativo (DR114, DR130).                                                                                                                                                                                                                                                                                                                              | Decisão de 23/12/2026, item 1; o PHP troca o funcionário ou dá 500 (PDR110).                                                                                                                                                                                               | Integração por formulário: editar com o inativo gravado passa; trocar para outro inativo dá 422.                                                                                                                   |
+| XR108 | Férias validadas (DR116).                                                                                                                                                                                                                                                                                                                                  | PDR106, PDR107.                                                                                                                                                                                                                                                            | Integração: fim antes do início, status fora da lista, abono 11, sobreposição na edição e id inexistente.                                                                                                          |
+| XR109 | Excluir férias apaga só o bloco dela (DR109).                                                                                                                                                                                                                                                                                                              | PDR105: perda de dados na agenda.                                                                                                                                                                                                                                          | Fluxo: férias 1, 10, 21 e um compromisso "Ferias: …" manual; excluir a 1 deixa os outros três.                                                                                                                     |
+| XR110 | Decisão sincroniza a agenda (DR117).                                                                                                                                                                                                                                                                                                                       | PDR108, PDR109.                                                                                                                                                                                                                                                            | Fluxo: rejeitar tira o bloco; aprovar pela decisão da Solicitações cria.                                                                                                                                           |
+| XR111 | Troca de escala com dono e conferência (DR110).                                                                                                                                                                                                                                                                                                            | PDR111, PDR112.                                                                                                                                                                                                                                                            | Integração: usuário com `shifts.view` pede troca de escala de outro → 403; colega inativo → 422; aprovar com conflito → 409; `swap_with_id` 0 → 422.                                                               |
+| XR112 | Conflito com plantão que vira o dia e com o de 24 h (início = fim, aceito como no PHP); horário e tipo validados.                                                                                                                                                                                                                                          | PDR113, PDR114.                                                                                                                                                                                                                                                            | Unidade do conflito (19:00–07:00 × 06:00–12:00 do dia seguinte; dois noturnos no mesmo dia) e integração dos 422.                                                                                                  |
+| XR113 | Anexo recusado do vencimento é erro (DR124).                                                                                                                                                                                                                                                                                                               | PDR117.                                                                                                                                                                                                                                                                    | Integração: anexo `.exe` → 422 e nenhuma linha.                                                                                                                                                                    |
+| XR114 | Editar vencimento e compromisso valida obrigatórios e dá 404.                                                                                                                                                                                                                                                                                              | PDR115, PDR116.                                                                                                                                                                                                                                                            | Integração.                                                                                                                                                                                                        |
+| XR115 | Auditoria sem o tipo do registro de vacina e sem texto livre (DR122).                                                                                                                                                                                                                                                                                      | PDR119; LGPD.                                                                                                                                                                                                                                                              | Integração lendo `audit_log` depois de registrar dispensa e sorologia.                                                                                                                                             |
+| XR116 | Botão Excluir no compromisso (DR126).                                                                                                                                                                                                                                                                                                                      | A rota existe no PHP; faltava o botão.                                                                                                                                                                                                                                     | E2E.                                                                                                                                                                                                               |
+| XR117 | Excluir escala, compromisso ou solicitação inexistente dá 404.                                                                                                                                                                                                                                                                                             | PDR115.                                                                                                                                                                                                                                                                    | Integração.                                                                                                                                                                                                        |
+| XR118 | Salvar vacina inexistente do catálogo dá 404.                                                                                                                                                                                                                                                                                                              | PDR118.                                                                                                                                                                                                                                                                    | Integração.                                                                                                                                                                                                        |
+| XR119 | Botão "Excluir" nas férias (DR134).                                                                                                                                                                                                                                                                                                                        | A rota existe no PHP; sem botão, ninguém exclui e a correção do PDR105 não tem gesto.                                                                                                                                                                                      | E2E: excluir férias pelo formulário; integração: o bloco das outras férias continua.                                                                                                                               |
+| XR120 | Escala mensal escolhe o plantão do dia de forma determinística (DR135).                                                                                                                                                                                                                                                                                    | PDR120.                                                                                                                                                                                                                                                                    | Diferencial da escala mensal com um plantão por dia (paridade) e unidade com dois plantões no mesmo dia (menor início).                                                                                            |
+| XR122 | Recusar (`reject`) só comprovante pendente (`verified = 0`); validado ou lançado pelo RH → 409, nada apagado (sai só pela exclusão, com `vaccines.delete`).                                                                                                                                                                                                | PDR123 (alta): o PHP apaga qualquer registro só com `vaccines.edit`.                                                                                                                                                                                                       | `rh-parte-b-revisao1` (seg1-02: validado → 409, linha intacta, nada auditado como `reject`).                                                                                                                       |
+| XR123 | Pedido de comprovante numa transação com `SELECT … FOR UPDATE` na linha do funcionário; aviso e e-mail depois do `COMMIT`, só da solicitação nova. Completada pela XR132 (§34).                                                                                                                                                                            | PDR124.                                                                                                                                                                                                                                                                    | `rh-parte-b-revisao1` (seg1-03: 12 pedidos simultâneos → 1 solicitação, 1 aviso, 1 e-mail).                                                                                                                        |
+| XR124 | "Pedir a todos" com `GET_LOCK` por banco (409 com outra execução); cada funcionário pelo pedido atômico (XR123); o total anunciado conta só as novas; Nginx com 300 s na rota.                                                                                                                                                                             | Com 9 000 ativos, ~90 s: o Nginx cortava aos 60 s com "tente de novo" e duas execuções juntas duplicavam pedidos, avisos e e-mails.                                                                                                                                        | `rh-parte-b-revisao1` (carga1-01); `implantacao.test.ts` (DR9).                                                                                                                                                    |
+| XR125 | Resposta da decisão de férias até 65 535 bytes (422 com o campo); a mensagem do aviso cortada como o PHP (65 532 bytes + "…").                                                                                                                                                                                                                             | PDR129: no PHP, resposta acima do `TEXT` dá 500 depois de gravar as férias.                                                                                                                                                                                                | `rh-parte-b-revisao1` (seg1-04).                                                                                                                                                                                   |
+| XR126 | Painel de vacinas e escala mensal sem setor nas vagas das leituras pesadas (4, fila de 16, 20 s; lotado, 503 com `Retry-After`).                                                                                                                                                                                                                           | Regra do §8 da migração: no PHP o `memory_limit` derruba o pedido (PDR122); no Node, o processo de todos os módulos.                                                                                                                                                       | `rh-parte-b-revisao1` (carga1-02).                                                                                                                                                                                 |
+| XR127 | Vencimento com emissão ≤ vencimento; compromisso com as duas horas tem fim depois do início; no servidor (422) e no formulário. Revista pela XR133 (§34).                                                                                                                                                                                                  | PDR125, PDR126.                                                                                                                                                                                                                                                            | `rh-parte-b-revisao1` (web1-07); e2e `aparencia-rh-parte-b`.                                                                                                                                                       |
+| XR128 | CSV dos vencimentos neutraliza a célula que começa com `-`, `=`, `@` ou `+` (apóstrofo), como o XR11 da parte a.                                                                                                                                                                                                                                           | Injeção de fórmula na planilha de quem abre o CSV.                                                                                                                                                                                                                         | `rh-parte-b-fluxos` (fid1-03: byte a byte igual ao PHP, menos o apóstrofo).                                                                                                                                        |
+| XR129 | Busca da lista de vencimentos literal (`%`, `_` e `\` escapados), como o XR34 da parte a.                                                                                                                                                                                                                                                                  | PDR21 da parte a (o mesmo `LIKE` sem escape).                                                                                                                                                                                                                              | `rh-parte-b-fluxos` (fid1-04).                                                                                                                                                                                     |
+| XR130 | Folha impressa da escala mensal com `print-color-adjust: exact`.                                                                                                                                                                                                                                                                                           | PDR127.                                                                                                                                                                                                                                                                    | e2e `aparencia-rh-parte-b` (PDF com `printBackground: false` mantém o azul do P).                                                                                                                                  |
+| XR131 | Recusar comprovante devolve a solicitação para `aberta` antes de apagar o registro.                                                                                                                                                                                                                                                                        | PDR130.                                                                                                                                                                                                                                                                    | `rh-parte-b-revisao1` (seg1-02, comprovante pendente).                                                                                                                                                             |
+| XR132 | A reconferência do pedido de comprovante, depois da trava do funcionário, é uma leitura que trava (`SELECT … FOR UPDATE` em `rh_vaccine_requests`), que lê a última versão gravada também quando `abrirSolicitacao` vira savepoint da transação da rotina; o pedido sozinho e a transação da rotina rodam em READ COMMITTED (`ISOLAMENTO_DA_SOLICITACAO`). | A XR123 reconferia com leitura comum: na transação REPEATABLE READ da rotina, que já tinha lido "nenhuma aberta", a reconferência lia a foto antiga e gravava um segundo pedido aberto (com aviso e e-mail) em cima do que outra conexão gravara durante a espera; PDR124. | `rh-parte-b-correcoes` (seg1-03: savepoint depois de leitura comum com outra conexão gravando no meio; rotina × outra conexão; rotina × "Pedir comprovante"; isolamento e `FOR UPDATE` nas consultas).             |
+| XR133 | Compromisso com as duas horas e fim igual ou antes do início: aceito com a caixa "Termina no dia seguinte" (não gravada; a agenda mostra "(dia seguinte)" e o formulário a traz marcada ao reabrir), recusado sem ela; na edição, a ordem das horas só é conferida quando elas mudam, e a das datas do vencimento só quando uma das datas muda.            | A XR127 recusava o compromisso legítimo que passa da meia-noite (23:00 às 00:30), que o PHP grava, e travava a edição de qualquer campo do registro antigo gravado pelo PHP com a ordem invertida (compromisso e vencimento); PDR126, PDR125, PDR131; DR140.               | `rh-parte-b-correcoes` (web1-07: 23:00–00:30 sem e com a caixa; renomear registro invertido; trocar as horas confere de novo; vencimento invertido renomeado); e2e `rh-parte-b-correcoes` (mesmo gesto da pessoa). |
+| XR134 | Validar comprovante confere as linhas afetadas pelo `UPDATE`: se o registro foi recusado ou excluído entre a leitura e a gravação, responde 404 ("Registro de vacina não encontrado."), sem auditar `verify` nem fechar solicitação.                                                                                                                       | O PHP (`verify_record`, `C/VaccineController.php:167-196`) grava o `UPDATE` sem conferir e responde "Comprovante validado." e audita `verify` sobre a linha que já não existe; PDR132.                                                                                     | `rh-parte-b-fechamento` (outra conexão segura a linha com `FOR UPDATE`, o pedido espera no `UPDATE`, a linha é apagada: 404 e nenhuma auditoria; validar duas vezes continua 200/200).                             |
+
+---
+
+## 24. Defeitos do PHP achados na parte (b)
+
+Pela decisão do dono de 24/12/2026, nenhum é corrigido no PHP: ficam no PHP
+até a virada e são corrigidos só no app (a XR citada). Gravidade: **alta**
+(perda de dados ou acesso indevido), **média** (dado errado ou erro 500),
+**baixa** (texto ou detalhe).
+
+| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                              | Como reproduzir                                                                                                                                                                                                                                                                                                                                                                                                              | No app                                      |
+| ------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| PDR101 | baixa     | Lista de vencimentos conta "Vence em Nd" pelo `DateTime` com hora: vence hoje e vence amanhã mostram os dois "Vence em 0d" (`V/expirations/index.php:76-82`).                                                                                                                                                                                                                                                                                        | Vencimento para amanhã; abrir a lista às 10h.                                                                                                                                                                                                                                                                                                                                                                                | XR101                                       |
+| PDR102 | baixa     | CSV diz "Vencido" no próprio dia do vencimento (00:00 < agora), enquanto a lista diz "Vence em 0d" (`C/ExpirationController.php:303-306`).                                                                                                                                                                                                                                                                                                           | Vencimento para hoje; exportar.                                                                                                                                                                                                                                                                                                                                                                                              | XR101                                       |
+| PDR103 | média     | Aviso de conselho com título igual para todos e deduplicação por título e dia: só o primeiro funcionário do dia é avisado; os outros ficam para os dias seguintes, um por dia (`cron/check_expirations.php:144-153`).                                                                                                                                                                                                                                | Dois funcionários com conselho vencendo em 10 dias; rodar o cron.                                                                                                                                                                                                                                                                                                                                                            | XR103                                       |
+| PDR104 | média     | O e-mail sai antes da notificação e da marca; se algo falhar no meio, o e-mail se repete a cada hora (U6 tirou a causa conhecida, o estouro do título; a ordem continua) (`cron/check_expirations.php:85-99`).                                                                                                                                                                                                                                       | Forçar erro na gravação da notificação de um vencimento (ex.: destinatário apagado entre a leitura e o aviso) e rodar duas vezes.                                                                                                                                                                                                                                                                                            | XR102                                       |
+| PDR105 | **alta**  | Excluir férias apaga da agenda os blocos de **outras** férias e compromissos manuais: `title LIKE 'Ferias:%{id}%'` sem os colchetes (a férias 1 leva os blocos `[vac:10]`, `[vac:21]`… e qualquer "Ferias: …1…") (`C/VacationController.php:107`).                                                                                                                                                                                                   | Férias 1, 10 e 21 com bloco; excluir a 1; os blocos da 10 e da 21 somem.                                                                                                                                                                                                                                                                                                                                                     | XR109                                       |
+| PDR106 | média     | Editar férias grava sem conferir existência, sobreposição nem status: status fora da lista dá 500 (modo estrito); funcionário 0 dá 500 (FK) (`C/VacationController.php:73-84`).                                                                                                                                                                                                                                                                      | POST de update com `status=x` ou `employee_id=0`.                                                                                                                                                                                                                                                                                                                                                                            | XR108                                       |
+| PDR107 | baixa     | Cadastro de férias aceita fim antes do início (dias = `                                                                                                                                                                                                                                                                                                                                                                                              | fim − início                                                                                                                                                                                                                                                                                                                                                                                                                 | + 1`) (`C/VacationController.php:186-188`). | Início 10/03, fim 01/03. | XR108 |
+| PDR108 | média     | Rejeitar férias deixa na agenda o bloco criado no cadastro (`C/VacationController.php:96`).                                                                                                                                                                                                                                                                                                                                                          | Cadastrar planejada (cria o bloco), rejeitar: o bloco fica.                                                                                                                                                                                                                                                                                                                                                                  | XR110                                       |
+| PDR109 | média     | Aprovar férias pela tela Solicitações não cria o bloco na agenda (`C/RequestController.php:54-56`).                                                                                                                                                                                                                                                                                                                                                  | Pedido do portal; aprovar em Solicitações; a agenda não mostra.                                                                                                                                                                                                                                                                                                                                                              | XR110                                       |
+| PDR110 | média     | O select de funcionários das férias só traz ativos também na edição: editar férias de afastado/desligado manda outro funcionário ou 0 (500 pela FK) (`C/VacationController.php:66`).                                                                                                                                                                                                                                                                 | Funcionário com férias passa a afastado; editar e salvar.                                                                                                                                                                                                                                                                                                                                                                    | XR107                                       |
+| PDR111 | **alta**  | Pedir troca de escala só exige login e a porta `shifts.view`: qualquer perfil que vê escalas (gestor, visualizador, enfermagem) põe qualquer escala de qualquer setor em `troca_pendente` para qualquer funcionário; aprovada por quem tem `shifts.edit`, a escala passa ao outro (`C/ShiftController.php:74-86`).                                                                                                                                   | Como `teste.enfermagem`, POST `page=shifts&action=swap` com o `shift_id` de outro setor e um `swap_employee_id` qualquer.                                                                                                                                                                                                                                                                                                    | XR111                                       |
+| PDR112 | média     | Aprovar troca com `swap_with_id` 0 dá 500 (FK) e não confere conflito do novo funcionário (`C/ShiftController.php:96-98`).                                                                                                                                                                                                                                                                                                                           | Troca pedida sem colega; aprovar.                                                                                                                                                                                                                                                                                                                                                                                            | XR111                                       |
+| PDR113 | média     | Conflito de escala ignora o plantão que vira o dia (fim < início): dois plantões 19:00–07:00 no mesmo dia passam (`M/Shift.php:35-43`).                                                                                                                                                                                                                                                                                                              | Duas escalas noturnas iguais para o mesmo funcionário e dia.                                                                                                                                                                                                                                                                                                                                                                 | XR112                                       |
+| PDR114 | média     | Escala gravada sem validar horários e tipo: tipo fora da lista dá 500; horário fora do formato vai para o banco (`C/ShiftController.php:31-59`). Início igual ao fim **não** é defeito: é o plantão de 24 h do modelo "Plantonista 24h" (revisão 1, fid1-02).                                                                                                                                                                                        | POST com `type=x` ou `start_time=25:99`.                                                                                                                                                                                                                                                                                                                                                                                     | XR112                                       |
+| PDR115 | baixa     | Remover escala ou excluir compromisso inexistente diz sucesso; editar compromisso grava sem validar título/data e sem conferir existência (`C/ShiftController.php:61-72`, `C/ScheduleController.php:149-186`).                                                                                                                                                                                                                                       | POST com id inexistente.                                                                                                                                                                                                                                                                                                                                                                                                     | XR114, XR117                                |
+| PDR116 | média     | Editar vencimento não confere os obrigatórios: data apagada vira NULL e dá 500 (NOT NULL); título vazio é gravado (`C/ExpirationController.php:208-266`).                                                                                                                                                                                                                                                                                            | Editar e apagar o título ou a data.                                                                                                                                                                                                                                                                                                                                                                                          | XR114                                       |
+| PDR117 | baixa     | Falha no envio do anexo do vencimento é ignorada: grava sem arquivo e diz sucesso (`C/ExpirationController.php:105-108`).                                                                                                                                                                                                                                                                                                                            | Anexo com extensão recusada.                                                                                                                                                                                                                                                                                                                                                                                                 | XR113                                       |
+| PDR118 | baixa     | Salvar vacina do catálogo com id inexistente diz "Vacina atualizada." sem gravar (`C/VaccineController.php:411-420`).                                                                                                                                                                                                                                                                                                                                | POST `catalog_save` com `id=9999`.                                                                                                                                                                                                                                                                                                                                                                                           | XR118                                       |
+| PDR119 | média     | A auditoria do registro de vacina grava o tipo (`dispensa`, `sorologia`) nos detalhes — informação de saúde em `audit_log` (`C/VaccineController.php:159`).                                                                                                                                                                                                                                                                                          | Registrar uma dispensa e ler o `audit_log`.                                                                                                                                                                                                                                                                                                                                                                                  | XR115                                       |
+| PDR120 | baixa     | Escala mensal com dois plantões do mesmo funcionário no dia mostra o "primeiro" que o banco devolver: a consulta não tem `ORDER BY` (`C/ShiftController.php:196-208`), e a cor e o horário da célula podem mudar entre duas aberturas.                                                                                                                                                                                                               | Duas escalas no mesmo dia (07:00–13:00 e 13:00–19:00) com modelos de cores diferentes; abrir a escala mensal.                                                                                                                                                                                                                                                                                                                | XR120                                       |
+| PDR123 | **alta**  | "Recusar" comprovante (`VaccineController::verify_record`, `C/VaccineController.php:167-182`) apaga **qualquer** registro de vacina — dose ou dispensa já validada ou lançada pelo RH, com o arquivo — só com `vaccines.edit`, contornando o `vaccines.delete` que a exclusão (`delete_record`) exige; a auditoria grava `reject`.                                                                                                                   | Usuário de teste com `vaccines.view` e `vaccines.edit`, sem `vaccines.delete`: na ficha de um funcionário fictício com uma dose validada pelo RH, pegar o id do registro e o token CSRF da página e enviar `POST index.php?m=rh&page=vaccines&action=verify_record` com `id=<id>&reject=1&_csrf=<token>`: o registro e o arquivo somem e o `audit_log` mostra `reject`; o mesmo usuário em `delete_record` recebe a negação. | XR122                                       |
+| PDR124 | baixa     | Corrida em `VaccineRequest::request` (`M/VaccineRequest.php:49-61`): `self::open()` confere e o `INSERT` vem depois, sem trava nem chave única; dois pedidos juntos (duplo envio de "Pedir comprovante", duas abas, ou o `check_vaccines` junto de um pedido manual) abrem duas solicitações, com dois avisos e duas linhas em `mail_queue`.                                                                                                         | Dois `POST index.php?m=rh&page=vaccines&action=request` simultâneos (mesmo funcionário e vacina, mesma sessão, em paralelo): duas solicitações abertas em `rh_vaccine_requests` e duas linhas em `mail_queue`.                                                                                                                                                                                                               | XR123, XR132                                |
+| PDR125 | baixa     | Vencimento grava data de emissão depois do vencimento, no cadastro e na edição (`C/ExpirationController.php:90-128`, `:208-266`).                                                                                                                                                                                                                                                                                                                    | Cadastrar com emissão 01/05/2027 e vencimento 01/01/2027: "Vencimento cadastrado com sucesso.".                                                                                                                                                                                                                                                                                                                              | XR127                                       |
+| PDR126 | baixa     | Compromisso grava hora de fim igual ou antes da de início (`C/ScheduleController.php:76-171`).                                                                                                                                                                                                                                                                                                                                                       | Novo compromisso com Hora Início 15:00 e Hora Fim 09:00: gravado.                                                                                                                                                                                                                                                                                                                                                            | XR127                                       |
+| PDR127 | baixa     | Folha impressa da escala mensal sem `print-color-adjust` (`V/shifts/monthly_print.php:22-31`): com "Gráficos de fundo" desligado no diálogo de impressão (o padrão do Chrome), somem o azul do P, o amarelo do F, o cinza do A e o sombreado do fim de semana, e o P branco sai cinza-claro sobre branco (2,3:1).                                                                                                                                    | Imprimir a escala mensal no Chrome com "Gráficos de fundo" desmarcado.                                                                                                                                                                                                                                                                                                                                                       | XR130                                       |
+| PDR128 | baixa     | Botão "Imprimir" da escala mensal com `btn-outline-dark` (`V/shifts/monthly.php:50`): no tema escuro do portal fica com 1,14:1 contra o fundo.                                                                                                                                                                                                                                                                                                       | Abrir a escala mensal com o tema escuro.                                                                                                                                                                                                                                                                                                                                                                                     | web1-02 (§33)                               |
+| PDR129 | média     | Decidir férias com resposta acima de 65 535 bytes (`M/Vacation.php:43-80`): o `UPDATE rh_vacations` grava o status e o `UPDATE rh_requests` estoura o `TEXT` (modo estrito): 500, e as férias ficam decididas com a solicitação ligada ainda `pendente`, sem aviso.                                                                                                                                                                                  | Férias com solicitação ligada (`rh_requests.vacation_id`); aprovar com resposta de 70 000 caracteres ASCII: erro 500; `rh_vacations.status` = `aprovada` e a solicitação continua `pendente`.                                                                                                                                                                                                                                | XR125                                       |
+| PDR130 | média     | Recusar comprovante não devolve a solicitação para `aberta` (`C/VaccineController.php:176-178`): o `DELETE` do registro vem antes e a FK `fk_rh_vr_ev` (`ON DELETE SET NULL`) já zerou o `employee_vaccine_id`, então o `UPDATE … WHERE employee_vaccine_id = ?` não acha nada e a solicitação fica `enviada` sem comprovante, apesar da mensagem "a solicitação voltou a aguardar o funcionário".                                                   | Funcionário envia comprovante (solicitação `enviada`); o RH recusa: a solicitação continua `enviada`, com `employee_vaccine_id` nulo.                                                                                                                                                                                                                                                                                        | XR131                                       |
+| PDR131 | baixa     | A agenda do PHP (FullCalendar 6.1.11 por CDN, `V/schedules/index.php:48`; feed em `C/ScheduleController.php:51-60`) monta o fim do evento com a data do início (`event_date` + `end_time`); com o fim igual ou antes do início (o compromisso que passa da meia-noite, que o PHP grava, PDR126), o FullCalendar descarta o fim (`parseSingle`: `endMarker <= startMarker` vira `null`) e mostra o evento só com a hora de início e a duração padrão. | Novo compromisso com Hora Início 23:00 e Hora Fim 00:30: gravado; na agenda do PHP aparece só "23:00" (a semana/dia desenha uma hora, até 00:00), sem o fim do dia seguinte.                                                                                                                                                                                                                                                 | XR133                                       |
+| PDR132 | baixa     | Validar comprovante não confere se o registro ainda existe (`C/VaccineController.php:167-196`): o `UPDATE rh_employee_vaccines … WHERE id = ?` roda sobre a linha lida antes; se o registro foi recusado (apagado) por outra pessoa no meio, o `UPDATE` não acha nada e ainda assim o PHP audita `verify` e mostra "Comprovante validado.".                                                                                                          | Duas abas no mesmo comprovante pendente: em uma, "Recusar"; na outra, já aberta, "Validar": "Comprovante validado." e uma linha `verify` em `audit_log` para um registro que não existe mais.                                                                                                                                                                                                                                | XR134                                       |
+
+Os três de gravidade alta (PDR105, PDR111 e PDR123, este achado na primeira
+revisão) ficam no PHP até a virada pela decisão de 24/12/2026; a receita de
+reprodução está acima. O PDR132 foi achado na conferência final (§35).
+
+---
+
+## 25. Testes da parte (b)
+
+Os nomes dos arquivos novos ficam para a construção; aqui vai o que cada um
+prova. Os diferenciais rodam com o PHP de verdade (8.3 e 8.4) no mesmo banco.
+
+### 25.1 Diferenciais de funções (PHP × TS, em lote)
+
+Onde cada item está provado (revisão 1, fid1-05: os marcados com
+`rh-parte-b-motores` não existiam e foram escritos;
+`test/diferencial/rh-parte-b-motores.test.ts`, com o harness
+`php/rh-parte-b.php`):
+
+- Motor de vacinas: `computeDates`, `evaluate`, `evaluateEmployee`,
+  `addDays`, `normalizeDayList` contra o golden `vacina.json` (2 576 casos) e
+  as saídas V10 do `excecoes.json`; V3 e V6 contra o arquivo de divergências
+  do lado TS (`rh-vacinas-golden`); mais um lote sorteado (catálogo e
+  registros) comparado com o `Vaccine::evaluate` vivo: 300 casos em cada um
+  de três relógios fixos com libfaketime — 29/02/2028 10:00, 31/12/2027 23:30
+  e 01/01/2028 00:30 (`rh-parte-b-motores`).
+- `Vacation::overlapping`: 400 casos sorteados (`rh-parte-b-motores`). A
+  coleta das férias (dias, período padrão, parcela) fica coberta pelos fluxos
+  da §25.2 (cadastro e aprovação nos dois lados), sem lote sorteado.
+- `Shift::hasConflict`: 400 casos sorteados no mesmo dia, sem virar a
+  meia-noite — onde o PHP está certo (`rh-parte-b-motores`); os noturnos e o
+  de 24 h são XR112 e ficam na unidade e na integração.
+- Escala mensal: `ShiftController::buildMonthly` × `escalaMensal` — pessoas,
+  células P/F/A (cor, horário, modelo, situação), prioridade e totais — em
+  fevereiro de 2027 e de 2028, abril e janeiro, com afastados e férias
+  sorteadas nas bordas (`rh-parte-b-motores`). O `mesPorExtenso` fica na
+  integração.
+- Filtro de situação do SQL da lista de vencimentos (`vencido`, `proximo`,
+  `valido`), que é paridade.
+- Chave gerada do catálogo (`translit` ASCII, 36 + sufixo) e as listas de
+  dias (`dayList`).
+- Corte do título dos avisos (U6) com títulos de 150 a 400 caracteres e
+  multibyte.
+
+### 25.2 Fluxos (efeitos no banco) com o mesmo gesto
+
+| Fluxo                                                        | Compara                                                                                                            | Divergências esperadas |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Vencimento: criar, editar com renovação, excluir             | `rh_expirations`, `rh_expiration_history`, evento da agenda, `audit_log`                                           | XR113, XR114           |
+| Vencimento: CSV                                              | bytes (`rh-parte-b-fluxos`, "fid1-03"): iguais, menos o apóstrofo das células que começam com `-`, `=`, `@` ou `+` | XR101, XR128           |
+| Vencimento: busca da lista                                   | total do rodapé do PHP × `paginacao.total` do app (`rh-parte-b-fluxos`, "fid1-04")                                 | XR129                  |
+| Compromisso: criar, editar, excluir                          | `rh_schedules`, `audit_log`                                                                                        | XR114, XR117           |
+| Férias: criar, editar, aprovar, rejeitar, excluir            | `rh_vacations`, `rh_requests`, blocos, notificação                                                                 | XR108, XR109, XR110    |
+| Escala: criar, remover, pedir e aprovar troca                | `rh_shifts`, `audit_log`                                                                                           | XR111, XR112, XR117    |
+| Vacinas: registrar (quatro tipos), validar, recusar, excluir | `rh_employee_vaccines`, `rh_vaccine_requests`, arquivos                                                            | XR115                  |
+| Vacinas: pedir, pedir a todos, cancelar                      | `rh_vaccine_requests`, notificações, `mail_queue`                                                                  | —                      |
+| Catálogo: salvar, alternar, excluir                          | `rh_vaccines`                                                                                                      | XR118                  |
+
+### 25.3 Rotinas numa cópia do banco
+
+- Banco do ambiente de testes (`scripts/ambiente-testes.php`) copiado duas
+  vezes, relógio fixo (incluindo 29/02 e virada de mês): o cron do PHP
+  (`check_expirations` e `check_vaccines`) numa cópia, `rh-rotina` na outra.
+  Compara destinatários, títulos, mensagens, links e tipos das notificações;
+  assuntos e corpos dos e-mails (os do PHP capturados pelo SMTP de teste, os
+  do app lidos da `mail_queue`); marcas; solicitações de renovação abertas.
+  Divergências esperadas: XR102, XR103, XR104, XR105.
+- Virada: com as marcas gravadas pelo PHP (`notified_*`,
+  `alert_notified_at`, `expired_notified_at`) e solicitações abertas, a
+  primeira rodada do app não avisa nada repetido.
+- Duas rodadas seguidas: a segunda não grava nada novo.
+- Corrida (XR104) e saída sem nomes (XR105).
+- Custo (DR121): 2 000 funcionários × 14 vacinas, tempo e memória do passo.
+- **Relógio fixo (29/02 e virada de mês): sem prova** — promessa rebaixada
+  na revisão 1 (fid1-05). O diferencial semeado (`rh-rotina-semeado`) roda no
+  relógio real. Fixar só o relógio do PHP (libfaketime) não fixa o do MariaDB
+  — o `NOW()` grava as marcas e o `created_at` das notificações, que a
+  deduplicação do conselho lê — nem o do Node, que calcula a janela do
+  conselho; a comparação misturaria relógios. As bordas de data ficam
+  cobertas por partes: o motor de vacinas nos três relógios fixos e a escala
+  mensal em meses de 28 a 31 dias (§25.1), a situação do vencimento nas
+  bordas (XR101) e a rotina do app com o `hoje` do contexto
+  (`rh-parte-b-revisao1`, fid1-01).
+
+### 25.4 Integração (API)
+
+Matriz de permissões de cada rota da §21.1 (com e sem a chave, com a chave
+de outro recurso), CSRF, 404/409/422 de cada gravação, valor inativo
+(XR107), portas do download `expiration` e `vaccine` (inclusive o próprio
+funcionário e outro funcionário), tetos (busca, CSV, feed da agenda),
+anexos recusados, auditoria sem dado sensível, logs sem nome/CPF/e-mail.
+Correção das correções (§34): `rh-parte-b-correcoes.test.ts` (a solicitação
+de vacina disputada pela rotina e por outra conexão, com `abrirSolicitacao`
+dentro de uma transação que já leu; o compromisso que passa da meia-noite e
+os registros antigos com a ordem invertida).
+
+### 25.5 E2E (Playwright, build de produção)
+
+Vencimentos (lista, filtros, novo pela ficha, editar com histórico, excluir,
+CSV), Agenda (grade, evento, novo pelo dia, editar, excluir), Férias
+(lista, nova, aprovar, rejeitar, excluir), Escalas (semana, adicionar com
+modelo, conflito, mensal, impressão, ano de 2 dígitos recusado), Vacinas
+(painel e filtros, ficha, pedir, validar/recusar, solicitações, catálogo),
+menu por perfil (RH-45: Enfermagem vê só Escalas e Agenda, sem "Adicionar
+escala" e sem "Novo Compromisso"), celular, teclado e a camada de contraste
+da Aparência em todas as telas novas. Casos do roteiro: RH-14 a RH-33, RH-43,
+RH-45, RH-46, RH-51. Revisão 1: `aparencia-rh-parte-b.spec.ts` (semana e
+escala mensal nos temas claro, escuro e "seguir o aparelho" com o aparelho
+escuro; a folha impressa num PDF sem gráficos de fundo; a legenda lida pelo
+leitor de tela; a ordem das datas e das horas recusada no formulário).
+Correção das correções (§34): `rh-parte-b-correcoes.spec.ts` (23:00 às 00:30
+com e sem "Termina no dia seguinte", a agenda com "(dia seguinte)" e a caixa
+marcada ao reabrir; o compromisso e o vencimento gravados pelo PHP com a
+ordem invertida renomeados sem mexer nas horas e nas datas).
+
+### 25.6 Anonimização
+
+O teste de atacante da anonimização cobre as tabelas da parte (b) (§28):
+nada do funcionário anonimizado sobra em `rh_vacations.notes`,
+`rh_shifts.notes`, `rh_schedules` (título e descrição), `rh_employee_vaccines`
+(lote, fabricante, observações, motivo, arquivo) e
+`rh_vaccine_requests` (mensagem, observação do funcionário).
+
+---
+
+## 26. Colunas que a parte (b) lê e grava, e privilégios do banco
+
+Entra na §8 (e em `deploy/vps/mariadb/webapp-privilegios.txt`) na
+construção. "Lê" = SELECT.
+
+| Tabela                                              | Lê                                                                            | Grava                                                                                                                                                                                                                    |
+| --------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rh_expirations`                                    | todas                                                                         | INSERT; UPDATE(`employee_id`, `type`, `title`, `description`, `issue_date`, `expiry_date`, `alert_days`, `file_path`, `notified_at`, `notified_expired_at`); DELETE                                                      |
+| `rh_expiration_history`                             | todas                                                                         | INSERT (a exclusão vem pelo CASCADE)                                                                                                                                                                                     |
+| `rh_schedules`                                      | todas                                                                         | INSERT; UPDATE(`employee_id`, `title`, `description`, `event_date`, `event_time`, `end_time`, `event_type`, `color`); DELETE                                                                                             |
+| `rh_vacations`                                      | todas                                                                         | INSERT; UPDATE(`employee_id`, `period_start`, `period_end`, `start_date`, `end_date`, `days`, `sold_days`, `installment`, `status`, `approved_by`, `approved_at`, `notes`); DELETE                                       |
+| `rh_requests`                                       | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject`       | INSERT (pedido de férias); UPDATE(`status`, `response`, `responded_by`, `responded_at`)                                                                                                                                  |
+| `rh_shift_templates`                                | todas                                                                         | —                                                                                                                                                                                                                        |
+| `rh_shifts`                                         | todas                                                                         | INSERT; UPDATE(`employee_id`, `status`, `swap_with_id`, `notes`); DELETE                                                                                                                                                 |
+| `rh_vaccines`                                       | todas                                                                         | INSERT; UPDATE(todas as do catálogo e `active`); DELETE                                                                                                                                                                  |
+| `rh_employee_vaccines`                              | todas                                                                         | INSERT; UPDATE(`applied_at`, `dose_number`, `valid_until`, `verified`, `verified_by`, `alert_notified_at`, `expired_notified_at`, `file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`); DELETE |
+| `rh_vaccine_requests`                               | todas                                                                         | INSERT; UPDATE(`status`, `employee_vaccine_id`, `employee_note`, `responded_at`, `closed_by`, `closed_at`, `notified_at`, `message`)                                                                                     |
+| `rh_employees`, `rh_departments`, `rh_user_profile` | as da parte (a)                                                               | —                                                                                                                                                                                                                        |
+| `notifications`                                     | `user_id`, `module`, `title`, `link`, `created_at` (deduplicação do conselho) | INSERT (pelo núcleo)                                                                                                                                                                                                     |
+| `mail_queue`                                        | —                                                                             | INSERT (pelo núcleo)                                                                                                                                                                                                     |
+| `audit_log`                                         | —                                                                             | INSERT (pelo núcleo)                                                                                                                                                                                                     |
+
+As colunas de UPDATE de anonimização (`notes`, `file_path`,
+`file_original_name`, `batch`, `manufacturer`, `reason`, `message`,
+`employee_note`, `title`, `description`) já estão na §8 e no arquivo de
+privilégios para `rh_employee_vaccines`, `rh_vaccine_requests`,
+`rh_expirations` e `rh_schedules`; a parte (b) completa a lista. As cinco
+tabelas que só a parte (b) usa (`rh_expiration_history`, `rh_vacations`,
+`rh_shift_templates`, `rh_shifts`, `rh_vaccines`) ficam no arquivo com "-"
+até a etapa da API (§27.2), e o `porte-rh-superficie.test.ts` confere que
+cada uma tem a sua linha aqui.
+
+---
+
+## 27. Contratos Zod, schema Drizzle e dependências da parte (b)
+
+### 27.1 Contratos (`packages/shared/src/rh/`, namespace `RH`)
+
+| Arquivo              | Conteúdo                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vencimentos.ts`     | tipos e rótulos, tipo na lista e no CSV, situação e selo (DR101, `situacaoDoVencimento`, `diasEntre`), cabeçalho e nome do CSV, filtro, item, entrada (dias de alerta como o PHP: ausente 30, vazio 1, teto do app), histórico de renovação, edição, opções, evento da agenda, `DIAS_AVISO_CONSELHO`, relatório do passo `vencimentos` (só contagens e ids), `LIMITES_PARTE_B`                                              |
+| `agenda.ts`          | tipos de evento e rótulos, cor padrão, `HORA_VALIDA`, intervalo do feed (teto de 62 dias, DR131), evento, resposta (com `cortado`), entrada e edição do compromisso, opções                                                                                                                                                                                                                                                 |
+| `ferias.ts`          | status e rótulos (e o rótulo cru do filtro), conjuntos de status (formulário, decidíveis, fora da sobreposição, na escala), abono e parcelas, dias de gozo, bloco na agenda (título, leitura do título antigo e `LIKE` só do próprio bloco, DR109/XR109), filtro, item, entrada do RH, coleta (dias, período padrão), edição, decisão, entrada do pedido do funcionário (serviço da parte c)                                |
+| `escalas.ts`         | tipos, situações e rótulos, situações fora do conflito e que aceitam troca, horário padrão, iniciais dos dias, mês por extenso, mês da escala mensal (D11), intervalo e conflito com a virada do dia (XR112), filtro da semana, item, modelo, resposta, entrada, pedido de troca, filtro e célula P/F/A da escala mensal                                                                                                    |
+| `vacinas.ts`         | categorias, situações e rótulos, cartões e símbolos do painel, nome curto da coluna, tipos de registro, resultados da sorologia, tipos e status das solicitações (ordem e "em aberto"), constantes do motor, lista de dias (`normalizarListaDeDias`, `listaDeDias`), avaliação, painel, solicitações, entradas (registro, validação, pedido, pedir a todos, catálogo, envio pelo funcionário), relatório do passo `vacinas` |
+| `mensagensParteB.ts` | os textos exatos do PHP da parte (b) (`MENSAGENS_RH_B`: telas, erros, títulos e corpos dos avisos e e-mails), `ROTULO_ESQUEMA_PREVIO`, `ROTULOS_LISTAS_DE_DIAS` e `CHAVES_SO_DO_APP_PARTE_B` (os textos que só o app tem, um por divergência)                                                                                                                                                                               |
+
+Testes em `packages/shared/test/rh-parte-b.test.ts`: os rótulos batem com
+as constantes do PHP (`Vaccine::CATEGORIES`, `Vaccine::STATUS_LABELS`,
+`VaccineRequest::STATUS_LABELS`, `Vacation::STATUS_LABELS`,
+`PRIOR_SCHEME_LABEL`, lidas do fonte) e os ENUM com o `sql/modules/rh.sql`;
+todo texto de `MENSAGENS_RH_B` que não é só do app está no fonte do PHP (os
+montados por partes condicionais, pelos pedaços literais) e os só do app
+não estão; nenhum aviso ou e-mail leva CID, dispensa ou sorologia (DR120);
+a situação do vencimento segue a DR101 nas bordas; os dias de alerta, a
+parcela, o abono, a decisão e o registro de vacina normalizam como o PHP;
+o bloco de férias é achado pelo título exato e o `LIKE` novo não pega o
+bloco de outras férias (XR109); o conflito de escala vê o plantão que vira
+o dia (XR112); e a lista de dias do catálogo é comparada com
+`Vaccine::normalizeDayList` rodando no PHP.
+
+### 27.2 Schema Drizzle
+
+`packages/db/src/schema/rh-parte-b.ts`, escrito à mão a partir do
+`information_schema` de um banco recém-criado (`scripts/banco-local.php`) e
+conferido pelo `test/schema-confere.test.ts` (colunas, tipos e nulidade; e,
+como as tabelas da parte b entram na lista de padrões, índices e chaves
+estrangeiras com as regras): `rh_expiration_history`, `rh_vacations`,
+`rh_shift_templates`, `rh_shifts`, `rh_vaccines`, `rh_employee_vaccines`,
+`rh_vaccine_requests`. `rh_expirations` e `rh_schedules` já estão em
+`rh.ts` (parte a). `rh_requests` é da parte (c) (DR129). A coluna
+`rh_schedules.vacation_id` entra só com a migração do D (DR109;
+`packages/db/migracoes-do-d/002_rh_agenda_ligada_as_ferias.sql`).
+
+As flags que o motor de vacinas compara com `(int) coluna === 1` (ou
+`=== 0`) — `serology_required`, `applies_to_all` e `active` do catálogo,
+`verified` e `submitted_by_employee` do registro — e o `active` dos modelos
+de turno usam `flagNumerica` (o número gravado, como na Enfermagem): um 2
+gravado à mão não vira "sim". `swap_with_id`, `verified_by` e `closed_by`
+não têm chave estrangeira, como no banco.
+
+Privilégios do usuário do Node (`deploy/vps/mariadb/webapp-privilegios.txt`,
+exigido pelo `usuario-do-banco.test.ts`): as cinco tabelas novas entram com
+"-" (nenhum privilégio até a etapa da API da parte b, que troca o "-" pelas
+colunas do §26) e ficam em `TABELAS_FORA_DO_NODE` do checkup;
+`rh_employee_vaccines` e `rh_vaccine_requests`, que a anonimização estendida
+e a referência dos órfãos da parte (a) já liam e gravavam por SQL à mão
+("sql-opcional"), passam a "drizzle" com os mesmos privilégios — o
+provisionar passa a exigir as duas tabelas, como as outras `rh_*` do
+schema. Com isso, a frase da §8 sobre as partes (b) e (c) entrarem como
+`sql-opcional` passa a valer só para as da parte (c). A conferência da §8
+contra o arquivo (`test/unidade/porte-rh-superficie.test.ts`) deixa de fora
+as tabelas com "-" (a parte a não as lê nem grava) e exige que sejam
+exatamente as `rh_*` de `TABELAS_FORA_DO_NODE`, cada uma com a sua linha na
+§26.
+
+### 27.3 Dependências
+
+Nenhuma nova. A agenda usa o calendário da Manutenção (DR112); o
+FullCalendar não entra. O gráfico (chart.js) já está empacotado e só o
+painel, da parte (c), o usa.
+
+---
+
+## 28. Encaixe e pendências da parte (b)
+
+### 28.1 Encaixe
+
+- **Rotina:** `PASSOS_ROTINA_RH` já tem a ordem; a parte (b) implementa
+  `vencimentos` e `vacinas` em `tarefas.ts` (onde está o comentário "Passos
+  das partes (b) e (c) entram aqui, antes da limpeza"); a (c) põe
+  `aniversarios` antes deles.
+- **Anonimização:** limpadores da parte (b) registrados no anonimizador da
+  parte (a): férias (`notes` → nulo), escalas (`notes` → nulo), agenda
+  (título e descrição dos eventos do funcionário: os blocos "Ferias: {nome}
+  [vac:N]" viram "Ferias: Funcionário anonimizado [vac:N]", os demais perdem
+  a descrição), vacinas (lote, fabricante, observações, motivo, nome original
+  e arquivo do comprovante, que é apagado), solicitações de vacina (mensagem e
+  observação do funcionário → nulo). O atacante da anonimização passa a
+  cobrir essas tabelas (§25.6). As colunas novas (nenhuma nesta parte, salvo
+  a `vacation_id` do D) entram na classificação do anonimizador da cópia
+  (`scripts/anonimizar-copia.php`, fora do webapp: lista da etapa 11).
+- **Downloads:** `TIPOS_DOWNLOAD_PARTE_B` = `expiration`, `vaccine`; a porta
+  da rota de arquivos passa a listar as chaves desses tipos (§21.1).
+- **Administração:** aba `vaccines` (RHB3) no mesmo mapa `ABAS_ADMIN_RH`.
+- **Menu:** os cinco itens da parte (b) nas posições de RHB1; a (c) põe os
+  seus nas posições dela (Dashboard antes de Funcionários etc.).
+- **Valor inativo:** `OpcaoRh.inativo` nos selects de funcionário e setor
+  (DR114).
+- **Parte (c):** telas da Minha Área (pedido de férias, troca pedida pelo
+  funcionário, envio de comprovante e a aba Vacinas do portal) chamam os
+  serviços `pedirFerias`, `pedirTrocaDeEscala`, `enviarComprovanteDeVacina`;
+  a tela Solicitações chama `decidirFerias` (XR110) — o teto da resposta
+  (65 535 bytes, XR125) está na rota de férias da parte (b), não no serviço:
+  a rota da (c) aplica o mesmo `tetoTexto('Resposta', …)` antes de chamar (o
+  serviço só corta a mensagem do aviso); o painel usa
+  `resumoDeVencimentos` e `contagemDeVacinasEmAlerta` (DR125); `rh_requests`
+  no Drizzle e `avisarResponsaveis` são da (c) (DR128, DR129).
+- **Etapa 11 (lista do D):** migração `rh_schedules.vacation_id` com
+  preenchimento (DR109) — já escrita em
+  `packages/db/migracoes-do-d/002_rh_agenda_ligada_as_ferias.sql` (§35); a
+  etapa 11 a move para `sql/migrations/node/`, espelha em
+  `sql/schema.sql`/`sql/modules/rh.sql` e leva junto o código do app que usa
+  a coluna (ligar e apagar o bloco por ela, ainda reconhecendo o título
+  antigo), a coluna no Drizzle com o `schema-confere`, o `UPDATE` da coluna
+  em `deploy/vps/webapp-privilegios.txt` e a classificação da coluna no
+  anonimizador da cópia; Nginx/permissões da raiz `vaccines/` se ainda não
+  estiver no deploy da parte (a).
+
+### 28.2 Pendências e riscos
+
+- O motor de vacinas é a maior peça (≈ 670 linhas de regra de saúde): a
+  paridade com o golden é condição para portar a tela; sem ela, o painel e a
+  rotina não entram.
+- A rotina de vacinas roda a cada hora sobre todos os ativos (DR121): medir
+  cedo.
+- PDR105 e PDR111 (gravidade alta) ficam no PHP até a virada; quem usa o
+  PHP até lá convive com eles.
+- O e-mail de vencimento passa a sair pela fila (XR102): depende do
+  executor da fila estar ligado na virada (§8.5 do plano).
+- A agenda perde as visões semana/dia (XR106); se o dono pedir, DR112 traz a
+  alternativa (empacotar o FullCalendar com versão exata).
+
+---
+
+## 29. Estado no servidor (etapa 6b — API)
+
+Etapa API da parte (b), 25/12/2026. **Todos os requisitos RHB1–RHB67 estão
+feitos no servidor**; as telas (§21.2) ficam para a etapa Web, e os gestos
+que só existem em tela da parte (c) (pedido de férias e de troca pelo
+funcionário, envio do comprovante de vacina) saem como serviços prontos
+(§29.3). A tabela diz onde cada grupo mora e qual teste o prova (caminhos
+relativos a `webapp/apps/api/`; todos os testes rodam no `pnpm test`).
+
+| Requisitos  | Assunto                                                        | Código                                                                           | Teste que prova                                                                                                                                                                                                                                  |
+| ----------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| RHB1–RHB6   | menu, portas das páginas, aba do catálogo, downloads, chaves   | `src/modulos/rh/modulo.ts`, `rotas.ts`, `arquivos.ts`, `@unificar/shared` `RH.*` | `diferencial/rh-tradutor.test.ts` (menu × PHP com as chaves da parte b), `integracao/rh-parte-b.test.ts` (matriz das 42 rotas, inclusive "só a chave da ação, sem a da página" = 403; downloads `expiration` e `vaccine`), `porte-rh-superficie` |
+| RHB7–RHB19  | vencimentos (lista, filtros, CSV, gravar, agenda sincronizada) | `src/modulos/rh/vencimentos.ts`                                                  | `diferencial/rh-parte-b-fluxos.test.ts` (criar e editar: linha, histórico, evento da agenda e auditoria × PHP), `rh-parte-b` (XR107 valor inativo, XR113, XR117, CSV, 404/422)                                                                   |
+| RHB20–RHB27 | rotina de vencimentos e conselho                               | `src/modulos/rh/rotinaParteB.ts` (`passoVencimentos`), `tarefas.ts`              | `diferencial/rh-rotina.test.ts` e `rh-rotina-semeado.test.ts` (destinatários, títulos, mensagens, links, e-mails — destinatário, assunto e corpo — e marcas × cron do PHP), `rh-parte-b` (XR104 corrida, XR105, XR102)                           |
+| RHB28–RHB33 | agenda                                                         | `src/modulos/rh/agenda.ts`                                                       | `rh-parte-b-fluxos` (compromisso criado, editado e excluído × PHP), `rh-parte-b` (XR114, feed sem CID)                                                                                                                                           |
+| RHB34–RHB43 | férias (gravar, decidir, bloco na agenda, excluir)             | `src/modulos/rh/ferias.ts`                                                       | `rh-parte-b-fluxos` (criar, aprovar com o bloco, excluir só o próprio bloco × PHP), `rh-parte-b` (XR108–XR110, XR119)                                                                                                                            |
+| RHB44–RHB52 | escalas (semana, mensal, troca, modelos)                       | `src/modulos/rh/escalas.ts`                                                      | `rh-parte-b-fluxos` (adicionar, pedir e aprovar troca, remover × PHP), `rh-parte-b` (XR111 dono ou aprovador, XR112 virada do dia, DR135)                                                                                                        |
+| RHB53–RHB64 | vacinação (motor, painel, registros, solicitações, catálogo)   | `src/modulos/rh/vacinas/motor.ts`, `vacinas/servico.ts`, `vacinas/rotas.ts`      | `diferencial/rh-vacinas-golden.test.ts` (golden inteiro e as 11 saídas V10; V3 e V6 só no app, em `rh-vacinas-divergencias.ts`), `rh-parte-b-fluxos` (registro, validação, pedido, cancelamento × PHP), `rh-parte-b` (XR115, XR118, comprovante) |
+| RHB65       | rotina de vacinas                                              | `src/modulos/rh/rotinaParteB.ts` (`passoVacinas`)                                | `rh-rotina-semeado` (avisos e `rh_vaccine_requests` × `check_vaccines.php`), `rh-parte-b` (renovação aberta uma vez, segunda rodada sem nada)                                                                                                    |
+| RHB66       | auditoria e anonimização                                       | cada arquivo acima (`ctx.auditar`); `src/modulos/rh/anonimizacao.ts`             | `rh-parte-b-fluxos` (cada linha de `audit_log` × PHP, no formato `{"new":{…}}` do `AuditLog::log`), `rh-parte-b` (atacante da anonimização sobre as tabelas da parte b, §25.6)                                                                   |
+| RHB67       | endereços antigos (tradutor)                                   | `src/modulos/rh/enderecosAntigos.ts`                                             | `rh-tradutor` (casos da parte b, a aba Vacinas da ficha por fragmento, o catálogo na Administração; os 3 000 endereços sorteados continuam dentro do domínio)                                                                                    |
+
+Privilégios por coluna (§26 e §8.1): feitos no
+`deploy/vps/mariadb/webapp-privilegios.txt`; o `usuario-do-banco.test.ts`
+roda o percurso inteiro da parte (b) e a rotina com o usuário restrito e
+confere as negações novas (`UPDATE rh_vacations.created_by`,
+`UPDATE rh_vaccines.key`, `DELETE rh_expiration_history`).
+
+### 29.1 Testes desta etapa
+
+**Novos** (`test/`): `diferencial/rh-vacinas-golden.test.ts` (com
+`diferencial/rh-vacinas-divergencias.ts`), `diferencial/rh-parte-b-fluxos.test.ts`
+(PHP vivo × app no mesmo banco: cada gravação, linha a linha, nos dois
+sentidos — o que um grava o outro lê), `integracao/rh-parte-b.test.ts`
+(matriz de permissões de cada rota, CSRF, tetos, 404/409/422, valor inativo,
+downloads, rotina com duas rodadas simultâneas, saída só com ids e
+contagens, e-mail desligado, renovação automática, anonimização, logs sem
+nome, CPF nem e-mail) e o apoio `apoio/rh-parte-b-banco.ts` (o percurso das
+rotas usado pela integração e pelo usuário restrito do banco).
+
+**Ajustados à parte (b)**: `rh-rotina.test.ts` (o lado PHP roda
+`check_expirations`, `check_vaccines` e `cleanup`; as marcas comparadas com
+a exceção do XR121), `rh-rotina-semeado.test.ts` (a rotina inteira × os três
+cron: notificações, conselho com as regras do XR103, solicitações de vacina,
+e-mails do `mail()` do PHP decodificados × `mail_queue` do app, marcas,
+linhas de ids da saída e contagens; a segunda rodada do app não grava nada),
+`rh-tradutor.test.ts`, `usuario-do-banco.test.ts`,
+`porte-rh-superficie.test.ts` (a §3.1 com a tabela da parte b) e
+`rh-limpeza-pastas.test.ts` (o registro com as contagens novas, todas
+numéricas). Os testes do núcleo que usavam as férias como "página ainda não
+portada" passam a usar as pesquisas (§29.5).
+
+**Fora do RH**: `apps/web/e2e/enfermagem-fluxos.spec.ts` (ENF-02) passa a
+esperar a lista limpa depois do "Limpar" antes de escolher o mês, como o
+bloco de cima do mesmo teste já fazia: na rodada completa com dois workers,
+a escolha do mês se perdia quando a tela se refazia com a navegação (falhou
+nas duas primeiras rodadas completas desta etapa e passava sozinho). A espera
+diminuiu a falha, mas não a tirou: na rodada final o mês voltou a "—" depois
+de escolhido. A causa provável está na tela, não no teste —
+`apps/web/src/paginas/enfermagem/Pacientes.tsx` refaz os campos a partir da
+URL quando a origem da lista muda (`origemMostrada !== origem`), e uma
+segunda troca de origem depois do "Limpar" apaga a escolha feita no meio.
+Fica como pendência da frente da Enfermagem (§29.5); esta etapa não mexe na
+tela.
+
+### 29.2 O que esta etapa acertou na especificação
+
+- **Portas das páginas (RHB2) na rota da ação.** O PHP confere a porta da
+  página antes da ação; a §21.1 listava só a chave da ação. As rotas de
+  vencimentos, agenda e escalas exigem as duas (`{ todas: [X.view, ação] }`)
+  e as opções dos formulários conferem `X.view` dentro da rota. A §3.1 marca
+  as portas com "+". Férias e vacinas não têm porta, como no PHP.
+- **Download** (`/arquivos/:tipo/:id`): desde a parte (b) a rota aceita
+  qualquer usuário autenticado e a regra fica no tipo, porque o comprovante
+  de vacina é baixado também pelo próprio funcionário (RHB5); a §3.1 diz isso
+  na linha da rota.
+- **Auditoria no formato do PHP.** `AuditLog::log(ação, tabela, id, antigo,
+novo)` grava `{"old":…,"new":…}`; o app grava `{ new: {…} }` onde o PHP passa
+  o dado novo (pedido e aprovação de férias, registro de vacina sem o `kind`
+  — XR115 —, pedido a todos). O diferencial dos fluxos confere a linha.
+- **Resposta da decisão de férias.** `rh_requests.response` só entra no
+  `UPDATE` quando há texto: usar a coluna numa expressão (`COALESCE`) pediria
+  `SELECT` nela, e o privilégio da §26 não dá (a resposta é texto do RH ao
+  funcionário).
+- **Saída da rotina.** As linhas da saída levam só contagens e uma linha de
+  ids por passo (`[rh] vencimentos marcados (ids): …`, `[rh] doses marcadas
+(ids): …`); o registro da tarefa guarda só números (o esquema do núcleo não
+  aceita texto), como pede a decisão de 23/12/2026, item 2.
+- **`caberNoAviso`** vem do módulo da Manutenção (o caminho alternativo do
+  DR133): mover a função para o núcleo mexe em arquivo de outra frente e fica
+  para a integração das etapas.
+- **V3 e V6** ficam em `test/diferencial/rh-vacinas-divergencias.ts`: o
+  `tests/caracterizacao/excecoes.json` está fora do `webapp/` e não é tocado
+  por esta frente. Fechado na conferência final (§35): ficam aí de vez nesta
+  etapa — o arquivo guarda a saída do PHP e a do app para cada caso e roda
+  junto do golden; o registro no `excecoes.json` vai com a etapa 11, quando os
+  diferenciais forem congelados em gabaritos (`migracao-total.md` §7.4).
+
+### 29.3 Encaixe com a parte (c)
+
+Serviços prontos, sem rota nesta etapa, para as telas do portal do
+funcionário (parte c): `pedirFerias` (cria a linha em `rh_vacations` e o
+pedido em `rh_requests`, avisa os responsáveis) e `decidirFerias`
+(`ferias.ts`; a decisão pela tela Solicitações usa o mesmo serviço),
+`pedirTrocaDeEscala` (`escalas.ts`; dono do plantão, XR111),
+`enviarComprovanteDeVacina` (`vacinas/servico.ts`; grava o registro não
+verificado, passa a solicitação a `enviada` e avisa o RH), `resumoDeVencimentos`
+(`vencimentos.ts`) e `contagemDeVacinasEmAlerta` (`vacinas/servico.ts`)
+para os painéis. A ordem do `rh-rotina` está no código:
+vencimentos → vacinas → limpeza, com o lugar dos aniversários (parte c)
+marcado antes deles em `tarefas.ts`.
+
+### 29.4 Decisões, divergências e defeitos novos
+
+Decisões novas (padrão a confirmar pelo dono):
+
+| DR    | Decisão                                                                                                                                                                                                                                                                                                     | Por quê                                                                                     |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| DR136 | A deduplicação do aviso de conselho (DR104) conta também o aviso que o PHP gravou com o link da ficha (`page=employees&action=show&id=N`) desde 30 dias antes do vencimento do conselho: quem recebeu o aviso do PHP antes da virada não recebe outro do app.                                               | Respeitar as marcas gravadas antes da virada; um aviso por funcionário × conselho × janela. |
+| DR137 | Na anonimização, o bloco de férias vira "Ferias: [anonimizado] [vac:N]" — o mesmo marcador dos outros títulos livres (PDR23) — e perde a descrição; o fim " [vac:N]" fica (DR109).                                                                                                                          | Um marcador só no banco; a ligação do bloco com as férias continua exata.                   |
+| DR138 | O e-mail da solicitação de vacina — a pedida pelo RH e a renovação automática aberta pela rotina — vai para a fila como no PHP (`VaccineRequest::notifyEmployee` enfileira sempre; quem envia é a fila); o de vencimento só é enfileirado com `mail.enabled` ligado (XR102/DR106), um por notificação nova. | Paridade onde o PHP já usa a fila; a regra do dono onde o PHP mandava direto.               |
+
+Divergência nova:
+
+| XR    | O que muda                                                                                                                                                                                                                                                                                     | Teste                                              |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| XR121 | A limpeza da mesma rodada (`cleanup`, depois dos vencimentos) não zera o `notified_at` que o passo de vencimentos acabou de gravar num item já renovado: o app passa à limpeza a lista dos ids marcados na rodada e a reabertura do aviso pula esses ids (a contagem continua igual à do PHP). | `rh-rotina` (marca do item 0), `rh-rotina-semeado` |
+
+Defeito do PHP achado nesta etapa (registrado; o app corrige, decisão de
+24/12/2026):
+
+| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                         | Como reproduzir                                                                                                                                 | No app |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| PDR121 | baixa     | No `cron.php --module=rh`, um vencimento já vencido e avisado (`notified_expired_at`) que é renovado para uma data dentro da janela de alerta recebe o aviso de "Vencimento próximo" (`check_expirations` grava o `notified_at`) e, na mesma rodada, o `cleanup` reconhece o item como renovado e zera as duas marcas: na rodada seguinte o aviso de próximo sai de novo (dois avisos, e dois e-mails, para a mesma renovação). | Vencimento vencido e já avisado; mudar a data para daqui a 10 dias (janela de 30); rodar o cron do RH duas vezes e contar os avisos de próximo. | XR121  |
+
+### 29.5 Pendências desta etapa
+
+- **Custo da rotina de vacinas (DR121):** medido nesta etapa no banco da
+  etapa, com 2 000 funcionários fictícios ativos e 11 200 registros (14
+  vacinas no catálogo), pelo comando compilado
+  (`dist/tarefas.js rh-rotina`): simulação 421 ms; primeira rodada real
+  (1 988 avisos e 1 988 renovações abertas, cada uma na sua transação)
+  3,2 s; rodada seguinte (tudo já avisado) 133 ms. O tempo do
+  passo fica no registro (`vacinasMs`); o pico de memória e o volume da
+  produção entram nas medições da etapa Integrar (`rh-medicoes.test.ts`).
+- **Telas** (§21.2) e o roteiro dos testadores: etapa Web. Até lá, os itens
+  novos do menu e os links traduzidos da parte (b) (`/app/rh/vencimentos`,
+  `/app/rh/ferias`, `/app/rh/funcionarios/N#vacinas`…) abrem a página de não
+  encontrado do app, como na parte (a) entre as etapas API e Web. Os testes
+  do núcleo que usavam as férias como "página ainda não portada" passam a
+  usar as pesquisas (parte c): `nucleo-tradutor`, `nucleo-rotas` e
+  `nucleo-sino-php` (que também confere o vencimento e a aba Vacinas); o
+  e2e `nucleo-notificacoes.spec.ts` espera a ficha com `#vacinas` para o
+  link `#tabVacinas` gravado pelo PHP.
+- **Publicação:** o timer `unificar-tarefa@rh-rotina` já existe (parte a);
+  os privilégios novos estão no arquivo; o smoke da parte (b) e o ensaio são
+  da etapa Deploy.
+- **Exceções V3/V6:** ficam no arquivo de divergências do webapp; o
+  registro no `excecoes.json` vai com a etapa 11 (§29.2, §35).
+- **E2e instáveis fora do RH.** Na rodada completa final desta etapa
+  (`pnpm e2e`, dois workers) falharam quatro testes que não tocam o RH e
+  passaram de novo sozinhos com o mesmo código: ENF-02
+  (`enfermagem-fluxos.spec.ts`, causa na tela, §29.1), dois de
+  `chat.spec.ts` (a mensagem e o emoji personalizado passaram dos 5 s de
+  espera com outro arquivo rodando ao lado) e "identidade por unidade" de
+  `aparencia.spec.ts` (o apoio `entrar` clicou em Entrar com o campo de
+  usuário ainda vazio, "Informe usuário e senha."). Os testes que não rodaram
+  por dependência (os projetos depois de `chromium` e o resto do arquivo
+  serial da Aparência) passaram na repetição. Ficam para as frentes donas de
+  cada arquivo.
+
+## 30. Estado na web (etapa 6b — Web)
+
+Etapa Web da parte (b), 25/12/2026. **Todos os requisitos RHB1–RHB67 com
+tela estão feitos na web** (os que só têm servidor — rotina, tradutor,
+anonimização — já estavam no §29). As telas seguem os `.php` (mesmos textos,
+cartões, colunas, selos e ordem; comparadas lado a lado com o PHP no mesmo
+banco, 1280 e 390 px) e o e2e `apps/web/e2e/rh-parte-b.spec.ts` faz os
+gestos da pessoa com perfis diferentes. Caminhos relativos a
+`webapp/apps/web/`.
+
+| Requisitos  | Tela                                                                    | Código                                                                                                   | E2E (`e2e/rh-parte-b.spec.ts`)                                                                                   |
+| ----------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| RHB1–RHB6   | menu por permissão, rotas, aba `vaccines`, downloads                    | `src/main.tsx`, `src/paginas/admin/paineis.tsx` (aba `vacinas`), `paginas/rh/comum.tsx` (`urlDoArquivo`) | "menu" (RH completo × RH-45 só escalas e agenda × recusa pelo endereço)                                          |
+| RHB7–RHB19  | vencimentos: lista, filtros, CSV, novo (da ficha), editar, histórico    | `src/paginas/rh/Vencimentos.tsx`; ficha: "Novo Vencimento" e o lápis da aba (`Ficha.tsx`)                | "vencimentos" (arquivo, texto colado, filtrar, voltar/avançar, renovar e reabrir, CSV, excluir) e o gestor só vê |
+| RHB28–RHB33 | agenda: grade do mês, janela do compromisso, novo pelo dia, editar      | `src/paginas/rh/Agenda.tsx`, `src/componentes/GradeDoMes.tsx` (DR112)                                    | "agenda" (abrir pelo teclado, Esc, novo pelo número do dia, editar e excluir)                                    |
+| RHB34–RHB43 | férias: lista, filtro, aprovar/rejeitar, novas, editar, excluir         | `src/paginas/rh/Ferias.tsx`                                                                              | "férias" (o gestor decide e filtra, sem "Nova"; o RH cadastra)                                                   |
+| RHB44–RHB52 | escalas: semana por setor, adicionar com modelo, remover, mensal, folha | `src/paginas/rh/Escalas.tsx` (a folha fora do shell, `/rh/escalas/mensal/imprimir`)                      | "escalas" (setor, conflito no formulário, modelo, remover, mensal, impressão)                                    |
+| RHB53–RHB64 | vacinação: painel, solicitações, aba da ficha, catálogo                 | `src/paginas/rh/Vacinas.tsx`, `src/paginas/admin/rh/CatalogoVacinas.tsx`, `Ficha.tsx` (aba Vacinas)      | "vacinas" (filtro e voltar, `#vacinas`, validar, registrar com comprovante, pedir, cancelar), gestor, "catálogo" |
+| —           | celular, teclado, CSP, console                                          | `src/estilos/rh.css` (parte b), `src/estilos/telas.css` (grade comum)                                    | "celular (390 px)" em todas as telas; `vigiar` em todos os testes                                                |
+
+Contas e dados do e2e: `e2e/apoio/contas.ts` ganhou `rhEscalas`
+(`shifts.view` + `schedules.view`, o RH-45); `e2e/apoio/rh.ts` semeia férias
+(solicitada, planejada e aprovada), uma escala de hoje com o modelo "12x36
+Dia", um compromisso geral de hoje e, na vacinação, a 1ª dose de Hepatite B
+validada, a 2ª enviada pelo funcionário e uma solicitação automática em
+aberto (os modelos de turno e o catálogo são os do `sql/modules/rh.sql`).
+
+### 30.1 O que a etapa Web acrescentou à API
+
+Só leitura, com a mesma permissão (`vaccines.view`): `GET
+/rh/funcionarios/:id/vacinas` passou a mandar, em cada avaliação, o que a
+`_vaccines_tab.php` lê do motor e do catálogo — esquema em texto, meses do
+reforço, sorologia associada, a sorologia que contou, "sorologia pendente"
+mesmo sem data, as doses que não contam (V10) e a última dose aplicada
+(`RH.AvaliacaoVacinaDaFicha`, `paraFicha` em `vacinas/rotas.ts`). O catálogo
+ganhou o tipo da resposta (`RH.CatalogoVacinasResposta`).
+
+### 30.2 Divergências da web (padrão a confirmar pelo dono)
+
+- Agenda (DR112): a grade do mês é a da Manutenção (`GradeDoMes`), com até
+  três compromissos por dia, "+N mais" e a lista do mês embaixo; sem as
+  vistas de semana e dia do FullCalendar (XR106). A janela do compromisso
+  mostra a data como dd/mm/aaaa e a hora sem os segundos. Depois de gravar
+  ou excluir, volta ao mês do compromisso (o PHP voltava ao mês atual).
+- Escalas: remover mantém a semana aberta (o PHP voltava ao setor sem a
+  semana); o conflito (409) fica no quadro "Adicionar escala" com o que foi
+  escolhido. Sem tela de troca de plantão (DR110) nem de modelos de turno
+  (DR111). A cor do modelo e a do P da escala mensal levam o texto branco ou
+  o escuro do portal (`#212529`) — o que tiver mais contraste com a cor,
+  medido contra as duas cores que de fato são pintadas (o PHP usava sempre
+  branco; revisão 1, web1-01: a conta comparava com o preto puro e punha
+  `#212529` sobre o azul `#0d6efd` do modelo padrão, 3,43:1); a "Folga" da
+  legenda usa o cinza do Bootstrap (o `#adb5bd` sobre `#f1f3f5` dava 1,9:1).
+  Revisão 1: as iniciais dos dias da semana usam a cor do texto (web1-03); o
+  "Imprimir" é `btn-outline-secondary`, que acompanha o tema (web1-02; o
+  `btn-outline-dark` do PHP dava 1,14:1 no escuro, PDR128); as letras da
+  legenda são lidas pelo leitor de tela (web1-05, como no PHP); a folha
+  impressa mantém os fundos (XR130).
+- Vencimentos: o lápis da aba Vencimentos da ficha só aparece com
+  `expirations.edit` (o PHP mostrava a todos e recusava ao salvar); no
+  anonimizado não aparece nenhum botão que grave (XR31).
+- Férias: o status atual que não está no formulário continua na lista de
+  escolha (não some ao editar).
+- Vacinas: a aba da ficha abre por `#tabVacinas` e pelo `#vacinas` do
+  tradutor, sem reescrever o endereço; o selo da aba conta vencida, vencendo,
+  pendente e incompleta (vermelho com alguma). A recusa do catálogo (nome
+  vazio, lista de dias inválida, nome repetido) fica no formulário com o que
+  foi digitado; `?editar=` de vacina inexistente avisa "Vacina não
+  encontrada." (XR118).
+- Depois de excluir num formulário (compromisso, férias), a tela não pede de
+  novo o registro excluído (`foraDoFormulario` em `comum.tsx`): achado do
+  e2e, era um 404 no console.
+
+### 30.3 Testes e verificações desta etapa
+
+- `e2e/rh-parte-b.spec.ts`: 10 testes, e o projeto `rh` inteiro (36 testes,
+  com os da parte a) passa com dois workers. O e2e da Manutenção continua
+  passando com a grade extraída para `GradeDoMes` (mesmo DOM e classes).
+- Comparação com o PHP (mesmo banco, PHP 8.3 no `php -S`): painel e
+  solicitações de vacina, aba Vacinas da ficha, vencimentos, férias, escalas
+  (semana, mensal e folha), agenda e catálogo, em 1280 e 390 px. Diferenças
+  só as da §30.2 e o menu lateral (o do app só mostra o que já tem tela).
+
+- Rodada completa (`pnpm e2e`, dois workers) no fim desta etapa: 484
+  passaram, um falhou e 41 não rodaram por dependência. O que falhou é o
+  web-15 de `revisao-2.spec.ts` (Intranet: o botão "Salvar documento" não
+  fica disponível em 30 s): falhou na mesma posição em duas rodadas
+  completas, e passou sozinho, ao lado das `rh-*.spec.ts` e depois de
+  `planejamento.spec.ts` num só worker; não toca o RH e fica para a frente
+  da Intranet. Os 41 projetos seguintes rodaram à parte e passaram, menos
+  um caso da Aparência que caiu no apoio `entrar` ("Informe usuário e
+  senha.", a instabilidade do §29.5): o apoio passou a conferir o campo de
+  usuário antes de enviar e a tentar de novo (`e2e/apoio/telas.ts`), e o
+  `aparencia.spec.ts` inteiro passou (12 testes).
+
+### 30.4 Pendências
+
+- Parte (c): o pedido de férias e de troca pelo funcionário e o envio do
+  comprovante de vacina (Minha Área) usam os serviços prontos (§29.3); a
+  aprovação da troca pelo RH entra junto (a API já tem
+  `POST /rh/escalas/:id/troca/aprovar`).
+- Roteiro dos testadores da parte (b) e medições com volume: etapa Integrar.
+- O web-15 da Intranet na rodada completa (§30.3).
+
+## 31. Estado na publicação (etapa 6b — Deploy)
+
+Etapa Deploy da parte (b), 25/12/2026. **Preparado, não ligado**, como na
+§16: executor `php`, timer da `rh-rotina` só com `TAREFAS_NODE=1`. O
+runbook é o `deploy/vps/README.md`, §20 ("RH no servidor (etapa 6b)").
+
+### 31.1 Privilégios do banco
+
+As nove tabelas da parte (b) têm linha própria em
+`deploy/vps/mariadb/webapp-privilegios.txt`, agora **por coluna também no
+SELECT** (a §26 dizia "todas"). Método, o mesmo da §16: os testes de
+integração, diferenciais e de unidade do RH (partes a e b) e o
+`usuario-do-banco.test.ts` rodaram com a captura do SQL no driver (18 245
+consultas); cada tabela/coluna/operação vista virou GRANT. Ficam fora só as
+colunas que nada lê: `created_at`/`updated_at` de `rh_expirations`,
+`rh_schedules`, `rh_vacations`, `rh_shifts`, `rh_vaccines` e
+`rh_employee_vaccines`, o `updated_at` de `rh_vaccine_requests`, o
+`created_at` de `rh_shift_templates`, o `rh_expirations.renewed` e o
+`rh_vaccines.sources` (nenhuma tela do PHP lê ou grava essas duas). O
+`created_at` de `rh_expiration_history` (histórico de renovação) e de
+`rh_vaccine_requests` (lista de solicitações) é lido e fica. INSERT, UPDATE
+e DELETE seguem a §26; `rh_shift_templates` é só leitura e
+`rh_vaccine_requests` nunca é apagada. Sem visão nova
+(`webapp-visoes.sql` não muda). O `rh_requests` continua `sql-opcional`
+(é da parte c).
+
+Para o SELECT por coluna funcionar, a vacinação deixou de usar `SELECT *`
+(`src/modulos/rh/vacinas/servico.ts`: catálogo, uma vacina e os registros
+de vários funcionários): com privilégio por coluna o MariaDB recusa o `*`
+inteiro, e uma coluna nova na tabela quebraria a tela. As listas
+(`COLUNAS_VACINA`, `COLUNAS_REGISTRO`) são as do Drizzle menos as de fora.
+
+O `usuario-do-banco.test.ts` (caso "RH (parte b, §26)") passou a exigir
+toda operação por coluna (só o DELETE é da tabela), nenhum `updated_at` no
+SELECT, o `rh_shift_templates` exatamente com as seis colunas, sem `sources`
+nem `renewed`, e o `created_at` só onde é lido; o mesmo arquivo roda as
+rotas das partes (a) e (b) e a `rh-rotina` com o usuário restrito.
+
+### 31.2 Arquivos e Nginx
+
+- O documento do vencimento vai para `documents/` e o comprovante de vacina
+  para `vaccines/`, na raiz privada que a §16 já prepara (`RH_PRIVADAS` do
+  `permissoes.sh`; `ReadWritePaths` da raiz inteira na unit da API). Nada
+  muda no `permissoes.sh` nem na unit; até a etapa 11 esses envios falham no
+  VPS de testes como os da parte (a).
+- `deploy/vps/nginx/unificar-app.conf`: a regra dos 10 MB passou a pegar
+  também `POST /app/api/rh/vencimentos`, `PUT /app/api/rh/vencimentos/<id>`
+  e `POST /app/api/rh/vacinas/registros` (nove rotas multipart ao todo).
+  Antes um comprovante de 2 MB parava no 1 MB do Nginx com 413 em HTML. O
+  `implantacao.test.ts` agora acha as rotas multipart no código do módulo
+  (os `app.post`/`app.put` que leem o formulário) e confere que a regra
+  pega exatamente essas; a lista das subpastas privadas inclui `vaccines`.
+- Agenda: a grade de mês é o `GradeDoMes` do próprio app (o mesmo do
+  calendário da Manutenção). Nenhuma biblioteca de calendário, nenhum CDN,
+  nenhum host novo na CSP; nenhuma dependência nova nesta etapa.
+
+### 31.3 Rotina, unit e timer
+
+A `rh-rotina` roda `vencimentos` → `vacinas` → `limpeza` (§3.3, §21.4).
+Os passos da parte (b) só gravam no banco (notificações, marcas, fila de
+e-mail do núcleo, pedidos de renovação): o `rh.conf` não ganhou pasta. As
+marcas são reservadas na transação (XR104), o que vale para duas rodadas ao
+mesmo tempo e para as marcas que o PHP gravou antes da virada. Registro e
+saída só com contagens e ids (decisão de 23/12, item 2). O timer e o
+`rh.conf` só mudaram nos comentários.
+
+**Medição** (banco de 5 000 funcionários, 46 667 registros de vacina, 5 000
+vencimentos, 1 000 conselhos vencendo, 5 gestores; Node com
+`--max-old-space-size=256`, como na unit):
+
+| Rodada                | Tempo | Pico de memória | Efeito                                                                                 |
+| --------------------- | ----- | --------------- | -------------------------------------------------------------------------------------- |
+| primeira (avisa tudo) | 53 s  | 174 MiB         | 76 002 notificações, 30 000 e-mails na fila, 6 667 pedidos de renovação, 11 667 marcas |
+| segunda (nada novo)   | 79 s  | 172 MiB         | nada repetido                                                                          |
+
+Na segunda rodada o tempo vai quase todo para a deduplicação do aviso de
+conselho (§22): a consulta em `notifications` por `module`, `title`, `link`
+e `created_at` não tem índice que sirva (só `idx_notif_user`), e varre a
+tabela uma vez por conselho. Cabe com folga no `TimeoutStartSec=55min`, no
+`MemoryMax=512M` e na hora do timer; um hospital real tem bem menos
+conselhos na janela. **Tetos mantidos.** Um índice em `notifications` para
+essa conferência entra na lista das migrações da etapa 11.
+
+### 31.4 Smoke e ensaio
+
+- `smoke-test.sh --app`: as telas da parte (b) (vencimentos, agenda,
+  férias, escalas e a mensal, vacinas, solicitações e o catálogo da
+  Administração); 401 em JSON com `no-store` nas rotas da API delas,
+  inclusive a exportação dos vencimentos e os downloads (`expiration`,
+  `vaccine`); o 413 em JSON acima de 10 MB nas três rotas multipart novas;
+  2 MB chegando ao Node nelas; o 413 em JSON com 2 MB nas rotas JSON
+  (férias, escalas, agenda, catálogo).
+- `ensaio-local.sh tarefas` (função `tarefas_rh_b`): com dados fictícios, a
+  `rh-rotina` pela unit e com o usuário de banco de produção — executor
+  `php`: nada avisado nem marcado; `node`: um aviso de cada (vencimento
+  próximo, vencido, conselho, vacina), as três marcas, os e-mails dos
+  vencimentos na fila e o pedido de renovação, as contagens dos dois
+  passos no journal, a saída 1 do `PASTA_SEM_ACESSO` depois deles, journal
+  sem nome, conselho, vacina nem e-mail; a segunda rodada não repete; duas
+  rodadas ao mesmo tempo dão um aviso só; de volta ao `php`, o vencimento
+  sem marca não é avisado, e a marca gravada pelo PHP vale para o Node.
+- `ensaio-local.sh webapp-testar` aceita `ENSAIO_E2E_ARGS` (por exemplo
+  `--project=rh`) para rodar só parte do e2e contra o ensaio.
+- O registro da `rh-rotina` com as pastas ainda do PHP: a limpeza de
+  órfãos lança `FalhaDaLimpezaRh` (`PASTA_SEM_ACESSO`) depois dos passos, e
+  o núcleo grava o registro de quem lança como `"situacao":"falha"`,
+  `"motivo":"erro"` e `"contagens":{}`. As contagens dos vencimentos e das
+  vacinas ficam no journal (`[rh] vencimentos: …`, `[rh] vacinas: …`), não
+  no `unificar-tarefa situação`. Na etapa 11, com as pastas do Node, a
+  rotina termina e o registro volta a ter as contagens. O ensaio confere as
+  contagens no journal e o registro como falha.
+- No `ensaio-local.sh tarefas`, a parte (b) (`tarefas_rh_b`, bloco 5b)
+  roda antes da parte (a) (`tarefas_rh`, bloco 5c): ela usa as pastas do RH
+  ainda do PHP e deixa o registro em falha, e a (a) termina com a rotina
+  inteira `ok` (pastas do Node, etapa 11 imitada), que é o registro que o
+  `smoke-test.sh --tarefas` confere em seguida.
+- Resultado no ensaio local (25/12/2026). Primeira passada (`subir`,
+  `validar`, `webapp`, `webapp-testar` com `--project=rh`, `tarefas`): no
+  `webapp-testar`, o bloco da parte (b) do `smoke --app` passou inteiro; o
+  e2e deu 111 passados e 11 falhos, todos conhecidos: 4 envios de arquivo
+  do RH (atestado e foto da parte a, arquivo do vencimento e comprovante da
+  vacina da parte b), que gravam nas pastas do PHP até a etapa 11 (§16), e
+  7 da Aparência (`/app/api/aparencia/temas` dá 500 no ensaio), que já
+  falhavam no ensaio da integração da etapa 6a. Última passada (`subir`,
+  `validar`, `webapp`, `tarefas`, `parar`, `limpar`): tudo com código 0, os
+  cenários a–e das duas partes conferidos e o `smoke-test.sh --tarefas` com
+  as 102 conferências passando, inclusive a última execução da `rh-rotina`.
+
+### 31.5 Pendências
+
+- Etapa 11: o índice em `notifications` (§31.3); o `vacation_id` da agenda
+  (§28.2) entra com GRANT por coluna junto com o código; as raízes do RH ao
+  Node (§16).
+- A junção com a parte (c) (etapa 6c, em paralelo) toca as mesmas linhas
+  do `webapp-privilegios.txt` (cabeçalho), do `unificar-app.conf` (regra do
+  RH), do timer da `rh-rotina` e do README: conflito trivial, manter os dois
+  lados.
+
+## 32. Estado na integração (etapa 6b — Integrar)
+
+Etapa Integrar da parte (b), 25/12/2026. Nenhum defeito de comportamento
+do app foi achado: as falhas das primeiras execuções do roteiro eram do
+próprio roteiro automatizado (§32.3), e as medições (§32.6) não mostraram
+consulta repetida por linha, pedido sem teto nem rotina que avise em dobro.
+Uma ineficiência da escala mensal de um setor foi corrigida (XRI101, §32.7),
+com teste de regressão; fora ela, o código do app não mudou. A etapa
+acrescentou o roteiro da parte (b), o teste de medições e esta seção. Um
+defeito novo do PHP ficou registrado (PDR122, §32.7).
+
+### 32.1 Rodada limpa
+
+`node_modules` e `dist` apagados, bancos de teste e do e2e recriados
+(`scripts/banco-local.php --recriar`), `pnpm install --frozen-lockfile
+--offline`, `typecheck`, `lint`, `test`, `e2e --workers=2` e
+`verificar:permkeys`, tudo por `pesado.sh`. Passaram `install`, `typecheck`,
+`lint`, `test` (shared 671, db 307, documentos 82, diagramas 12; API 3 300
+passaram e 68 pulados — as medições, que só rodam com a variável própria, e
+os que pedem o que esta máquina não tem, como na §17.8) e `verificar:permkeys`
+(8 módulos, 248 permissões, 4 painéis). No `e2e`, 483 passaram, 2 falharam e
+41 não rodaram: as duas falhas foram da Enfermagem (ENF-27 e web1-02, "Já há
+uma importação em andamento"), por disputa da trava da importação com o e2e
+de outra frente no mesmo servidor MariaDB (§32.7), e os 41 são as faixas que
+o Playwright não começa depois de uma falha (`playwright.config.ts`).
+
+O `e2e` foi repetido inteiro, por `pesado.sh`, depois que o da outra frente
+terminou: 484 passaram e 1 falhou — o diagrama do Planejamento
+(`planejamento.spec.ts:439`: depois do Ctrl+Z, a tela ainda mostrava
+"Alterações não salvas" em vez de "Salvo (v2)"), que tinha passado na
+primeira rodada e passou de novo com o arquivo rodando sozinho (10 de 10);
+não é do RH. Os testes da Enfermagem passaram. As faixas que não rodaram nas
+duas vezes rodaram em seguida, cada uma à parte (`--no-deps`):
+`chromium-sozinho` 34 de 34 e `exclusivos-marcados` 7 de 7 (a
+`modulo-desligado` não tem teste hoje). Assim, todo teste do e2e passou em
+ao menos uma execução, e nenhum teste do RH falhou em nenhuma delas.
+
+### 32.2 Rotina no agendador: diferencial no banco do ambiente de testes
+
+`test/diferencial/rh-rotina-semeado.test.ts` (o mesmo da §17.2, estendido
+na etapa API com a parte b): o banco é semeado pelo
+`scripts/ambiente-testes.php`, recebe as bordas fictícias da parte (b)
+(vencimentos na janela, vencidos, já avisados, conselho com e sem o
+vencimento `conselho_regional` da mesma data, doses vencendo e vencidas,
+pedidos de vacina em aberto) e o e-mail ligado, com a entrega do PHP
+capturada por um `sendmail_path` só do teste. Duas cópias:
+
+- **PHP × Node:** `cron.php --module=rh` numa e `node dist/tarefas.js
+rh-rotina` na outra. As linhas mudadas, inseridas e apagadas batem pelo id
+  em todas as tabelas `rh_*`, em `notifications` (destinatário, tipo,
+  título, mensagem, link) e nas marcas `notified_*`, `alert_notified_at` e
+  `expired_notified_at`; os e-mails batem em destinatário, assunto e corpo —
+  os do PHP decodificados da caixa do sendmail de teste (base64 ou
+  quoted-printable), os do Node lidos da `mail_queue` (a entrega pela fila é
+  a decisão de 23/12, XR102).
+- **Executor trocado no meio:** com `cron.executor = php`, o Node não grava
+  nada; o cron do PHP avisa e marca; trocado para `node`, a rotina do Node
+  acha tudo marcado e não avisa, não enfileira e não abre pedido de novo —
+  nada em dobro. O caminho de volta (Node e depois PHP) não tem teste: a
+  contingência R2 restaura o retrato da virada (decisão de 23/12).
+- Saída e registro só com ids e contagens (decisão de 23/12, item 2).
+
+Rodado nesta etapa contra o banco de testes da etapa: 2 de 2 passaram
+(12,6 s). O agendador continua o da etapa Deploy
+(`unificar-tarefa@rh-rotina.timer`, §31.3).
+
+### 32.3 Roteiro dos testadores no ambiente de testes
+
+[`docs/roteiro-rh.md`](roteiro-rh.md#parte-b-vacinas-vencimentos-férias-escalas-e-agenda):
+os casos da parte (b) de `docs/roteiro-de-testes/rh.md` reescritos para o
+app, com os mesmos códigos (RH-14 a RH-33, RH-45, RH-51, RH-54, RH-55 e os
+passos da parte b de RH-46 e RH-47) e um caso novo da migração (RH-56: a
+notificação gravada pela rotina, com o endereço antigo, abre o vencimento
+no app). Executado passo a passo por
+`apps/web/e2e-ambiente/rh-parte-b.roteiro.ts` (configuração
+`playwright.ambiente.config.ts`), só por HTTP, contra o build na porta da
+etapa, no banco do ambiente de testes recém-zerado
+(`scripts/ambiente-testes.php --recriar`), com a rotina disparada pelo
+comando de verdade (`AMBIENTE_COMANDO_ROTINA`, a mesma variável da §17.3).
+Os casos que dependem de telas da parte (c) (Minha Área, solicitações do
+funcionário) ficam listados no fim do roteiro.
+
+Resultado: **27 de 27 casos da parte (b) passaram**, e, na mesma execução,
+os 17 da parte (a) (`rh.roteiro.ts`): 44 de 44. O log da API terminou sem
+aviso nem erro.
+
+O que mudou no roteiro em relação ao texto do PHP (anotado com ◆ no
+[`roteiro-rh.md`](roteiro-rh.md)):
+
+- A lista de vacinas não tem o botão "Limpar" (o filtro volta em "Todos").
+- RH-21 usa o Hugo e RH-27 o Bruno: o painel de vacinas só conta
+  funcionários **ativos**, como o PHP, e o Hugo está afastado no ambiente.
+- RH-54 (o bloco de férias some com a exclusão, XR109) não aprova antes de
+  editar: as férias aprovadas não têm Editar na lista, no PHP e no app; o
+  cadastro já cria o bloco na agenda.
+- RH-55 usa um intervalo de 60 dias no feed da agenda (o teto é 62, DR131).
+
+Falhas das primeiras execuções, todas do roteiro automatizado (nenhuma do
+app): a contagem das solicitações antes de a lista carregar (RH-25),
+seletores que casavam mais de um elemento ("Mês" e "Novo Compromisso",
+RH-32 e RH-33), a navegação de semanas comparando só o rótulo do intervalo
+(RH-31) e o formulário de dose atrás do botão "Registrar dose…" (RH-46).
+O RH-08 da parte (a) esperava o texto do painel de acesso de antes da
+revisão 2 da etapa 6a; o roteiro e o [`roteiro-rh.md`](roteiro-rh.md)
+passaram a ter o texto atual.
+
+### 32.4 Endereços antigos (tradutor)
+
+Os padrões da parte (b) (RHB67, §21.3) estão em `enderecosAntigos.ts` desde a
+etapa API e não mudaram: lista de vencimentos com filtros, criação com
+funcionário, edição (o link dos avisos), agenda, férias, escalas (semana,
+mensal e impressão), vacinas e solicitações, a aba Vacinas da ficha pelo
+fragmento `#tabVacinas` e o catálogo na Administração. Testes:
+`test/diferencial/rh-tradutor.test.ts` (casos da parte b e os 3 000
+endereços sorteados dentro do domínio) e, ponta a ponta, o RH-56 do roteiro:
+a notificação que a rotina gravou com
+`index.php?m=rh&page=expirations&action=edit&id=N` abre, pelo sino, o
+formulário do vencimento N no app.
+
+### 32.5 Colunas lidas e gravadas
+
+A §26 (especificação) e a §31.1 (o que a etapa Deploy levou para o
+`deploy/vps/mariadb/webapp-privilegios.txt`, por coluna também no SELECT)
+foram conferidas contra o código no fim desta etapa: nada mudou. A única
+mudança de código (XRI101) acrescenta à consulta de `rh_shifts` e à de
+`rh_vacations` da escala mensal um filtro por `employee_id`, coluna que as
+duas já liam. A prova continua nos testes que rodaram na rodada
+limpa (§32.1): o `usuario-do-banco.test.ts` percorre as rotas das partes
+(a) e (b) e a `rh-rotina` com o usuário restrito (caso "RH (parte b,
+§26)"), e o `porte-rh-superficie.test.ts` confere a §8 e as tabelas sem
+privilégio contra o arquivo.
+
+### 32.6 Medições
+
+`test/integracao/rh-medicoes-parte-b.test.ts` (só com `MEDIR_RH=1`), numa
+cópia do banco de testes, com dados fictícios: 10 000 funcionários em 40
+setores (9 000 ativos, 200 com conselho vencendo), 20 000 vencimentos (o
+teto do CSV; 3 274 vencidos), 75 120 registros de vacina e 3 030
+solicitações, 77 500 plantões no mês corrente, 6 000 compromissos em ±30 dias
+e 10 000 férias; quatro administradores recebem os avisos, com o e-mail
+ligado. App: `inject` no mesmo processo, tempo, consultas por pedido, pico
+de memória (heap) de um pedido e tamanho da resposta; PHP: `php -S` com os
+limites da produção (256 MB, 120 s), tempo e pico do próprio pedido.
+
+| Medição                                     | App (p50 / p95) | Consultas | Pico (heap) | Resposta | PHP (p50) | PHP pico | PHP resposta |
+| ------------------------------------------- | --------------- | --------- | ----------- | -------- | --------- | -------- | ------------ |
+| Vencimentos, 1ª página                      | 14 / 23 ms      | 4         | 0,4 MB      | 4 KB     | 14 ms     | 0,6 MB   | 61 KB        |
+| Vencimentos, última página (1 000ª)         | 46 / 67 ms      | 4         | 0,4 MB      | 4 KB     | 48 ms     | 0,6 MB   | 61 KB        |
+| Vencimentos, busca por nome                 | 67 / 139 ms     | 4         | 0,4 MB      | 0,5 KB   | —         | —        | —            |
+| Vencimentos, só vencidos                    | 8 / 9 ms        | 4         | 0,4 MB      | 4 KB     | —         | —        | —            |
+| CSV dos vencimentos, 20 000 linhas          | 98 / 99 ms      | 4         | 18 MB       | 1,7 MB   | 147 ms    | 49 MB    | 1,7 MB       |
+| Painel de vacinas, todos (9 000 linhas)     | 556 / 648 ms    | 16        | 54 MB       | 7,0 MB   | 1 391 ms  | 247 MB   | 10,6 MB      |
+| Painel de vacinas, só vencidas              | 528 / 609 ms    | 16        | 40 MB       | 2,1 MB   | —         | —        | —            |
+| Painel de vacinas, um setor (250 linhas)    | 21 / 26 ms      | 8         | 4,6 MB      | 199 KB   | 42 ms     | 8,0 MB   | 325 KB       |
+| Solicitações de vacina (teto de 300)        | 13 / 18 ms      | 3         | 0,9 MB      | 72 KB    | 15 ms     | 1,6 MB   | 340 KB       |
+| Aba Vacinas da ficha (120 registros)        | 96 / 101 ms     | 8         | 1,7 MB      | 53 KB    | —         | —        | —            |
+| Semana da escala, um setor (1 000 plantões) | 12 / 27 ms      | 6         | 2,4 MB      | 212 KB   | 16 ms     | 4,0 MB   | 906 KB       |
+| Escala mensal, todos (9 500 linhas)         | 339 / 420 ms    | 6         | 62 MB       | 10,1 MB  | 599 ms    | 101 MB   | 17,6 MB      |
+| Escala mensal, um setor (250 linhas)        | 29 / 33 ms      | 6         | 9,7 MB      | 487 KB   | 127 ms    | 64 MB    | 637 KB       |
+| Feed da agenda, 60 dias (2 000 de 6 000)    | 19 / 22 ms      | 3         | 5,6 MB      | 429 KB   | 30 ms     | 13 MB    | 1,7 MB       |
+| Férias, 1ª página                           | 18 / 19 ms      | 4         | 0,4 MB      | 3 KB     | 13 ms     | 0,6 MB   | 42 KB        |
+| Férias, última página                       | 32 / 35 ms      | 4         | 0,4 MB      | 3 KB     | —         | —        | —            |
+| Férias, só aprovadas                        | 8 / 10 ms       | 4         | 0,4 MB      | 3 KB     | —         | —        | —            |
+
+- **Rotina** (`dist/tarefas.js rh-rotina`, com o `--max-old-space-size=256`
+  da unit), primeira rodada: 18,9 s e pico de 183 MB do processo, com 45 345
+  notificações, 18 965 e-mails na fila, 4 793 pedidos de renovação abertos,
+  3 793 marcas de vencimento e 5 176 marcas de dose; segunda rodada (nada
+  novo): 5,4 s e 178 MB, sem nenhuma notificação, e-mail, pedido ou marca a
+  mais. O cron do PHP na cópia igual: 399 s na primeira rodada (manda cada
+  e-mail na hora, um `sendmail` por destinatário) e pico de 144 MB; 8,6 s e
+  137 MB na segunda. Cabe com folga no `TimeoutStartSec=55min` e no
+  `MemoryMax=512M` da unit (§31.3); a deduplicação do conselho sem índice
+  (§31.3) custou pouco aqui (200 conselhos, metade cobertos pelo vencimento
+  da mesma data).
+- **Consultas por pedido** não crescem com o volume em nenhuma tela: o
+  painel de vacinas lê os registros dos ativos em lotes de 1 000 ids (as 16
+  consultas são 9 lotes, o catálogo duas vezes, os funcionários, os setores e
+  o contador de "para validar"), sem consulta por funcionário.
+- **Painel de vacinas e escala mensal sem setor** são as telas mais pesadas,
+  como no PHP: as duas trazem todos os funcionários. O app usa 4 a 5 vezes
+  menos memória por pedido que o PHP (54 MB contra 247 MB no painel) e
+  responde em metade do tempo; o PHP fica a 9 MB do `memory_limit` com 9 000
+  ativos (PDR122). Mas no PHP o `memory_limit` derruba só o pedido, e no
+  Node um processo atende todos os módulos: esgotar o heap de 512 MB derruba
+  todos. A revisão 1 (carga1-02) mediu a queda do processo a partir de cerca
+  de 25 painéis completos ao mesmo tempo com 9 000 ativos, e 100 simultâneos
+  sem queda com 3 000 (o porte real). Por isso, e pela regra do §8 da
+  migração (o limite que no PHP derruba só o pedido vira teto explícito), as
+  duas leituras entram desde a revisão 1 nas vagas das leituras pesadas
+  (XR126: 4 ao mesmo tempo, fila de 16, espera de 20 s; lotado, 503 com
+  `Retry-After`).
+- **Escala mensal de um setor** (XRI101): antes da correção, 120 / 144 ms e
+  36 MB de heap por pedido para 250 linhas, porque a consulta lia os 77 500
+  plantões do mês (e todas as férias do mês) e descartava os de fora da
+  grade — o mesmo que o PHP faz (64 MB). Com o filtro pelas pessoas da
+  grade: 29 / 33 ms e 9,7 MB, com a mesma resposta (487 KB).
+- As respostas do app são menores que as páginas do PHP (o painel de
+  vacinas, 7,0 MB de JSON contra 10,6 MB de HTML; a escala mensal, 10,1 MB
+  contra 17,6 MB; o feed da agenda, 429 KB com o teto de 2 000 eventos contra
+  1,7 MB sem teto).
+
+### 32.7 Achados e correções desta etapa
+
+- **XRI101 — escala mensal de um setor lia os plantões do mês inteiro.**
+  `escalaMensal` (`apps/api/src/modulos/rh/escalas.ts`) carregava todos os
+  plantões e todas as férias do mês, de todos os setores, e só depois
+  montava as linhas do setor pedido (36 MB por pedido no banco das medições,
+  §32.6). Agora, com setor, as duas consultas leem só as pessoas da grade
+  (`employee_id IN (...)`; setor vazio não consulta); a cobertura em outro
+  setor continua na linha da pessoa (RHB50), porque o filtro é pela pessoa e
+  não pelo setor do plantão. Teste: `rh-parte-b.test.ts`, caso "mensal de um
+  setor" — as linhas do setor são iguais às mesmas linhas da grade inteira,
+  com cobertura em outro setor, dois plantões no dia (vale o de menor
+  início, DR135), plantão em dia de férias (P vence F), afastamento a partir do dia
+  15 e setor sem ninguém. Filtrar pelo setor do plantão (o erro que o teste
+  vigia) faz o caso falhar.
+- **Roteiro (§32.3): nenhum defeito do app.** As falhas do roteiro
+  automatizado foram corrigidas nele; o RH-08 da parte (a) e o texto do
+  [`roteiro-rh.md`](roteiro-rh.md) ganharam o texto atual do painel de
+  acesso.
+- **Teste de medições:** a primeira execução filtrou o painel, a semana e a
+  mensal por um setor que só tinha afastados (o primeiro dos 40, onde caem
+  os funcionários de número múltiplo de 20), e a segunda, um setor sem
+  plantão; o teste passou a medir um setor só de ativos e com plantões e a
+  conferir que o painel e a semana filtrados vêm cheios.
+- **Rodada limpa (§32.1): duas falhas do e2e fora do RH, por disputa entre
+  frentes.** O ENF-27 (`enfermagem-fluxos.spec.ts`) e o web1-02
+  (`enfermagem-revisao1.spec.ts`) receberam "Já há uma importação em
+  andamento": a trava da importação da Enfermagem
+  (`GET_LOCK('unificar:enfermagem:importacao')`, XE8) vale para o servidor
+  MariaDB inteiro, e o e2e de outra frente, com outro banco no mesmo
+  servidor, importava na mesma hora. Não é defeito do RH nem desta etapa (o
+  código da Enfermagem não mudou): o `enfermagem-fluxos.spec.ts` sozinho
+  passou, e o e2e repetido sem a outra frente rodando está na §32.1. A trava
+  e as outras do mesmo tipo ficam na §32.9.
+
+Defeito do PHP achado nesta etapa (registrado; decisão de 24/12/2026):
+
+| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                    | Como reproduzir                                                                                                                                                                            | No app                                                    |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| PDR122 | baixa     | O painel de vacinas (`index.php?m=rh&page=vaccines`, sem filtro) monta na memória a avaliação de todos os ativos e todos os registros antes de desenhar a página: com 9 000 ativos e ~8 registros cada, o pedido chega a 247 MB de 256 MB. | Banco do `rh-medicoes-parte-b.test.ts` (`MEDIR_RH=1`); abrir o painel sem filtro no `php -S` com `memory_limit=256M` e ler o pico do pedido. Com mais ativos, a página morre sem resposta. | 54 MB por pedido no mesmo banco; registros lidos em lotes |
+
+### 32.8 Resultado final e estado dos requisitos
+
+- **Rodada limpa** (§32.1): `install`, `typecheck`, `lint`, `test` e
+  `verificar:permkeys` verdes na primeira rodada. No `e2e`, as falhas foram
+  todas fora do RH: na primeira rodada, duas da Enfermagem, por disputa da
+  trava da importação com outra frente (§32.7); repetido inteiro sem a outra
+  frente, a Enfermagem passou e falhou só o diagrama do Planejamento, que
+  passou sozinho; os 41 testes das faixas que as falhas impediram passaram
+  rodando à parte. Nenhum teste do RH falhou.
+- **Rotina no agendador** (§32.2): o diferencial no banco semeado pelo
+  `scripts/ambiente-testes.php` passou (2 de 2): as mesmas linhas pelo id, as
+  mesmas notificações e os mesmos e-mails que o cron do PHP, e nada em dobro
+  com o executor trocado no meio.
+- **Roteiro** (§32.3): 44 de 44 casos passaram (27 da parte b e os 17 da parte
+  a) no banco do ambiente de testes recém-zerado, contra o build, com a rotina
+  disparada pelo comando de verdade.
+- **Medições** (§32.6): no banco de 10 000 funcionários, nenhuma tela faz
+  consulta por linha; as listas paginadas, o CSV, as solicitações e o feed da
+  agenda têm teto (o painel de vacinas e a escala mensal sem setor trazem
+  todos, como no PHP, e desde a revisão 1 rodam nas vagas das leituras
+  pesadas, XR126). O app usou menos memória que o PHP em todas as
+  telas comparadas e foi mais rápido nas pesadas (CSV, painel, escalas,
+  agenda); nas listas paginadas, os tempos ficaram próximos (14 contra 14 ms
+  nos vencimentos, 18 contra 13 ms nas férias). A rotina do Node levou 18,9 s
+  na primeira rodada sobre o banco cheio, contra 399 s do cron do PHP, e 5,4 s
+  na segunda (nada a avisar), contra 8,6 s.
+- **Correção** (§32.7): só a XRI101 (escala mensal de um setor), com teste de
+  regressão que falha com o filtro errado.
+
+Estado dos requisitos: RHB1–RHB67 implementados como em §29 (servidor), §30
+(web) e §31 (publicação), cobertos pelos testes de §29.1 e §30.3, pelo roteiro
+(§32.3), pelo diferencial da rotina (§32.2) e pelas medições (§32.6). Nesta
+etapa mudou só o RHB50 (escala mensal): com setor, as consultas leem só as
+pessoas da grade, com o mesmo resultado (XRI101). Os demais não mudaram. Os
+gestos da parte (b) que só existem em tela da parte (c) continuam como
+serviços prontos (§29.3), e os defeitos do PHP desta parte são os da §24 mais
+o PDR122 (§32.7), registrados sem correção no PHP (decisão de 24/12/2026).
+
+### 32.9 Pendências
+
+- Etapa 11 (sem mudança): o índice em `notifications` para a deduplicação
+  do conselho (§31.3), o `vacation_id` da agenda (§28.2) e as raízes do RH
+  ao Node (§16).
+- Carga (§32.6): o painel de vacinas e a escala mensal sem setor trazem
+  todos os funcionários, como no PHP; desde a revisão 1 rodam nas vagas das
+  leituras pesadas (XR126), que impedem a queda do processo mas não encurtam
+  cada pedido. Se o porte real crescer para perto de 10 000 ativos, cabe
+  paginar as duas telas.
+- Casos do roteiro que dependem da parte (c) (Minha Área, pedidos do
+  funcionário): listados no fim do [`roteiro-rh.md`](roteiro-rh.md), para a
+  etapa 6c.
+- Travas do servidor MariaDB sem o nome do banco (achado da rodada limpa,
+  §32.7): a importação da Enfermagem (`unificar:enfermagem:importacao`), as
+  migrações (`unificar:migracoes`), o teste de e-mail
+  (`unificar:email-teste`), a Aparência (`unificar:aparencia`) e a conversa
+  direta do chat (`unificar:chat:direta:<a>-<b>`) travam todos os bancos do
+  mesmo servidor, ao contrário das tarefas (`unificar:tarefa:<nome>:<banco>`,
+  `nucleo/tarefas/executor.ts`) e das travas do RH (`MD5(DATABASE())` no
+  nome). Só pesa com mais de um banco do Unificar no mesmo servidor (as
+  frentes de teste desta máquina; na produção, um banco de testes ao lado do
+  de produção). Nenhuma é do RH: cabe ao módulo de cada uma pôr o banco no
+  nome, como o executor de tarefas faz. O PHP não usa nenhuma delas (a única
+  trava comum aos dois, a do reenvio de senhas do RH, já leva o banco).
+
+## 33. Revisão, rodada 1 (parte b)
+
+Achados confirmados da revisão adversarial da parte (b) — segurança,
+fidelidade, web e carga/publicação: 19 (seg1-01..04, fid1-01..06, web1-01..05,
+web1-07, carga1-01 e carga1-02) —, cada um com o teste de regressão que falha
+com o defeito e passa com a correção. A prova foi feita reintroduzindo cada
+defeito (com cópias dos arquivos, sem tocar no histórico): 14 dos 15 casos de
+`test/integracao/rh-parte-b-revisao1.test.ts` falharam com o código anterior
+(o que passa nos dois lados é a guarda do comportamento que não mudou); os
+dois casos novos do `rh-parte-b-fluxos` falharam com a neutralização do CSV e
+o escape da busca tirados, e o normalizador antigo da auditoria falhou num
+banco recém-criado; o `rh-rotina-semeado` falhou com a regra antiga do
+conselho; o `implantacao.test.ts` falhou antes do bloco novo do Nginx; os
+cinco testes do e2e `aparencia-rh-parte-b.spec.ts` falharam num build com os
+arquivos da web anteriores (o da folha impressa também só com o `rh.css`
+anterior). Os diferenciais novos do `rh-parte-b-motores` (fid1-05) passaram
+de primeira: provam paridade, não corrigem defeito.
+
+### 33.1 O que mudou, por achado
+
+| Id        | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Teste                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| seg1-01   | A porta de `GET /funcionarios/:id/vacinas` passa a `{ todas: ['rh:employees.view', 'rh:vaccines.view'] }`, a da ficha do PHP (`EmployeeController::show`): quem tem só `vaccines.view` não lê sorologia, motivo da dispensa nem observações (o painel de vacinas continua com `vaccines.view`). §3.1, §21.1 e RHB64 corrigidos.                                                                                                                                                                                                                                                      | `rh-parte-b-revisao1` (seg1-01: só `vaccines.view` → 403; as duas → 200); matriz do `rh-parte-b.test.ts`; `porte-rh-superficie` (a §3.1 contra as rotas)                                                                                 |
+| seg1-02   | XR122: recusar só comprovante pendente (`verified = 0`); validado ou lançado pelo RH → 409 "Só comprovante pendente pode ser recusado.", nada apagado (sai só pela exclusão, com `vaccines.delete`). Na mesma correção, XR131: a recusa devolve a solicitação para `aberta` antes de apagar o registro. PDR123 (alta) e PDR130 registrados.                                                                                                                                                                                                                                          | `rh-parte-b-revisao1` (seg1-02: validado → 409, linha intacta, nada auditado como `reject`; pendente → recusa apaga e a solicitação volta a `aberta`)                                                                                    |
+| seg1-03   | XR123: `abrirSolicitacao` numa transação com `SELECT … FROM rh_employees WHERE id = ? FOR UPDATE`, confere de novo a solicitação aberta, insere e só avisa e enfileira o e-mail depois do `COMMIT`, quando ela é nova (a renovação da rotina e o "Pedir a todos" passam pelo mesmo caminho). PDR124 registrado.                                                                                                                                                                                                                                                                      | `rh-parte-b-revisao1` (seg1-03: 12 pedidos HTTP simultâneos em duas sessões → 1 solicitação, 1 aviso, 1 e-mail; 4 chamadas paralelas ao serviço → só uma nova)                                                                           |
+| seg1-04   | XR125: a resposta da decisão de férias tem teto de 65 535 bytes (422 com o campo `response`; nada muda); a mensagem do aviso é cortada como no PHP (`caberNoAviso`: 65 532 bytes + "…", U6) em vez de o `notificar()` recusar e a decisão virar 500. PDR129 registrado.                                                                                                                                                                                                                                                                                                              | `rh-parte-b-revisao1` (seg1-04: acima do teto → 422 e as férias continuam solicitadas, também com a solicitação ligada; dentro do teto com a mensagem longa → aprova e corta o aviso)                                                    |
+| fid1-01   | DR104 corrigida: o conselho só é coberto pelo vencimento `conselho_regional` da mesma data quando esse já avisou (`notified_at`) ou avisa nesta janela (`alert_days ≥ 30`); senão o aviso do conselho sai, com o link do vencimento.                                                                                                                                                                                                                                                                                                                                                 | `rh-parte-b-revisao1` (fid1-01, `alert_days` 10 e 30); `rh-rotina-semeado` (no banco semeado, um funcionário com `alert_days` 10 recebe do app o aviso do conselho, com o link do vencimento; outro com 30 fica coberto pelo vencimento) |
+| fid1-02   | Escala com início = fim aceita como plantão de 24 h (o PHP grava e o catálogo semeado tem "Plantonista 24h"); recusa só horário inválido, com "Informe início e fim válidos (HH:MM)."; o conflito conta as 24 h. PDR114 e XR112 revistos.                                                                                                                                                                                                                                                                                                                                            | `rh-parte-b-revisao1` (fid1-02: 07:00–07:00 grava, conflita com plantão do mesmo dia e com o início do dia seguinte, encosta às 07:00 sem conflito)                                                                                      |
+| fid1-03   | XR128 (estende o XR11 à parte b): o CSV dos vencimentos neutraliza a célula que começa com `-`, `=`, `@` ou `+` com um apóstrofo; o resto sai byte a byte igual ao do PHP. §25.2 e RHB18 corrigidos.                                                                                                                                                                                                                                                                                                                                                                                 | `rh-parte-b-fluxos` ("fid1-03": CSV do PHP × CSV do app no mesmo banco)                                                                                                                                                                  |
+| fid1-04   | XR129 (estende o XR34 à RHB8): a busca da lista de vencimentos é literal; no PHP, `%` casa tudo. RHB8 corrigido.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `rh-parte-b-fluxos` ("fid1-04": total do rodapé do PHP × `paginacao.total` do app, com `''`, um título e `%`)                                                                                                                            |
+| fid1-05   | Os diferenciais prometidos na §25.1 escritos: `test/diferencial/rh-parte-b-motores.test.ts` com o harness `php/rh-parte-b.php` — 300 casos sorteados × `Vaccine::evaluate` vivo em três relógios fixos (libfaketime: 29/02/2028 10:00, 31/12/2027 23:30, 01/01/2028 00:30), 400 de `Vacation::overlapping`, 400 de `Shift::hasConflict` no mesmo dia e `ShiftController::buildMonthly` × `escalaMensal` em fevereiro de 2027 e de 2028, abril e janeiro. A rotina com relógio fixo em 29/02 e na virada do mês fica **sem prova** e a promessa foi rebaixada na §25.3, com o motivo. | `rh-parte-b-motores` (9 testes)                                                                                                                                                                                                          |
+| fid1-06   | O normalizador da auditoria do `rh-parte-b-fluxos` troca os ids por chave do JSON (`employee_id`, `vaccine_id`) e o alvo só na coluna `entity_id`, sem trocar números soltos no texto; as sequências de `rh_employees`, `rh_expirations` e `rh_employee_vaccines` são alinhadas no início, de modo que a colisão de ids que derrubava o teste num banco novo acontece sempre e fica coberta.                                                                                                                                                                                         | `rh-parte-b-fluxos` num banco recém-criado (antes: 2 falhas; depois: 7 de 7)                                                                                                                                                             |
+| web1-01   | `textoSobre` (`Escalas.tsx`) compara o contraste da cor com o branco e com o `#212529` que de fato é pintado e fica com o maior (a conta comparava com o preto puro e punha `#212529` sobre o azul `#0d6efd` do modelo padrão: 3,43:1). §30.2 corrigida.                                                                                                                                                                                                                                                                                                                             | e2e `aparencia-rh-parte-b.spec.ts` (selo do modelo e célula P ≥ 4,5:1 nos três temas)                                                                                                                                                    |
+| web1-02   | "Imprimir" da escala mensal com `btn-outline-secondary`, que acompanha o tema (o `btn-outline-dark` dava 1,14:1 no escuro). PDR128 registrado.                                                                                                                                                                                                                                                                                                                                                                                                                                       | e2e `aparencia-rh-parte-b.spec.ts` (classe e medição nos temas escuro e "seguir o aparelho")                                                                                                                                             |
+| web1-03   | `.esc-dow` com a cor do texto da célula (`inherit`), sem o cinza próprio (4,33:1 no claro; 3,81 e 2,18:1 no escuro).                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | e2e `aparencia-rh-parte-b.spec.ts` (nenhum texto abaixo de 4,5:1 na semana e na mensal, nos três temas)                                                                                                                                  |
+| web1-04   | XR130: `print-color-adjust: exact` (e o `-webkit-`) em `.rh-escala-impressa`: sem "Gráficos de fundo", o azul do P, o amarelo do F, o cinza do A e o sombreado do fim de semana continuam. PDR127 registrado.                                                                                                                                                                                                                                                                                                                                                                        | e2e `aparencia-rh-parte-b.spec.ts` (estilo calculado na folha e na célula P; PDF com `printBackground: false` com o fundo azul pintado)                                                                                                  |
+| web1-05   | Legenda da escala mensal sem `aria-hidden` nas letras (fica só no "·" da Folga): o leitor lê "P Plantão", "F Férias", "A Afastado", como no PHP.                                                                                                                                                                                                                                                                                                                                                                                                                                     | e2e `aparencia-rh-parte-b.spec.ts` (árvore de acessibilidade da legenda)                                                                                                                                                                 |
+| web1-07   | XR127: emissão ≤ vencimento (`ordemDoVencimentoValida`) e, com as duas horas, fim depois do início (`ordemDoCompromissoValida`), no servidor (422 no cadastro e na edição) e no formulário (aviso no topo, com foco, sem ir ao servidor). PDR125 e PDR126 registrados.                                                                                                                                                                                                                                                                                                               | `rh-parte-b-revisao1` (web1-07); e2e `aparencia-rh-parte-b.spec.ts` (aviso com foco, nenhum POST/PUT sai)                                                                                                                                |
+| carga1-01 | XR124: "Pedir a todos" com `GET_LOCK(CONCAT('unificar.rh_vacinas_lote.', MD5(DATABASE())), 0)` (409 "Já há um pedido a todos em andamento. Aguarde e confira as solicitações." com outra execução), cada funcionário pelo pedido atômico (XR123) e o total anunciado contando só as solicitações novas; Nginx: `location = /app/api/rh/vacinas/solicitacoes/lote` com `proxy_read_timeout 300s` (o precedente do criar-todos, §17.6), em `deploy/vps/nginx/unificar-app.conf`.                                                                                                       | `rh-parte-b-revisao1` (carga1-01: trava tomada → 409 e nada criado; duas execuções juntas → nenhum par em dobro e o total anunciado é o criado); `implantacao.test.ts` (DR9: o bloco do Nginx e a rota registrada como POST)             |
+| carga1-02 | XR126: painel de vacinas e escala mensal sem setor nas vagas das leituras pesadas (`apps/api/src/modulos/rh/leiturasPesadas.ts`: 4 ao mesmo tempo, fila de 16, espera de 20 s; lotado, 503 com `Retry-After: 10` e "Muitas consultas pesadas ao mesmo tempo. Tente de novo em instantes."); a escala mensal de um setor não passa pelas vagas. §32.6, §32.8 e §32.9 corrigidos com os números medidos pela revisão, sem o argumento de paridade com o PHP.                                                                                                                           | `rh-parte-b-revisao1` (carga1-02: vagas e fila ocupadas → 503 com `Retry-After`; com setor, a mensal responde sem esperar)                                                                                                               |
+
+**Núcleo tocado:** nenhum arquivo do núcleo mudou; as vagas usam o
+`Vagas`/`Lotado` de `nucleo/documentos/carga.ts` (o mesmo limitador do CSV dos
+funcionários) e o corte do aviso usa o `caberNoAviso` já usado pela rotina
+(DR133).
+
+### 33.2 Decisão nova (padrão a confirmar pelo dono)
+
+| DR    | Decisão                                                                                                                                                                                                                                                                                                          | Por quê                                                                                                                                                                                                                                              |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DR139 | Vagas das leituras pesadas do RH (XR126): 4 ao mesmo tempo no processo, fila de 16, espera de até 20 s; lotado, 503 com `Retry-After: 10`; sem vaga por pessoa (duas abas da mesma pessoa só esperam a vez), como as leituras pesadas da Manutenção. Valem para o painel de vacinas e a escala mensal sem setor. | Quatro painéis completos com 9 000 ativos usam ~220 MB de heap (54 MB cada, §32.6), abaixo dos 512 MB do processo; a fila absorve o pico de uma manhã sem derrubar os outros módulos. Para mudar, trocar as três constantes de `leiturasPesadas.ts`. |
+
+### 33.3 Divergências e defeitos do PHP registrados nesta rodada
+
+Divergências novas: XR122 a XR131 (§21.5 e §23). Revistas: XR112 (o plantão
+de 24 h é aceito, como no PHP) e a DR104 (cobertura do conselho).
+
+Defeitos do PHP novos: PDR123 a PDR130 (§24), com gravidade e receita de
+reprodução. Revisto: PDR114 (início igual ao fim não é defeito). O PDR123 é de
+gravidade **alta** (recusar comprovante apaga qualquer registro de vacina só
+com `vaccines.edit`); o PDR124 (corrida no pedido de comprovante) é baixo.
+Nenhum foi corrigido no PHP: pela decisão do dono de 24/12/2026, ficam no PHP
+até a virada, e o app corrige cada um (a XR citada na §24).
+
+### 33.4 Estado final dos requisitos afetados
+
+- **RHB8** (busca da lista de vencimentos): literal no app (XR129), coberta
+  pelo diferencial do total.
+- **RHB13, RHB16** (gravar e atualizar vencimento) e **RHB30, RHB31**
+  (compromisso): a ordem das datas e das horas é conferida no servidor e no
+  formulário (XR127).
+- **RHB18** (CSV dos vencimentos): byte a byte o do PHP, menos o apóstrofo
+  das fórmulas (XR128).
+- **RHB23/RHB26 com a DR104** (aviso do conselho): coberto pelo vencimento só
+  quando esse avisa (fid1-01).
+- **RHB39** (decisão de férias): teto da resposta e aviso cortado (XR125).
+- **RHB45** (adicionar escala): plantão de 24 h aceito (fid1-02, XR112).
+- **RHB50** (escala mensal): contraste do P e das iniciais, botão "Imprimir"
+  e legenda (web1-01, 02, 03, 05), folha impressa com os fundos (XR130) e,
+  sem setor, nas vagas (XR126).
+- **RHB53** (painel de vacinas): nas vagas (XR126).
+- **RHB57** (validar/recusar comprovante): só pendente (XR122) e a
+  solicitação volta de fato (XR131).
+- **RHB59** (pedir comprovante): atômico (XR123).
+- **RHB60** (pedir a todos): uma execução por vez, total só das novas, Nginx
+  com 300 s (XR124).
+- **RHB64** (aba Vacinas da ficha): `employees.view` + `vaccines.view`
+  (seg1-01).
+
+Os demais requisitos da parte (b) continuam como na §32.8. A §25 (testes)
+foi corrigida para dizer onde cada promessa está provada; a única promessa
+sem prova é a da rotina com relógio fixo (§25.3).
+
+### 33.5 Encaixe com a parte (c)
+
+- A tela Solicitações da parte (c) chama `decidirFerias`: o teto da resposta
+  (XR125) está na rota de férias da parte (b), não no serviço; a rota da (c)
+  aplica o mesmo `tetoTexto('Resposta', …)` antes de chamar (§28.1).
+- O envio de comprovante pelo funcionário (Minha Área, parte c) grava
+  `verified = 0`: é esse registro que a recusa do RH (XR122) aceita.
+- O pedido do funcionário que reabre uma solicitação de vacina, se a (c)
+  criar um, passa pelo `abrirSolicitacao` (XR123), para não duplicar com a
+  rotina e com o "Pedir a todos".
+
+### 33.6 Verificações da rodada (26/12/2026)
+
+- `pnpm typecheck` e `pnpm lint`: limpos. `pnpm verificar:permkeys`:
+  catálogo igual ao dos `module.php` (8 módulos, 248 permissões, 4 painéis).
+- `pnpm test`: API com 216 arquivos e 3 326 testes passando (68 pulados,
+  os de sempre); `shared` 671, `db` 307, `documentos` 82, `diagramas` 12. O
+  `medir-documentos` recusa banco cujo nome não tenha um segmento de teste
+  (`teste`, `e2e`…): a rodada usa um banco `…_teste`.
+- `pnpm e2e --workers=2`: 531 passando, inclusive o
+  `aparencia-rh-parte-b` novo (projeto `exclusivos`).
+- `php tests/caracterizacao/verificar.php`: os 7 alvos idênticos ao golden.
+- `deploy/vps`: `bash -n` e `shellcheck -x` limpos nos 15 scripts. Ensaio
+  local (`subir`, `validar`, `webapp`, `webapp-testar` com
+  `--project=rh --project=exclusivos rh-parte-b`, `tarefas`, `parar`,
+  `limpar`): o `location` do "Pedir a todos" está no Nginx do ensaio com
+  `proxy_read_timeout 300s` e um POST sem sessão chega ao Node (401 em
+  JSON); `smoke-test.sh --app` com 354 conferências e
+  `smoke-test.sh --tarefas` com 102, todas passando; no e2e, 13 passando e
+  2 falhas já conhecidas do §31.4 (o arquivo do vencimento e o comprovante
+  da vacina gravam nas pastas do RH, que são do PHP até a etapa 11).
+
+---
+
+## 34. Revisão: correção das correções (parte b)
+
+Uma verificação independente das correções da §33 achou duas que resolviam
+pela metade: seg1-03 (a solicitação de vacina ainda duplicava quando o
+pedido disputava com a rotina) e web1-07 (a regra da ordem das horas recusava
+o compromisso legítimo que passa da meia-noite e travava a edição dos
+registros antigos). As duas foram corrigidas com teste que falha com o
+código da §33 e passa com o de agora. A prova foi feita reintroduzindo o
+código anterior (cópias dos arquivos, sem tocar no histórico):
+
+- seg1-03: com o `vacinas/servico.ts` e o `rotinaParteB.ts` da §33, os quatro
+  casos seg1-03 de `test/integracao/rh-parte-b-correcoes.test.ts` falham. O
+  da transação de fora devolve `{ nova: true }` em vez da solicitação
+  existente; rotina × outra conexão dá 2 solicitações abertas, 1 aviso e
+  1 e-mail; rotina × "Pedir comprovante" dá 2 abertas, 2 avisos e 2 e-mails,
+  que é a sonda S3 da verificação; o das consultas falha porque não há
+  isolamento nem `FOR UPDATE`. Tirando só o `FOR UPDATE` da reconferência
+  (com o READ COMMITTED mantido), falham o da transação de fora e o das
+  consultas.
+- web1-07: com `apps/api/src/modulos/rh/agenda.ts`, `vencimentos.ts`,
+  `packages/shared/src/rh/agenda.ts` e `mensagensParteB.ts` da §33, os três
+  casos web1-07 do mesmo arquivo falham (422 em vez de 200). Num build com
+  esses arquivos e os da web (`Agenda.tsx`, `Vencimentos.tsx`) da §33, os
+  dois testes do e2e `rh-parte-b-correcoes.spec.ts` falham: a caixa "Termina
+  no dia seguinte" não aparece, e o "Compromisso atualizado." também não,
+  porque o PUT não sai.
+
+### 34.1 O que mudou, por achado
+
+| Id      | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Teste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| seg1-03 | `solicitacaoEmAberto(…, { travar: true })` faz a leitura com `FOR UPDATE`. É essa a reconferência do `abrirSolicitacao` depois do `SELECT … FROM rh_employees … FOR UPDATE`. No InnoDB, a leitura que trava lê a última versão gravada, e não a foto da transação. Por isso a chamada que vira savepoint da transação da rotina enxerga o pedido que outra conexão gravou durante a espera e devolve esse pedido, sem aviso nem e-mail. A transação do pedido sozinho e a da rotina (`passoVacinas`) passam a rodar em READ COMMITTED (`ISOLAMENTO_DA_SOLICITACAO`). Assim, a leitura comum da rotina ("já há aberta?") vê o que já foi gravado, e as leituras que travam não travam os vãos do índice `idx_rh_vr_emp`. Os comentários do `servico.ts`, do lote e da rotina foram corrigidos. XR132; o PDR124 passa a apontar para XR123 e XR132.                                                                                                                          | `rh-parte-b-correcoes` (seg1-03), em quatro casos. (1) `abrirSolicitacao` dentro de um `db.transaction` que já fez uma leitura comum, com outra conexão gravando a solicitação enquanto ele espera a trava: devolve a existente, fica 1 aberta e não sai aviso nem e-mail. (2) `passoVacinas` de verdade × outra conexão que grava durante a espera: 1 aberta, nenhum aviso de pedido nem e-mail para a funcionária, e a dose marcada. (3) Rotina × "Pedir comprovante" (POST) na fila da mesma trava: 1 solicitação, 1 aviso e 1 e-mail. (4) Nas consultas, `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` antes do `BEGIN`, no pedido sozinho e na rotina, e a reconferência com `FOR UPDATE`. Os testes seg1-03 do `rh-parte-b-revisao1` (pedidos HTTP simultâneos) continuam.                                                                                                                                                                                                  |
+| web1-07 | No `shared`: `terminaNoDiaSeguinte` (com as duas horas, fim igual ou antes do início), `ordemDoCompromissoValida(inicio, fim, diaSeguinte)` e `horasDoCompromissoMudaram`. O campo `dia_seguinte` (a caixa "Termina no dia seguinte", que não é gravada) entra no `CompromissoEntrada`. No servidor, o fim igual ou antes do início só passa com a caixa marcada; no PUT, a ordem só é conferida quando as horas mudam em relação ao gravado (comparadas como HH:MM, também quando chegam como HH:MM:SS). No vencimento, a ordem emissão ≤ vencimento só é conferida no cadastro e quando a edição muda uma das datas. No formulário, a caixa aparece quando o fim é igual ou antes do início e já vem marcada ao reabrir um compromisso gravado assim; o aviso orienta a marcar a caixa ou a corrigir o horário. A lista da agenda mostra "23:00 – 00:30 (dia seguinte)". O formulário do vencimento só confere a ordem quando uma das datas muda. XR133, DR140 e PDR131. | `rh-parte-b-correcoes` (web1-07): POST de 23:00 a 00:30 sem a caixa dá 422 com a orientação; com a caixa, 200, e o feed devolve o início e o fim; 09:00–15:00 sem a caixa, 200; 15:00–09:00 sem a caixa, 422. PUT do registro gravado como o PHP grava (15:00/09:00) mudando só o título, com as horas em HH:MM e em HH:MM:SS: 200. Trocar uma das horas mantendo a ordem invertida, sem a caixa: 422, e nada muda; com a caixa: 200. Vencimento gravado com a emissão depois: renomear dá 200; mexer numa das datas mantendo a inversão dá 422. E2e `rh-parte-b-correcoes.spec.ts`, com o mesmo gesto da pessoa: digitar 23:00 e 00:30 mostra o aviso com foco e nenhum POST sai; marcar a caixa e gravar mostra "(dia seguinte)" na lista e a caixa marcada ao reabrir; no compromisso e no vencimento antigos, mudar só o título e gravar faz os PUTs saírem e responderem 200. O `aparencia-rh-parte-b.spec.ts` (15:00→09:00 recusado no formulário) foi ajustado ao texto novo. |
+
+**Núcleo tocado:** nenhum arquivo do núcleo mudou.
+
+### 34.2 Decisão nova (padrão a confirmar pelo dono)
+
+| DR    | Decisão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Por quê                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DR140 | Compromisso da agenda com as duas horas e o fim igual ou antes do início é lido como "termina no dia seguinte". Com as horas iguais, são 24 h, como a escala de 24 h (fid1-02). Para gravar assim, a pessoa marca a caixa "Termina no dia seguinte", que não é gravada porque a ordem das horas já diz isso; sem ela, o formulário e o servidor recusam com a orientação. A agenda mostra "(dia seguinte)" depois do fim. O registro antigo com a ordem invertida (o PHP grava qualquer ordem) é lido do mesmo modo e continua editável sem mexer nas horas. | Pega o "15:00 – 09:00" digitado por engano, que era o objetivo da XR127, sem recusar o plantão ou o compromisso noturno legítimo, que o PHP grava e o app mostrava. Não muda o esquema: nada de coluna nova nem de data de fim. Alternativa: recusar sempre e orientar a dividir em dois compromissos. Para trocar, fazer `ordemDoCompromissoValida` (`packages/shared/src/rh/agenda.ts`) ignorar `diaSeguinte`, tirar a caixa do formulário (`Agenda.tsx`) e trocar a mensagem `agendaFimAntesDoInicio`. |
+
+### 34.3 Divergências e defeitos do PHP registrados nesta rodada
+
+Divergências novas: XR132 e XR133 (§21.5 e §23). Revistas: a XR123
+(completada pela XR132) e a XR127 (revista pela XR133).
+
+Defeito do PHP novo: PDR131 (baixo; §24). A agenda do PHP descarta o fim do
+compromisso que passa da meia-noite e o mostra só com a hora de início. Não
+é corrigido no PHP: pela decisão do dono de 24/12/2026, fica no PHP até a
+virada, e o app corrige (XR133).
+
+### 34.4 Estado final dos requisitos afetados
+
+- **RHB13, RHB16** (gravar e atualizar vencimento): a ordem das datas é
+  conferida no cadastro e, na edição, quando uma delas muda (XR127, XR133).
+- **RHB30, RHB31** (compromisso): o que passa da meia-noite é gravado com a
+  caixa; a edição que não mexe nas horas não confere a ordem (XR133, DR140).
+- **RHB59, RHB60, RHB65** (pedir comprovante, pedir a todos, rotina de
+  vacinas): uma solicitação aberta por funcionário e vacina também quando o
+  pedido disputa com a rotina (XR132).
+
+Os demais requisitos da parte (b) continuam como na §32.8 e na §33.4.
+
+### 34.5 Encaixe com a parte (c)
+
+- Quem chamar `abrirSolicitacao` dentro de uma transação própria (por
+  exemplo, o pedido do funcionário na Minha Área, se ele reabrir uma
+  solicitação) pode chamar depois de leituras: a reconferência trava e lê a
+  última versão. A transação de fora deve usar `ISOLAMENTO_DA_SOLICITACAO`
+  para não travar os vãos do índice.
+- O envio do comprovante pela Minha Área (`enviarComprovanteDeVacina`) só
+  atualiza a solicitação aberta que encontra; não cria outra, então não
+  duplica.
+
+### 34.6 Verificações da rodada (26/12/2026)
+
+- Banco da rodada recriado (`scripts/banco-local.php … --recriar`).
+  `pnpm typecheck` e `pnpm lint`: limpos. `pnpm verificar:permkeys`:
+  catálogo igual ao dos `module.php` (8 módulos, 248 permissões, 4 painéis).
+- `pnpm test`: `shared` 671, `db` 307, `documentos` 82, `diagramas` 12. API:
+  217 arquivos rodados e 3 332 testes passando, 68 pulados (os de sempre),
+  e 1 falha no `implantacao.test.ts` ("os comandos do operador rodam o Node
+  sem privilégio…"). A falha vem do ambiente da rodada, não do código: a
+  rodada apontou a pasta temporária para uma pasta fechada a outros
+  usuários, e o teste roda o comando como o usuário `daemon`, que não abre o
+  script ali (`/bin/sh: 0: cannot open …`). Com a pasta temporária do
+  sistema, o arquivo passa inteiro (96 de 96). Com isso, a API fica em
+  3 333 testes passando: os 3 326 da §33.6 e os 7 novos do
+  `rh-parte-b-correcoes`.
+- `pnpm e2e --workers=2`: 533 testes (os 531 da §33.6 e os 2 novos). 488
+  passaram, inclusive os 2 do `rh-parte-b-correcoes.spec.ts` (projeto `rh`)
+  e os 5 do `aparencia-rh-parte-b` (projeto `exclusivos`, 134 de 134). Houve
+  4 falhas na faixa `chromium`, todas fora do RH: 3 no chat e 1 na
+  Enfermagem (ENF-02). Por causa delas, os 41 testes dos projetos que vêm
+  depois da faixa não rodaram (`chromium-sozinho`, `modulo-desligado` e
+  `exclusivos-marcados`). Rodados depois com `--no-deps`, passaram os 41. O
+  `enfermagem-fluxos.spec.ts` inteiro, rodado de novo, passou (10 de 10). O
+  ENF-02 e, numa repetição, o ENF-29 falham de vez em quando.
+- As falhas do chat não vêm desta correção. Os dois testes do `chat.spec.ts`
+  ("conversa entre duas pessoas…" e "configuração do módulo: emoji
+  personalizado…") falharam nas três vezes em que rodaram. Uma delas foi num
+  build com os nove arquivos de código desta correção de volta ao estado da
+  §33 (2 falhas, 22 passando). Os sintomas: na conversa, o texto digitado
+  depois de escolher a menção no autocompletar vai para antes dele ("oi
+  @Ana.Conversa bem?tudo"); no emoji personalizado, a imagem não carrega em
+  5 s. O web2-06 do `chat-revisao2.spec.ts` falhou em duas das três vezes.
+  Ficam registradas para a frente do chat; o diff desta correção não toca o
+  chat.
+- `php tests/caracterizacao/verificar.php`: os 7 alvos idênticos ao golden
+  (346 divergências aprovadas em `excecoes.json`).
+- `deploy/vps`: não mudou nesta correção. Por isso não houve ensaio.
+
+## 35. Conferência final (parte b)
+
+A última etapa da parte (b) comparou de novo o PHP do módulo (telas, rotas
+GET e POST do roteador, botões, campos, mensagens, permissões, casos de erro,
+as duas rotinas, e-mails, notificações e exportações) com os requisitos
+RHB1–RHB67, o código novo, os testes e os documentos, perguntando "o que está
+faltando?". Os itens de fechamento da §5 do plano estavam feitos: o tradutor
+dos endereços antigos (§21.3, `diferencial/rh-tradutor.test.ts`), o roteiro
+dos testadores reescrito e executado contra o app (`roteiro-rh.md` e
+`e2e-ambiente/rh-parte-b.roteiro.ts`), a lista de colunas lidas e gravadas
+igual ao arquivo de privilégios (§8 e §26, conferida pelo
+`unidade/porte-rh-superficie.test.ts`) e as duas rotinas com diferencial
+contra o cron do PHP (`rh-rotina` e `rh-rotina-semeado`). Os achados das
+revisões continuam fechados (§33, §34). O que faltava, e o que foi feito:
+
+| Lacuna                                                                                                                                                                                                                                                                                                                                                                                                                                       | O que mudou                                                                                                                                                                                                                                                                                                                                                                                      | Teste e prova                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A migração do D de `rh_schedules.vacation_id` (DR109) dizia-se "escrita na construção", mas o arquivo não existia em `packages/db/migracoes-do-d/`                                                                                                                                                                                                                                                                                           | `002_rh_agenda_ligada_as_ferias.sql`: a coluna (INT UNSIGNED NULL), o índice e a FK para `rh_vacations` com ON DELETE CASCADE, e o preenchimento só pelo título exato do PHP (`Ferias: … [vac:N]` no fim, N de férias que existem); idempotente (`IF NOT EXISTS` e `WHERE vacation_id IS NULL`). O código do app continua pelo título até o D (DR109); o que a etapa 11 leva junto está na §28.1 | `integracao/rh-parte-b-fechamento.test.ts` roda os comandos numa cópia do banco: liga só os títulos exatos (o id 71 não é confundido com o 7, nem a reunião com `[vac:7]` no meio, nem o bloco de férias que não existe), roda duas vezes sem mudar nada, cria um índice e a FK com CASCADE, o `INSERT` com lista de colunas do PHP continua gravando (coluna nula), o apagamento pelo título do app só tira o bloco certo e apagar as férias apaga o bloco ligado |
+| O roteador do PHP tem a rota GET `page=vaccines&action=catalog[&id=N]` (`C/VaccineController.php:359-369`), que o tradutor não conhecia: o endereço antigo caía na página de não encontrado                                                                                                                                                                                                                                                  | `enderecosAntigos.ts` leva o endereço para a aba `vaccines` da Administração do RH (`/admin/rh/vacinas[?editar=N]`), o mesmo destino de `page=admin&tab=vaccines`; linha nova na §21.3                                                                                                                                                                                                           | `diferencial/rh-tradutor.test.ts` (3 linhas novas: sem id, com id, id 0). Com o `enderecosAntigos.ts` anterior: as 3 falham                                                                                                                                                                                                                                                                                                                                        |
+| Validar um comprovante que foi recusado (apagado) por outra pessoa entre a leitura e o `UPDATE` respondia "Comprovante validado." e auditava `verify` sobre a linha que já não existia — o mesmo que o PHP faz (PDR132)                                                                                                                                                                                                                      | A rota de validação confere as linhas afetadas pelo `UPDATE`: nenhuma, responde 404 "Registro de vacina não encontrado.", sem auditar e sem fechar solicitação (XR134)                                                                                                                                                                                                                           | `integracao/rh-parte-b-fechamento.test.ts`: outra conexão segura a linha com `FOR UPDATE`, o pedido de validação fica esperando no `UPDATE` (conferido no `PROCESSLIST`), a linha é apagada e a trava solta: 404 e nenhuma linha em `audit_log`; validar o mesmo registro duas vezes continua 200 e 200. Sem a conferência: o caso falha com 200 "Comprovante validado."                                                                                           |
+| Documentação: a tabela da §21.3 estava quebrada (barras verticais dentro do código partiam as colunas das linhas da agenda e das férias); a §21.4 dizia que o registro da tarefa leva a lista de ids (só o journal leva; o registro guarda números, §29.2); a §21.1 parecia a tabela que vale; o sumário parava na §28; a nota dos defeitos de gravidade alta tinha virado uma lista numerada; o destino de V3/V6 estava "para o fechamento" | §21.1, §21.3, §21.4, §24, §28.1, §29.2, §29.6, DR109 e sumário corrigidos; V3/V6 fechados (ficam no arquivo de divergências do webapp; o `excecoes.json`, fora do `webapp/`, vai com a etapa 11); `arquitetura.md` e `migracao-total.md` (§5, §11.2, §11.7) atualizados                                                                                                                          | `unidade/docs-ancoras.test.ts` (âncoras e caminhos) e `unidade/porte-rh-superficie.test.ts`                                                                                                                                                                                                                                                                                                                                                                        |
+
+Notas que ficam como estão (não mudam o que a pessoa vê de errado, ou são
+convenção já decidida):
+
+- "Pedir a todos" usa uma trava só no banco: um segundo pedido em lote do
+  mesmo funcionário, com outro lote em andamento, recebe "Já há um pedido a
+  todos em andamento." mesmo quando o outro lote também era de um
+  funcionário só. A mensagem é verdadeira quanto ao efeito (esperar e
+  conferir as solicitações) e o caso é raro.
+- Os tetos de texto dizem "até 65 535 caracteres" e contam bytes, como os da
+  parte (a) (`tetoTexto`): um texto com acentos chega ao teto antes. É a
+  mesma convenção do módulo inteiro.
+- As vagas das leituras pesadas (XR126, DR139) são soltas quando a leitura
+  termina, antes de o Fastify serializar e enviar o JSON: por um instante,
+  uma quinta leitura pode começar enquanto a resposta da anterior ainda está
+  sendo escrita. O teto continua valendo para a parte cara (as consultas e a
+  avaliação na memória), e é o mesmo desenho das leituras pesadas da
+  Manutenção (`comVagaDeLeituraPesada`); não foi medido à parte.
+
+Nenhum requisito mudou de estado. Divergência nova: XR134; defeito do PHP
+novo: PDR132 (baixa).
+
+**Rodada limpa final (26/12/2026, 03:19 → 04:13 UTC).** Numa cópia limpa do
+ramo no commit das correções acima (clone novo, `config/config.php` copiado,
+sem `node_modules` nem `dist`, bancos de teste recriados pelo
+`scripts/banco-local.php`), cada passo pesado pela fila do `pesado.sh`:
+`pnpm install --frozen-lockfile --offline`, `pnpm typecheck` e `pnpm lint`
+passaram; `pnpm test` passou inteiro (db 307, shared 671, diagramas 12,
+documentos 82 e API 3 339 em 218 arquivos; 68 casos em 12 arquivos ficam
+pulados, como nas rodadas anteriores: as medições, que só rodam quando se
+pede medição, e diferenciais de outros módulos que só rodam com o PHP 8.4
+indicado). `pnpm e2e --workers=2`: 490 passaram, 2 falharam fora do RH e 41
+não rodaram por dependência; repetidos, os 41 passaram (`chromium-sozinho`
+34, `exclusivos-marcados` 7), o web2-06 do `chat-revisao2.spec.ts` passou
+sozinho e o caso "conversa entre duas pessoas" do `chat.spec.ts` falhou de
+novo sozinho (a mensagem "tudo bem?" não aparece na tela da segunda pessoa
+em 5 s). O ramo não mexe no chat (telas, API e apoio do e2e do chat são os da
+base); fica para a frente da Comunicação. Todos os e2e do RH passaram
+(projeto `rh`, 38, e os do RH nos exclusivos). A máquina reiniciou às 04:17,
+depois do e2e e antes de os passos seguintes terem registro; por isso eles
+foram rodados de novo na mesma cópia (04:20 → 04:25), com o banco de teste
+recriado: `pnpm install --frozen-lockfile --offline` ("Already up to date"),
+`pnpm typecheck` e `pnpm lint` passaram de novo; `pnpm verificar:permkeys`
+confere o catálogo com os `module.php` (8 módulos, 248 permissões, 4
+painéis); os onze diferenciais do RH no PHP 8.4 (`PHP_BIN=/opt/php84/bin/php`:
+os oito do porte — `rh-fluxos`, `rh-funcoes`, `rh-parte-b-fluxos`,
+`rh-parte-b-motores`, `rh-rotina`, `rh-rotina-semeado`, `rh-tradutor`,
+`rh-vacinas-golden` — e os três das correções U2, U3 e U4) passaram, 133
+testes em 11 arquivos; o `tests/caracterizacao/verificar.php` no PHP 8.3 deu
+os 7 alvos idênticos ao golden (346 divergências aprovadas em
+`excecoes.json`) e o `tests/ambiente/testar.php` deu 199 ok e nenhuma falha.
+O PHP não mudou no ramo (o diff desde `31df80d` fora de `webapp/` e
+`deploy/vps/` é vazio). Esta etapa não mexeu
+em `deploy/vps/`, então o ensaio, o `bash -n` e o `shellcheck` não foram
+refeitos; o que as etapas anteriores mudaram lá continua conferido pelo
+`implantacao.test.ts` e pelo `usuario-do-banco.test.ts`, que rodaram no
+`pnpm test` acima.
+
+Antes do e2e, a pasta temporária do e2e da porta 3920, deixada por uma
+rodada anterior com o atalho `assets` apontando para uma cópia já apagada,
+fez o Playwright parar ao montar a raiz pública do PHP: o
+`e2e/apoio/uploads.ts` pergunta `existsSync`, que segue o atalho e diz que
+ele não existe, e o `symlinkSync` falha com EEXIST. Apagada a pasta, a
+rodada correu. O apoio é comum às frentes; trocar o `existsSync` por
+`lstatSync` fica registrado para quem mexer nele.
+
+Na conferência do `git status --ignored`, nada sensível está fora do
+`.gitignore`: só o `config/config.php` local, os logs do PHP, `dist`,
+`node_modules` e um `__pycache__` de script de teste, todos ignorados;
+nenhum `dump.rdb`, `test-results`, relatório do Playwright nem envio de
+teste na árvore.
+
+## 36. Velocidade do porte (parte b)
+
+Números da parte (b), no mesmo critério da parte (a) (§18): linhas totais e
+"de código" (sem linha em branco nem linha só de comentário), contadas no
+fechamento (26/12/2026) com scripts de rascunho que não ficam no repositório,
+para comparar com a parte (a) e com a estimativa do plano
+([`migracao-total.md`](migracao-total.md), §5 e §11).
+
+### 36.1 O que foi portado (PHP)
+
+Os arquivos da §19 (RH4 a RH7), inteiros, menos o que a parte (a) já tinha
+contado:
+
+| Parte       | Arquivos                                                                                                                                       |    Linhas | De código |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Controllers | `Expiration` (sem as linhas 136–172, `syncToSchedule`, contadas na parte a), `Schedule`, `Vacation`, `Shift` e `Vaccine` (`C/*Controller.php`) |     1 491 |     1 232 |
+| Modelos     | `Expiration`, `Vacation`, `Shift`, `ShiftTemplate`, `Vaccine` e `VaccineRequest` (`R/app/models/`)                                             |     1 017 |       729 |
+| Rotinas     | `R/cron/check_expirations.php` e `R/cron/check_vaccines.php`                                                                                   |       233 |       160 |
+| Telas       | `V/expirations/*` (2), `V/schedules/*` (2), `V/vacations/*` (2), `V/shifts/*` (3) e `V/vaccines/*` (3)                                         |     1 044 |     1 002 |
+| **Total**   | 25 arquivos                                                                                                                                    | **3 785** | **3 123** |
+
+Fora da conta: a aba de vacinas da ficha (`V/employees/_vaccines_tab.php`,
+contada na parte a), o SQL das tabelas (lido para o schema Drizzle), o
+roteador, o catálogo e a Administração do módulo (parte a) e as telas do
+funcionário e o painel (parte c), lidos só para o encaixe (§28).
+
+### 36.2 O que foi escrito (TypeScript, testes e publicação)
+
+O diff de `webapp/` e `deploy/vps/` desde `31df80d` (o commit anterior à
+etapa) até a árvore do fechamento, sem o `pnpm-lock.yaml`:
+
+| Código                                                                                                                                                                                                                | Linhas (+) | De código (+) | Removidas |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: | --------: |
+| API (`apps/api/src`: rotas das vacinas 809, motor de vacinas 623, férias 519, escalas 515, vencimentos 466, rotina 460, serviço das vacinas 434, encaixe 267, agenda 254, tradutor 157, o resto 256, núcleo intocado) |      4 760 |         3 920 |        27 |
+| Telas (`apps/web/src`: vacinas 1 292, escalas 821, vencimentos 613, agenda 613, catálogo de vacinas 557, férias 479, folha de estilo 295, comum 149, a grade do mês tirada da Manutenção 103, o resto 163)            |      5 085 |         4 699 |        96 |
+| Contratos e mensagens (`packages/shared/src/rh`)                                                                                                                                                                      |      1 753 |         1 197 |         2 |
+| Schema (`packages/db`: tabelas da parte b) e a migração do D 002                                                                                                                                                      |        343 |           243 |         0 |
+| **Total do código**                                                                                                                                                                                                   | **11 941** |    **10 059** |   **125** |
+
+| Testes                                                                                                                                                          | Linhas (+) | De código (+) |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: |
+| Diferenciais contra o PHP (fluxos, motores, golden das vacinas e o arquivo V3/V6, tradutor; casos novos na `rh-rotina` e na `rh-rotina-semeado`)                |      1 892 |         1 611 |
+| Integração (`rh-parte-b`, `rh-parte-b-revisao1`, `rh-parte-b-correcoes`, `rh-parte-b-fechamento`, `rh-medicoes-parte-b` e os casos novos do `usuario-do-banco`) |      3 059 |         2 639 |
+| Unidade da API (`implantacao`, `porte-rh-superficie`) e dos pacotes (`shared`, `db`)                                                                            |  127 + 440 |     106 + 375 |
+| Apoio da API (`apoio/rh-parte-b-banco.ts`)                                                                                                                      |        380 |           339 |
+| E2E (3 specs novos do RH e ajustes nos do núcleo e da Enfermagem)                                                                                               |        929 |           765 |
+| Roteiro dos testadores executado no ambiente de testes (`e2e-ambiente/rh-parte-b.roteiro.ts`)                                                                   |        981 |           856 |
+| **Total dos testes**                                                                                                                                            |  **7 808** |     **6 691** |
+
+Publicação (`deploy/vps`): +384 linhas (251 de código), −41. Documentos:
+esta especificação (§19 a §36, ~2 400 linhas) e o roteiro `roteiro-rh.md`
+(+575).
+
+**Proporções** (linhas de código): **3,2 linhas de TypeScript por linha de
+PHP portada** (parte a: 2,0); **2,1 de testes** (parte a: 1,4); **5,4 no
+total** (parte a: 3,4). O PHP da parte (b) é denso e se apoia em peças de
+fora: a agenda é o FullCalendar por CDN e as telas usam o Bootstrap do
+portal, então a grade do mês, a semana das escalas, a escala mensal com a
+impressão e o painel de vacinas com os filtros são telas inteiras no app; o
+motor de vacinas e as duas rotinas levaram as travas e as reconferências
+(XR123, XR132) que o PHP não tem. Os testes pesam mais que na parte (a)
+porque o motor tem golden, fuzz e casos de borda próprios e as corridas têm
+testes de duas conexões.
+
+### 36.3 Testes, por tipo
+
+Casos escritos (`it(`/`test(` acrescentados); os gerados por tabela (as
+linhas do tradutor e do golden) só aparecem na execução:
+
+| Tipo                     | Arquivos                                                                                                                                                                          | Casos escritos |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: |
+| Unidade                  | API: `implantacao` (3), `porte-rh-superficie` (1); pacotes: `shared` `rh-parte-b.test.ts` (20), `db` (1)                                                                          |             25 |
+| Integração               | `rh-parte-b` (19), `rh-parte-b-revisao1` (15), `rh-parte-b-correcoes` (7), `rh-parte-b-fechamento` (3), `rh-medicoes-parte-b` (5, pulados no `pnpm test`), `usuario-do-banco` (2) |             51 |
+| Diferencial contra o PHP | `rh-parte-b-fluxos` (7), `rh-parte-b-motores` (4), `rh-vacinas-golden` (3), `rh-tradutor` (3, mais as linhas da tabela)                                                           |             17 |
+| E2E                      | `rh-parte-b` (10), `aparencia-rh-parte-b` (4), `rh-parte-b-correcoes` (2)                                                                                                         |             16 |
+| Roteiro executado        | `e2e-ambiente/rh-parte-b.roteiro.ts` (os casos RH da parte b do roteiro, contra o app no banco do ambiente de testes)                                                             |             28 |
+| **Total**                |                                                                                                                                                                                   |        **137** |
+
+Os diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`).
+
+### 36.4 Tempo
+
+Pelas datas dos commits do ramo (UTC), com a mesma ressalva da §18.4: é
+relógio de parede, com as frentes da migração em paralelo dividindo as
+vagas do `pesado.sh` e do `ensaio.sh`:
+
+| Etapa                                                | De → até (commits)        |      Relógio |
+| ---------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                          | 25/12 07:23 → 08:47       |       1 h 24 |
+| API (com uma retomada)                               | 25/12 08:47 → 14:11       |       5 h 24 |
+| Telas                                                | 25/12 14:11 → 16:42       |       2 h 31 |
+| Publicação                                           | 25/12 16:42 → 18:38       |       1 h 56 |
+| Integrar                                             | 25/12 18:38 → 21:58       |       3 h 20 |
+| **Construção**                                       |                           |  **14 h 35** |
+| Revisão, rodada 1 (4 lentes), verificação e correção | 25/12 21:58 → 26/12 00:51 |       2 h 53 |
+| Verificação independente e correção das correções    | 26/12 00:51 → 02:57       |       2 h 06 |
+| Fechamento (esta conferência)                        | 26/12 02:57 → ~04:45      |      ~1 h 48 |
+| **Total**                                            | 25/12 07:23 → ~04:45      | **~21 h 22** |
+
+O fechamento inclui o reinício da máquina no meio da rodada limpa (os
+passos sem registro foram refeitos, ~10 min).
+
+A parte (b) teve **uma** rodada de revisão (a parte a teve duas). Ela
+confirmou 19 achados, todos corrigidos com teste; a verificação independente
+reabriu 2 (seg1-03 e web1-07, §34) e o fechamento achou uma migração do D que
+faltava, uma rota antiga sem tradução e uma corrida na validação de
+comprovante (XR134), além das lacunas de documento (§35).
+
+Ritmo: 3 785 linhas de PHP em 14 h 35 de construção ≈ **260 linhas por
+hora** só construindo (parte a: ~580). Com a revisão, a correção e o
+fechamento (~19,3 h, o equivalente ao nível 1 com uma rodada só) ≈ **200
+linhas por hora**; com a verificação independente e a correção das correções
+(~21,4 h) ≈ **180** (parte a: 370 e 320).
+
+### 36.5 O que foi mais caro
+
+1. **O motor de vacinas** (623 linhas na API, ≈ 670 de regra de saúde no
+   PHP): paridade com o golden de 2 576 casos, as 11 saídas do V10, o fuzz do
+   `rh-parte-b-motores` e o V3/V6 registrados à parte — condição para portar
+   o painel e a rotina.
+2. **As duas rotinas e as corridas**: a de vencimentos e a de vacinas com
+   diferencial contra o cron no banco semeado (executor trocado), a reserva
+   da marca antes do aviso, a solicitação que não duplica (XR123) e a
+   reconferência que trava, que a verificação independente reabriu e custou
+   a correção das correções (XR132).
+3. **A API**, com uma retomada no meio (5 h 24, a etapa mais longa).
+4. **As telas de calendário**: a agenda (com o compromisso que passa da
+   meia-noite, reaberto na verificação, XR133), a semana das escalas, a
+   escala mensal com a folha impressa e o painel de vacinas, mais as rodadas
+   do e2e completo (~20 min cada) para fechar cada etapa.
+
+### 36.6 O que os portes anteriores barataram
+
+- **O núcleo (etapa 1)**: avisos no sino, fila de e-mail, tarefas com trava e
+  registro (a parte b são dois passos novos na `rh-rotina`, não um executor
+  novo), serviço de arquivos (comprovantes) e o tradutor de endereços antigos.
+- **A parte (a) do RH**: a ficha com as abas, os tipos de download, a
+  anonimização com os limpadores (o bloco de férias entrou como mais um
+  título livre, DR137), o arquivo de privilégios por coluna com o
+  `usuario-do-banco`, o `tetoTexto` e as conferências de linhas afetadas.
+- **A Manutenção (etapa 7)**: o calendário, de onde saiu a grade do mês
+  compartilhada, e o `caberNoAviso`; **a Aparência**: os temas e o e2e de
+  contraste por tema, que o `aparencia-rh-parte-b` seguiu para a semana e a
+  escala mensal.
+- **Os portes de módulo** em geral: o desenho do documento, os harnesses
+  diferenciais, o roteiro dos testadores executado contra o app e a
+  publicação com timer e complemento do serviço — a etapa Deploy levou
+  1 h 56.
+
+### 36.7 Contra a estimativa
+
+A §5 de `migracao-total.md` dá **21 400 linhas** para a etapa 6 inteira. A
+parte (b) portou 3 785 linhas de PHP (18% disso; 93% das 4 054 que o
+inventário da §3.6 dá a RH4–RH7, contadas lá por outro critério). Somadas as
+partes (a) e (b), 11 059 linhas (52% da etapa). A §11.3 põe o bloco B a **190
+a 310 linhas por hora** no nível 1: para 3 785 linhas, de 12,2 h a 19,9 h. A
+parte (b) saiu em ~19,3 h com uma rodada de revisão (≈ 200 por hora), dentro
+da faixa do bloco B, na ponta de baixo, e em ~21,4 h com a verificação
+independente e a correção das correções (≈ 180). Mais lenta que a parte (a)
+por linha de PHP: as linhas desta parte são regra densa (motor de saúde, duas
+rotinas com corrida) e telas que no PHP eram bibliotecas de CDN. Para a parte
+(c), com o canal de denúncias e a revisão de segurança própria, a ponta de
+baixo da faixa (190 linhas por hora) é a conta prudente, não a da parte (a).

@@ -261,7 +261,8 @@ test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum 
   notificarPeloPhp(await idDaConta(banco.pool, 'nucleoLeitora'), [
     // A rotina de vencimento de Documentos (http_build_query: a barra codificada).
     { modulo: 'documentos', titulo: 'Vence em breve (PHP)', link: linkAntigoDoDocumento(pop) },
-    // RH (parte a no servidor, etapa 6a), com fragmento: a ficha do funcionário no app.
+    // RH (partes a e b no servidor, etapas 6a e 6b), com fragmento: a ficha do funcionário
+    // no app, com a aba Vacinas pedida pelo fragmento (#vacinas).
     {
       modulo: 'rh',
       titulo: 'Vacina vencendo (PHP)',
@@ -297,7 +298,7 @@ test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum 
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SEMEADOS.pop);
 
   await abrirPeloSino('Vacina vencendo (PHP)');
-  await expect(page).toHaveURL(/\/app\/rh\/funcionarios\/4$/);
+  await expect(page).toHaveURL(/\/app\/rh\/funcionarios\/4#vacinas$/);
   expect(new URL(page.url()).origin).toBe(origem);
 
   for (const titulo of ['Escala do plantão (PHP)', 'Host de fora (PHP)']) {

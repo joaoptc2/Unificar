@@ -110,7 +110,12 @@ function arquivosQueSobram(lado: 'php' | 'node'): string[] {
   return lista.sort();
 }
 
-/** O cleanup.php como o cron.php o chama (CRON_AUTORIZADO), com as pastas do lado PHP. */
+/**
+ * O `cron` do módulo como o cron.php o chama (CRON_AUTORIZADO), com as pastas
+ * do lado PHP. Desde a parte (b), os passos de vencimentos e vacinas rodam
+ * antes da limpeza nos dois lados (R/module.php:424-427): os avisos que eles
+ * gravam não levam o prefixo do teste, e as marcas que gravam são as mesmas.
+ */
 function limpezaPhp(): string {
   return execFileSync(
     process.env.PHP_BIN ?? 'php',
@@ -121,6 +126,8 @@ function limpezaPhp(): string {
        Autoloader::register();
        define('RH_UPLOADS_PATH', $argv[1]);
        define('CRON_AUTORIZADO', true);
+       require ${JSON.stringify(join(RAIZ, 'modules/rh/cron/check_expirations.php'))};
+       require ${JSON.stringify(join(RAIZ, 'modules/rh/cron/check_vaccines.php'))};
        require ${JSON.stringify(join(RAIZ, 'modules/rh/cron/cleanup.php'))};`,
       '--',
       raizes('php')[1]!,
@@ -332,8 +339,19 @@ describe('rotina do RH (limpeza): PHP x Node na mesma base e nas mesmas pastas',
     ]);
 
     const ePhp = await estado(php);
-    expect(await estado(node)).toEqual(ePhp);
+    const eNode = await estado(node);
+    // XR121 (PDR121): o 0, avisado como vencido e renovado para dentro da
+    // janela, é avisado como próximo nesta rodada; o PHP zera em seguida as
+    // duas marcas (e avisaria de novo na próxima hora), o app guarda a do aviso.
+    expect(eNode.vencimentos[0]!.split(':')[1]).toBe('10');
+    expect({ ...eNode, vencimentos: eNode.vencimentos.slice(1) }).toEqual({
+      ...ePhp,
+      vencimentos: ePhp.vencimentos.slice(1),
+    });
     expect(ePhp.notificacoes).toHaveLength(4);
+    // Com os vencimentos antes da limpeza (parte b): os da janela ganham a
+    // marca do aviso nos dois lados; os renovados perdem as marcas antigas (o
+    // 0, no PHP, perde as duas — a do aviso que o passo acabou de gravar também).
     expect(ePhp.vencimentos.map((v) => v.split(':')[1])).toEqual([
       '00',
       '01',
@@ -341,9 +359,9 @@ describe('rotina do RH (limpeza): PHP x Node na mesma base e nas mesmas pastas',
       '10',
       '10',
       '00',
-      '00',
-      '00',
-      '00',
+      '10',
+      '10',
+      '10',
     ]);
     expect(ePhp.envios).toHaveLength(2);
     const sobramPhp = arquivosQueSobram('php');
@@ -359,14 +377,19 @@ describe('rotina do RH (limpeza): PHP x Node na mesma base e nas mesmas pastas',
       sql`SELECT setting_value AS v FROM settings WHERE setting_key = 'tarefas.rh-rotina.ultima_execucao'`,
     );
     const execucao = JSON.parse(String(reg!.v)) as { contagens: Record<string, unknown> };
-    expect(execucao.contagens).toEqual({
+    expect(execucao.contagens).toMatchObject({
       notificacoesApagadas: 2,
       marcasDeVencimentoZeradas: 3,
       envioPublicoApagados: 2,
       orfaosRemovidos: 12,
       orfaosNaDuvida: 12,
       cacheExpiradoApagado: 0,
+      // Parte (b): os passos anteriores, só contagens.
+      vencimentosProximos: 4,
+      vencimentosComErro: 0,
+      vacinasComErro: 0,
     });
+    for (const v of Object.values(execucao.contagens)) expect(typeof v).toBe('number');
     for (const texto of [String(reg!.v), r.saida, sim.saida]) {
       expect(texto).not.toContain(P);
       expect(texto).not.toMatch(/[0-9a-f]{32}_\d+/);

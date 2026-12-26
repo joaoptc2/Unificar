@@ -29,9 +29,24 @@ export const CHAVE = {
   opcoes: (id: number) => ['rh', 'funcionarios', 'opcoes', id] as const,
   treinamentos: ['rh', 'treinamentos'] as const,
   configuracao: ['rh', 'configuracao'] as const,
+  // Parte (b) (docs/porte-rh.md §21.2).
+  vencimentos: ['rh', 'vencimentos'] as const,
+  agenda: ['rh', 'agenda'] as const,
+  ferias: ['rh', 'ferias'] as const,
+  escalas: ['rh', 'escalas'] as const,
+  vacinas: ['rh', 'vacinas'] as const,
+  vacinasDaFicha: (id: number) => ['rh', 'vacinas', 'ficha', id] as const,
 };
 
 /** Os limites de data dos campos (Sanitize::DATE_MIN / DATE_MAX). */
+/**
+ * Invalida as consultas de uma área do RH menos as do formulário aberto
+ * ('editar' e 'opcoes'): depois de excluir, o formulário que vai sair da
+ * tela não pede de novo o registro que já não existe (o 404 no console).
+ */
+export const foraDoFormulario = (q: { queryKey: readonly unknown[] }) =>
+  q.queryKey[2] !== 'editar' && q.queryKey[2] !== 'opcoes';
+
 export const LIMITES_DE_DATA = { min: '1900-01-01', max: '2100-12-31' } as const;
 
 /** O aviso do módulo: some em 5 s (assets/rh/app.js); o de erro só no "Fechar". */
@@ -277,7 +292,11 @@ export function FalhaNoCartao({ mensagem, tentar }: { mensagem: string; tentar: 
 }
 
 /** Endereço do download por tipo (RHA19), o mesmo que o tradutor dá aos links antigos. */
-export function urlDoArquivo(base: string, tipo: 'document' | 'certificate', id: number): string {
+export function urlDoArquivo(
+  base: string,
+  tipo: 'document' | 'certificate' | 'expiration' | 'vaccine',
+  id: number,
+): string {
   return `${base}/api/rh/arquivos/${tipo}/${id}`;
 }
 

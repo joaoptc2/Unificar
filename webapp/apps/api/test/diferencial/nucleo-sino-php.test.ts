@@ -216,9 +216,10 @@ describe('o sino do app com as notificações que o PHP grava', () => {
 
     // As rotinas: Documentos abre a tela do documento; a Manutenção abre a OS (parte a), a
     // peça do estoque e a lista de calibrações na faixa do aviso (parte b, com o filtro do
-    // equipamento quando o PHP o põe no link); o RH (parte a no servidor, etapa 6a) abre a
-    // ficha do funcionário e manda vencimentos e aniversariantes (partes b e c) para a
-    // entrada do módulo (porte-rh.md XR22).
+    // equipamento quando o PHP o põe no link); o RH abre a ficha do funcionário (parte a,
+    // etapa 6a; a aba Vacinas pelo fragmento, parte b) e o vencimento (parte b, etapa 6b), e
+    // manda o que é da parte (c), como os aniversariantes, para a entrada do módulo
+    // (porte-rh.md XR22, §29).
     const destinosDoCron = itens.filter((i) => ['documentos', 'rh', 'manutencao'].includes(i.modulo));
     for (const i of destinosDoCron) {
       const link = gravadas.find((g) => Number(g.id) === i.id)!.link!;
@@ -241,8 +242,14 @@ describe('o sino do app com as notificações que o PHP grava', () => {
         // Nenhum outro formato sai da rotina da Manutenção (cron/run.php).
         expect.fail(`link da rotina da Manutenção sem destino conferido: ${link}`);
       } else if (link.startsWith('index.php?m=rh&')) {
-        const ficha = /^index\.php\?m=rh&page=employees&action=show&id=(\d+)(#|$)/.exec(link);
-        expect(i.destino, link).toBe(ficha ? `/app/rh/funcionarios/${ficha[1]}` : '/app/rh');
+        const ficha = /^index\.php\?m=rh&page=employees&action=show&id=(\d+)(?:#(\w*))?$/.exec(link);
+        const vencimento = /^index\.php\?m=rh&page=expirations&action=edit&id=(\d+)$/.exec(link);
+        const esperado = ficha
+          ? `/app/rh/funcionarios/${ficha[1]}${ficha[2] === 'tabVacinas' ? '#vacinas' : ''}`
+          : vencimento
+            ? `/app/rh/vencimentos/${vencimento[1]}`
+            : '/app/rh';
+        expect(i.destino, link).toBe(esperado);
       }
     }
     expect(destinosDoCron.some((i) => i.destino?.startsWith('/app/documentos/'))).toBe(true);

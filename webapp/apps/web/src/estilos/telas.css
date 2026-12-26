@@ -1257,7 +1257,8 @@ body.man-publico .man-cartao-manutencao {
   }
 }
 
-/* Calendário (calendar.php: td com height 90px, eventos com borda à esquerda). */
+/* Calendário (calendar.php: td com height 90px, eventos com borda à esquerda); a grade é
+   comum à Agenda do RH (componentes/GradeDoMes.tsx, DR112 de docs/porte-rh.md). */
 .man-calendario {
   table-layout: fixed;
 }
@@ -1267,7 +1268,8 @@ body.man-publico .man-cartao-manutencao {
 .man-calendario th abbr {
   text-decoration: none;
 }
-.man-modulo .table td.calendar-day {
+.man-modulo .table td.calendar-day,
+.rh-modulo .table td.calendar-day {
   height: 90px;
   vertical-align: top;
   padding: 4px 6px;
@@ -1275,14 +1277,17 @@ body.man-publico .man-cartao-manutencao {
   border: 1px solid var(--portal-border, #e2e8f0);
   overflow: hidden;
 }
-.man-modulo .calendar-day.today {
+.man-modulo .calendar-day.today,
+.rh-modulo .calendar-day.today {
   background: var(--portal-primary-soft, #eff6ff);
   border-color: var(--portal-primary-light, #93c5fd);
 }
-.man-modulo .calendar-day.is-empty {
+.man-modulo .calendar-day.is-empty,
+.rh-modulo .calendar-day.is-empty {
   background: var(--portal-surface-2, #f8f9fa);
 }
-.man-modulo .calendar-event {
+.man-modulo .calendar-event,
+.rh-modulo .calendar-event {
   background: var(--portal-primary-light, #dbeafe);
   padding: 2px 4px;
   margin-bottom: 2px;
@@ -1302,11 +1307,13 @@ body.man-publico .man-cartao-manutencao {
   font-size: 0.7rem;
 }
 @media (max-width: 575.98px) {
-  .man-modulo .table td.calendar-day {
+  .man-modulo .table td.calendar-day,
+  .rh-modulo .table td.calendar-day {
     height: 72px;
     padding: 2px 3px;
   }
-  .man-modulo .calendar-event {
+  .man-modulo .calendar-event,
+  .rh-modulo .calendar-event {
     font-size: 0.62rem;
     padding: 1px 2px;
   }

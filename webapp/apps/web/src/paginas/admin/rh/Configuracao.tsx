@@ -1,9 +1,9 @@
 /**
  * Administração › RH — o painel de configuração do módulo (admin_panel.php,
  * RHA31–RHA38, RHA67–RHA70): Departamentos, Cargos e Acessos dos
- * funcionários (com "Reenviar a senha padrão"). As abas Aniversários e
- * Vacinas são das partes (c) e (b) e entram com o porte delas (a moldura só
- * mostra a aba que tem tela).
+ * funcionários (com "Reenviar a senha padrão"). A aba Vacinas (parte b) fica
+ * em CatalogoVacinas.tsx; Aniversários é da parte (c) e entra com o porte
+ * dela (a moldura só mostra a aba que tem tela).
  *
  * Divergências (docs/porte-rh.md §5):
  *  - XR1: o departamento inativo já gravado no cargo aparece com "(inativo)"

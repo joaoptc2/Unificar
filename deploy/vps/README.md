@@ -1642,12 +1642,15 @@ ligado, com os acertos que o ensaio pediu:
   a mensagem e o tempo ao código e ao modelo do `webapp.env`, e confere que
   a regra pega só a rota da importação. Mudou o teto no `webapp.env`? Mude
   aqui (e a mensagem) junto.
-- **RH** (`location /app/api/rh/`, etapa 6a): **1 MB** para a API inteira
-  do RH e **10 MB** (`TETO_PEDIDO_RH`, o teto do Node) só nas seis rotas
+- **RH** (`location /app/api/rh/`, etapas 6a e 6b): **1 MB** para a API inteira
+  do RH e **10 MB** (`TETO_PEDIDO_RH`, o teto do Node) só nas nove rotas
   multipart — cadastrar e editar funcionário (`POST
-  /app/api/rh/funcionarios`, `PUT .../funcionarios/<id>`) e os envios da
-  ficha (`POST .../funcionarios/<id>/{documentos,atestados,treinamentos,advertencias}`).
-  Acima de 10 MB, o mesmo 413 em JSON do Node (`{"erro":"grande",...
+  /app/api/rh/funcionarios`, `PUT .../funcionarios/<id>`), os envios da
+  ficha (`POST .../funcionarios/<id>/{documentos,atestados,treinamentos,advertencias}`)
+  e, da parte (b), o vencimento com documento (`POST .../vencimentos`,
+  `PUT .../vencimentos/<id>`) e o comprovante de vacina (`POST
+  .../vacinas/registros`). Férias, escalas, agenda e o catálogo de vacinas
+  são JSON e ficam no 1 MB. Acima de 10 MB, o mesmo 413 em JSON do Node (`{"erro":"grande",...
   (10 MB)...}`). O reenvio em massa dos acessos (`/app/api/rh/config/acessos/reenvio`,
   até 800 funcionários dentro do pedido, DR9) tem `proxy_read_timeout 300s`,
   o único do arquivo. O `implantacao.test.ts` enumera as rotas do RH e falha
@@ -1774,7 +1777,7 @@ sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
 # fila-email   *:0/5            a fila de e-mail (até TAREFAS_FILA_LIMITE por rodada)
 # limpeza      *-*-* 04:20      os prazos da Administração > Limpeza, depois do backup
 # manutencao-rotina  *-*-* *:05:00  a rotina da Manutenção
-# rh-rotina    *-*-* *:05:00    a rotina do RH (parte a: a limpeza do cleanup.php)
+# rh-rotina    *-*-* *:05:00    a rotina do RH (vencimentos e vacinas da parte b, depois a limpeza da parte a)
 ```
 
 Saída: **0** ok ou nada a fazer (executor `php`, trava ocupada); **1** erro;
@@ -1799,7 +1802,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção: passos 0 a 4 da parte (b) (aviso de atraso, preventivas, calibrações, estoque, notificações lidas antigas) e o 5 da parte (a) (códigos em lote), na ordem do PHP; abaixo |
 | `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila: a mesma unit modelo, **sem complemento** (o `dist/tarefas.js` só abre o banco, pelo socket; nada de Redis, SMTP ou HTTP — quem fala com o SMTP é a `fila-email`) |
 | `unificar-tarefa@chat-retencao.timer` | 03:40 (+ até 5 min), `Persistent=true`: depois do backup, antes da limpeza |
-| `unificar-tarefa@rh-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina do RH (parte a: o `cleanup.php` — notificações lidas, marcas de vencimento renovado, envios do formulário público, arquivos órfãos) |
+| `unificar-tarefa@rh-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina do RH, na ordem do `module.php`: `vencimentos` (parte b: o `check_expirations.php` — avisos de vencimento próximo e vencido, conselho de classe, notificações e e-mails pela fila), `vacinas` (parte b: o `check_vaccines.php` — avisos de vacina a vencer e vencida, pedido de renovação ao funcionário) e `limpeza` (parte a: o `cleanup.php` — notificações lidas, marcas de vencimento renovado, envios do formulário público, arquivos órfãos); abaixo |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
 | `unificar-tarefa@chat-retencao.service.d/anexos.conf` | `After=unificar-backup.service` e `ReadWritePaths=-<UPLOADS_DIR>/chat/attachments` — só a pasta dos anexos (abaixo) |
@@ -2342,6 +2345,65 @@ privada antiga; a etapa 11 ("Nginx sem PHP") tem de manter essas negações
 "sem PHP" do `permissoes.sh`; tirar a varredura da raiz pública legada
 quando ela estiver vazia; manter as negações do Nginx.
 
+### RH no servidor (etapa 6b)
+
+O que a etapa 6b (RH parte b: vencimentos e conselho de classe, férias,
+escalas e agenda, vacinação; `webapp/docs/porte-rh.md` §31) acrescenta ao
+VPS, também **sem ligar nada**: executor `php`, timer da `rh-rotina` só com
+`TAREFAS_NODE=1`.
+
+**Banco**: as tabelas da parte (b) (`rh_expirations`,
+`rh_expiration_history`, `rh_schedules`, `rh_vacations`,
+`rh_shift_templates`, `rh_shifts`, `rh_vaccines`, `rh_employee_vaccines`,
+`rh_vaccine_requests`) entram em `webapp-privilegios.txt` **por coluna,
+inclusive o SELECT** — as colunas que o código lê e grava, levantadas do
+SQL que as rotas, a rotina e os testes do RH mandam ao banco. Ficam de fora
+o `created_at`/`updated_at` que nada lê, o `rh_expirations.renewed` e o
+`rh_vaccines.sources` (nenhuma tela do PHP lê ou grava essas duas). `DELETE` só onde o PHP apaga
+(vencimento, evento da agenda, férias, plantão, vacina do catálogo e
+registro de vacina); o modelo de turno é só lido (sem tela, como no PHP) e o
+pedido de vacina é fechado, nunca apagado. Sem visão nova. O `usuario-do-banco.test.ts` roda as
+rotas das partes (a) e (b) e a `rh-rotina` com o usuário restrito e confere
+a lista; uma coluna nova (o `vacation_id` da agenda, na lista da etapa 11)
+entra junto com o código que a usa.
+
+**Arquivos**: o documento do vencimento vai para `documents/` e o
+comprovante de vacina para `vaccines/`, as duas na raiz privada
+(`<STORAGE_DIR>/uploads/rh`), que o `permissoes.sh` já cria (`RH_PRIVADAS`)
+e a unit da API já tem em `ReadWritePaths` (a raiz inteira, com `-`). Até a
+etapa 11 continuam do PHP: o envio desses arquivos pelo `/app` falha como os
+da parte (a); o resto das telas funciona.
+
+**Nginx**: as três rotas multipart novas (vencimento e comprovante) entram
+na regra dos 10 MB (acima); sem ela, um comprovante de 2 MB parava no 1 MB
+do Nginx com o 413 em HTML. A agenda usa a grade de mês do calendário da
+Manutenção (`GradeDoMes`, componente do próprio app): nenhuma biblioteca de calendário,
+nenhum CDN, nenhum host novo na CSP.
+
+**Rotina**: a `rh-rotina` ganha, antes da limpeza, os passos `vencimentos`
+(vencimento a vencer dentro do `alert_days` e vencido, conselho de classe
+vencendo, notificação a quem tem `expirations.edit` e e-mail pela fila do
+núcleo, respeitando `mail.enabled`) e `vacinas` (dose a vencer e vencida,
+notificação a quem tem `vaccines.edit` e o pedido de renovação ao
+funcionário). As marcas (`notified_at`, `notified_expired_at`,
+`expired_notified_at`, `alert_notified_at`) são reservadas na mesma
+transação (`UPDATE ... WHERE marca IS NULL`), o que segura duas rodadas ao
+mesmo tempo e vale para as marcas que o PHP já gravou. Saída e registro só
+com contagens e ids. Nenhum arquivo é gravado por esses passos: o `rh.conf`
+não muda.
+
+**Tempo e memória** (medidos com 5 000 funcionários, 46 667 registros de
+vacina, 5 000 vencimentos e 1 000 conselhos vencendo, nas opções da unit:
+`--max-old-space-size=256`): a primeira rodada, que avisa tudo, levou
+**53 s** com pico de **174 MiB** (76 002 notificações, 30 000 e-mails na
+fila); a seguinte, sem nada novo, **79 s** e 172 MiB, nada repetido. O que
+pesa na segunda é a conferência de aviso de conselho já dado, que varre
+`notifications` (só há índice por `user_id`); cabe com folga no
+`TimeoutStartSec=55min`, no `MemoryMax=512M` e na hora do timer, e um hospital
+de verdade tem bem menos conselhos vencendo na mesma janela. Tetos da unit e
+do timer mantidos. Um índice em `notifications` para essa conferência fica
+para as migrações da etapa 11.
+
 ### Publicar, voltar atrás, desligar
 
 Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
@@ -2443,7 +2505,7 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 |---|---|
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações; da parte 2, o Dashboard, os indicadores, o lançamento, a importação CSV, os modelos e os planos de ação), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado; no RH, as telas do shell, 401 sem sessão com `no-store` (inclusive download e exportação), o 413 em JSON acima de 10 MB nas rotas multipart, 2 MB chegando ao Node no envio da ficha e 1 MB no resto |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado; no RH, as telas do shell, 401 sem sessão com `no-store` (inclusive download e exportação), o 413 em JSON acima de 10 MB nas rotas multipart, 2 MB chegando ao Node no envio da ficha e 1 MB no resto; da parte (b), as telas de vencimentos, agenda, férias, escalas e vacinas (e o catálogo da Administração), 401 sem sessão com `no-store` nas rotas delas (inclusive a exportação dos vencimentos e o download do documento do vencimento e do comprovante), o 413 em JSON acima de 10 MB no vencimento e no comprovante, 2 MB chegando ao Node neles e o 413 em JSON com 2 MB nas rotas JSON (férias, escalas, agenda, catálogo) |
 | isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa o canal de denúncias do RH (`rh_complaints`, parte c) e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
@@ -2467,6 +2529,7 @@ banco de produção:
 | Manutenção (rotina inteira) | com dados fictícios (um gestor `@example.com`, um plano vencido, uma calibração vencida, uma peça no mínimo, uma notificação lida antiga do módulo): 1 OS, 4 avisos e 4 e-mails na fila, a lida antiga apagada, a auditoria `cron_run` só com números, journal e registro sem nomes; a segunda rodada não dobra nada; duas rodadas ao mesmo tempo deixam 1 OS nova (com o aviso e o e-mail dela); tudo pelo usuário de banco de produção, na caixa da unit |
 | `smoke-test.sh --tarefas` | o executor único, as units (e o complemento da retenção só com a pasta dos anexos), um timer para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo `fila-email`, `limpeza`, `manutencao-rotina`, `documentos-vencimentos`, `chat-retencao` e `rh-rotina`) e os registros (situação e frescor); sem url-base, só isso |
 | `rh-rotina` | com dados fictícios (notificação lida e velha do RH, vencimento renovado ainda marcado, envio velho do formulário público, dois órfãos velhos — um em cada raiz —, um órfão de hoje e um nome estranho): com o executor `php` não faz nada; com o `node` e as pastas do PHP trata as 3 linhas, não apaga arquivo e sai com 1 (`PASTA_SEM_ACESSO`); com as pastas do Node (o modo "sem PHP" imitado) mas sem o `rh.conf`, EROFS e sai com 1 (`ORFAOS_NAO_APAGADOS`); com o `rh.conf`, apaga só os 2 órfãos velhos (o de hoje e o estranho ficam, 1 "na dúvida"); journal só com contagens; o `permissoes.sh` devolve as pastas ao PHP |
+| `rh-rotina` (parte b) | com dados fictícios (um gestor `@example.com` com `expirations.edit` e `vaccines.edit`, um funcionário com o conselho vencendo em 15 dias, um vencimento a 10 dias e outro vencido ontem, a dT com o reforço vencido): com o executor `php` nada é avisado nem marcado; com o `node`, um aviso de cada (vencimento próximo, vencido, conselho, vacina), as marcas (`notified_at`, `notified_expired_at`, `expired_notified_at`), os e-mails dos vencimentos na fila e o pedido de renovação da vacina; as contagens dos dois passos no journal; a saída 1 do `PASTA_SEM_ACESSO` (a limpeza, com as pastas do PHP) não impede os passos da parte b, e o registro fica `"situacao":"falha"` com as contagens vazias (o núcleo só grava as contagens quando a rotina termina; até a etapa 11 o journal é onde elas ficam); journal sem nome, conselho, vacina nem e-mail; a segunda rodada não repete nada; duas rodadas ao mesmo tempo, um aviso só; com o vencimento marcado pelo PHP, o Node não avisa de novo; tudo pelo usuário de banco de produção, na caixa da unit. Roda antes do bloco da parte (a), que termina com a rotina inteira `ok`, o registro que o `smoke-test.sh --tarefas` confere em seguida |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
 | `unificar-executor php` | a tarefa volta a não fazer nada (um aviso apagado da `documentos-vencimentos` não volta: quem avisaria é o `cron.php`; na `manutencao-rotina`, o plano vencido de novo não vira OS e nada é avisado); o `estado` fecha com "executor único: o PHP" |
 

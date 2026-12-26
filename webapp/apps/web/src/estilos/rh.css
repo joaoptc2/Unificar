@@ -502,3 +502,298 @@ body.rh-print-corpo {
     color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
   }
 }
+
+/* ============================================================
+   Módulo RH, parte (b) (docs/porte-rh.md §21.2 e §30): agenda,
+   escalas (semana, mensal e a folha impressa) e vacinação.
+   ============================================================ */
+
+/* ---- Agenda (DR112: a grade do mês é a da Manutenção) ---- */
+.rh-modulo .rh-agenda-evento {
+  border: 0;
+  border-left: 3px solid var(--portal-primary, #0d6efd);
+  color: inherit;
+  cursor: pointer;
+}
+.rh-modulo .rh-agenda-evento:focus-visible {
+  outline: 2px solid var(--portal-primary, #0d6efd);
+  outline-offset: 1px;
+}
+.rh-modulo .man-evento-mais {
+  font-size: 0.7rem;
+}
+/* A bolinha da cor do compromisso na lista do mês. */
+.rh-modulo .rh-agenda-cor {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+/* ---- Escala mensal (V/shifts/monthly.php: o <style> da página) ---- */
+.rh-modulo .esc-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 0.35rem;
+  font-weight: 700;
+  font-size: 0.75rem;
+}
+.rh-modulo .esc-P {
+  background: #0d6efd;
+  color: #fff;
+}
+.rh-modulo .esc-F {
+  background: #ffc107;
+  color: #212529;
+}
+.rh-modulo .esc-A {
+  background: #adb5bd;
+  color: #212529;
+}
+/* "Folga" na legenda: o PHP usava #adb5bd sobre #f1f3f5 (1,9:1); o texto
+   fica no cinza do Bootstrap, que passa de 4,5:1 sobre o mesmo fundo. */
+.rh-modulo .esc-O {
+  background: #f1f3f5;
+  color: #5c636a;
+}
+.rh-modulo .esc-wrap {
+  overflow-x: auto;
+}
+.rh-modulo .esc-grade {
+  border-collapse: separate;
+}
+.rh-modulo .esc-grade th,
+.rh-modulo .esc-grade td {
+  text-align: center;
+  vertical-align: middle;
+  padding: 0.15rem;
+}
+.rh-modulo .esc-grade .esc-nome {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: var(--portal-surface, var(--bs-body-bg, #fff));
+  min-width: 190px;
+  z-index: 2;
+  white-space: nowrap;
+}
+.rh-modulo .esc-grade thead .esc-nome {
+  z-index: 3;
+}
+.rh-modulo .esc-dept {
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.rh-modulo .esc-dia {
+  min-width: 1.7rem;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.rh-modulo .esc-dianum {
+  display: block;
+  font-weight: 700;
+}
+/* Revisão 1, web1-03: a cor do texto (não a "muted") — em 0,62rem as
+   iniciais precisam de 4,5:1, inclusive sobre o fundo do fim de semana do
+   tema escuro (a muted dava 4,33 no claro e 2,18 no escuro). */
+.rh-modulo .esc-dow {
+  display: block;
+  color: inherit;
+  font-size: 0.62rem;
+}
+.rh-modulo .esc-fds {
+  background: var(--portal-surface-2, #f6f7f9);
+}
+.rh-modulo .esc-cel {
+  min-width: 1.7rem;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+.rh-modulo .esc-tot {
+  min-width: 2rem;
+  background: var(--portal-surface-2, #f8f9fa);
+}
+@media (max-width: 575.98px) {
+  /* No celular o nome fixo à esquerda ocupa menos: sobra largura para os dias. */
+  .rh-modulo .esc-grade .esc-nome {
+    min-width: 120px;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ---- Escala mensal impressa (V/shifts/monthly_print.php), fora do shell ---- */
+@page rh-escala {
+  size: A4 landscape;
+  margin: 10mm;
+}
+.rh-escala-impressa {
+  /* Revisão 1, web1-04 (XR130): o fundo do P (azul), do fim de semana e da
+     legenda sai na folha mesmo com "Gráficos de fundo" desligado no diálogo
+     de impressão — sem isto o P virava letra cinza-clara (2,3:1). */
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  page: rh-escala;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #1a1a1a;
+  background: #fff;
+  padding: 10px 14px;
+  font-size: 11px;
+  line-height: normal;
+}
+.rh-escala-impressa * {
+  box-sizing: border-box;
+}
+.rh-escala-impressa .cab {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  border-bottom: 2px solid #0d5c8f;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+.rh-escala-impressa .cab h1 {
+  font-size: 15px;
+  margin: 0;
+  color: #0d5c8f;
+  font-weight: 700;
+}
+.rh-escala-impressa .cab .sub {
+  color: #555;
+  font-size: 11px;
+}
+.rh-escala-impressa .legenda {
+  margin: 6px 0 10px;
+  font-size: 10px;
+}
+.rh-escala-impressa .legenda span {
+  margin-right: 14px;
+}
+.rh-escala-impressa .k {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  line-height: 15px;
+  text-align: center;
+  border-radius: 3px;
+  font-weight: 700;
+  color: #fff;
+}
+.rh-escala-impressa .k.p {
+  background: #0d6efd;
+}
+.rh-escala-impressa .k.f {
+  background: #f0ad00;
+  color: #222;
+}
+.rh-escala-impressa .k.a {
+  background: #9aa2ab;
+  color: #222;
+}
+.rh-escala-impressa table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.rh-escala-impressa th,
+.rh-escala-impressa td {
+  border: 1px solid #b9c2cc;
+  text-align: center;
+  padding: 1px;
+  height: 18px;
+  overflow: hidden;
+}
+.rh-escala-impressa th.nome,
+.rh-escala-impressa td.nome {
+  text-align: left;
+  width: 150px;
+  padding-left: 4px;
+  white-space: nowrap;
+  font-weight: normal;
+}
+.rh-escala-impressa thead th {
+  background: #eef3f7;
+  font-size: 9px;
+  line-height: 1.05;
+}
+.rh-escala-impressa .num {
+  font-weight: 700;
+  display: block;
+}
+.rh-escala-impressa .dow {
+  color: #667;
+  font-size: 8px;
+  display: block;
+}
+.rh-escala-impressa .fds {
+  background: #f2f4f6;
+}
+.rh-escala-impressa td.cel {
+  font-weight: 700;
+  font-size: 10px;
+}
+.rh-escala-impressa td.p {
+  background: #0d6efd;
+  color: #fff;
+}
+.rh-escala-impressa td.f {
+  background: #ffd24d;
+  color: #222;
+}
+.rh-escala-impressa td.a {
+  background: #c7ccd2;
+  color: #222;
+}
+.rh-escala-impressa td.tot,
+.rh-escala-impressa th.tot {
+  width: 22px;
+  background: #f6f8fa;
+  font-weight: 700;
+}
+.rh-escala-impressa .rodape {
+  margin-top: 8px;
+  font-size: 9px;
+  color: #666;
+  display: flex;
+  justify-content: space-between;
+}
+.rh-escala-impressa .noprint {
+  margin: 8px 0;
+}
+/* Na tela do celular a folha (largura fixa de A4 deitado) rola dentro de si. */
+@media screen {
+  .rh-escala-impressa .rh-escala-rolagem {
+    overflow-x: auto;
+  }
+}
+@media print {
+  .rh-escala-impressa .noprint {
+    display: none;
+  }
+}
+
+/* ---- Vacinação ---- */
+/* O font-size:.85rem da tabela do painel (V/vaccines/index.php). */
+.rh-modulo .rh-painel-vacinas {
+  font-size: 0.85rem;
+}
+/* style="font-size:.65rem" dos selos de categoria da aba da ficha. */
+.rh-modulo .rh-selo-mini {
+  font-size: 0.65rem;
+}
+/* Os campos da validação do comprovante (style="width:9rem" e "width:4.5rem"). */
+.rh-modulo .rh-vac-data {
+  width: 9rem;
+}
+.rh-modulo .rh-vac-dose {
+  width: 4.5rem;
+}
+.rh-modulo .rh-vac-rotulo {
+  white-space: nowrap;
+}

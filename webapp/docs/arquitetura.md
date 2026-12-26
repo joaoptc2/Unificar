@@ -884,6 +884,24 @@ publicação na etapa Deploy (privilégios por coluna, as duas raízes de
 arquivo, o timer; §16) e o reenvio acima de 800 contas pelo comando
 `dist/rh-senhas-reenviar.js` (DR20).
 
+**RH, parte (b) — servidor (etapa 6b, 25/12/2026;
+[`porte-rh.md`](porte-rh.md#29-estado-no-servidor-etapa-6b--api), §29).**
+Vencimentos, agenda, férias, escalas e vacinação entram no mesmo módulo
+`rh`, cada um num arquivo de rotas (`vencimentos.ts`, `agenda.ts`,
+`ferias.ts`, `escalas.ts`, `vacinas/rotas.ts`) com o apoio comum em
+`parteB.ts`. O motor de vacinas (`vacinas/motor.ts`) é função pura, conferida
+com o golden do PHP já corrigido. A rotina `rh-rotina` ganha os passos
+`vencimentos` e `vacinas` antes da limpeza (`rotinaParteB.ts`): cada aviso é
+reservado pela marca do próprio registro (`UPDATE … SET marca = NOW() WHERE
+id = ? AND marca IS NULL`, dentro da transação do aviso), de modo que duas
+rodadas ao mesmo tempo não avisam duas vezes e as marcas gravadas pelo PHP
+antes da virada valem; avisos pelo `notificar()` do núcleo e e-mails pela
+fila; a saída leva só ids e contagens e o registro só números. As rotas cuja
+página tem porta no PHP exigem a chave da página e a da ação
+(`{ todas: [...] }`). Os gestos do portal do funcionário (parte c) ficam como
+serviços sem rota (`pedirFerias`, `pedirTrocaDeEscala`,
+`enviarComprovanteDeVacina`).
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -1280,7 +1298,11 @@ próprio documento: `porte-rh-diferenciais.test.ts` (a §7.2 × os casos do
 `rh-fluxos`) e `porte-rh-superficie.test.ts` (a §3.1 × as rotas registradas e
 a §8 × o arquivo de privilégios). `PREFIXO_REDIS_TESTE` troca o prefixo
 das chaves do Redis nos testes (padrão `teste-webapp`), para frentes que
-rodam lado a lado na mesma máquina.
+rodam lado a lado na mesma máquina. A parte (b) do RH (etapa 6b) soma
+`rh-vacinas-golden.test.ts` (o motor × golden e V10; V3/V6 só no app),
+`rh-parte-b-fluxos.test.ts` (PHP vivo × app no mesmo banco, cada gravação
+e a auditoria) e `rh-parte-b.test.ts` (integração), e estende o
+`rh-rotina` e o `rh-rotina-semeado` aos três cron do RH.
 
 A Enfermagem/CCIH segue o mesmo desenho: `enfermagem-golden.test.ts` (os
 goldens da caracterização com `excecoes.json` e as divergências só do app,
@@ -1358,6 +1380,11 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   conferir com o golden de `vacina`, regenerado em 08/12/2026, mais as 11
   saídas de `excecoes.json` do V10; V3 e V6 entram
   só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
+  Portado na etapa 6b (25/12/2026, `porte-rh.md` §29): o golden e as 11
+  saídas V10 conferem; V3 e V6 ficam em
+  `apps/api/test/diferencial/rh-vacinas-divergencias.ts` (saída do PHP e do
+  app lado a lado) e entram no `excecoes.json` com a etapa 11, quando os
+  diferenciais forem congelados em gabaritos (`migracao-total.md` §7.4).
 - Indicadores (Documentos): portados (servidor em 22/12/2026 e telas em
   23/12/2026, `docs/porte-documentos-parte2.md` §13 e §14) com o avaliador
   corrigido abaixo em `packages/shared/src/documentos/formula.ts`, o mesmo

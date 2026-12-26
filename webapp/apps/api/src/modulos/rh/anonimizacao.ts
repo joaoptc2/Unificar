@@ -317,6 +317,31 @@ export const LIMPADORES: Limpador[] = [
     await limparTitulos(t, 'rh_schedules', f);
     return [];
   },
+  // ── Parte (b) (docs/porte-rh.md §26, RHB66) ───────────────────────────
+  // Férias: ficam períodos, dias, abono, parcela e situação (estatística); a
+  // observação sai e o bloco na agenda perde o nome, mantendo o fim exato
+  // " [vac:N]" que liga o bloco às férias (DR109). Roda depois do
+  // limparTitulos da agenda e reescreve o título inteiro do bloco.
+  async (t, f) => {
+    if (!(await existeTabela(t, 'rh_vacations'))) return [];
+    await t.execute(sql`UPDATE rh_vacations SET notes = NULL WHERE employee_id = ${f.id}`);
+    const ferias = linhas<{ id: number }>(
+      await t.execute(sql`SELECT id FROM rh_vacations WHERE employee_id = ${f.id}`),
+    );
+    for (const v of ferias) {
+      const id = Number(v.id);
+      await t.execute(sql`
+        UPDATE rh_schedules SET title = ${RH.tituloDoBlocoDeFerias(TEXTO_ANONIMIZADO, id)}
+         WHERE employee_id = ${f.id} AND title LIKE ${RH.likeDoBlocoDeFerias(id)}`);
+    }
+    return [];
+  },
+  // Escalas: ficam data, horário, tipo e situação; a observação sai.
+  async (t, f) => {
+    if (!(await existeTabela(t, 'rh_shifts'))) return [];
+    await t.execute(sql`UPDATE rh_shifts SET notes = NULL WHERE employee_id = ${f.id}`);
+    return [];
+  },
   // Dependentes: dados de outras pessoas, apagados.
   async (t, f) => {
     await t.execute(sql`DELETE FROM rh_employee_dependents WHERE employee_id = ${f.id}`);
