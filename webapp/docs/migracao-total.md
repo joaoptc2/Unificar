@@ -2810,17 +2810,19 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 
 ### 11.2 Ritmos medidos
 
-| Medição                                                                                   | Linhas de PHP por hora de relógio |
-| ----------------------------------------------------------------------------------------- | --------------------------------: |
-| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)      |                              ~464 |
-| ... com a verificação independente e a conferência final                                  |                              ~352 |
-| ... com as sondas de carga ao vivo                                                        |                              ~309 |
-| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)    |                              ~190 |
-| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)          |                              ~240 |
-| ... com a verificação independente e a correção das correções                             |                              ~225 |
-| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento) |                              ~250 |
-| RH (etapa 6: partes (a) e (b) concluídas; (c) pendente), parte (a) no nível 1             |                              ~370 |
-| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)      |                              ~320 |
+| Medição                                                                                        | Linhas de PHP por hora de relógio |
+| ---------------------------------------------------------------------------------------------- | --------------------------------: |
+| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)           |                              ~464 |
+| ... com a verificação independente e a conferência final                                       |                              ~352 |
+| ... com as sondas de carga ao vivo                                                             |                              ~309 |
+| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)         |                              ~190 |
+| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)               |                              ~240 |
+| ... com a verificação independente e a correção das correções                                  |                              ~225 |
+| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)      |                              ~250 |
+| RH (etapa 6: partes (a) e (b) concluídas; (c) pendente), parte (a) no nível 1                  |                              ~370 |
+| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
+| ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
+| ... parte (b) com a verificação independente e a correção das correções                        |                              ~180 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
 O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos
@@ -3033,6 +3035,26 @@ e com uma contingência curta (até a manhã de D+1).
 > segurança própria, o ritmo desta parte é teto razoável, e a ponta de cima da
 > faixa (310) segue como a conta prudente. A recomendação da nota da etapa 1
 > (~275 a 405 h para o resto) fica como está.
+
+> **Etapa 6b medida (26/12/2026).** A parte (b) do RH portou 3 785 linhas de
+> PHP (3 123 de código; `porte-rh.md` §36) — 18% das 21 400 que a §5 dá à
+> etapa 6; com a parte (a), 11 059 linhas (52%). Pelas datas dos commits, a
+> construção levou ~14,6 h (260 linhas por hora, contra ~580 na parte a), a
+> rodada única de revisão com a correção ~2,9 h, a verificação independente
+> com a correção das correções ~2,1 h e o fechamento ~1,8 h; é relógio de
+> parede com as frentes em paralelo dividindo o `pesado.sh`. Com uma rodada
+> de revisão só, o equivalente ao nível 1 (~19,3 h) deu ~200 linhas por hora,
+> na ponta de baixo da faixa do bloco B (190 a 310); com a verificação e a
+> correção das correções (~21,4 h), ~180, logo abaixo dela. A revisão
+> confirmou 19 achados, a verificação reabriu 2 e o fechamento achou uma
+> migração do D que faltava, uma rota antiga sem tradução e uma corrida na
+> validação de comprovante. O que isso muda na conta: a parte (b) andou na
+> metade do ritmo da parte (a) — o motor de vacinas, as duas rotinas com
+> corrida e as telas que no PHP eram bibliotecas de CDN pesam mais por linha
+> que os cadastros da parte (a) —; para a parte (c), com o canal de denúncias
+> e a revisão de segurança própria, a ponta de baixo do bloco B (190) é a
+> conta prudente. A recomendação da nota da etapa 1 (~275 a 405 h para o
+> resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 

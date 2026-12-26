@@ -102,6 +102,7 @@ Convenções (as mesmas de [`porte-manutencao.md`](porte-manutencao.md) e
 33. [Revisão, rodada 1 (parte b)](#33-revisão-rodada-1-parte-b)
 34. [Revisão: correção das correções (parte b)](#34-revisão-correção-das-correções-parte-b)
 35. [Conferência final (parte b)](#35-conferência-final-parte-b)
+36. [Velocidade do porte (parte b)](#36-velocidade-do-porte-parte-b)
 
 ---
 
@@ -4420,6 +4421,227 @@ convenção já decidida):
 - Os tetos de texto dizem "até 65 535 caracteres" e contam bytes, como os da
   parte (a) (`tetoTexto`): um texto com acentos chega ao teto antes. É a
   mesma convenção do módulo inteiro.
+- As vagas das leituras pesadas (XR126, DR139) são soltas quando a leitura
+  termina, antes de o Fastify serializar e enviar o JSON: por um instante,
+  uma quinta leitura pode começar enquanto a resposta da anterior ainda está
+  sendo escrita. O teto continua valendo para a parte cara (as consultas e a
+  avaliação na memória), e é o mesmo desenho das leituras pesadas da
+  Manutenção (`comVagaDeLeituraPesada`); não foi medido à parte.
 
 Nenhum requisito mudou de estado. Divergência nova: XR134; defeito do PHP
 novo: PDR132 (baixa).
+
+**Rodada limpa final (26/12/2026, 03:19 → 04:13 UTC).** Numa cópia limpa do
+ramo no commit das correções acima (clone novo, `config/config.php` copiado,
+sem `node_modules` nem `dist`, bancos de teste recriados pelo
+`scripts/banco-local.php`), cada passo pesado pela fila do `pesado.sh`:
+`pnpm install --frozen-lockfile --offline`, `pnpm typecheck` e `pnpm lint`
+passaram; `pnpm test` passou inteiro (db 307, shared 671, diagramas 12,
+documentos 82 e API 3 339 em 218 arquivos; 68 casos em 12 arquivos ficam
+pulados, como nas rodadas anteriores: as medições, que só rodam quando se
+pede medição, e diferenciais de outros módulos que só rodam com o PHP 8.4
+indicado). `pnpm e2e --workers=2`: 490 passaram, 2 falharam fora do RH e 41
+não rodaram por dependência; repetidos, os 41 passaram (`chromium-sozinho`
+34, `exclusivos-marcados` 7), o web2-06 do `chat-revisao2.spec.ts` passou
+sozinho e o caso "conversa entre duas pessoas" do `chat.spec.ts` falhou de
+novo sozinho (a mensagem "tudo bem?" não aparece na tela da segunda pessoa
+em 5 s). O ramo não mexe no chat (telas, API e apoio do e2e do chat são os da
+base); fica para a frente da Comunicação. Todos os e2e do RH passaram
+(projeto `rh`, 38, e os do RH nos exclusivos). A máquina reiniciou às 04:17,
+depois do e2e e antes de os passos seguintes terem registro; por isso eles
+foram rodados de novo na mesma cópia (04:20 → 04:25), com o banco de teste
+recriado: `pnpm install --frozen-lockfile --offline` ("Already up to date"),
+`pnpm typecheck` e `pnpm lint` passaram de novo; `pnpm verificar:permkeys`
+confere o catálogo com os `module.php` (8 módulos, 248 permissões, 4
+painéis); os onze diferenciais do RH no PHP 8.4 (`PHP_BIN=/opt/php84/bin/php`:
+os oito do porte — `rh-fluxos`, `rh-funcoes`, `rh-parte-b-fluxos`,
+`rh-parte-b-motores`, `rh-rotina`, `rh-rotina-semeado`, `rh-tradutor`,
+`rh-vacinas-golden` — e os três das correções U2, U3 e U4) passaram, 133
+testes em 11 arquivos; o `tests/caracterizacao/verificar.php` no PHP 8.3 deu
+os 7 alvos idênticos ao golden (346 divergências aprovadas em
+`excecoes.json`) e o `tests/ambiente/testar.php` deu 199 ok e nenhuma falha.
+O PHP não mudou no ramo (o diff desde `31df80d` fora de `webapp/` e
+`deploy/vps/` é vazio). Esta etapa não mexeu
+em `deploy/vps/`, então o ensaio, o `bash -n` e o `shellcheck` não foram
+refeitos; o que as etapas anteriores mudaram lá continua conferido pelo
+`implantacao.test.ts` e pelo `usuario-do-banco.test.ts`, que rodaram no
+`pnpm test` acima.
+
+Antes do e2e, a pasta temporária do e2e da porta 3920, deixada por uma
+rodada anterior com o atalho `assets` apontando para uma cópia já apagada,
+fez o Playwright parar ao montar a raiz pública do PHP: o
+`e2e/apoio/uploads.ts` pergunta `existsSync`, que segue o atalho e diz que
+ele não existe, e o `symlinkSync` falha com EEXIST. Apagada a pasta, a
+rodada correu. O apoio é comum às frentes; trocar o `existsSync` por
+`lstatSync` fica registrado para quem mexer nele.
+
+Na conferência do `git status --ignored`, nada sensível está fora do
+`.gitignore`: só o `config/config.php` local, os logs do PHP, `dist`,
+`node_modules` e um `__pycache__` de script de teste, todos ignorados;
+nenhum `dump.rdb`, `test-results`, relatório do Playwright nem envio de
+teste na árvore.
+
+## 36. Velocidade do porte (parte b)
+
+Números da parte (b), no mesmo critério da parte (a) (§18): linhas totais e
+"de código" (sem linha em branco nem linha só de comentário), contadas no
+fechamento (26/12/2026) com scripts de rascunho que não ficam no repositório,
+para comparar com a parte (a) e com a estimativa do plano
+([`migracao-total.md`](migracao-total.md), §5 e §11).
+
+### 36.1 O que foi portado (PHP)
+
+Os arquivos da §19 (RH4 a RH7), inteiros, menos o que a parte (a) já tinha
+contado:
+
+| Parte       | Arquivos                                                                                                                                       |    Linhas | De código |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Controllers | `Expiration` (sem as linhas 136–172, `syncToSchedule`, contadas na parte a), `Schedule`, `Vacation`, `Shift` e `Vaccine` (`C/*Controller.php`) |     1 491 |     1 232 |
+| Modelos     | `Expiration`, `Vacation`, `Shift`, `ShiftTemplate`, `Vaccine` e `VaccineRequest` (`R/app/models/`)                                             |     1 017 |       729 |
+| Rotinas     | `R/cron/check_expirations.php` e `R/cron/check_vaccines.php`                                                                                   |       233 |       160 |
+| Telas       | `V/expirations/*` (2), `V/schedules/*` (2), `V/vacations/*` (2), `V/shifts/*` (3) e `V/vaccines/*` (3)                                         |     1 044 |     1 002 |
+| **Total**   | 25 arquivos                                                                                                                                    | **3 785** | **3 123** |
+
+Fora da conta: a aba de vacinas da ficha (`V/employees/_vaccines_tab.php`,
+contada na parte a), o SQL das tabelas (lido para o schema Drizzle), o
+roteador, o catálogo e a Administração do módulo (parte a) e as telas do
+funcionário e o painel (parte c), lidos só para o encaixe (§28).
+
+### 36.2 O que foi escrito (TypeScript, testes e publicação)
+
+O diff de `webapp/` e `deploy/vps/` desde `31df80d` (o commit anterior à
+etapa) até a árvore do fechamento, sem o `pnpm-lock.yaml`:
+
+| Código                                                                                                                                                                                                                | Linhas (+) | De código (+) | Removidas |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: | --------: |
+| API (`apps/api/src`: rotas das vacinas 809, motor de vacinas 623, férias 519, escalas 515, vencimentos 466, rotina 460, serviço das vacinas 434, encaixe 267, agenda 254, tradutor 157, o resto 256, núcleo intocado) |      4 760 |         3 920 |        27 |
+| Telas (`apps/web/src`: vacinas 1 292, escalas 821, vencimentos 613, agenda 613, catálogo de vacinas 557, férias 479, folha de estilo 295, comum 149, a grade do mês tirada da Manutenção 103, o resto 163)            |      5 085 |         4 699 |        96 |
+| Contratos e mensagens (`packages/shared/src/rh`)                                                                                                                                                                      |      1 753 |         1 197 |         2 |
+| Schema (`packages/db`: tabelas da parte b) e a migração do D 002                                                                                                                                                      |        343 |           243 |         0 |
+| **Total do código**                                                                                                                                                                                                   | **11 941** |    **10 059** |   **125** |
+
+| Testes                                                                                                                                                          | Linhas (+) | De código (+) |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: |
+| Diferenciais contra o PHP (fluxos, motores, golden das vacinas e o arquivo V3/V6, tradutor; casos novos na `rh-rotina` e na `rh-rotina-semeado`)                |      1 892 |         1 611 |
+| Integração (`rh-parte-b`, `rh-parte-b-revisao1`, `rh-parte-b-correcoes`, `rh-parte-b-fechamento`, `rh-medicoes-parte-b` e os casos novos do `usuario-do-banco`) |      3 059 |         2 639 |
+| Unidade da API (`implantacao`, `porte-rh-superficie`) e dos pacotes (`shared`, `db`)                                                                            |  127 + 440 |     106 + 375 |
+| Apoio da API (`apoio/rh-parte-b-banco.ts`)                                                                                                                      |        380 |           339 |
+| E2E (3 specs novos do RH e ajustes nos do núcleo e da Enfermagem)                                                                                               |        929 |           765 |
+| Roteiro dos testadores executado no ambiente de testes (`e2e-ambiente/rh-parte-b.roteiro.ts`)                                                                   |        981 |           856 |
+| **Total dos testes**                                                                                                                                            |  **7 808** |     **6 691** |
+
+Publicação (`deploy/vps`): +384 linhas (251 de código), −41. Documentos:
+esta especificação (§19 a §36, ~2 400 linhas) e o roteiro `roteiro-rh.md`
+(+575).
+
+**Proporções** (linhas de código): **3,2 linhas de TypeScript por linha de
+PHP portada** (parte a: 2,0); **2,1 de testes** (parte a: 1,4); **5,4 no
+total** (parte a: 3,4). O PHP da parte (b) é denso e se apoia em peças de
+fora: a agenda é o FullCalendar por CDN e as telas usam o Bootstrap do
+portal, então a grade do mês, a semana das escalas, a escala mensal com a
+impressão e o painel de vacinas com os filtros são telas inteiras no app; o
+motor de vacinas e as duas rotinas levaram as travas e as reconferências
+(XR123, XR132) que o PHP não tem. Os testes pesam mais que na parte (a)
+porque o motor tem golden, fuzz e casos de borda próprios e as corridas têm
+testes de duas conexões.
+
+### 36.3 Testes, por tipo
+
+Casos escritos (`it(`/`test(` acrescentados); os gerados por tabela (as
+linhas do tradutor e do golden) só aparecem na execução:
+
+| Tipo                     | Arquivos                                                                                                                                                                          | Casos escritos |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: |
+| Unidade                  | API: `implantacao` (3), `porte-rh-superficie` (1); pacotes: `shared` `rh-parte-b.test.ts` (20), `db` (1)                                                                          |             25 |
+| Integração               | `rh-parte-b` (19), `rh-parte-b-revisao1` (15), `rh-parte-b-correcoes` (7), `rh-parte-b-fechamento` (3), `rh-medicoes-parte-b` (5, pulados no `pnpm test`), `usuario-do-banco` (2) |             51 |
+| Diferencial contra o PHP | `rh-parte-b-fluxos` (7), `rh-parte-b-motores` (4), `rh-vacinas-golden` (3), `rh-tradutor` (3, mais as linhas da tabela)                                                           |             17 |
+| E2E                      | `rh-parte-b` (10), `aparencia-rh-parte-b` (4), `rh-parte-b-correcoes` (2)                                                                                                         |             16 |
+| Roteiro executado        | `e2e-ambiente/rh-parte-b.roteiro.ts` (os casos RH da parte b do roteiro, contra o app no banco do ambiente de testes)                                                             |             28 |
+| **Total**                |                                                                                                                                                                                   |        **137** |
+
+Os diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`).
+
+### 36.4 Tempo
+
+Pelas datas dos commits do ramo (UTC), com a mesma ressalva da §18.4: é
+relógio de parede, com as frentes da migração em paralelo dividindo as
+vagas do `pesado.sh` e do `ensaio.sh`:
+
+| Etapa                                                | De → até (commits)        |      Relógio |
+| ---------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                          | 25/12 07:23 → 08:47       |       1 h 24 |
+| API (com uma retomada)                               | 25/12 08:47 → 14:11       |       5 h 24 |
+| Telas                                                | 25/12 14:11 → 16:42       |       2 h 31 |
+| Publicação                                           | 25/12 16:42 → 18:38       |       1 h 56 |
+| Integrar                                             | 25/12 18:38 → 21:58       |       3 h 20 |
+| **Construção**                                       |                           |  **14 h 35** |
+| Revisão, rodada 1 (4 lentes), verificação e correção | 25/12 21:58 → 26/12 00:51 |       2 h 53 |
+| Verificação independente e correção das correções    | 26/12 00:51 → 02:57       |       2 h 06 |
+| Fechamento (esta conferência)                        | 26/12 02:57 → ~04:45      |      ~1 h 48 |
+| **Total**                                            | 25/12 07:23 → ~04:45      | **~21 h 22** |
+
+O fechamento inclui o reinício da máquina no meio da rodada limpa (os
+passos sem registro foram refeitos, ~10 min).
+
+A parte (b) teve **uma** rodada de revisão (a parte a teve duas). Ela
+confirmou 19 achados, todos corrigidos com teste; a verificação independente
+reabriu 2 (seg1-03 e web1-07, §34) e o fechamento achou uma migração do D que
+faltava, uma rota antiga sem tradução e uma corrida na validação de
+comprovante (XR134), além das lacunas de documento (§35).
+
+Ritmo: 3 785 linhas de PHP em 14 h 35 de construção ≈ **260 linhas por
+hora** só construindo (parte a: ~580). Com a revisão, a correção e o
+fechamento (~19,3 h, o equivalente ao nível 1 com uma rodada só) ≈ **200
+linhas por hora**; com a verificação independente e a correção das correções
+(~21,4 h) ≈ **180** (parte a: 370 e 320).
+
+### 36.5 O que foi mais caro
+
+1. **O motor de vacinas** (623 linhas na API, ≈ 670 de regra de saúde no
+   PHP): paridade com o golden de 2 576 casos, as 11 saídas do V10, o fuzz do
+   `rh-parte-b-motores` e o V3/V6 registrados à parte — condição para portar
+   o painel e a rotina.
+2. **As duas rotinas e as corridas**: a de vencimentos e a de vacinas com
+   diferencial contra o cron no banco semeado (executor trocado), a reserva
+   da marca antes do aviso, a solicitação que não duplica (XR123) e a
+   reconferência que trava, que a verificação independente reabriu e custou
+   a correção das correções (XR132).
+3. **A API**, com uma retomada no meio (5 h 24, a etapa mais longa).
+4. **As telas de calendário**: a agenda (com o compromisso que passa da
+   meia-noite, reaberto na verificação, XR133), a semana das escalas, a
+   escala mensal com a folha impressa e o painel de vacinas, mais as rodadas
+   do e2e completo (~20 min cada) para fechar cada etapa.
+
+### 36.6 O que os portes anteriores barataram
+
+- **O núcleo (etapa 1)**: avisos no sino, fila de e-mail, tarefas com trava e
+  registro (a parte b são dois passos novos na `rh-rotina`, não um executor
+  novo), serviço de arquivos (comprovantes) e o tradutor de endereços antigos.
+- **A parte (a) do RH**: a ficha com as abas, os tipos de download, a
+  anonimização com os limpadores (o bloco de férias entrou como mais um
+  título livre, DR137), o arquivo de privilégios por coluna com o
+  `usuario-do-banco`, o `tetoTexto` e as conferências de linhas afetadas.
+- **A Manutenção (etapa 7)**: o calendário, de onde saiu a grade do mês
+  compartilhada, e o `caberNoAviso`; **a Aparência**: os temas e o e2e de
+  contraste por tema, que o `aparencia-rh-parte-b` seguiu para a semana e a
+  escala mensal.
+- **Os portes de módulo** em geral: o desenho do documento, os harnesses
+  diferenciais, o roteiro dos testadores executado contra o app e a
+  publicação com timer e complemento do serviço — a etapa Deploy levou
+  1 h 56.
+
+### 36.7 Contra a estimativa
+
+A §5 de `migracao-total.md` dá **21 400 linhas** para a etapa 6 inteira. A
+parte (b) portou 3 785 linhas de PHP (18% disso; 93% das 4 054 que o
+inventário da §3.6 dá a RH4–RH7, contadas lá por outro critério). Somadas as
+partes (a) e (b), 11 059 linhas (52% da etapa). A §11.3 põe o bloco B a **190
+a 310 linhas por hora** no nível 1: para 3 785 linhas, de 12,2 h a 19,9 h. A
+parte (b) saiu em ~19,3 h com uma rodada de revisão (≈ 200 por hora), dentro
+da faixa do bloco B, na ponta de baixo, e em ~21,4 h com a verificação
+independente e a correção das correções (≈ 180). Mais lenta que a parte (a)
+por linha de PHP: as linhas desta parte são regra densa (motor de saúde, duas
+rotinas com corrida) e telas que no PHP eram bibliotecas de CDN. Para a parte
+(c), com o canal de denúncias e a revisão de segurança própria, a ponta de
+baixo da faixa (190 linhas por hora) é a conta prudente, não a da parte (a).
