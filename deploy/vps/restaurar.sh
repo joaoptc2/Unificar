@@ -41,9 +41,8 @@
 #    8. limpa no Redis do app novo, sob o REDIS_PREFIX do webapp.env, as
 #       sessões, os logins pela metade (2FA), a anti-repetição do TOTP e as
 #       configurações de 2FA em andamento e o número de migrações pendentes
-#       do aviso do topo (REDIS_RESTAURACAO, abaixo; os
-#       bilhetes do canal de denúncias entram nesta lista quando o canal for
-#       portado, etapa 6);
+#       do aviso do topo e os bilhetes do canal de denúncias do RH ainda
+#       não gastos (REDIS_RESTAURACAO, abaixo);
 #    9. religa o que estava no ar.
 #
 #  Pacotes antigos do PHP (.tar.gz do Core\Backup): NÃO são deste script — só
@@ -114,6 +113,9 @@ HIGIENE=${UNIFICAR_HIGIENE:-/usr/local/lib/unificar/restaurar-higiene.sql}
 # (nucleo/totp.ts), o segredo de 2FA em configuração (nucleo/doisFatores.ts)
 # e o número de migrações pendentes guardado para o aviso do topo
 # (admin/migracoes.ts; no PHP ele morava na sessão e caía com ela).
+# O bilhete da abertura de denúncia (parte c do RH) não mora no Redis desde
+# a revisão 1: é assinado com uma chave da memória do Node, e o reinício do
+# app aqui embaixo troca a chave — nenhum bilhete de antes vale depois.
 REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'migracoes:pendentes')
 
 inicio=$(date +%s)

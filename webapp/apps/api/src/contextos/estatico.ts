@@ -198,6 +198,31 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/', { config: { public: true } }, async (_req, reply) => enviar(reply, 'index.html'));
 
+  // parte (c) do RH: início — as telas do canal de denúncias (/app/canal/...;
+  // docs/porte-rh-parte-c.md §3.8, XR208). O mesmo shell, mas numa rota
+  // própria SEM log nenhum (nem o "incoming request" com o IP e o caminho do
+  // contexto estático) e sem o limite por IP do estático, que guardaria o
+  // endereço no Redis. Só a tela: nada com ponto no último trecho (arquivo),
+  // nada de assets/ (o Nginx manda /app/canal/ inteiro para cá, sem cookie,
+  // Referer nem navegador).
+  app.get<{ Params: { '*': string } }>(
+    '/canal/*',
+    { logLevel: 'silent', config: { public: true } },
+    async (req, reply) => {
+      const resto = req.params['*'];
+      if (resto.includes('.') || resto.includes('/') || !/^[a-z-]{1,40}$/.test(resto)) {
+        return reply
+          .code(404)
+          .header('cache-control', 'no-store')
+          .type('text/plain; charset=utf-8')
+          .send('Não encontrado.');
+      }
+      reply.header('cache-control', 'no-store');
+      return reply.sendFile('index.html', { cacheControl: false });
+    },
+  );
+  // parte (c) do RH: fim
+
   app.get<{ Params: { '*': string } }>('/*', { config: { public: true } }, async (req, reply) => {
     const pedido = req.params['*'];
     // "/app/api" sem nada depois: o curinga da API (servidor.ts) cuida de

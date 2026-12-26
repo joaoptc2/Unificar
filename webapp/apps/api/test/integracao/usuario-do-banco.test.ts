@@ -87,6 +87,7 @@ import {
   manParts,
   notifications,
   schema,
+  TABELAS_RH_PARTE_C,
   users,
 } from '@unificar/db';
 import { Administracao, Documentos, Enfermagem, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
@@ -103,13 +104,14 @@ import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/a
 import { CHAVES_MEMBRO, criarMensagem, limparChat, pessoaDoChat } from '../apoio/chat';
 import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
 import { diasAtras, limparEnfermagem } from '../apoio/enfermagem';
-import { criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
 import { PNG_1PX, limparManutencao, pastasDeTeste } from '../apoio/manutencao';
 import { definirSettings } from '../apoio/nucleo';
 import { limparPercursoRh, percorrerRh } from '../apoio/rh-banco';
 import { limparPercursoRhB, percorrerRhParteB } from '../apoio/rh-parte-b-banco';
+import { limparPercursoRhParteC, percorrerRhParteC } from '../apoio/rh-banco-parte-c';
 import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
@@ -242,6 +244,8 @@ describe('a lista de privilégios do Node', () => {
       'unificar_webapp_auditoria_vencida',
       'unificar_webapp_fila_vencida',
       'unificar_webapp_historico_doc_vencido',
+      // parte (c) do RH, revisão 2 (seg2-04): a anonimização apaga a fila da pessoa
+      'unificar_webapp_fila_anonimizada',
     ]);
   });
 
@@ -458,7 +462,7 @@ describe('a lista de privilégios do Node', () => {
     expect(doChat.sort()).toEqual([...usadas].sort());
   });
 
-  it('RH (parte a): por coluna, sem ler o IP de quem assinou, sem reescrever a história nem o autor, sem o canal de denúncias', () => {
+  it('RH (parte a): por coluna, sem ler o IP de quem assinou, sem reescrever a história nem o autor', () => {
     const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
     // As tabelas que a parte (b) lê e grava seguem a §26 (o teste seguinte); as regras daqui são as da parte (a).
     const rh = lista.filter(
@@ -472,13 +476,22 @@ describe('a lista de privilégios do Node', () => {
       for (const [op, cols] of Object.entries(daLista.get(l.tabela)!))
         if (op !== 'DELETE') expect(cols, `${l.tabela} ${op} por coluna`).not.toBe('tabela');
       const upd = daLista.get(l.tabela)!.UPDATE;
+      // A única exceção: a resposta identificada da pesquisa, que a
+      // anonimização desliga sorteando o id e truncando created_at ao dia da
+      // pesquisa (parte c, revisão 1, seg1-06) — conferida logo abaixo.
+      const desligaResposta = l.tabela === 'rh_survey_responses';
       if (Array.isArray(upd))
         for (const c of ['id', 'created_by', 'created_at', 'uploaded_by'])
-          expect(upd, `${l.tabela} UPDATE ${c}`).not.toContain(c);
+          if (!desligaResposta || !['id', 'created_at'].includes(c))
+            expect(upd, `${l.tabela} UPDATE ${c}`).not.toContain(c);
       // a ficha não muda de dono (o vínculo conta ↔ funcionário é o único que troca de funcionário)
       if (Array.isArray(upd) && l.tabela !== 'rh_user_profile')
         expect(upd, `${l.tabela} UPDATE employee_id`).not.toContain('employee_id');
     }
+    expect([...(daLista.get('rh_survey_responses')!.UPDATE as string[])].sort()).toEqual(
+      ['answer', 'created_at', 'id', 'user_id'].sort(),
+    );
+    expect(daLista.get('rh_survey_participations')!.UPDATE).toEqual(['completed_at']);
     // o IP e o navegador de quem assinou: só gravados
     const ass = daLista.get('rh_digital_signatures')!;
     expect(ass.SELECT).not.toContain('signer_ip');
@@ -490,10 +503,10 @@ describe('a lista de privilégios do Node', () => {
     // trocar salário, advertência, dependente e documento é apagar e lançar de novo (como o PHP)
     for (const t of ['rh_salary_history', 'rh_warnings', 'rh_employee_dependents', 'rh_employee_documents', 'rh_digital_signatures'])
       expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined(); // prettier-ignore
-    // o canal de denúncias fica fora da lista inteira (parte c, revisão própria)
-    for (const t of lista.map((l) => l.tabela)) expect(t).not.toMatch(/complaint/);
-    // as tabelas da parte (c) que a parte (a) toca: só SQL à mão, opcionais
-    for (const t of ['rh_requests', 'rh_public_submissions', 'rh_candidates', 'rh_announcements', 'rh_rewards'])
+    // as tabelas da parte (d) que a parte (a) toca: só SQL à mão, opcionais (as da
+    // parte (b) entraram no schema com a especificação dela; as da parte (c), na
+    // etapa Deploy dela: testes abaixo)
+    for (const t of ['rh_requests', 'rh_rewards'])
       expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('sql-opcional'); // prettier-ignore
     // as duas de vacina entraram no schema com a especificação da parte (b):
     // "drizzle"; o que a anonimização estendida e os órfãos pedem continua lá
@@ -504,8 +517,11 @@ describe('a lista de privilégios do Node', () => {
     for (const t of ['rh_employee_vaccines', 'rh_vaccine_requests'])
       expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('drizzle');
     // a rotina só LÊ as colunas de arquivo dessas tabelas (referência dos órfãos, U3)
-    expect(daLista.get('rh_candidates')).toEqual({ SELECT: ['resume_path'] });
-    expect(daLista.get('rh_announcements')).toEqual({ SELECT: ['attachment_path', 'image_path'] });
+    // Parte (c) (docs/porte-rh-parte-c.md §8): as linhas que a limpeza já usava foram estendidas.
+    expect(daLista.get('rh_candidates')!.SELECT).toEqual(expect.arrayContaining(['resume_path']));
+    expect(daLista.get('rh_announcements')!.SELECT).toEqual(
+      expect.arrayContaining(['attachment_path', 'image_path']),
+    );
     expect(daLista.get('rh_rewards')).toEqual({ SELECT: ['image_path'] });
   });
 
@@ -549,7 +565,7 @@ describe('a lista de privilégios do Node', () => {
       expect(daLista.get(t)!.SELECT, `${t} SELECT created_at`).toContain('created_at'); // prettier-ignore
     // a chave do catálogo nasce na criação e não muda (DR126)
     expect(daLista.get('rh_vaccines')!.UPDATE).not.toContain('key');
-    // o pedido de férias e a decisão; rh_requests continua da parte (c), opcional
+    // o pedido de férias e a decisão; rh_requests é da parte (d) (solicitações), opcional
     expect(lista.find((l) => l.tabela === 'rh_requests')?.origem).toBe('sql-opcional');
     expect(daLista.get('rh_requests')!.DELETE).toBeUndefined();
     // a rotina reserva as marcas de aviso (XR104)
@@ -558,6 +574,46 @@ describe('a lista de privilégios do Node', () => {
     for (const c of ['alert_notified_at', 'expired_notified_at'])
       expect(daLista.get('rh_employee_vaccines')!.UPDATE).toContain(c);
   });
+
+  // parte (c) do RH: início (docs/porte-rh-parte-c.md §8 e §16)
+  it('RH (parte c): tabelas do schema Drizzle, por coluna, e o canal de denúncias só com o que a abertura, a consulta e a comissão usam', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    // as 16 tabelas da parte (c) estão no objeto `schema` (o checkup e a lista as percorrem)
+    for (const t of TABELAS_RH_PARTE_C) expect(tabelasDrizzle, t).toContain(t);
+    for (const t of TABELAS_RH_PARTE_C) {
+      const l = lista.find((x) => x.tabela === t);
+      expect(l?.origem, `${t} (schema Drizzle desde a etapa Deploy)`).toBe('drizzle');
+      for (const [op, cols] of Object.entries(daLista.get(t)!))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+    }
+    const canal = daLista.get('rh_complaints')!;
+    const msgs = daLista.get('rh_complaint_messages')!;
+    // nada se apaga nem se reescreve na abertura: só a apuração da comissão muda
+    expect(canal.DELETE).toBeUndefined();
+    expect(msgs.DELETE).toBeUndefined();
+    expect(msgs.UPDATE).toBeUndefined();
+    expect([...(canal.UPDATE as string[])].sort()).toEqual(
+      // updated_at gravado com a hora cheia (revisão 1, seg1-03): sem ele o ON UPDATE punha o segundo
+      [
+        'closed_at',
+        'handled_by',
+        'internal_notes',
+        'response',
+        'responded_at',
+        'status',
+        'updated_at',
+      ].sort(),
+    );
+    // a abertura não grava quem abriu: o schema não tem IP, navegador nem usuário
+    for (const c of canal.INSERT as string[]) expect(c).not.toMatch(/ip|agent|user|handled_by/);
+    expect(msgs.INSERT).toContain('user_id'); // só a mensagem da comissão leva quem respondeu
+    // o anexo e o protocolo nunca mudam pelo Node
+    for (const c of ['protocol', 'key_hash', 'body', 'attachment_path', 'attachment_name', 'created_at'])
+      expect(canal.UPDATE, `rh_complaints UPDATE ${c}`).not.toContain(c);
+    // as linhas de controle da candidatura pública guardam o IP, que só a limpeza e o teto leem
+    expect(daLista.get('rh_public_submissions')!.INSERT).toContain('ip_address');
+  });
+  // parte (c) do RH: fim
 });
 
 describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da lista', () => {
@@ -1857,8 +1913,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await expect(conexao.query('SELECT signer_ip FROM rh_digital_signatures LIMIT 1')).rejects.toThrow(
         /denied/,
       );
-      await expect(conexao.query('SELECT 1 FROM rh_complaints LIMIT 1')).rejects.toThrow(/denied/);
-      await expect(conexao.query('SELECT 1 FROM rh_complaint_messages LIMIT 1')).rejects.toThrow(/denied/);
+      // parte (c): o canal tem colunas próprias (teste seguinte); apagar denúncia continua fora
+      await expect(conexao.query('DELETE FROM rh_complaints WHERE id = 0')).rejects.toThrow(/denied/);
+      await expect(conexao.query('DELETE FROM rh_complaint_messages WHERE id = 0')).rejects.toThrow(/denied/);
       await expect(
         conexao.query('UPDATE rh_employee_documents SET uploaded_by = NULL WHERE id = 0'),
       ).rejects.toThrow(/denied/);
@@ -1960,6 +2017,101 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       if (estavaAtivo === false) await definirModuloAtivo(db, 'rh', false);
     }
   });
+
+  // parte (c) do RH: início (docs/porte-rh-parte-c.md §8 e §16)
+  it('RH (parte c) com esse usuário: comunicados, pesquisas, recrutamento, onboarding, aniversariantes, canal, anonimização e a rotina', async () => {
+    const db = raiz.deps.banco.db;
+    const PRC = `${P}rhc_`;
+    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'rh'`)) as unknown as [
+      { active: number }[],
+    ];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'rh', true);
+    try {
+      await limparPercursoRhParteC(db, PRC);
+      const hash = await gerarHashSenha('Senha@Forte1');
+      await criarUsuario(db, { username: `${PRC}adm`, hash, admin: true, email: `${PRC}adm@example.com` });
+      const contaFunc = await criarUsuario(db, {
+        username: `${PRC}func`,
+        hash,
+        admin: false,
+        email: `${PRC}funcc@example.com`,
+      });
+      await conceder(db, 'user', contaFunc, 'rh', ['my.view', 'announcements.view', 'surveys.view']);
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${PRC}adm`, 'Senha@Forte1')).sessao as Sessao;
+      await limparTentativas(raiz.deps);
+      const sessaoFunc = (await entrar(restrito.app, `${PRC}func`, 'Senha@Forte1')).sessao as Sessao;
+      const { denuncia, funcionario, conta } = await percorrerRhParteC({
+        app: restrito.app,
+        raiz: db,
+        sessao,
+        prefixo: PRC,
+        cpfBase: 80,
+        funcionaria: { sessao: sessaoFunc, conta: contaFunc },
+      });
+      // a anonimização levou a pessoa das tabelas desta parte (DR205), da fila e dos avisos (seg2-04)
+      const [achou] = (await db.execute(sql`
+        SELECT 'leit' AS t FROM rh_announcement_reads WHERE user_id = ${conta}
+        UNION ALL SELECT 'resp' FROM rh_survey_responses WHERE user_id = ${conta}
+        UNION ALL SELECT 'cand' FROM rh_candidates WHERE email = ${`${PRC}funcc@example.com`}
+        UNION ALL SELECT 'sub' FROM rh_public_submissions WHERE email = ${`${PRC}funcc@example.com`}
+        UNION ALL SELECT 'fila' FROM mail_queue WHERE to_email = ${`${PRC}funcc@example.com`}
+        UNION ALL SELECT 'aviso' FROM notifications WHERE message LIKE ${`%${PRC}Funcionaria C%`}`)) as unknown as [
+        unknown[],
+      ];
+      expect(achou).toEqual([]);
+      const [anon] = (await db.execute(
+        sql`SELECT anonymized_at AS a FROM rh_employees WHERE id = ${funcionario}`,
+      )) as unknown as [{ a: string | null }[]];
+      expect(anon[0]?.a).toBeTruthy();
+      // a rotina com esse usuário: o passo do canal (hora cheia encerrada) e o dos aniversários
+      await db.execute(
+        sql`UPDATE rh_complaints SET created_at = DATE_FORMAT(NOW() - INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') WHERE id = ${denuncia}`,
+      );
+      await definirSettings(db, { 'cron.executor': 'node' });
+      // sem o marcador de outro arquivo: o passo do canal olha as últimas 72 horas (carga1-03)
+      await db.execute(sql`DELETE FROM settings WHERE setting_key = 'tarefas.rh-rotina.canal_ate_hora'`);
+      const linhas: string[] = [];
+      const codigo = await executarTarefa('rh-rotina', {
+        banco: restrito.deps.banco,
+        config: restrito.deps.config,
+        modulos: MODULOS,
+        saida: (l) => linhas.push(l),
+      });
+      const saida = linhas.join('\n');
+      expect(codigo, saida).toBe(Nucleo.SAIDA_TAREFA.ok);
+      expect(saida).toMatch(/canal: [1-9]\d* denúncia\(s\)/);
+      expect(saida).toMatch(/aniversarios: \d+ aniversariante\(s\)/);
+      expect(saida).not.toMatch(/\[ERRO\]|canal.*sem acesso/i);
+      // fora da lista: apagar ou reescrever a abertura, apagar ou reescrever mensagem
+      await expect(conexao.query('DELETE FROM rh_complaints WHERE id = 0')).rejects.toThrow(/denied/);
+      await expect(conexao.query("UPDATE rh_complaints SET body = 'x' WHERE id = 0")).rejects.toThrow(
+        /denied/,
+      );
+      await expect(conexao.query("UPDATE rh_complaints SET key_hash = 'x' WHERE id = 0")).rejects.toThrow(
+        /denied/,
+      );
+      await expect(conexao.query("UPDATE rh_complaint_messages SET body = 'x' WHERE id = 0")).rejects.toThrow(
+        /denied/,
+      );
+      await expect(conexao.query('DELETE FROM rh_survey_responses WHERE id = 0')).rejects.toThrow(/denied/);
+    } finally {
+      await definirSettings(db, { 'cron.executor': null });
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'rh' AND user_id IN (SELECT id FROM users WHERE username LIKE ${`${PRC}%`})`,
+      );
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'rh' AND entity IN ('complaints', 'candidates') AND user_id IS NULL`,
+      );
+      await limparPercursoRhParteC(db, PRC);
+      await db.execute(
+        sql`DELETE FROM rh_public_submissions WHERE ip_address IN ('192.0.2.71', '127.0.0.1')`,
+      );
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'rh', false);
+    }
+  });
+  // parte (c) do RH: fim
 
   it('carga1-04: Planejamento com esse usuário — planos, itens, quadros, cartões, colunas, diagramas, versões e modelos', async () => {
     const db = raiz.deps.banco.db;

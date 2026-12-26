@@ -638,8 +638,11 @@ RH_SUBPASTAS_ORFAOS=(documents certificates resumes)
 #    documentos, atestados, certificados de treinamento e anexos de
 #    advertência na privada, e apaga nas duas (o arquivo antigo pode estar na
 #    pública legada);
-#  - rotina (o complemento da tarefa rh-rotina): só as três pastas da
-#    limpeza de órfãos, nas duas raízes — nunca complaints/ nem as públicas.
+#  - rotina (o complemento da tarefa rh-rotina): as três pastas da limpeza
+#    de órfãos, nas duas raízes, e — desde a revisão 1 da parte (c)
+#    (seg1-04) — a complaints/ da raiz privada, onde o passo canal muda o
+#    anexo da denúncia da área de espera (complaints/.espera) para a pasta
+#    final na hora seguinte; nunca as públicas.
 # O "-" deixa a unit subir sem a pasta. ATÉ o modo "sem PHP" do
 # permissoes.sh (etapa 11, plano §8.3) as pastas são do usuário do PHP e o
 # Node não grava nelas de qualquer jeito (nada de grupo dividido, plano
@@ -666,6 +669,8 @@ webapp_rh_escrita() {
             for raiz in "${raizes[@]}"; do
                 for sub in "${RH_SUBPASTAS_ORFAOS[@]}"; do saida+=" -$raiz/$sub"; done
             done
+            # o anexo da denúncia só existe na raiz privada (a pública não tem complaints/)
+            [[ -n $st ]] && saida+=" -${st%/}/uploads/rh/complaints"
             ;;
         *) erro "webapp_rh_escrita: modo inválido '$modo'" ;;
     esac

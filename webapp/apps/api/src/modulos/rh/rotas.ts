@@ -20,6 +20,9 @@ import { rotasDaFicha } from './rotasFicha';
 import { rotasDosFuncionarios } from './rotasFuncionarios';
 import { rotasDoCatalogoDeVacinas, rotasDasVacinas } from './vacinas/rotas';
 import { rotasDosVencimentos } from './vencimentos';
+// parte (c): início
+import { rotasDaParteC } from './rotasParteC';
+// parte (c): fim
 
 export const rotasDoRh: FastifyPluginAsyncZod = async (app) => {
   await app.register(rotasDosFuncionarios);
@@ -32,4 +35,7 @@ export const rotasDoRh: FastifyPluginAsyncZod = async (app) => {
   await app.register(rotasDasEscalas);
   await app.register(rotasDasVacinas);
   await app.register(rotasDoCatalogoDeVacinas, { prefix: '/config' });
+  // parte (c): início — docs/porte-rh-parte-c.md §3.1
+  await app.register(rotasDaParteC);
+  // parte (c): fim
 };

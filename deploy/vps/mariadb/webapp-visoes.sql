@@ -102,6 +102,7 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
                          'cleanup.logs_days', 'cleanup.backup_tmp_days')
       OR setting_key LIKE 'mail.layout.%'
       OR setting_key LIKE 'mail.inbox.%'
+      OR setting_key LIKE 'rh.birthdays.%' -- RH parte (c): o cartaz dos aniversariantes (RHC80)
       OR setting_key IN ('mail.enabled', 'mail.host', 'mail.port', 'mail.encryption', 'mail.user', 'mail.pass', 'mail.from', 'mail.from_name', 'mail.reply_to', 'mail.ehlo', 'mail.timeout', 'mail.fallback_mail') -- só com MAIL_LOCK=0
   WITH CASCADED CHECK OPTION;
 
@@ -175,3 +176,20 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_historico_doc_venci
                               WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
                               ELSE 0 END
                     FROM settings WHERE setting_key = 'cleanup.doc_history_days'), 0)) DAY;
+
+-- ============================================================================
+--  unificar_webapp_fila_anonimizada (RH parte (c), revisão 2, seg2-04 de
+--  webapp/docs/porte-rh-parte-c.md): a anonimização do funcionário tira da
+--  fila de e-mail as mensagens endereçadas à pessoa (destinatário, nome e
+--  assunto ficavam até a retenção). O usuário do banco do Node não tem
+--  DELETE direto em mail_queue (garantia do núcleo, acima): o limpador passa
+--  a mensagem a 'failed' com error_code 'ANONIMIZADO' (o UPDATE de estado que
+--  ele já tem) e apaga por esta visão, que só enxerga as marcadas assim.
+--  Alcance novo, aceito (DR205): quem tiver o SQL do Node apaga uma mensagem
+--  qualquer de imediato, marcando-a antes — já podia suprimi-la (UPDATE de
+--  estado); não troca o conteúdo de nenhuma (o INSERT não escolhe id).
+-- ============================================================================
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_fila_anonimizada` AS
+  SELECT id, status, error_code
+    FROM mail_queue
+   WHERE status = 'failed' AND error_code = 'ANONIMIZADO';

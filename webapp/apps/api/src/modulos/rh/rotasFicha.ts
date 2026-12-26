@@ -52,6 +52,9 @@ import {
   veioArquivo,
   type ResultadoEnvio,
 } from './arquivos';
+// parte (c): início
+import { tiposDeDownloadParteC } from './arquivosParteC';
+// parte (c): fim
 import {
   bytesUtf8,
   caracteres,
@@ -121,6 +124,9 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
   const { config, redis } = app.deps;
   const { db } = app.deps.banco;
   const raizes = raizesDaConfig(config);
+  // parte (c): início — os tipos de download do comunicado, do currículo e da denúncia (RHC6).
+  const tiposDeDownload = { ...TIPOS_DOWNLOAD_RH, ...tiposDeDownloadParteC(config) };
+  // parte (c): fim
 
   await app.register(multipart, opcoesDoMultipart(PERFIL_RH, { quantos: 12, bytesPorCampo: 128 * 1024 }));
 
@@ -868,7 +874,7 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
     '/arquivos/:tipo/:id',
     {
       config: {
-        perm: permDaRotaDeDownload(TIPOS_DOWNLOAD_RH),
+        perm: permDaRotaDeDownload(tiposDeDownload),
         voltaSemSessao: (p) => {
           const { tipo, id } = p as { tipo: string; id: string };
           return `/api/rh/arquivos/${encodeURIComponent(tipo)}/${encodeURIComponent(id)}`;
@@ -877,7 +883,7 @@ export const rotasDaFicha: FastifyPluginAsyncZod = async (app) => {
       schema: { params: z.object({ tipo: z.string().max(40), id: z.string().max(40) }) },
     },
     async (req, reply) =>
-      baixarPorTipo(req, reply, TIPOS_DOWNLOAD_RH, raizes, {
+      baixarPorTipo(req, reply, tiposDeDownload, raizes, {
         tipo: req.params.tipo,
         id: RH.intRh(req.params.id),
       }),

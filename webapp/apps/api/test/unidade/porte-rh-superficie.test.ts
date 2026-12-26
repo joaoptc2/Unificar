@@ -39,9 +39,23 @@ interface Linha {
   atualiza: boolean;
 }
 
-/** As linhas da tabela da §3.1 (do título até a §3.2). */
+/**
+ * As linhas da tabela da §3.1 do porte do RH e da §3.1 da parte (c)
+ * (docs/porte-rh-parte-c.md); a rota que as duas citam (o download por tipo)
+ * fica numa linha só, com as portas das duas.
+ */
 function tabela31(): Linha[] {
-  const texto = readFileSync(ESPEC, 'utf8');
+  const juntas = new Map<string, Linha>();
+  for (const l of [...tabela31De(ESPEC), ...tabela31De(join(RAIZ, 'webapp/docs/porte-rh-parte-c.md'))]) {
+    const id = `${l.metodo} ${l.caminho}`;
+    const ja = juntas.get(id);
+    juntas.set(id, ja ? { ...ja, porta: `${ja.porta} ${l.porta}` } : l);
+  }
+  return [...juntas.values()];
+}
+
+function tabela31De(arquivo: string): Linha[] {
+  const texto = readFileSync(arquivo, 'utf8');
   const inicio = texto.indexOf('\n### 3.1 ');
   const fim = texto.indexOf('\n### 3.2 ', inicio);
   expect(inicio, 'a §3.1 da especificação sumiu').toBeGreaterThan(0);
@@ -169,9 +183,24 @@ function privilegiosRh(): Map<string, Ops> {
   return r;
 }
 
-/** As linhas da tabela da §8: "Lê" vira SELECT; "Grava", as operações e o UPDATE(`a`, `b`). */
+/**
+ * As linhas da tabela da §8 do porte do RH unidas às da §8 da parte (c),
+ * com o canal de denúncias (no arquivo desde a etapa Deploy da parte c,
+ * num bloco próprio, depois da revisão do §7.7).
+ */
 function tabela8(): Map<string, Ops> {
-  const texto = readFileSync(ESPEC, 'utf8');
+  const r = tabela8De(ESPEC);
+  for (const [t, c] of tabela8De(join(RAIZ, 'webapp/docs/porte-rh-parte-c.md'))) {
+    const a = r.get(t);
+    // As tabelas que a limpeza da parte (a) já tocava e que a parte (c) estende: a união.
+    r.set(t, a ? { ops: new Set([...a.ops, ...c.ops]), update: c.update ?? a.update } : c);
+  }
+  return r;
+}
+
+/** "Lê" vira SELECT; "Grava", as operações e o UPDATE(`a`, `b`). */
+function tabela8De(arquivo: string): Map<string, Ops> {
+  const texto = readFileSync(arquivo, 'utf8');
   const inicio = texto.indexOf('\n## 8. ');
   const fim = texto.indexOf('\n## 9. ', inicio);
   expect(inicio, 'a §8 da especificação sumiu').toBeGreaterThan(0);

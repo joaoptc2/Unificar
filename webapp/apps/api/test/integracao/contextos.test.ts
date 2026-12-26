@@ -224,3 +224,72 @@ describe('contexto ESTÁTICO (build do web)', () => {
     expect(m.icons.map((i: { purpose: string }) => i.purpose)).toEqual(['any', 'any', 'maskable']);
   });
 });
+
+// parte (c) do RH: início — as telas do canal de denúncias no contexto
+// estático (docs/porte-rh-parte-c.md §3.8, §16 Deploy): o mesmo shell, numa
+// rota sem log nenhum, sem cache e só para nomes de tela.
+describe('contexto ESTÁTICO × telas do canal de denúncias (parte c do RH)', () => {
+  let amb: AmbienteTeste;
+  let dist: string;
+  const linhasDeLog: string[] = [];
+  const destino = new Writable({
+    write(pedaco: Buffer, _enc, feito) {
+      linhasDeLog.push(pedaco.toString());
+      feito();
+    },
+  });
+
+  beforeAll(async () => {
+    dist = await mkdtemp(join(tmpdir(), 'unificar-dist-canal-'));
+    await mkdir(join(dist, 'assets'));
+    await writeFile(join(dist, 'index.html'), '<!doctype html><title>shell</title>');
+    await writeFile(join(dist, 'assets', 'app-abc123.js'), 'console.log(1)');
+    amb = await montarAmbiente({ extra: { WEB_DIST: dist }, logger: { level: 'trace', stream: destino } });
+  });
+
+  afterAll(async () => {
+    await amb.encerrar();
+    await rm(dist, { recursive: true, force: true });
+  });
+
+  const get = (url: string) =>
+    amb.app.inject({ method: 'GET', url, headers: { 'x-forwarded-for': '198.51.100.9' } });
+
+  it('as telas do canal saem com o shell, sem cache, sem cookie e sem linha de log', async () => {
+    linhasDeLog.length = 0;
+    for (const url of ['/app/canal/denuncia', '/app/canal/acompanhar']) {
+      const r = await get(url);
+      expect(r.statusCode, url).toBe(200);
+      expect(r.body, url).toContain('<title>shell</title>');
+      expect(r.headers['cache-control'], url).toBe('no-store');
+      expect(r.headers['set-cookie'], url).toBeUndefined();
+    }
+    const tudo = linhasDeLog.join('');
+    expect(tudo).not.toContain('/canal');
+    expect(tudo).not.toContain('198.51.100.9');
+
+    // Controle: fora do canal, o contexto estático registra o pedido (o
+    // captador funciona).
+    await get('/app/intranet/documentos');
+    expect(linhasDeLog.join('')).toContain('/app/intranet/documentos');
+  });
+
+  it('só nomes de tela: arquivo, subpasta, maiúscula ou vazio é 404 sem o shell (e sem log)', async () => {
+    linhasDeLog.length = 0;
+    for (const url of [
+      '/app/canal/',
+      '/app/canal/denuncia.js',
+      '/app/canal/assets/app-abc123.js',
+      '/app/canal/denuncia/1',
+      '/app/canal/DENUNCIA',
+      '/app/canal/..%2findex.html',
+    ]) {
+      const r = await get(url);
+      expect(r.statusCode, url).toBe(404);
+      expect(r.headers['cache-control'], url).toBe('no-store');
+      expect(r.headers['content-type'], url).not.toContain('text/html');
+    }
+    expect(linhasDeLog.join('')).not.toContain('/canal');
+  });
+});
+// parte (c) do RH: fim

@@ -35,13 +35,18 @@
  *
  * As rotas só POST (salary_history, scores, compliments, dependents,
  * warnings, signatures, shifts swap/approve, vaccines store/validate/…) não
- * têm endereço a traduzir; as páginas da parte (c) e as desconhecidas caem
- * na entrada com `exato: false`. Nada de
- * `complaint_*` aqui (canal de denúncias, parte c). Nenhum destino sai do
- * domínio: o tradutor do núcleo monta e confere o caminho.
+ * têm endereço a traduzir; as desconhecidas caem na entrada com
+ * `exato: false`. As páginas, a aba e os tipos de download da parte (c)
+ * (inclusive o canal de denúncias, `complaints`/`complaint_*`) ficam em
+ * enderecosAntigosParteC.ts (docs/porte-rh-parte-c.md §3.5), chamado nos
+ * blocos delimitados abaixo. Nenhum destino sai do domínio: o tradutor do
+ * núcleo monta e confere o caminho.
  */
 import { RH } from '@unificar/shared';
 import { TIPOS_DOWNLOAD_RH } from './arquivos';
+// parte (c): início
+import { destinoDaParteC, painelDaParteC, tipoDeDownloadDaParteC } from './enderecosAntigosParteC';
+// parte (c): fim
 import {
   minusculasPhp,
   nomeNormalizadoPhp,
@@ -249,6 +254,10 @@ export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via, fragmento) =>
     // index.php?m=admin&a=module&slug=rh&tab=...&action=... (admin_panel.php:31-32)
     // strtolower() do PHP 8 (só A–Z): toLowerCase() baixaria o sinal de Kelvin e o İ.
     const acao = minusculasPhp(get(q, 'action', 'index')).replace(/[^a-z0-9_]/g, '') || 'index';
+    // parte (c): início — a aba Aniversariantes (A4)
+    const dc = painelDaParteC(nomeNormalizadoPhp(q.texto('tab')));
+    if (dc !== undefined) return dc;
+    // parte (c): fim
     const d = painel(nomeNormalizadoPhp(q.texto('tab')), acao, idPositivo(q, 'id'));
     if (d.caminho === '/admin/rh/acessos/reenvio' && get(q, 'escopo') === 'todos') {
       return { ...d, consulta: [['escopo', 'todos']] };
@@ -259,6 +268,11 @@ export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via, fragmento) =>
   if (q.texto('page') === undefined) return { caminho: '/rh', exato: true };
   const pagina = get(q, 'page', 'dashboard');
   const acao = get(q, 'action', 'index');
+
+  // parte (c): início — as páginas da parte (c) (§3.5; XR225 substitui a XR22)
+  const parteC = destinoDaParteC(q, pagina, acao);
+  if (parteC !== undefined) return parteC;
+  // parte (c): fim
 
   switch (pagina) {
     case 'logout':
@@ -299,7 +313,11 @@ export const enderecosAntigosDoRh: MapaEnderecosAntigos = (q, via, fragmento) =>
     case 'files': {
       const tipo = get(q, 'type');
       const id = idPositivo(q, 'id');
-      // Só os tipos das partes (a) e (b) (os outros chegam na parte c).
+      // Só os tipos das partes (a) e (b) (TIPOS_DOWNLOAD_RH) e os da parte (c).
+      // parte (c): início — os tipos announcement, resume e complaint
+      if (id && tipoDeDownloadDaParteC(tipo))
+        return { caminho: `/api/rh/arquivos/${tipo}/${id}`, exato: true };
+      // parte (c): fim
       if (!id || !Object.hasOwn(TIPOS_DOWNLOAD_RH, tipo)) return null;
       return { caminho: `/api/rh/arquivos/${tipo}/${id}`, exato: true };
     }

@@ -3,21 +3,29 @@
  * suas abas, acessos dos funcionários, departamentos e cargos, LGPD e a
  * rotina de limpeza. Parte (b): vencimentos, férias, escalas, agenda e
  * vacinação (com a aba do catálogo na Administração) e os passos
- * `vencimentos` e `vacinas` da rotina.
+ * `vencimentos` e `vacinas` da rotina. Parte (c) (docs/porte-rh-parte-c.md):
+ * canal de denúncias, comunicados, pesquisas, recrutamento, banco de
+ * talentos, onboarding e aniversariantes (com a aba na Administração) e os
+ * passos `canal` e `aniversarios` da rotina.
  *
  * Menu igual ao 'menu' de modules/rh/module.php (R/module.php:356-395) —
  * mesmos critérios, seção, ordem, rótulos, ícones e chaves —, só com os
- * itens que existem no app (as partes a e b, RHB1); os da parte (c) entram
- * nas MESMAS posições quando forem portados.
+ * itens que existem no app (as partes a, b e c; RHB1 e RHC3); os da parte (d)
+ * entram nas MESMAS posições quando forem portados.
  * "Configurações do módulo" é o link que o núcleo do PHP acrescenta no fim
  * quando a pessoa alcança uma aba do painel (core/src/Layout.php:57-72):
- * departments.view, positions.view ou employee_access.view nesta parte.
+ * departments.view, positions.view, employee_access.view, vaccines.config ou
+ * birthdays.configure.
  */
-import type { ChavesDe, ItemMenu, SecaoMenu } from '@unificar/shared';
+import { RH, type ChavesDe, type ItemMenu, type SecaoMenu } from '@unificar/shared';
 import { defineModule } from '../../nucleo/modulos';
 import { enderecosAntigosDoRh } from './enderecosAntigos';
 import { rotasDoRh } from './rotas';
 import { tarefaRhRotina } from './tarefas';
+// parte (c): início
+import { rotasDoCanalSemRastro } from './rotasCanalSemRastro';
+import { rotasPublicasDoRh } from './rotasPublicasRh';
+// parte (c): fim
 
 export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] {
   const secoes: SecaoMenu[] = [];
@@ -56,10 +64,19 @@ export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] 
       chave: 'trainings',
     });
   }
-  // Vacinas: depois de Onboarding e antes de Denúncias (R/module.php:388), itens da parte (c).
+  // parte (c): início — nas posições do manifesto (R/module.php:373-389; RHC3)
+  principal.push(
+    ...itensDaParteC(pode, ['birthdays', 'recruitment', 'talent_pool', 'announcements', 'surveys']),
+  );
+  principal.push(...itensDaParteC(pode, ['onboarding']));
+  // parte (c): fim
+  // Vacinas: depois de Onboarding e antes de Denúncias (R/module.php:388).
   if (pode('vaccines.view')) {
     principal.push({ rotulo: 'Vacinas', rota: '/rh/vacinas', icone: 'bi-shield-plus', chave: 'vaccines' });
   }
+  // parte (c): início
+  principal.push(...itensDaParteC(pode, ['complaints']));
+  // parte (c): fim
   if (principal.length > 0) secoes.push({ titulo: 'RH', itens: principal });
 
   // O admin global tem todas as chaves do catálogo: pode() já o cobre.
@@ -67,7 +84,10 @@ export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] 
     pode('departments.view') ||
     pode('positions.view') ||
     pode('employee_access.view') ||
-    pode('vaccines.config')
+    pode('vaccines.config') ||
+    // parte (c): início — a aba Aniversariantes (A4) (RHC4)
+    pode('birthdays.configure')
+    // parte (c): fim
   ) {
     secoes.push({
       titulo: 'Configuração',
@@ -79,10 +99,37 @@ export function menuDoRh(pode: (chave: ChavesDe<'rh'>) => boolean): SecaoMenu[] 
   return secoes;
 }
 
+// parte (c): início
+const ROTAS_DA_PARTE_C: Record<(typeof RH.MENU_PARTE_C)[number]['pagina'], string> = {
+  birthdays: '/rh/aniversariantes',
+  recruitment: '/rh/recrutamento',
+  talent_pool: '/rh/banco-de-talentos',
+  announcements: '/rh/comunicados',
+  surveys: '/rh/pesquisas',
+  onboarding: '/rh/onboarding',
+  complaints: '/rh/denuncias',
+};
+
+/** Os itens da parte (c) pedidos, na ordem pedida, para quem tem a chave. */
+function itensDaParteC(
+  pode: (chave: ChavesDe<'rh'>) => boolean,
+  paginas: readonly (typeof RH.MENU_PARTE_C)[number]['pagina'][],
+): ItemMenu[] {
+  return paginas.flatMap((p) => {
+    const m = RH.MENU_PARTE_C.find((x) => x.pagina === p)!;
+    return pode(m.perm) ? [{ rotulo: m.rotulo, rota: ROTAS_DA_PARTE_C[p], icone: m.icone, chave: p }] : [];
+  });
+}
+// parte (c): fim
+
 export const rh = defineModule({
   slug: 'rh',
   menu: menuDoRh,
   rotas: rotasDoRh,
   jobs: [tarefaRhRotina],
   enderecosAntigos: enderecosAntigosDoRh,
+  // parte (c): início — vagas públicas e política (§3.2) e o canal sem rastro (§3.3)
+  rotasPublicas: rotasPublicasDoRh,
+  rotasSemRastro: rotasDoCanalSemRastro,
+  // parte (c): fim
 });

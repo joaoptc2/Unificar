@@ -114,6 +114,13 @@ import { FormularioFuncionario } from './paginas/rh/FormularioFuncionario';
 import { Funcionarios } from './paginas/rh/Funcionarios';
 import { ImpressaoFicha } from './paginas/rh/Impressao';
 import { Treinamentos } from './paginas/rh/Treinamentos';
+// parte (c): início
+import {
+  ROTAS_ADMIN_RH_PARTE_C,
+  ROTAS_FORA_DO_SHELL_PARTE_C,
+  ROTAS_RH_PARTE_C,
+} from './paginas/rh/rotasParteC';
+// parte (c): fim
 import { BuscaManutencao } from './paginas/manutencao/Busca';
 import { Calendario } from './paginas/manutencao/Calendario';
 import { Calibracao, ExecutarCalibracao } from './paginas/manutencao/Calibracao';
@@ -276,6 +283,9 @@ const roteador = createBrowserRouter(
         { path: '/publico/manutencao/local', element: <LocalPublico /> },
         { path: '/publico/manutencao/os', element: <OsAnonimaPublica /> },
         { path: '/publico/manutencao/rastrear', element: <RastreamentoPublico /> },
+        // parte (c): início — RH: canal de denúncias, recrutamento público e cartaz A4 (docs/porte-rh-parte-c.md §15).
+        ...ROTAS_FORA_DO_SHELL_PARTE_C,
+        // parte (c): fim
         // O papel em tela cheia (com sessão, sem shell).
         { path: '/intranet/documentos/:id/ver', element: <VerDocumento modo="ver" /> },
         { path: '/intranet/documentos/:id/imprimir', element: <VerDocumento modo="imprimir" /> },
@@ -532,6 +542,9 @@ const roteador = createBrowserRouter(
                     { path: 'escalas/mensal', element: <EscalaMensal /> },
                     { path: 'vacinas', element: <PainelVacinas /> },
                     { path: 'vacinas/solicitacoes', element: <SolicitacoesVacina /> },
+                    // parte (c): início
+                    ...ROTAS_RH_PARTE_C,
+                    // parte (c): fim
                     { path: '*', element: <PaginaDesconhecidaDoRh /> },
                   ],
                 },
@@ -556,6 +569,9 @@ const roteador = createBrowserRouter(
                     { path: 'acessos', element: <AbaAcessos /> },
                     { path: 'acessos/reenvio', element: <AbaReenvio /> },
                     { path: 'vacinas', element: <AbaVacinasDoCatalogo /> },
+                    // parte (c): início
+                    ...ROTAS_ADMIN_RH_PARTE_C,
+                    // parte (c): fim
                     { path: '*', element: <AbaDesconhecidaRh /> },
                   ],
                 },

@@ -4,8 +4,9 @@
  * reenvio da senha padrão, as gravações da ficha, os arquivos e a rotina de
  * limpeza. Parte (b): vencimentos, agenda, férias, escalas e vacinação, com
  * os textos do PHP dessas telas e rotinas. Especificação: docs/porte-rh.md
- * (§19-§28 para a parte b). A parte (c) acrescenta os seus arquivos a esta
- * pasta.
+ * (§19-§28 para a parte b). Parte (c): canal de denúncias, comunicados,
+ * pesquisas, recrutamento, onboarding e aniversariantes, no bloco delimitado
+ * abaixo (docs/porte-rh-parte-c.md §9).
  *
  * Exportados pelo @unificar/shared como o namespace `RH` (RH.FichaResposta...):
  * vários nomes (ParamId, Paginacao, MensagemResposta) coincidem com os de
@@ -25,3 +26,15 @@ export * from './ferias';
 export * from './escalas';
 export * from './vacinas';
 export * from './mensagensParteB';
+// parte (c): início (docs/porte-rh-parte-c.md, §9)
+export * from './parteC';
+export * from './mensagensParteC';
+export * from './canal';
+export * from './comunicados';
+export * from './perguntas';
+export * from './pesquisas';
+export * from './recrutamento';
+export * from './onboarding';
+export * from './aniversariantes';
+export * from './respostasParteC';
+// parte (c): fim

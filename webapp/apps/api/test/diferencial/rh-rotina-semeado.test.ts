@@ -41,6 +41,12 @@
  * automáticas e os e-mails (destinatários, assuntos e corpos — o PHP pelo
  * mail(), o app pela fila, XR102).
  *
+ * Etapa 6c (junção com a parte b): a tarefa roda antes os passos `canal` e
+ * `aniversarios` (docs/porte-rh-parte-c.md §3.6); o diferencial compara os
+ * avisos de aniversariantes com os do PHP e admite os da comissão do canal,
+ * que só o Node grava pela tarefa da hora (XR203). A comparação só da parte
+ * (c), num banco à parte, está em rh-parte-c-rotina-semeado.test.ts.
+ *
  * Dados fictícios (prefixo rh6s_, CPF no padrão 000.000.0XX-XX, endereço IP de
  * documentação), só nas cópias; pastas de rascunho do sistema, apagadas no fim.
  */
@@ -72,6 +78,7 @@ import {
   rodarComandoDasTarefas,
 } from '../apoio/nucleo';
 import { CONFIG_PHP, RAIZ } from '../apoio/servidorPhp';
+import { CHAVE_ULTIMA_HORA_DO_CANAL } from '../../src/modulos/rh/canal';
 
 const P = 'rh6s_';
 const SEMEADO = nomeDaCopia('rhsem');
@@ -549,13 +556,15 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     ]);
 
     // O Node mexe no que a limpeza mexe e, desde a parte (b), no que os passos
-    // de vencimentos e vacinas gravam; grava também o registro da execução.
+    // de vencimentos e vacinas gravam (e, desde a parte (c), nos avisos do canal
+    // e dos aniversariantes); grava também o registro da execução.
     for (const t of Object.keys(dNode)) {
       expect(TABELAS_DA_ROTINA_NODE, t).toContain(t);
     }
-    expect(dNode.settings!.inseridas.concat(Object.keys(dNode.settings!.alteradas))).toEqual([
-      Nucleo.chaveExecucao('rh-rotina'),
-    ]);
+    // e o marcador do passo canal (parte c, revisão 1, carga1-03): só a última hora tratada
+    expect(dNode.settings!.inseridas.concat(Object.keys(dNode.settings!.alteradas)).sort()).toEqual(
+      [Nucleo.chaveExecucao('rh-rotina'), CHAVE_ULTIMA_HORA_DO_CANAL].sort(),
+    );
 
     // 1. Notificações apagadas pela limpeza: as mesmas, por id.
     expect(dNode.notifications!.alteradas).toEqual({});
@@ -616,7 +625,7 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
 
     // 5. Avisos novos (parte b): os de vencimento e de vacina iguais (destinatário,
     //    tipo, título, mensagem e link); o de conselho segue a DR104 (XR103); os
-    //    de aniversariantes são da parte (c) e só o PHP grava.
+    //    da parte (c) ficam à parte (abaixo).
     const avisos = async (b: Banco, ids: string[]) =>
       ids.length
         ? await linhas<Aviso>(
@@ -628,7 +637,7 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     const novasNode = await avisos(node, dNode.notifications!.inseridas);
     for (const n of [...novasPhp, ...novasNode]) expect(n.mo).toBe('rh');
     const doConselho = (n: Aviso) => n.ti === MENSAGENS_RH_B.avisoConselhoTitulo;
-    const daParteC = (n: Aviso) => paginaDoLink(n.li) === 'birthdays';
+    const daParteC = (n: Aviso) => ['birthdays', 'complaints'].includes(paginaDoLink(n.li));
     const comuns = (l: Aviso[]) =>
       l
         .filter((n) => !doConselho(n) && !daParteC(n))
@@ -636,7 +645,16 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
         .sort();
     expect(comuns(novasNode).length).toBeGreaterThan(0);
     expect(comuns(novasNode)).toEqual(comuns(novasPhp));
-    expect(novasNode.filter(daParteC)).toEqual([]);
+    //    Parte (c): os avisos de aniversariantes iguais aos do PHP (RHC82); os da
+    //    comissão do canal, das denúncias das últimas horas cheias, só o Node grava,
+    //    pela tarefa da hora (XR203: o PHP os grava no pedido); nada além disso.
+    const aniversarios = (l: Aviso[]) =>
+      l
+        .filter((n) => paginaDoLink(n.li) === 'birthdays')
+        .map((n) => JSON.stringify([Number(n.u), n.ty, n.ti, n.me, n.li]))
+        .sort();
+    expect(aniversarios(novasNode)).toEqual(aniversarios(novasPhp));
+    expect(novasPhp.filter((n) => paginaDoLink(n.li) === 'complaints')).toEqual([]);
     //    Conselho (XR103): um por destinatário × funcionário; o PHP pula todos
     //    os funcionários do dia depois do primeiro (PDR103), o app não; o que o
     //    vencimento `conselho_regional` da mesma data já avisa fica de fora — só
@@ -738,6 +756,13 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     );
     const contagens = JSON.parse(reg!.v).contagens as Record<string, unknown>;
     expect(contagens).toMatchObject({
+      // Os passos da parte (c) (docs/porte-rh-parte-c.md §3.6): só contagens.
+      canalDenuncias: expect.any(Number),
+      canalRespostas: expect.any(Number),
+      canalNotificacoes: expect.any(Number),
+      canalAnexos: expect.any(Number),
+      aniversariantes: expect.any(Number),
+      avisosAniversario: expect.any(Number),
       notificacoesApagadas: 2,
       marcasDeVencimentoZeradas: 3,
       envioPublicoApagados: 2,
@@ -798,7 +823,11 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       '[rh] Limpeza concluída.',
     ]);
     const dTroca = diferenca(depoisPhp, await retratar(b));
-    const chavesDoNode = [Nucleo.CHAVE_EXECUTOR, Nucleo.chaveExecucao('rh-rotina')];
+    const chavesDoNode = [
+      Nucleo.CHAVE_EXECUTOR,
+      Nucleo.chaveExecucao('rh-rotina'),
+      CHAVE_ULTIMA_HORA_DO_CANAL,
+    ];
     // As marcas do PHP valem (DR107): nenhuma dose, pedido ou e-mail novo. Só
     // podem entrar (a) avisos de conselho dos funcionários que o PHP pulou no
     // mesmo dia (PDR103 → XR103), nunca um repetido; e (b) o aviso de próximo

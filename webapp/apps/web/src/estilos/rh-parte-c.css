@@ -1,0 +1,279 @@
+/*
+ * Estilos da parte (c) do RH (docs/porte-rh-parte-c.md §15): o que o PHP
+ * punha em atributo style (a CSP do app recusa) vira classe aqui.
+ */
+
+/* white-space:pre-wrap dos relatos, mensagens e notas (V/complaints/*). */
+.texto-livre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Corpo do comunicado (o <style> de V/announcements/show.php). */
+.rh-comunicado-corpo img {
+  max-width: 100%;
+  height: auto;
+}
+.rh-comunicado-corpo table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.rh-comunicado-corpo td,
+.rh-comunicado-corpo th {
+  border: 1px solid #ccc;
+  padding: 4px 6px;
+}
+.rh-comunicado-corpo .ql-align-center {
+  text-align: center;
+}
+.rh-comunicado-corpo .ql-align-right {
+  text-align: right;
+}
+.rh-comunicado-corpo .ql-align-justify {
+  text-align: justify;
+}
+.rh-comunicado-corpo {
+  overflow-wrap: anywhere;
+}
+
+/* Capa na lista (max-height:140px;object-fit:cover) e na leitura (320px). */
+.rh-capa-lista {
+  max-height: 140px;
+  object-fit: cover;
+  width: 100%;
+}
+.rh-capa-leitura {
+  max-height: 320px;
+  object-fit: cover;
+}
+
+/* Descrição da vaga em duas linhas (V/recruitment/index.php). */
+.rh-duas-linhas {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Kanban (V/recruitment/show.php e o .kanban-* de assets/rh/style.css): colunas roláveis lado a lado. */
+.rh-kanban {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: 1rem;
+}
+.rh-kanban-coluna {
+  flex: 0 0 280px;
+  min-width: 280px;
+  max-width: 320px;
+  background: var(--portal-surface-2, #f8fafc);
+  border-radius: 0.5rem;
+  border: 1px solid var(--portal-border, #e2e8f0);
+}
+.rh-kanban-coluna .column-header {
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--portal-border, #e2e8f0);
+  background: var(--portal-surface, #fff);
+  border-radius: 0.5rem 0.5rem 0 0;
+}
+.rh-kanban-coluna .column-header h2 {
+  font-size: 0.85rem;
+}
+.rh-kanban-lista {
+  min-height: 200px;
+}
+.rh-kanban-lista.rh-alvo {
+  outline: 2px dashed var(--bs-primary);
+  outline-offset: -4px;
+}
+.rh-kanban-cartao {
+  background: var(--portal-surface, #fff);
+  font-size: 0.82rem;
+}
+.rh-kanban-cartao[draggable='true'] {
+  cursor: grab;
+}
+.rh-kanban-cartao.rh-escolhido {
+  opacity: 0.5;
+}
+@media (max-width: 575.98px) {
+  .rh-kanban-coluna {
+    flex-basis: 260px;
+    min-width: 260px;
+  }
+}
+
+/* Progresso do checklist e da pesquisa: largura pela classe (sem style). */
+.rh-barra {
+  height: 0.6rem;
+}
+.rh-barra-alta {
+  height: 18px;
+}
+
+/* Quadro da prévia do cartaz (A4 reduzido). */
+.rh-quadro-cartaz {
+  width: 100%;
+  height: 70vh;
+  min-height: 420px;
+  border: 1px solid var(--bs-border-color);
+  background: #fff;
+}
+
+/* Isca da candidatura pública (o style de V/public_recruitment/apply.php). */
+.rh-isca {
+  position: absolute;
+  left: -9999px;
+  top: -9999px;
+  width: 1px;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Data na linha do progresso da candidatura (min-width:80px). */
+.rh-data-progresso {
+  min-width: 80px;
+}
+
+/* Páginas sem o shell (canal e recrutamento público): sem o espaço da barra do portal. */
+body.portal-body.rh-canal,
+body.portal-body.rh-publico {
+  padding-top: 0;
+}
+
+/* Revisão 1 (web1-01, web1-02): contraste das páginas sem o shell no tema
+   escuro e no "seguir o aparelho" com o aparelho escuro.
+   - o corpo dessas páginas não leva mais o .bg-light do Bootstrap: no escuro
+     o --bs-light é um cinza médio (o fundo do tema clareado 22%), e os
+     links soltos na página (o "Ver outras vagas", a "Política de
+     Privacidade") ficavam a 2,77:1 sobre ele; o fundo é o do tema;
+   - a faixa do canal é .bg-dark, que o portal pinta com o texto do tema e a
+     superfície por cima (no escuro, fundo claro): o título herda essa cor em
+     vez do branco fixo do navbar-dark (1,24:1);
+   - a faixa das vagas é .bg-primary: título e botão são pretos ou brancos
+     conforme a luminância da primária de verdade, como os selos (o
+     --portal-on-primary, calculado para a primária da paleta clara, ficava
+     a 3,92:1 sobre a primária clareada do escuro);
+   - os links e os botões-link do conteúdo seguem a camada de contraste da
+     Aparência (portal.css, .portal-main), que fora do shell não alcançava;
+   - dentro das caixas .bg-light (o --portal-surface-2, mais claro que o
+     cartão no escuro) o link e o botão contornado puxam mais para o texto:
+     o link do consentimento ficava a 4,36:1 e o "Copiar" do link público
+     da vaga a 4,2:1. */
+.rh-faixa-do-canal .navbar-brand,
+.rh-faixa-publica .navbar-brand {
+  color: inherit;
+}
+.navbar.rh-faixa-publica {
+  --rh-sobre-a-faixa: var(--portal-on-primary);
+  color: var(--rh-sobre-a-faixa);
+}
+@supports (color: oklch(from red l c h)) {
+  .navbar.rh-faixa-publica {
+    --rh-sobre-a-faixa: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+}
+.rh-faixa-publica .rh-botao-da-faixa {
+  --bs-btn-color: var(--rh-sobre-a-faixa);
+  --bs-btn-border-color: var(--rh-sobre-a-faixa);
+  --bs-btn-hover-color: var(--portal-primary);
+  --bs-btn-hover-bg: var(--rh-sobre-a-faixa);
+  --bs-btn-hover-border-color: var(--rh-sobre-a-faixa);
+  --bs-btn-active-color: var(--portal-primary);
+  --bs-btn-active-bg: var(--rh-sobre-a-faixa);
+  --bs-btn-active-border-color: var(--rh-sobre-a-faixa);
+}
+body.portal-body:is(.rh-canal, .rh-publico) main .btn-link {
+  --bs-btn-color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+  --bs-btn-hover-color: color-mix(
+    in srgb,
+    var(--bs-link-hover-color) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+body.portal-body:is(.rh-canal, .rh-publico)
+  main
+  a:not(.btn, .nav-link, .dropdown-item, .list-group-item, .page-link, .badge) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+body.portal-body:is(.rh-canal, .rh-publico)
+  main
+  .bg-light
+  a:not(.btn, .nav-link, .dropdown-item, .list-group-item, .page-link, .badge) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 50%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+body.portal-body:is(.rh-canal, .rh-publico) main .alert a:not(.btn) {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.portal-body .rh-link-publico .btn-outline-primary {
+  --bs-btn-color: color-mix(
+    in srgb,
+    var(--portal-primary) 45%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+
+/* Onboarding (V/onboarding/*): larguras e alturas que o PHP punha em style. */
+.rh-col-progresso {
+  width: 220px;
+}
+.rh-col-marca {
+  width: 50px;
+}
+.rh-barra-progresso {
+  height: 24px;
+}
+
+/* Configuração do cartaz (V/admin/birthdays.php): a prévia acompanha a rolagem; o ano estreito. */
+.rh-previa-fixa {
+  position: sticky;
+  top: 1rem;
+}
+.rh-campo-ano {
+  width: 6rem;
+}
+@media (max-width: 1199.98px) {
+  .rh-previa-fixa {
+    position: static;
+  }
+}
+
+/* Revisão 2 (web2-01): o balão da comissão no acompanhamento do canal e na
+   apuração. O `bg-primary bg-opacity-10` do PHP não vale aqui: o portal.css
+   redefine o .bg-primary com !important (a primária sólida) e anula o
+   --bs-bg-opacity — o balão saía azul cheio, com o cabeçalho a 1,09:1 no
+   claro. Aqui é a primária a 10% sobre o fundo do cartão, como o
+   rgba(13,110,253,.1) que o Bootstrap dá ao PHP; o texto continua o do tema. */
+.rh-balao-da-comissao {
+  background-color: rgba(var(--portal-primary-rgb, 13, 110, 253), 0.1);
+  background-color: color-mix(in srgb, var(--portal-primary) 10%, transparent);
+}
+
+/* Revisão 2 (web2-07): a chave da denúncia (32 caracteres) e o código da
+   candidatura (64) aparecem inteiros no celular — quebram em qualquer ponto,
+   em vez de ficar escondidos dentro do campo. */
+.rh-codigo-recibo {
+  font-family: var(--bs-font-monospace);
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  resize: none;
+  field-sizing: content;
+  min-height: 0;
+}

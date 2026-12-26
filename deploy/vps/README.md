@@ -806,8 +806,9 @@ existem nesta versão": o snapshot é de uma versão mais nova, confira —; apa
 no Redis do app novo as sessões, o índice de sessões por conta, o login à
 espera do 2FA, a anti-repetição do código, o 2FA em configuração e o número
 de migrações pendentes do aviso do topo (sob o `REDIS_PREFIX` do
-`webapp.env`; os bilhetes do canal de denúncias entram quando o canal for
-portado); religa o que estava no ar. A saída só traz ids
+`webapp.env`); o bilhete do canal de denúncias do RH não é gravado (é
+assinado com uma chave da memória do Node, e o reinício troca a chave —
+revisão 1 da etapa 6c); religa o que estava no ar. A saída só traz ids
 e contagens. Códigos: 0 restaurado, 1 falhou, 2 uso, 3 recusado (nada
 mudou). Se falhar **depois** da carga, não religa nada: o dump de segurança
 está na pasta de trabalho (o caminho sai na tela). A pasta é cópia completa
@@ -1656,6 +1657,13 @@ ligado, com os acertos que o ensaio pediu:
   o único do arquivo. O `implantacao.test.ts` enumera as rotas do RH e falha
   se uma rota multipart ficar fora da regra, se outra aceitar mais de 1 MB ou
   se o texto do 413 mudar de um lado só.
+- **RH, parte (c)** (etapa 6c; seção "RH parte (c) no servidor" abaixo):
+  **14 MB** para gravar comunicado (capa e anexos, `TETO_PEDIDO_COMUNICADO`),
+  `/app/api/publico/rh/` com **1 MB** e **10 MB** só na candidatura (o
+  currículo), a abertura de denúncia no sem rastro com **6 MB**
+  (`TETO_PEDIDO_ABERTURA`), cada um com o 413 em JSON que o Node daria; o
+  bilhete (`/app/api/rh/denuncias/bilhete`) e as telas do canal
+  (`/app/canal/`) sem access log e com `error_log /dev/null`.
 - `/app/api/healthz/documentos` (a conferência da pasta, abaixo) dá 404 pelo
   domínio, como a do PDF.
 - **Chat** (`location /app/api/chat/`, etapa 10, o mesmo desenho dos
@@ -2286,9 +2294,9 @@ ligar nada em produção**: o executor continua `php` e o timer da
 **por coluna** (levantadas do schema Drizzle e conferidas pelo
 `usuario-do-banco.test.ts` com o usuário restrito percorrendo todas as rotas
 do RH e a `rh-rotina`); as das partes b/c que a anonimização e a limpeza
-tocam ficam `sql-opcional`. Nada do canal de denúncias (`rh_complaint*`);
-`users` e `permission_grants` não precisaram de nada além do que a etapa 3
-já dava.
+tocam ficam `sql-opcional` (as da parte c passaram a `drizzle`, com o canal
+de denúncias, na etapa 6c: seção seguinte); `users` e `permission_grants`
+não precisaram de nada além do que a etapa 3 já dava.
 
 **Arquivos**: o RH tem duas raízes, como o `Upload.php`:
 - **privada** `<STORAGE_DIR>/uploads/rh/{documents,certificates,resumes,announcement_files,vaccines,complaints}`
@@ -2404,6 +2412,179 @@ de verdade tem bem menos conselhos vencendo na mesma janela. Tetos da unit e
 do timer mantidos. Um índice em `notifications` para essa conferência fica
 para as migrações da etapa 11.
 
+### RH parte (c) no servidor (etapa 6c)
+
+O que a etapa 6c (RH parte c: canal de denúncias, comunicados, pesquisas,
+recrutamento com as páginas públicas, banco de talentos, onboarding e
+aniversariantes; `webapp/docs/porte-rh-parte-c.md` §16) prepara no VPS,
+**sem ligar nada em produção**: o executor continua `php`, o timer da
+`rh-rotina` fica desligado como os outros (`TAREFAS_NODE=1` liga) e o `/app`
+só existe onde a seção 20 foi seguida.
+
+**Banco**: as 16 tabelas da parte (c) entram no objeto `schema` do Drizzle e
+em `webapp-privilegios.txt` **por coluna**, com origem `drizzle` (antes
+`sql-opcional`): a falta de uma delas no banco agora para o
+`webapp_sql_privilegios`, como as outras do app. O canal de denúncias:
+
+- `rh_complaints`: SELECT das colunas que as telas e a apuração leem,
+  INSERT só das colunas da abertura e UPDATE só de `status`,
+  `internal_notes`, `response`, `handled_by`, `responded_at` e `closed_at`;
+  **sem DELETE** (RHC84: denúncia não se apaga pela tela) e sem reescrever
+  protocolo, chave, relato, anexo ou data;
+- `rh_complaint_messages`: SELECT e INSERT; **sem UPDATE nem DELETE**.
+
+Nenhum INSERT do canal tem coluna de IP, navegador ou usuário do
+denunciante (não existem: anonimato estrutural, seção 15); o
+`rh_public_submissions` grava `ip_address` (o teto por IP da candidatura
+pública, apagado pela `rh-rotina` depois de 30 dias). O
+`usuario-do-banco.test.ts` percorre a parte (c) inteira — comunicados com
+capa e anexo, pesquisas anônima e identificada, vaga, candidaturas públicas,
+banco de talentos, onboarding, aniversariantes, o canal (bilhete, abertura
+com anexo, consulta, resposta, comissão, apuração e mensagens), a
+anonimização de um desligado e a `rh-rotina` — com um usuário de banco que
+só tem as linhas do arquivo, e confere que apagar denúncia, reescrever
+relato, chave ou mensagem e apagar resposta de pesquisa são recusados.
+
+**Nginx** (`unificar-app.conf`, blocos "parte (c)"):
+
+- canal sem rastro: a abertura (`/app/api/sem-rastro/rh/denuncias`) até
+  6 MB, com o 413 em JSON da tela (`@unificar_canal_grande`, também sem
+  log); a consulta e a resposta mandam ao Node o endereço da conexão num
+  cabeçalho só do canal (`X-Unificar-Canal-Origem`, para o teto de falhas da
+  chave, que o Node guarda só como HMAC com sal de 15 minutos) e apagam os
+  demais cabeçalhos que identificam quem pede;
+- o bilhete (`/app/api/rh/denuncias/bilhete`, autenticado, emitido pela tela
+  do RH) e as telas `/app/canal/denuncia` e `/app/canal/acompanhar` (o shell
+  do app por uma rota do Node com `logLevel: silent`, sem cookie, Referer,
+  navegador nem endereço; só GET/HEAD): sem access log e com `error_log
+/dev/null`, como o sem rastro;
+- comunicados (`/app/api/rh/comunicados[/<id>]`) até 14 MB; o resto do RH
+  continua em 1 MB;
+- recrutamento público (`/app/api/publico/rh/`): 1 MB, e 10 MB só na
+  candidatura; o teto por IP (`RH_CANDIDATURAS_POR_HORA`, 3 por hora) usa o
+  `X-Forwarded-For $remote_addr` herdado do `/app/` — um X-Forwarded-For
+  forjado pelo cliente não muda nada (o ensaio confere);
+- nenhuma CSP do Nginx e nenhum host novo: o app continua sem CDN.
+
+O `implantacao.test.ts` amarra os tetos e os textos do 413 ao código, confere
+que o bilhete e as telas do canal estão fora do `^~ /app/`, sem log e sem os
+cabeçalhos do cliente, e que o service worker não guarda a API (o sem rastro
+incluso) nem as telas do canal.
+
+**Atrás de uma CDN ou outro proxy**: o `$remote_addr` passa a ser o do
+proxy; o teto por IP da candidatura e o teto de falhas do canal viram tetos
+do proxy inteiro. Ligue o `real_ip` do Nginx só com a lista dos endereços do
+proxy (`set_real_ip_from`) e confira de novo no ensaio. Hoje não há proxy.
+
+**Rotina**: a `rh-rotina` (de hora em hora, aos 5 minutos, `TimeoutStartSec`
+de 55 minutos e a trava `GET_LOCK` do núcleo) roda dois passos novos **no
+começo**, nesta ordem: `canal` (os avisos da comissão das horas cheias já
+encerradas — sem Redis na tarefa: trata todas as horas encerradas desde o
+marcador `tarefas.rh-rotina.canal_ate_hora`, em `settings`, e confere o
+aviso já gravado antes de gravar, então uma hora perdida com a máquina
+desligada não some e uma repetição não duplica) e `aniversarios` (o `check_birthdays.php`:
+um aviso por dia, com os aniversariantes ativos do dia, a quem tem
+`rh:birthdays.view`; a repetição no mesmo dia não duplica). Depois
+seguem os da parte (b) e a limpeza da parte (a). Os dois são consultas
+curtas (as horas encerradas desde o marcador `tarefas.rh-rotina.canal_ate_hora`,
+por índice — `created_at` das denúncias e `user_id IN (...)` com intervalo em
+`notifications` — e um aviso por denúncia por hora; revisão 1): cabem com
+folga na hora e na trava. A saída tem só contagens (`canal: N denúncia(s), N
+resposta(s), N notificação(ões)` e `aniversarios: N aniversariante(s), N
+aviso(s)`); sem os privilégios do canal (o arquivo ainda não aplicado), o
+passo conta `canalSemAcesso` e segue.
+
+**Arquivos**: as subpastas da raiz privada do RH que a parte (c) usa —
+`complaints/` (anexos da denúncia, só a comissão baixa), `announcement_files/`
+(anexos dos comunicados) e `resumes/` (currículos) — já estavam no
+`permissoes.sh` (`RH_PRIVADAS`) e nas `ReadWritePaths` da unit; as capas dos
+comunicados vão para a pública `uploads/rh/announcements`. Nada mudou
+nesta etapa: até o modo "sem PHP" (etapa 11), as pastas são do PHP e o Node
+não grava nelas (o envio de anexo, capa e currículo pelo app falha de
+propósito no VPS de testes, como na parte a).
+
+**Restauração**: nada do canal a apagar no Redis: o bilhete não é gravado
+(revisão 1, seg1-01), os bilhetes gastos e o sal do HMAC do endereço ficam
+só na memória do processo (revisão 2, seg2-01 e seg2-03) e o contador de
+falhas da consulta (`rh:canal:falhas:*`, o único do canal no Redis) vence
+sozinho em 15 min; o reinício do app troca a chave que assina os bilhetes e
+o sal (os bilhetes não gastos deixam de valer e a tela pede outro).
+
+**Revisão 1 da etapa 6c (o que mudou na publicação)**:
+
+- **Nginx**: a abertura de denúncia (`/app/api/sem-rastro/rh/denuncias`)
+  tem `limit_req` próprio (zona `unificar_canal_abertura` em memória, 10/min
+  por IP, rajada 20, sem atraso); a recusa sai 429 em JSON
+  (`@unificar_canal_muitos`) e não vai para log nenhum (o bloco do canal tem
+  `error_log /dev/null` e `access_log off`). O ensaio (`webapp-testar`)
+  manda 30 aberturas seguidas e confere o 429 em JSON e os dois logs.
+- **Anexos do canal**: o anexo chega a `storage/uploads/rh/complaints/.espera/`
+  e a `rh-rotina` (passo `canal`) o recria na pasta final (sem o `ctime` do
+  envio); a unit da rotina escreve em `complaints/` (`ReadWritePaths`). O
+  `backup.sh` exclui `.espera/` do `restic` (o `ctime` preservado pelo
+  backup ligaria o anexo ao minuto do envio). Até a troca das raízes da
+  etapa 11 (DR221) o Node do VPS não escreve em `complaints/`: o passo
+  registra `canalAnexosSemAcesso` e o anexo continua na espera (o download o
+  acha lá).
+- **Tetos novos** (`webapp.env`): `RH_CANAL_BILHETES_POR_CONTA` (12 por conta
+  e hora, contador em memória do processo, sem gravar a conta) e
+  `RH_CANAL_BILHETES_POR_HORA` (500, global, a partir do segundo bilhete de
+  cada conta).
+- **Prévia do cartaz de aniversariantes**: uma por pessoa no Redis
+  (`rh:cartaz:previa:<conta>`), até 256 KiB e 5 min; com `noeviction`, o
+  pior caso é uma prévia por conta com a permissão do cartaz.
+
+**Revisão 2 da etapa 6c (o que mudou na publicação)**:
+
+- **Redis** (`redis/unificar.conf`): `OBJECT` e `MONITOR` desligados
+  (`rename-command ... ""`). O app não usa nenhum dos dois; com eles, quem
+  tem a senha lia ao vivo o `OBJECT IDLETIME` de cada chave (o segundo do
+  último acesso a uma sessão ou a um contador do canal) e cada comando com
+  os argumentos. O envio da denúncia já não toca o Redis (os bilhetes
+  gastos ficam na memória do processo), então isto é defesa em
+  profundidade. O ensaio (`validar_redis`) confere que os dois respondem
+  "unknown command".
+- **Nginx**: as rotas da comissão do canal (`/app/api/rh/denuncias`: lista,
+  apuração e mensagens) saem do access log e do error log, como o deploy do
+  PHP faz com as telas da comissão; o Node fora do ar nelas responde pelo
+  `@unificar_comissao_fora` (o mesmo 503, sem log). A linha
+  "POST .../denuncias/3/mensagens" com o horário punha a resposta do
+  denunciante entre duas mensagens da comissão; o Node também não loga
+  essas rotas, e o id das mensagens passou a ser sorteado por denúncia. O
+  ensaio (`testar_canal_rh_parte_c`) pede a lista e uma mensagem sem sessão
+  válida (401/403) e com o Node parado (503) e confere que nada disso
+  chegou ao access log nem ao error log.
+- **Privilégios** (`mariadb/webapp-privilegios.txt`): o INSERT de
+  `rh_complaint_messages` ganhou a coluna `id` (o id sorteado); a visão nova
+  `unificar_webapp_fila_anonimizada` (`mariadb/webapp-visoes.sql`, SELECT e
+  DELETE) deixa a anonimização apagar da fila de e-mail as mensagens
+  endereçadas à pessoa, depois de marcá-las `failed`/`ANONIMIZADO` (o Node
+  continua sem DELETE direto em `mail_queue`; a anonimização usa a visão
+  quando `DB_CONFIGURACOES_PELA_VISAO=1`, como a limpeza). As duas entram
+  pelo passo do banco do `provisionar.sh` (visões antes dos GRANT), como as
+  outras linhas do arquivo.
+- **Despacho dos comunicados e pesquisas**: a fila de e-mail entra em
+  lotes de 200 linhas, fora de transação, com o corpo sem imagens embutidas
+  e com teto de 24 KiB por linha (acima disso, o aviso de que o texto está
+  no portal); a leitura do comunicado não espera mais o despacho. Nada a
+  configurar.
+
+**Risco que fica (DR221, para a etapa 11)**: as telas do canal saem dos
+logs, mas os arquivos que elas carregam não — `/app/assets/...`, as folhas
+da marca, o manifesto e o `sw.js` entram no access log do Nginx (pelo bloco
+comum do app) e no log do Node (o "incoming request" do contexto estático),
+com IP e hora. Os nomes não dizem qual tela foi aberta (as telas do canal
+estão no pacote principal; o formato do log não grava o Referer), mas numa
+abertura completa da tela sobra uma **lacuna**: as linhas dos arquivos sem
+nenhuma linha de página nem de API depois, o que as outras telas sempre
+deixam. Cruzada com a hora da denúncia, ela estreita a lista de quem
+denunciou. É o risco que o bloco "ESTÁTICOS" do `unificar.conf` já fecha no
+PHP (estáticos sem access log). Antes de o canal ir para o app (etapa 11):
+servir os arquivos do app sem log no Nginx (um bloco de estáticos dentro do
+`^~ /app/`, sem `access_log` e com `error_log /dev/null`) e no Node (as
+rotas de arquivo do contexto estático em `logLevel: 'silent'`). Detalhes em
+`webapp/docs/porte-rh-parte-c.md` (DR221).
+
 ### Publicar, voltar atrás, desligar
 
 Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
@@ -2499,17 +2680,24 @@ unit**: raiz somente leitura menos as `ReadWritePaths`, `/tmp` próprio,
 limpo, o usuário da unit sem capability e com `no_new_privs`. O Nginx do
 ensaio passa a incluir o `unificar-app.conf`.
 
-O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
+O `webapp-testar` roda, contra `https://portal.ensaio.test:18443` (com
+`ENSAIO_E2E_ARGS="rh-parte-c"`, o e2e roda só os arquivos que casam — para
+repetir uma parte depois de uma rodada inteira; com `--no-deps
+--project=rh` antes dos arquivos, sem a faixa dos exclusivos no fim; as
+outras conferências rodam iguais, menos a do sandbox do PDF, que fica para
+a rodada inteira quando o e2e filtrado não criou documento da Intranet):
 
 | Conferência | O que prova |
 |---|---|
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações; da parte 2, o Dashboard, os indicadores, o lançamento, a importação CSV, os modelos e os planos de ação), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado; no RH, as telas do shell, 401 sem sessão com `no-store` (inclusive download e exportação), o 413 em JSON acima de 10 MB nas rotas multipart, 2 MB chegando ao Node no envio da ficha e 1 MB no resto; da parte (b), as telas de vencimentos, agenda, férias, escalas e vacinas (e o catálogo da Administração), 401 sem sessão com `no-store` nas rotas delas (inclusive a exportação dos vencimentos e o download do documento do vencimento e do comprovante), o 413 em JSON acima de 10 MB no vencimento e no comprovante, 2 MB chegando ao Node neles e o 413 em JSON com 2 MB nas rotas JSON (férias, escalas, agenda, catálogo) |
-| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa o canal de denúncias do RH (`rh_complaints`, parte c) e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope; na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR; na parte b, calibração, limpeza e inspeção, com 2 MB chegando ao Node) e 1 MB no resto, as telas da parte b e a API dela só com sessão e, com `--raiz`, a raiz privada `storage/uploads/manutencao` (do Node, 0750, ele grava em cada subpasta e não lista `storage/`, o `www-data` não chega); no chat, `/app/chat` com o shell, 401 sem sessão nas rotas da API (canais, pulso, mensagens, anexo, busca, configuração), o 413 em JSON acima de 11 MB no anexo, 1 MB no resto, `/uploads/chat/attachments/` negado; no RH, as telas do shell, 401 sem sessão com `no-store` (inclusive download e exportação), o 413 em JSON acima de 10 MB nas rotas multipart, 2 MB chegando ao Node no envio da ficha e 1 MB no resto; da parte (b), as telas de vencimentos, agenda, férias, escalas e vacinas (e o catálogo da Administração), 401 sem sessão com `no-store` nas rotas delas (inclusive a exportação dos vencimentos e o download do documento do vencimento e do comprovante), o 413 em JSON acima de 10 MB no vencimento e no comprovante, 2 MB chegando ao Node neles e o 413 em JSON com 2 MB nas rotas JSON (férias, escalas, agenda, catálogo); na parte (c) do RH, o bilhete e as telas do canal (`/app/canal/`) fora do access log e o 413 em JSON do comunicado (14 MB), da candidatura pública (10 MB) e da abertura de denúncia (6 MB) |
+| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa apagar denúncia ou mensagem do canal do RH e reescrever a abertura ou a mensagem (`rh_complaints`, `rh_complaint_messages`, parte c) e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
 | canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |
+| canal de denúncias do RH (parte c) × logs | o bilhete, as telas `/app/canal/denuncia` e `/app/canal/acompanhar` (pedidas com cookie), a abertura com 7 MB (413 em JSON, `"erro":"grande"`), a consulta e a resposta com 2 MB (413) e com chave errada, e o 502 de cada uma com o Node derrubado: nada no error_log, no access log nem no log do Node; o controle (`/app/api/healthz` com o Node fora) aparece no error_log; e o access log do `webapp-testar` inteiro (o canal aberto pelo navegador no e2e, o service worker incluso, e o smoke) sem nenhum caminho do canal |
+| teto por IP da candidatura pública | numa vaga aberta de ensaio, 4 candidaturas do mesmo endereço com um `X-Forwarded-For` inventado diferente em cada: a 4ª dá 429 (`RH_CANDIDATURAS_POR_HORA=3`) e os envios gravam o endereço da conexão |
 
 O `tarefas` preenche as units das tarefas com os valores do ensaio
 (`webapp_renderizar_tarefas`, a mesma função do `provisionar.sh`), passa no
@@ -2530,6 +2718,7 @@ banco de produção:
 | `smoke-test.sh --tarefas` | o executor único, as units (e o complemento da retenção só com a pasta dos anexos), um timer para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo `fila-email`, `limpeza`, `manutencao-rotina`, `documentos-vencimentos`, `chat-retencao` e `rh-rotina`) e os registros (situação e frescor); sem url-base, só isso |
 | `rh-rotina` | com dados fictícios (notificação lida e velha do RH, vencimento renovado ainda marcado, envio velho do formulário público, dois órfãos velhos — um em cada raiz —, um órfão de hoje e um nome estranho): com o executor `php` não faz nada; com o `node` e as pastas do PHP trata as 3 linhas, não apaga arquivo e sai com 1 (`PASTA_SEM_ACESSO`); com as pastas do Node (o modo "sem PHP" imitado) mas sem o `rh.conf`, EROFS e sai com 1 (`ORFAOS_NAO_APAGADOS`); com o `rh.conf`, apaga só os 2 órfãos velhos (o de hoje e o estranho ficam, 1 "na dúvida"); journal só com contagens; o `permissoes.sh` devolve as pastas ao PHP |
 | `rh-rotina` (parte b) | com dados fictícios (um gestor `@example.com` com `expirations.edit` e `vaccines.edit`, um funcionário com o conselho vencendo em 15 dias, um vencimento a 10 dias e outro vencido ontem, a dT com o reforço vencido): com o executor `php` nada é avisado nem marcado; com o `node`, um aviso de cada (vencimento próximo, vencido, conselho, vacina), as marcas (`notified_at`, `notified_expired_at`, `expired_notified_at`), os e-mails dos vencimentos na fila e o pedido de renovação da vacina; as contagens dos dois passos no journal; a saída 1 do `PASTA_SEM_ACESSO` (a limpeza, com as pastas do PHP) não impede os passos da parte b, e o registro fica `"situacao":"falha"` com as contagens vazias (o núcleo só grava as contagens quando a rotina termina; até a etapa 11 o journal é onde elas ficam); journal sem nome, conselho, vacina nem e-mail; a segunda rodada não repete nada; duas rodadas ao mesmo tempo, um aviso só; com o vencimento marcado pelo PHP, o Node não avisa de novo; tudo pelo usuário de banco de produção, na caixa da unit. Roda antes do bloco da parte (a), que termina com a rotina inteira `ok`, o registro que o `smoke-test.sh --tarefas` confere em seguida |
+| `rh-rotina`, parte (c) | uma denúncia fictícia aberta na hora cheia anterior: com o executor `php` a saída não tem o canal nem os aniversários; com o `node` (antes da limpeza, mesmo com ela falhando) `canal: 1 denúncia(s), ...` e `aniversarios: ...` com os privilégios do usuário de produção (sem `canalSemAcesso`); as rodadas seguintes não repetem o aviso da comissão |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
 | `unificar-executor php` | a tarefa volta a não fazer nada (um aviso apagado da `documentos-vencimentos` não volta: quem avisaria é o `cron.php`; na `manutencao-rotina`, o plano vencido de novo não vira OS e nada é avisado); o `estado` fecha com "executor único: o PHP" |
 

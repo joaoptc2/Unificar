@@ -5,14 +5,17 @@
  * trava GET_LOCK e o registro de execução do núcleo — as duas rotinas nunca
  * rodam juntas (executor único).
  *
- * Passos, na ordem do module.php: (aniversários, parte c) → `vencimentos`
- * (R/cron/check_expirations.php, parte b) → `vacinas`
+ * Passos: `canal` (as notificações da comissão das horas cheias
+ * encerradas; tarefa da hora cheia, sem par no cron do PHP, DR219, XR203,
+ * parte c) → `aniversarios` (R/cron/check_birthdays.php, parte c) →
+ * `vencimentos` (R/cron/check_expirations.php, parte b) → `vacinas`
  * (R/cron/check_vaccines.php, parte b) → `limpeza` (R/cron/cleanup.php,
- * parte a). Um passo que cai não impede os seguintes (o PHP também segue
- * para o próximo script); a rodada sai como 'falha'. Os passos da parte (b)
- * gravam no registro só contagens (prefixos `vencimentos`/`vacinas`) e
- * imprimem os ids marcados na saída (docs/porte-rh.md §21.4, XR105): o
- * registro do núcleo só aceita números.
+ * parte a): a ordem do module.php, com o canal no começo
+ * (docs/porte-rh-parte-c.md §3.6). Um passo que cai não impede os seguintes
+ * (o PHP também segue para o próximo script); a rodada sai como 'falha'. Os
+ * passos gravam no registro só contagens; os da parte (b) imprimem os ids
+ * marcados na saída (docs/porte-rh.md §21.4, XR105): o registro do núcleo só
+ * aceita números.
  *
  * Cadência: a do cron do PHP, que chama o `cron` de cada módulo a cada
  * execução do cron.php (de hora em hora, aos :05, no unificar-cron.timer).
@@ -33,6 +36,9 @@
 import type { DeclaracaoTarefa, ResultadoTarefa } from '../../nucleo/tarefas/tipos';
 import { limpezaRh } from './limpeza';
 import { passoVacinas, passoVencimentos } from './rotinaParteB';
+// parte (c): início
+import { passosDaParteC } from './tarefasParteC';
+// parte (c): fim
 
 /** A limpeza de órfãos não conseguiu ler uma pasta ou apagar um arquivo (só o código, nunca o caminho). */
 export class FalhaDaLimpezaRh extends Error {
@@ -49,10 +55,17 @@ export const tarefaRhRotina: DeclaracaoTarefa = {
   nome: 'rh-rotina',
   agenda: AGENDA_ROTINA_RH,
   async executar(ctx): Promise<ResultadoTarefa> {
-    // Passo de aniversários (parte c) entra aqui, antes dos vencimentos.
-    if (ctx.parar.aborted) return { situacao: 'ok', motivo: null, contagens: {} };
+    // parte (c): início — `canal` e `aniversarios`, no começo (docs/porte-rh-parte-c.md §3.6)
+    const parteC = await passosDaParteC(ctx);
+    // parte (c): fim
     const comErro: string[] = [];
     const contagens: ResultadoTarefa['contagens'] = {};
+    // parte (c): início
+    Object.assign(contagens, parteC.contagens);
+    comErro.push(...parteC.comErro);
+    // parte (c): fim
+    if (ctx.parar.aborted)
+      return { situacao: comErro.length ? 'falha' : 'ok', motivo: comErro.length ? 'erro' : null, contagens };
     const passo = { db: ctx.banco.db, config: ctx.config, simular: ctx.simular, linha: ctx.linha };
     let avisadosNestaRodada: number[] = [];
     try {
