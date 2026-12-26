@@ -3670,6 +3670,17 @@ Dia", um compromisso geral de hoje e, na vacinação, a 1ª dose de Hepatite B
 validada, a 2ª enviada pelo funcionário e uma solicitação automática em
 aberto (os modelos de turno e o catálogo são os do `sql/modules/rh.sql`).
 
+Nota da junção da etapa 6c (26/12/2026): com as telas da parte (c) somadas
+às desta parte, o pacote principal da web passou de novo dos 2 MiB que o
+service worker aceita guardar (2 105 450 bytes; o build falhava, como na
+etapa Web da parte c). Vencimentos, Agenda, Férias e Escalas foram para um
+pedaço sob demanda (`src/paginas/rh/telasParteB.ts`, ~54 KiB, carregado por
+`parteBSobDemanda.tsx` com o "Carregando" no lugar, como o `telasParteC.ts`
+da parte c) e o principal ficou em 2 052 340 bytes (~1,96 MiB). As Vacinas
+ficam no principal: a aba Vacinas da ficha e o catálogo da Administração usam
+o mesmo módulo. A parte (d) precisa conferir essa folga ao somar as telas
+dela.
+
 ### 30.1 O que a etapa Web acrescentou à API
 
 Só leitura, com a mesma permissão (`vaccines.view`): `GET

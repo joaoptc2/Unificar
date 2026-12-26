@@ -2255,7 +2255,10 @@ diferentes criadas no preparo do e2e).
   internas foram para um pedaço carregado sob demanda (`telasParteC.ts`,
   ~146 KiB); as do canal (abrir e acompanhar) continuam no pacote principal,
   para abrirem sem pedir nada além do necessário (XR208). O principal ficou
-  em ~1,89 MiB.
+  em ~1,89 MiB. Na junção da etapa 6c, somado à parte (b), voltou a passar
+  (2 105 450 bytes); as telas de vencimentos, agenda, férias e escalas da
+  parte (b) foram para o pedaço `telasParteB.ts` e o principal ficou em
+  ~1,96 MiB (porte-rh.md §30).
 - **Service worker.** Guarda só o casco (HTML, JS, CSS, ícones e fontes); a
   API é `NetworkOnly` e a navegação para `/api/` não cai no casco, então
   nada do canal, dos downloads ou dos currículos é guardado.

@@ -102,11 +102,20 @@ import {
   PrimeiraAbaRh,
 } from './paginas/admin/rh/Configuracao';
 import { AbaVacinasDoCatalogo } from './paginas/admin/rh/CatalogoVacinas';
-import { Agenda, FormularioCompromisso } from './paginas/rh/Agenda';
-import { EscalaMensal, Escalas, ImpressaoEscalaMensal } from './paginas/rh/Escalas';
-import { Ferias, FormularioFerias } from './paginas/rh/Ferias';
+// Vencimentos, Agenda, Férias e Escalas (parte b) num pedaço sob demanda
+// (junção da etapa 6c: o pacote principal passava dos 2 MiB do precache).
+import {
+  Agenda,
+  EscalaMensal,
+  Escalas,
+  Ferias,
+  FormularioCompromisso,
+  FormularioFerias,
+  FormularioVencimento,
+  ImpressaoEscalaMensal,
+  Vencimentos,
+} from './paginas/rh/parteBSobDemanda';
 import { PainelVacinas, SolicitacoesVacina } from './paginas/rh/Vacinas';
-import { FormularioVencimento, Vencimentos } from './paginas/rh/Vencimentos';
 import { AreaDoRh, EntradaDoRh, PaginaDesconhecidaDoRh } from './paginas/rh/comum';
 import { NovoAtestado, NovoDocumento } from './paginas/rh/Envios';
 import { Ficha } from './paginas/rh/Ficha';
