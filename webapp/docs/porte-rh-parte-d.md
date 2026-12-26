@@ -36,6 +36,8 @@ corrigido no app e mantido no PHP até a virada.
 17. Estado na integração (etapa 6d — Integrar)
 18. Revisão, rodada 1
 19. Revisão: correção das correções
+20. Conferência final
+21. Velocidade do porte
 
 ## 1. Escopo e fontes lidas
 
@@ -721,7 +723,8 @@ migração RH-70 a RH-73, executado no ambiente de testes (§17.3).
 | `rh_expirations`          | `id, employee_id, title, expiry_date, status` (próximas pendências, painel, busca)                                                                                                  | —                                                                                                                                                                                                                                                                     |
 | `rh_schedules`            | `id, employee_id, title, description, event_date, event_time` (hoje, busca)                                                                                                         | —                                                                                                                                                                                                                                                                     |
 | `rh_vaccine_requests`     | `status` (contagem `enviada`) e as da aba Vacinas (parte b)                                                                                                                         | pelo serviço da parte (b)                                                                                                                                                                                                                                             |
-| `notifications`           | `user_id, module, read_at` (contagem do painel)                                                                                                                                     | pelo `notificar()` do núcleo                                                                                                                                                                                                                                          |
+| `notifications`           | `user_id, module, read_at` (contagem do painel); na anonimização (DR322), `module, link, title, message, created_at, user_id` como critério                                         | pelo `notificar()` do núcleo; DELETE na anonimização (os avisos presos à pessoa: §18, §19)                                                                                                                                                                            |
+| `rh_employee_records`     | `employee_id, record_type, description` (os nomes antigos da pessoa, só na anonimização: §19)                                                                                       | —                                                                                                                                                                                                                                                                     |
 | `users`                   | `id, name` (quem respondeu)                                                                                                                                                         | —                                                                                                                                                                                                                                                                     |
 
 Os privilégios por coluna (`deploy/vps/mariadb/webapp-privilegios.txt`): as
@@ -790,8 +793,11 @@ serviço de arquivos já existem.
 - A rota `POST /solicitacoes/:id/resposta` chama `decidirFerias` (dentro da
   transação que trava a solicitação) depois de `tetoTexto('Resposta', …)`.
 - `LIMPADORES` ganha o limpador de `rh_reward_redemptions` (DR316).
-- Menu, catálogo de rotas (`ROTAS_RH`), tradutor e `porte-rh.md` §3.1 ganham
-  as linhas desta parte na construção.
+- Menu, catálogo de rotas (`ROTAS_RH`) e tradutor ganharam as linhas desta
+  parte na construção (§14, §15, §17.4). As rotas e as colunas desta parte
+  ficam no §3.1 e no §8 deste documento, não no `porte-rh.md` (que só ganhou
+  a linha do §12): o `porte-rh-superficie.test.ts` lê as duas tabelas dos
+  dois documentos e as confere contra `webapp-privilegios.txt`.
 
 ### 12.2 O que a junção com a parte (c) acrescenta
 
@@ -825,15 +831,25 @@ blocos delimitados `// parte (c): início … fim`.
 
 ## 13. Pendências
 
+Estado no fechamento da etapa (§20). As pendências de cada etapa ficam nas
+suas seções (§14.4, §15.6, §16.4, §17.9); o que continua aberto é isto:
+
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309
   (marcados "padrão a confirmar pelo dono"; cada um é uma função ou uma
-  constante).
-- Privilégios por coluna (§8): feitos na etapa API (§14) e conferidos com o
-  usuário restrito; o smoke-test e o README do `deploy/vps` com as rotas
-  novas: **feito** na etapa de implantação (§16).
-- Roteiro RH-xx reescrito: **feito** na etapa de integração (§17.3).
-- As pendências da etapa API estão no §14.4; as da etapa Web, no §15.6; as
-  da implantação, no §16.4; as da integração, no §17.9.
+  constante). O DR323 (o bloco de vacinas nas vagas das leituras pesadas)
+  não muda nenhum deles.
+- **Junção com a parte (c)** (§12.2, §15.4, §17.9): as abas Comunicados,
+  Pesquisas e Denúncias da Minha Área, o cartão "Pendências", os blocos da
+  (c) no painel, o grupo "Candidatos" da busca, os destinos da (c) no
+  tradutor e os links entre os roteiros; o `publicar.filtro` com `/.git`
+  (§16.4).
+- **Etapa 11**: `rewards/` e `vaccines/` passam ao Node no modo "sem PHP" do
+  `permissoes.sh` (§16.4).
+- Cancelar um resgate aprovado continua fora do e2e (provado na integração
+  da API, §15.6).
+- Feitos: privilégios por coluna (§14), smoke-test e README do `deploy/vps`
+  (§16), roteiro RH-xx reescrito e executado (§17.3, de novo no fechamento,
+  §20.3), colunas do §8 conferidas de novo no fechamento (§20.2).
 
 ## 14. Estado no servidor (etapa 6d — API)
 

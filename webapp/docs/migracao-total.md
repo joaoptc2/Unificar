@@ -245,6 +245,21 @@ backup externo tem cópias recentes e um ensaio de restauração.
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).
+   - Os do RH parte (d)
+     ([`porte-rh-parte-d.md`](porte-rh-parte-d.md#6-defeitos-do-php), §6),
+     PDR301 a PDR316, seguem essa regra; o app já corrige todos, cada um com
+     teste. O mais grave é o **PDR301** (o resgate de brinde sem transação
+     nem trava: pedidos ao mesmo tempo passam do saldo de pontos e do
+     estoque), com o PDR302, o PDR303 e o PDR305 (respostas sem conferir o
+     status atual, que aprovam duas vezes ou decidem as férias de novo). Os
+     que tocam LGPD e saúde e estão em produção: o **PDR307** (a busca
+     global devolve CPF e e-mail no JSON e recebe o termo na URL), o
+     **PDR313** (a busca acha compromissos da agenda pelo CID do atestado) e
+     o **PDR314** (a anonimização não apaga os avisos com o nome da pessoa
+     nem a observação dos resgates). No app: trava e transação no resgate
+     (DR306, com teste de corrida), busca por POST sem CPF nem e-mail
+     (DR309, XR309, XR323) e os avisos presos à pessoa na anonimização
+     (DR322).
 4. **Nenhuma mudança nova no PHP enquanto ele estiver em produção**, além de
    segurança, LGPD ou perda de dado urgentes, sempre com teste e repetidas no
    TypeScript. Isso congela o alvo do porte. Os candidatos achados no
@@ -1040,6 +1055,22 @@ global em JSON.
 - **Riscos:** a busca devolve CPF ao navegador (limitar campos); os blocos por
   permissão ficam fora do cache comum.
 
+> **Etapa 6d (26/12/2026).** RH9 (sem as abas da parte c) e RH14 portados,
+> ramo `migracao/etapa6d-rh`
+> ([`porte-rh-parte-d.md`](porte-rh-parte-d.md), RHD1 a RHD58). Os riscos
+> acima, no app: o resgate trava o funcionário e o brinde e confere saldo e
+> estoque na mesma transação (DR306, teste de corrida com duas conexões); a
+> entrada do RH sem item de menu nem vínculo vai ao Início, sem laço (DR304,
+> DR305); a busca vai no corpo de um POST, sem CPF nem e-mail no JSON nem
+> como critério de fragmento (DR309), e não acha a agenda pelo CID (XR323);
+> o painel guarda no Redis só os blocos comuns, os blocos por permissão têm
+> chave própria (DR308), com um cálculo por chave no processo (XRI301) e o
+> bloco de vacinas nas vagas das leituras pesadas (DR323); as notificações
+> do RH são o sino do núcleo. O que a junção com a parte (c) acrescenta (as
+> abas Comunicados, Pesquisas e Denúncias, os blocos de vagas, candidatos,
+> aniversariantes e denúncias, o grupo "Candidatos" da busca e os destinos
+> do tradutor) está no §12 daquele documento.
+
 #### ENF. Enfermagem: busca fonada da CCIH
 
 Substitui a planilha da vigilância pós-alta de infecção de sítio cirúrgico:
@@ -1743,6 +1774,14 @@ passos do dia D:
 - na mesma lista, um índice em `notifications` para a deduplicação do aviso
   de conselho da rotina de vencimentos, que hoje varre a tabela uma vez por
   conselho (`porte-rh.md` §31.3).
+
+**Etapa 11: RH parte (d) (fechamento da etapa 6d, 26/12/2026).** Sem
+migração do D e sem rotina (o painel fica no Redis, 300 s). Um passo da
+virada: o modo "sem PHP" do `permissoes.sh` passa ao Node as subpastas
+`rewards/` (imagem do brinde) e `vaccines/` (comprovante enviado pela Minha
+Área); até lá o envio desses arquivos pelo app é recusado, como nas partes
+(a) e (b), e o Nginx continua servindo de `uploads/rh/rewards` só imagem
+(png, jpg, gif e webp), também depois do PHP (`porte-rh-parte-d.md` §16.4).
 
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que

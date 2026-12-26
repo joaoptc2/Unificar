@@ -2454,7 +2454,9 @@ antiga do PHP (`index.php?m=rh&page=search&q=…`), nem o `?aba=` da Minha
 Área. Não houve o que mudar no log; o smoke-test com `--log-acesso` prova.
 
 **Service worker**: só o shell e os estáticos no precache; a API é
-`NetworkOnly` e responde `no-store`. A Minha Área (pontos, férias,
+`NetworkOnly` e responde `no-store`; a única exceção é a imagem do brinde,
+um arquivo sem dado pessoal, que sai com `private, no-cache` e validadores
+para o navegador revalidar com 304 (XR319). A Minha Área (pontos, férias,
 solicitações, vacinas, foto) nunca entra no Cache Storage: o e2e
 `rh-parte-d-sw.spec.ts` confere com o service worker no controle, e o
 smoke-test lê o `/app/sw.js` publicado.

@@ -283,7 +283,8 @@ os do RH (parte a, `docs/porte-rh.md` §15 — o caso do reenvio a todos é
 `@exclusivo` e roda na faixa `exclusivos-marcados`; parte b, §30:
 `rh-parte-b.spec.ts`, com a conta `rhEscalas` do caso RH-45; parte d,
 `docs/porte-rh-parte-d.md` §15: `rh-parte-d.spec.ts`, com as contas
-`rhFuncionaria` e `rhSemVinculo`, e o contraste em
+`rhFuncionaria` e `rhSemVinculo`, o `rh-parte-d-sw.spec.ts`, a Minha Área com
+o service worker no controle, §16, e o contraste em
 `aparencia-rh-parte-d.spec.ts`, na faixa `exclusivos`):
 
 ```bash
@@ -627,6 +628,26 @@ apagada no fim, fica pulada no `pnpm test` (resultados em
 cd apps/api && MEDIR_PLANEJAMENTO=1 MEDIR_PLANEJAMENTO_SAIDA=/caminho/medicoes.jsonl \
   NODE_OPTIONS=--expose-gc DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> \
   npx vitest run test/integracao/planejamento-medicoes.test.ts
+```
+
+### RH (parte d): roteiro e medição
+
+O roteiro da parte (d) (`e2e-ambiente/rh-parte-d.roteiro.ts`,
+`docs/roteiro-rh-parte-d.md`: RH-01, RH-02, RH-25, RH-30, RH-37 a RH-40,
+RH-42, RH-43, RH-49, RH-50 e RH-70 a RH-73) roda como os outros, contra um
+app no banco do ambiente de testes recém-zerado, só por HTTP, antes dos casos
+de vacinas da parte (b) (o RH-43 lê a sorologia que o RH-16 registra). A
+parte (d) não tem rotina. A medição (Minha Área, solicitações, brindes,
+painel frio e quente, busca, resgate e painéis frios ao mesmo tempo, com
+10 000 funcionários; resultados em `docs/porte-rh-parte-d.md`, §17.6) fica
+pulada no `pnpm test`:
+
+```bash
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts rh-parte-d
+cd apps/api && MEDIR_RH=1 MEDIR_RH_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  [RH_PHP_PORTA=<porta>] [MEDIR_RH_PAINEIS_JUNTOS=40] \
+  npx vitest run test/integracao/rh-medicoes-parte-d.test.ts
 ```
 
 ### Medição da Aparência
