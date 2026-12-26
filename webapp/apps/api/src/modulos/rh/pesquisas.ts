@@ -411,7 +411,14 @@ export async function estatisticas(
           FROM rh_survey_responses r
           JOIN rh_survey_questions qq ON qq.id = r.question_id
          WHERE r.survey_id = ${pesquisaId} AND qq.type IN ('text', 'date')
-           AND r.answer IS NOT NULL AND TRIM(r.answer) <> '' AND r.answer <> '0'
+           AND r.answer IS NOT NULL
+           -- Survey::stats filtra por tipo (revisão 1, fid1-01): o texto só sai
+           -- vazio (trim), e o "0" aparece; a data sai com o falso do PHP
+           -- (\`if ($r['answer'])\`), que inclui o "0".
+           AND (
+             (qq.type = 'text' AND TRIM(r.answer) <> '')
+             OR (qq.type = 'date' AND r.answer <> '' AND r.answer <> '0')
+           )
       ) t WHERE rn <= ${TETO_TEXTOS_POR_PERGUNTA} ORDER BY q, rn`),
   )) {
     const q = Number(l.q);
@@ -661,19 +668,21 @@ export async function despacharPesquisa(db: Db, config: Config, id: number): Pro
   if (!p || p.status !== 'ativa') return r;
   const publico = await publicoAlvo(db, p.department_id);
   const link = `index.php?m=rh&page=my&action=survey&id=${id}`;
+  // carga1-02: a marca na mesma transação do que ela marca (despachar, comunicados.ts).
   if (p.show_in_portal === 1 && !p.notified_at) {
-    const tomou = afetadas(
-      await db.execute(
-        sql`UPDATE rh_surveys SET notified_at = NOW() WHERE id = ${id} AND notified_at IS NULL`,
-      ),
-    );
     const destinatarios = publico.filter((x) => x.usuarioId !== null).map((x) => x.usuarioId!);
-    if (tomou > 0 && destinatarios.length > 0) {
+    await db.transaction(async (tx) => {
+      const tomou = afetadas(
+        await tx.execute(
+          sql`UPDATE rh_surveys SET notified_at = NOW() WHERE id = ${id} AND notified_at IS NULL`,
+        ),
+      );
+      if (tomou === 0 || destinatarios.length === 0) return;
       const aviso = avisoCortado(
         `Nova pesquisa: ${p.title}`,
         'Sua opinião é importante — responda pelo portal.',
       );
-      r.notificados = await notificar(db, {
+      r.notificados = await notificar(tx, {
         destinatarios,
         modulo: 'rh',
         tipo: 'info',
@@ -681,24 +690,28 @@ export async function despacharPesquisa(db: Db, config: Config, id: number): Pro
         mensagem: aviso.mensagem,
         link,
       });
-    }
+    });
   }
   if (p.send_email === 1 && !p.emailed_at) {
-    const tomou = afetadas(
-      await db.execute(sql`UPDATE rh_surveys SET emailed_at = NOW() WHERE id = ${id} AND emailed_at IS NULL`),
-    );
     const destinatarios = publico
       .filter((x) => x.emailReal !== null)
       .map((x) => ({ email: x.emailReal!, nome: x.nome }));
-    if (tomou > 0 && destinatarios.length > 0) {
-      r.emailsEnfileirados = await enfileirarVarios(db, destinatarios, {
+    const html = destinatarios.length > 0 ? await htmlDoEmailDaPesquisa(db, config, p) : '';
+    await db.transaction(async (tx) => {
+      const tomou = afetadas(
+        await tx.execute(
+          sql`UPDATE rh_surveys SET emailed_at = NOW() WHERE id = ${id} AND emailed_at IS NULL`,
+        ),
+      );
+      if (tomou === 0 || destinatarios.length === 0) return;
+      r.emailsEnfileirados = await enfileirarVarios(tx, destinatarios, {
         assunto: `[Pesquisa] ${p.title}`,
-        html: await htmlDoEmailDaPesquisa(db, config, p),
+        html,
         modulo: 'rh',
         refTipo: 'survey',
         refId: id,
       });
-    }
+    });
   }
   return r;
 }

@@ -536,7 +536,13 @@ describe('passos canal e aniversarios no banco do ambiente de testes: PHP × Nod
     for (let vez = 1; vez <= 2; vez++) {
       const r = await rodarComandoDasTarefas(['rh-rotina'], COPIA_TROCA, ambienteNode('troca'));
       expect(r.codigo, r.saida).toBe(0);
-      expect(r.saida, `execução ${vez}`).toContain('canal: 3 denúncia(s), 1 resposta(s), 0 notificação(ões)');
+      // A 2ª execução não relê as horas já vistas (revisão 1, carga1-03: o
+      // marcador tarefas.rh-rotina.canal_ate_hora guarda a última hora tratada).
+      expect(r.saida, `execução ${vez}`).toContain(
+        vez === 1
+          ? 'canal: 3 denúncia(s), 1 resposta(s), 0 notificação(ões)'
+          : 'canal: 0 denúncia(s), 0 resposta(s), 0 notificação(ões)',
+      );
       expect(r.saida, `execução ${vez}`).toContain('aniversarios: 2 aniversariante(s), 0 aviso(s)');
       expect(await notificacoes(), `execução ${vez}`).toBe(n1);
       expect(await fila(), `execução ${vez}`).toBe(f1);

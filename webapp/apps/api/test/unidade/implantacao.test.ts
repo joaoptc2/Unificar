@@ -1232,7 +1232,7 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     }
   });
 
-  it('as pastas do RH (webapp_rh_escrita): a API nas duas raízes; a rh-rotina só nas três pastas da limpeza', () => {
+  it('as pastas do RH (webapp_rh_escrita): a API nas duas raízes; a rh-rotina nas três pastas da limpeza e na complaints/ privada', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
     try {
       const env = join(dir, 'webapp.env');
@@ -1246,12 +1246,15 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
       const rotina = bashLib('webapp_rh_escrita "$1" rotina', env).stdout;
       const pastas = /^ReadWritePaths=(.*)$/m.exec(rotina)![1]!.split(' ');
       // as pastas da limpeza de órfãos do código (RH.PASTAS_DE_ORFAOS), privada primeiro
+      // e a complaints/ da raiz privada: o passo canal muda o anexo da área de
+      // espera para a pasta final na hora seguinte (revisão 1, seg1-04)
       expect(pastas).toEqual([
         ...RH.PASTAS_DE_ORFAOS.map((s) => `-/srv/unificar/portal/storage/uploads/rh/${s}`),
         ...RH.PASTAS_DE_ORFAOS.map((s) => `-/srv/unificar/portal/uploads/rh/${s}`),
+        `-/srv/unificar/portal/storage/uploads/rh/${SUBPASTA_DENUNCIAS}`,
       ]);
-      // nunca o canal de denúncias nem as públicas
-      expect(rotina).not.toContain(SUBPASTA_DENUNCIAS);
+      // nunca a complaints/ da pública legada nem as públicas
+      expect(rotina).not.toContain(`/portal/uploads/rh/${SUBPASTA_DENUNCIAS}`);
       for (const p of SUBPASTAS_PUBLICAS_RH) expect(rotina).not.toContain(`/${p}`);
       // sem STORAGE_DIR, só a pública; sem os dois, nenhuma
       writeFileSync(env, 'UPLOADS_DIR=/srv/unificar/portal/uploads\nSTORAGE_DIR=\n');
@@ -2311,6 +2314,18 @@ describe('Nginx × parte (c) do RH: canal sem log, tetos de corpo com o 413 do N
     expect(megas(ab)).toBe(TETO_PEDIDO_ABERTURA);
     expect(ab).toMatch(/error_page 413 = @unificar_canal_grande;/);
     expect(ab).not.toMatch(/proxy_set_header/); // herda os cabeçalhos limpos do bloco
+    // revisão 1 (seg1-07): teto de aberturas por endereço, zona só em memória
+    // (no unificar.conf, nível http), recusa 429 em JSON sem log
+    expect(ab).toMatch(/limit_req zone=unificar_canal_abertura burst=\d+ nodelay;/);
+    expect(ab).toMatch(/limit_req_status 429;/);
+    expect(ab).toMatch(/error_page 429 = @unificar_canal_muitos;/);
+    expect(ler('nginx/unificar.conf')).toMatch(
+      /^limit_req_zone \$binary_remote_addr zone=unificar_canal_abertura:\d+m rate=\d+r\/m;$/m,
+    );
+    const muitos = bloco('location @unificar_canal_muitos {');
+    expect(muitos).toMatch(/access_log off;/);
+    expect(muitos).toMatch(/error_log \/dev\/null;/);
+    expect(JSON.parse(/return 429 '([^']+)'/.exec(muitos)![1]!).erro).toBe('muitos');
     const grande = bloco('location @unificar_canal_grande {');
     expect(grande).toMatch(/access_log off;/);
     expect(grande).toMatch(/error_log \/dev\/null;/);
@@ -2381,14 +2396,25 @@ describe('Nginx × parte (c) do RH: canal sem log, tetos de corpo com o 413 do N
     }
   });
 
-  it('o unificar-restaurar derruba os bilhetes do canal ainda não gastos (a chave do canal.ts)', () => {
+  it('o backup deixa de fora a área de espera dos anexos do canal (revisão 1, seg1-04)', () => {
+    const canal = readFileSync(new URL('../../src/modulos/rh/canal.ts', import.meta.url), 'utf8');
+    expect(canal).toContain("export const PASTA_ESPERA_DO_CANAL = '.espera';");
+    expect(ler('backup.sh')).toContain(`--exclude "$RAIZ/storage/uploads/rh/${SUBPASTA_DENUNCIAS}/.espera"`);
+  });
+
+  it('o unificar-restaurar não precisa apagar bilhete do canal: o bilhete não mora no Redis (revisão 1, seg1-01)', () => {
     const canal = readFileSync(new URL('../../src/modulos/rh/canal.ts', import.meta.url), 'utf8');
     expect(canal).toContain("const PREFIXO = 'rh:canal:';");
-    expect(canal).toContain('`${PREFIXO}bilhete:${hash}`');
+    // o bilhete é assinado com uma chave da memória do processo: a restauração
+    // reinicia o Node (chave nova) e nenhum bilhete de antes vale depois
+    expect(canal).toContain('const CHAVE_DOS_BILHETES = randomBytes(32);');
+    expect(canal).not.toMatch(/PREFIXO\}bilhete:/);
+    const parar = /^parar\(\) \{[\s\S]*?^\}/m.exec(ler('restaurar.sh'))?.[0] ?? '';
+    expect(parar).toContain('unificar-webapp.service');
+    expect(parar).toContain('systemctl stop "$u"');
     const lista = /^REDIS_RESTAURACAO=\((.*)\)$/m.exec(ler('restaurar.sh'))?.[1] ?? '';
-    expect(lista.split(' ')).toContain("'rh:canal:bilhete:*'");
-    // as outras chaves do canal (teto da hora, sal e falhas) expiram sozinhas e não abrem nada
-    expect(lista).not.toMatch(/rh:canal:(?!bilhete:)/);
+    // as chaves do canal (gastos, sal e falhas) expiram sozinhas e não abrem nada
+    expect(lista).not.toMatch(/rh:canal:/);
   });
 });
 // parte (c) do RH: fim

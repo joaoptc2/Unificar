@@ -17,7 +17,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RH } from '@unificar/shared';
 import { passoAniversarios } from '../../src/modulos/rh/aniversariantes';
-import { passoCanal } from '../../src/modulos/rh/canal';
+import { CHAVE_ULTIMA_HORA_DO_CANAL, PASTA_ESPERA_DO_CANAL, passoCanal } from '../../src/modulos/rh/canal';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -62,6 +62,7 @@ beforeAll(async () => {
   amb = await montarAmbiente({ extra, logger: { level: 'trace', stream: coletor() } });
   ambNao = await montarAmbiente({ extra: { ...extra, RH_CANAL_ADMIN_GLOBAL: 'nao' } });
   await limparFixtures(db(), P);
+  await db().execute(sql`DELETE FROM settings WHERE setting_key = ${CHAVE_ULTIMA_HORA_DO_CANAL}`);
   const hash = await gerarHashSenha(SENHA);
   const chaves: Record<Exclude<Quem, 'admin' | 'nada'>, string[]> = {
     comissao: ['complaints.view', 'complaints.respond'],
@@ -90,6 +91,7 @@ afterAll(async () => {
   );
   if (fAniversario) await db().execute(sql`DELETE FROM rh_employees WHERE id = ${fAniversario}`);
   await db().execute(sql`DELETE FROM audit_log WHERE module = 'rh' AND entity = 'complaints'`);
+  await db().execute(sql`DELETE FROM settings WHERE setting_key = ${CHAVE_ULTIMA_HORA_DO_CANAL}`);
   await limparFixtures(db(), P);
   await ambNao?.encerrar();
   await amb?.encerrar();
@@ -149,10 +151,16 @@ describe('canal: bilhete, abertura sem rastro e recibo (XR201, XR202, XR207)', (
     expect(String(l!.key_hash)).not.toBe(recibo.chave);
     const cols = (await q(sql`SHOW COLUMNS FROM rh_complaints`)).map((c) => String(c.Field));
     expect(cols.some((c) => /user_id|employee_id|ip/.test(c))).toBe(false);
-    // A pasta do anexo: o arquivo com nome aleatório e o mtime truncado na hora.
+    // A pasta do anexo: o arquivo com nome aleatório e o mtime truncado na
+    // hora, na área de espera até a hora seguinte (revisão 1, seg1-04): na
+    // pasta final ainda não há nada, e o token já aponta para lá.
     const dir = join(pasta, 'storage', 'uploads', 'rh', 'complaints');
-    const [arq] = readdirSync(dir).filter((n) => !n.startsWith('.'));
-    expect(statSync(join(dir, arq!)).mtime.getUTCMinutes()).toBe(0);
+    expect(readdirSync(dir).filter((n) => !n.startsWith('.'))).toEqual([]);
+    const espera = join(dir, PASTA_ESPERA_DO_CANAL);
+    const [arq] = readdirSync(espera);
+    expect(arq).toMatch(/^[0-9a-f]{40}\.png$/);
+    expect(String(l!.attachment_path)).toBe(`storage/uploads/complaints/${arq}`);
+    expect(statSync(join(espera, arq!)).mtime.getUTCMinutes()).toBe(0);
     // Nenhuma auditoria nem notificação no pedido (XR203).
     expect(await q(sql`SELECT id FROM audit_log WHERE entity = 'complaints'`)).toHaveLength(0);
     expect(
@@ -210,6 +218,9 @@ describe('canal: comissão (RHC17–RHC20, XR206, XR209)', () => {
     expect(l.denuncias.some((d) => d.id === denunciaId)).toBe(true);
     const d = await rh('comissao', 'GET', `/denuncias/${denunciaId}`);
     expect(d.statusCode).toBe(200);
+    // seg1-04: o anexo ainda na área de espera já baixa pela comissão
+    const anexo = await rh('comissao', 'GET', `/arquivos/complaint/${denunciaId}`);
+    expect(anexo.statusCode, anexo.body).toBe(200);
     const ap = await rh('comissao', 'PUT', `/denuncias/${denunciaId}/apuracao`, {
       situacao: 'em_apuracao',
       notasInternas: 'nota',
@@ -253,8 +264,27 @@ describe('rotina: passo canal (XR203) e passo aniversarios (XR222)', () => {
     await db().execute(
       sql`UPDATE rh_complaint_messages SET created_at = DATE_FORMAT(NOW() - INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') WHERE complaint_id = ${denunciaId}`,
     );
-    const r1 = await passoCanal({ db: db(), config: amb.deps.config, simular: false });
+    // A hora do envio já passou (agora + 1 h): o anexo sai da área de espera
+    // para a pasta final, com as datas na hora cheia (revisão 1, seg1-04).
+    const dir = join(pasta, 'storage', 'uploads', 'rh', 'complaints');
+    const r1 = await passoCanal({
+      db: db(),
+      config: amb.deps.config,
+      simular: false,
+      pastaDenuncias: dir,
+      agora: Date.now() + 3_600_000,
+    });
     expect(r1.canalDenuncias).toBeGreaterThanOrEqual(1);
+    expect(r1.canalAnexos).toBe(1);
+    expect(readdirSync(join(dir, PASTA_ESPERA_DO_CANAL))).toEqual([]);
+    const [final] = readdirSync(dir).filter((n) => !n.startsWith('.'));
+    expect(final).toMatch(/^[0-9a-f]{40}\.png$/);
+    const st = statSync(join(dir, final!));
+    expect(st.mtime.getUTCMinutes()).toBe(0);
+    expect(st.mtime.getUTCSeconds()).toBe(0);
+    // o download da comissão acha o arquivo na pasta final
+    const baixado = await rh('comissao', 'GET', `/arquivos/complaint/${denunciaId}`);
+    expect(baixado.statusCode, baixado.body).toBe(200);
     const ns = await q(
       sql`SELECT user_id, title, DATE_FORMAT(created_at, '%i:%s') AS ms FROM notifications WHERE module = 'rh' AND link = ${`index.php?m=rh&page=complaints&action=show&id=${denunciaId}`}`,
     );
@@ -262,6 +292,11 @@ describe('rotina: passo canal (XR203) e passo aniversarios (XR222)', () => {
     expect(ns.every((n) => n.ms === '00:00')).toBe(true);
     expect(ns.some((n) => n.title === `Nova denúncia ${recibo.protocolo}`)).toBe(true);
     const antes = ns.length;
+    // carga1-03: a 2ª rodada na mesma hora não relê as horas já tratadas
+    const r2 = await passoCanal({ db: db(), config: amb.deps.config, simular: false });
+    expect(r2.canalDenuncias).toBe(0);
+    await db().execute(sql`DELETE FROM settings WHERE setting_key = ${CHAVE_ULTIMA_HORA_DO_CANAL}`);
+    // e, sem o marcador, a janela de 72 horas não duplica o aviso já gravado
     await passoCanal({ db: db(), config: amb.deps.config, simular: false });
     const depois = await q(
       sql`SELECT id FROM notifications WHERE module = 'rh' AND link = ${`index.php?m=rh&page=complaints&action=show&id=${denunciaId}`}`,

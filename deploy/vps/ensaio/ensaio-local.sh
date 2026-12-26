@@ -1504,6 +1504,26 @@ testar_canal_rh_parte_c() {
         printf '    %s com chave errada: HTTP %s\n' "$u" "$cod"
     done
     rm -f "$corpo" "$RUN/canal-413.json"
+    # Revisão 1 da etapa 6c (seg1-07): o limit_req da abertura (10 por minuto
+    # por endereço, folga de 20). Trinta aberturas sem bilhete seguidas: o
+    # Node recusa as primeiras (403/400) e o Nginx corta o resto com o 429 em
+    # JSON, sem log (as conferências de log abaixo cobrem estes pedidos).
+    local n429=0 json429=0
+    for u in $(seq 1 30); do
+        cod=$("${c[@]}" -o "$RUN/canal-429.json" -w '%{http_code}' -X POST -H "Origin: $URL" \
+            -F categoria=outro "$URL/app/api/sem-rastro/rh/denuncias?marca=den-$m" || true)
+        if [[ $cod == 429 ]]; then
+            n429=$((n429 + 1))
+            grep -q '"erro":"muitos"' "$RUN/canal-429.json" && json429=$((json429 + 1))
+        fi
+    done
+    rm -f "$RUN/canal-429.json"
+    printf '    30 aberturas seguidas do mesmo endereço: %s com 429 (%s em JSON)\n' "$n429" "$json429"
+    if [[ $n429 -ge 5 && $json429 -eq $n429 ]]; then
+        ok "o limit_req da abertura do canal corta com 429 em JSON"
+    else
+        aviso "esperado 429 em JSON depois da folga de 20 aberturas"; rc=1
+    fi
     for u in "app/canal/denuncia?marca=den-$m" "app/canal/acompanhar?marca=den-$m"; do
         cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -H "Cookie: unificar_sessao=den-$m" "$URL/$u" || true)
         printf '    tela /%s: HTTP %s\n' "${u%%\?*}" "$cod"
@@ -1838,9 +1858,11 @@ tarefas_rh() {
     local f_priv f_leg f_hoje f_duvida
     conf=$ETC/systemd/unificar-tarefa@rh-rotina.service.d/rh.conf
     msg "5b. Rotina do RH (rh-rotina): só com o executor node e só apagando nas pastas de órfãos"
-    local esperado="ReadWritePaths=-$privada/documents -$privada/certificates -$privada/resumes -$legada/documents -$legada/certificates -$legada/resumes"
+    # Revisão 1 da etapa 6c (seg1-04): mais a complaints/ da raiz privada (o
+    # passo canal recria o anexo da área de espera na pasta final).
+    local esperado="ReadWritePaths=-$privada/documents -$privada/certificates -$privada/resumes -$legada/documents -$legada/certificates -$legada/resumes -$privada/complaints"
     if [[ -f $conf ]] && [[ $(grep -c '^ReadWritePaths=' "$conf") -eq 1 ]] && grep -qxF "$esperado" "$conf"; then
-        ok "complemento da unit: ReadWritePaths só nas três pastas de órfãos das duas raízes (nem complaints/ nem as públicas)"
+        ok "complemento da unit: ReadWritePaths nas três pastas de órfãos das duas raízes e na complaints/ privada (nem a complaints/ legada nem as públicas)"
     else
         aviso "complemento rh.conf ausente ou com outra gravação: $(grep '^ReadWritePaths' "$conf" 2>/dev/null)"; rc=1
     fi

@@ -80,7 +80,8 @@ export const rotasDoRecrutamento: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const f = req.body;
-      if (f.titulo === '') return recusar(reply, M.tituloDaVaga);
+      // `empty()` do PHP: o título "0" conta como vazio (revisão 1, fid1-03).
+      if (f.titulo === '' || f.titulo === '0') return recusar(reply, M.tituloDaVaga);
       const recusa = await conferirDepartamento(db, f.departamentoId, null);
       if (recusa) return recusar(reply, recusa, 422, ['departamentoId']);
       let id: number;
@@ -130,7 +131,8 @@ export const rotasDoRecrutamento: FastifyPluginAsyncZod = async (app) => {
       const v = await buscarVaga(db, req.params.id);
       if (!v) return naoEncontrado(reply, M.vagaNaoEncontrada);
       const f = req.body;
-      if (f.titulo === '') return recusar(reply, M.tituloDaVaga);
+      // `empty()` do PHP: o título "0" conta como vazio (revisão 1, fid1-03).
+      if (f.titulo === '' || f.titulo === '0') return recusar(reply, M.tituloDaVaga);
       const recusa = await conferirDepartamento(db, f.departamentoId, v.department_id);
       if (recusa) return recusar(reply, recusa, 422, ['departamentoId']);
       const situacao = f.situacao ?? (v.status === 'fechada' ? 'fechada' : 'aberta');

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { RH } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { falhou, idInserido, naoEncontrado, recusar, sucesso } from './comum';
-import { mensagemComDespacho } from './comunicados';
+import { despachoSemDerrubar, mensagemComDespacho } from './comunicados';
 import {
   CODIGO_CONTADOR,
   JaRespondeu,
@@ -164,15 +164,16 @@ export const rotasDasPesquisas: FastifyPluginAsyncZod = async (app) => {
         return falhou(reply, 'Não foi possível salvar a pesquisa.', req, e);
       }
       await autenticado(req).auditar('create', 'surveys', id);
-      const despacho =
+      const { despacho, pendente } =
         f.situacao === 'ativa'
-          ? await despacharPesquisa(db, config, id)
-          : { notificados: 0, emailsEnfileirados: 0 };
-      return reply
-        .code(201)
-        .send(
-          sucesso(mensagemComDespacho(`Pesquisa criada com ${n} pergunta(s).`, despacho), { id, despacho }),
-        );
+          ? await despachoSemDerrubar(req.log, () => despacharPesquisa(db, config, id))
+          : { despacho: { notificados: 0, emailsEnfileirados: 0 }, pendente: false };
+      return reply.code(201).send(
+        sucesso(mensagemComDespacho(`Pesquisa criada com ${n} pergunta(s).`, despacho, pendente), {
+          id,
+          despacho,
+        }),
+      );
     },
   );
 
@@ -214,11 +215,11 @@ export const rotasDasPesquisas: FastifyPluginAsyncZod = async (app) => {
         return falhou(reply, 'Não foi possível salvar a pesquisa.', req, e);
       }
       await autenticado(req).auditar('update', 'surveys', antiga.id);
-      const despacho =
+      const { despacho, pendente } =
         f.situacao === 'ativa'
-          ? await despacharPesquisa(db, config, antiga.id)
-          : { notificados: 0, emailsEnfileirados: 0 };
-      return sucesso(mensagemComDespacho(mensagem, despacho), { id: antiga.id, despacho });
+          ? await despachoSemDerrubar(req.log, () => despacharPesquisa(db, config, antiga.id))
+          : { despacho: { notificados: 0, emailsEnfileirados: 0 }, pendente: false };
+      return sucesso(mensagemComDespacho(mensagem, despacho, pendente), { id: antiga.id, despacho });
     },
   );
 

@@ -203,7 +203,12 @@ done
 msg "Enviando para o restic ($RESTIC_REPOSITORY)"
 # --json --quiet: só o resumo final, numa linha JSON (o id do snapshot, os
 # arquivos e os bytes acrescentados), lido pelo comprovante e pelo estado.
+# A área de espera dos anexos do canal de denúncias do RH (parte c, revisão 1,
+# seg1-04) fica de fora: ali o arquivo ainda tem o ctime do envio (o restic
+# guarda o ctime); na hora seguinte o passo canal da rh-rotina o muda para a
+# complaints/, já com as datas da hora cheia, e é de lá que ele entra.
 restic backup --json --quiet --host "$HOST_RESTIC" --tag unificar \
+    --exclude "$RAIZ/storage/uploads/rh/complaints/.espera" \
     --exclude "$RAIZ/storage/cache" \
     --exclude "$RAIZ/storage/backups" \
     --exclude "$RAIZ/storage/cron*.lock" \

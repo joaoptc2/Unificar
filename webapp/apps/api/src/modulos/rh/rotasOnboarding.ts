@@ -52,7 +52,8 @@ export const rotasDoOnboarding: FastifyPluginAsyncZod = async (app) => {
     { config: { perm: GERIR }, schema: { body: RH.FormularioModelo } },
     async (req, reply) => {
       const f = req.body;
-      if (f.nome === '') return recusar(reply, MO.nomeObrigatorio);
+      // `!$name` do PHP: o nome "0" conta como vazio (revisão 1, fid1-02).
+      if (f.nome === '' || f.nome === '0') return recusar(reply, MO.nomeObrigatorio);
       const recusa = await conferirDepartamento(db, f.departamentoId, null);
       if (recusa) return recusar(reply, recusa, 422, ['departamentoId']);
       let id = 0;
@@ -65,7 +66,8 @@ export const rotasDoOnboarding: FastifyPluginAsyncZod = async (app) => {
             VALUES (${f.nome}, ${f.tipo}, ${f.departamentoId}, 1)`),
           );
           for (const item of f.itens) {
-            if (item.titulo === '') continue;
+            // `!$title` do PHP: o item de título "0" é descartado (fid1-02).
+            if (item.titulo === '' || item.titulo === '0') continue;
             ordem++;
             // XRI202 (etapa Integrar): a descrição vazia fica '' como no PHP
             // (C/OnboardingController.php:71, trim sem "?: null").

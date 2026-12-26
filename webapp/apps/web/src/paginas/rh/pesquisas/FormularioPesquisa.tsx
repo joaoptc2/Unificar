@@ -30,7 +30,7 @@ import {
   textoDoErro,
   useRh,
 } from '../comum';
-import { Cabecalho, CHAVE_C, dataHoraCurta, LC, MC, OpcoesDeDepartamento } from '../parteC';
+import { Cabecalho, CHAVE_C, dataHoraCurta, LC, MC, OpcoesDeDepartamento, useAvisoAoSair } from '../parteC';
 
 const ESCOLHA_INCOMPLETA = 'Perguntas de escolha precisam de ao menos 2 opções (uma por linha).';
 
@@ -113,6 +113,9 @@ function Formulario({
         ? []
         : [novaPergunta('rating')],
   );
+  // web1-03: campos ou perguntas mexidos perguntam antes de sair.
+  const [inicial] = useState(() => JSON.stringify({ v, perguntas }));
+  const aviso = useAvisoAoSair(() => JSON.stringify({ v, perguntas }) !== inicial);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const enviado = !!p?.emailEnviadoEm;
@@ -148,6 +151,7 @@ function Formulario({
       const r = p
         ? await api.put(`/rh/pesquisas/${p.id}`, RH.GravacaoParteC, corpo)
         : await api.post('/rh/pesquisas', RH.GravacaoParteC, corpo);
+      aviso.liberar();
       await cliente.invalidateQueries({ queryKey: CHAVE_C.pesquisas });
       avisarRh('sucesso', r.mensagem, '/rh/pesquisas');
       void navegar('/rh/pesquisas');

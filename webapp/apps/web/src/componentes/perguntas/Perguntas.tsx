@@ -423,8 +423,11 @@ export function FormularioDeRespostas({
               </div>
             )}
             {q.tipo === 'rating' ? (
-              <div className="estrelas" title="1 a 5 estrelas">
-                {[5, 4, 3, 2, 1].map((i) => (
+              // Revisão 1 (web1-04): as estrelas na ordem do DOM de 1 a 5 (a seta
+              // para a direita sobe a nota, como o leitor de tela anuncia); o
+              // destaque das escolhidas vem da classe, não da ordem invertida.
+              <div className="estrelas" role="radiogroup" aria-label="Nota de 1 a 5" title="1 a 5 estrelas">
+                {[1, 2, 3, 4, 5].map((i) => (
                   <Fragment key={i}>
                     <input
                       type="radio"
@@ -434,7 +437,11 @@ export function FormularioDeRespostas({
                       checked={v === String(i)}
                       onChange={() => por(q.id, String(i))}
                     />
-                    <label htmlFor={`${id}-${i}`} title={`${i} estrela(s)`}>
+                    <label
+                      htmlFor={`${id}-${i}`}
+                      title={`${i} estrela(s)`}
+                      className={Number(v) >= i ? 'acesa' : undefined}
+                    >
                       <i className="bi bi-star-fill" aria-hidden="true" />
                       <span className="visually-hidden">{i} estrela(s)</span>
                     </label>

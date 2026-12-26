@@ -462,12 +462,21 @@ export async function passoAniversarios(o: {
   if (nomes.length === 0) return { aniversariantes: 0, avisosAniversario: 0 };
   const titulo = MENSAGENS_ANIVERSARIOS.tituloAviso;
   const contas = await new Permissoes(db).usuariosCom('rh', 'birthdays.view');
+  // carga1-04: pelas contas (o índice idx_notif_user alcança) e pela faixa do
+  // dia em created_at (sem DATE(), que obrigava a varrer a tabela inteira).
   const jaAvisadas = new Set(
-    linhas<{ user_id: number }>(
-      await db.execute(sql`
-        SELECT DISTINCT user_id FROM notifications
-         WHERE module = 'rh' AND title = ${titulo} AND DATE(created_at) = ${dia}`),
-    ).map((l) => Number(l.user_id)),
+    contas.length === 0
+      ? []
+      : linhas<{ user_id: number }>(
+          await db.execute(sql`
+            SELECT DISTINCT user_id FROM notifications
+             WHERE user_id IN (${sql.join(
+               contas.map((c) => sql`${c}`),
+               sql`, `,
+             )})
+               AND module = 'rh' AND title = ${titulo}
+               AND created_at >= ${dia} AND created_at < ${dia} + INTERVAL 1 DAY`),
+        ).map((l) => Number(l.user_id)),
   );
   const destinatarios = contas.filter((u) => !jaAvisadas.has(u));
   if (destinatarios.length === 0 || o.simular) {

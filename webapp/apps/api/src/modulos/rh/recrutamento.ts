@@ -338,6 +338,25 @@ export async function enviosNaHora(db: Db, ip: string): Promise<number> {
   return Number(l?.n ?? 0);
 }
 
+/**
+ * A fila da candidatura pública (revisão 1, carga1-01): a recontagem do teto
+ * por IP, a conferência da duplicidade e a gravação rodam uma de cada vez. Sem
+ * a fila, doze envios simultâneos do mesmo IP (ou do mesmo e-mail na mesma
+ * vaga) passavam pelas duas conferências antes de qualquer um gravar — o
+ * mesmo defeito do PHP (PDR229). O app roda num processo só (o
+ * unificar-webapp.service sobe um node), então a fila em memória basta; o
+ * trecho dentro dela é curto (duas contagens e dois INSERTs), sem arquivo.
+ */
+let filaDaCandidatura: Promise<void> = Promise.resolve();
+export function naFilaDaCandidatura<T>(fazer: () => Promise<T>): Promise<T> {
+  const vez = filaDaCandidatura.then(fazer);
+  filaDaCandidatura = vez.then(
+    () => undefined,
+    () => undefined,
+  );
+  return vez;
+}
+
 export async function jaCandidatou(db: Db, vagaId: number, email: string): Promise<boolean> {
   const [l] = linhas<{ ok: number }>(
     await db.execute(

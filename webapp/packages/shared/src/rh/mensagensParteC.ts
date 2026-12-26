@@ -30,6 +30,8 @@ export const MENSAGENS_RH_PARTE_C = {
   comunicadoRascunho: 'Comunicado salvo como rascunho.',
   comunicadoAtualizado: 'Comunicado atualizado.',
   comunicadoExcluido: 'Comunicado excluído.',
+  /** carga1-02 (texto do app): o despacho falhou depois de gravar; as marcas voltaram e ele é refeito. */
+  despachoPendente: ' O envio dos avisos não terminou e será refeito ao salvar de novo.',
   // Pesquisas (RHC41–RHC51)
   tituloObrigatorio: 'Título obrigatório.',
   semPerguntaValida: 'Adicione ao menos uma pergunta.',

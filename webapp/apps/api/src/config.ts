@@ -402,8 +402,18 @@ const EsquemaAmbiente = z
     RH_CANAL_ADMIN_GLOBAL: z.enum(['le', 'nao']).default('le'),
     /** Prazo do bilhete de uso único da abertura de denúncia, em minutos (DR201). */
     RH_CANAL_BILHETE_MINUTOS: z.coerce.number().int().min(1).max(120).default(15),
-    /** Teto GLOBAL de bilhetes emitidos por hora cheia (DR201; acima: 429, sem contar por pessoa). */
+    /**
+     * Teto GLOBAL de bilhetes por hora cheia (DR201), contado só na memória do
+     * processo e aplicado só a partir do 2º bilhete de cada conta: o 1º de
+     * cada conta na hora nunca é negado (revisão 1, seg1-02/carga1-05).
+     */
     RH_CANAL_BILHETES_POR_HORA: z.coerce.number().int().min(1).max(100_000).default(500),
+    /**
+     * Bilhetes por conta por hora cheia (DR201, revisão 1): na memória do
+     * processo, pela conta passada num HMAC com sal que troca a cada hora.
+     * A tela pede um ao abrir e renova a cada 10 minutos (6 por hora).
+     */
+    RH_CANAL_BILHETES_POR_CONTA: z.coerce.number().int().min(1).max(1_000).default(12),
     /** Falhas do acompanhamento por endereço (HMAC) em 15 min antes de a mensagem mudar (DR203). */
     RH_CANAL_FALHAS_LIMITE: z.coerce.number().int().min(1).max(10_000).default(30),
     /** Candidaturas públicas por hora por IP (public_apply_max_per_hour, R/config/app.php; RHC62). */

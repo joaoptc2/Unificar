@@ -689,10 +689,10 @@ describe('recrutamento, candidatura pública e banco de talentos (RHC53–RHC70)
     expect(c!.lgpd_consent_at).toBeTruthy();
     const rep = form(`${P}ana@example.com`);
     expect((await publico('POST', '/candidaturas', rep.payload, rep.headers)).statusCode).toBe(409);
+    // A repetida contou no teto por IP (revisão 1, seg1-05): com teto 2, a
+    // próxima já é recusada.
     const segunda = form(`${P}bia@example.com`);
-    expect((await publico('POST', '/candidaturas', segunda.payload, segunda.headers)).statusCode).toBe(201);
-    const terceira = form(`${P}cris@example.com`);
-    expect((await publico('POST', '/candidaturas', terceira.payload, terceira.headers)).statusCode).toBe(429);
+    expect((await publico('POST', '/candidaturas', segunda.payload, segunda.headers)).statusCode).toBe(429);
   });
 
   it('acompanhar só por POST com o token inteiro; GET com token na URL não existe', async () => {

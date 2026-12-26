@@ -66,9 +66,19 @@ function filtro(q: { mes: string; ano: string; departamento: string }) {
   };
 }
 
-/** O código da prévia vale 10 minutos (o quadro da tela pede outro a cada mudança). */
-const PREVIA_SEGUNDOS = 600;
-const chavePrevia = (codigo: string) => `rh:cartaz:previa:${codigo}`;
+/**
+ * A prévia (carga1-06): UMA por pessoa (a chave é a conta; cada pedido
+ * sobrescreve a anterior), por 5 minutos, com o código sorteado guardado
+ * junto (o GET confere). O Redis do VPS não descarta chave (noeviction):
+ * prévias sem limite enchiam a memória e derrubavam o login.
+ */
+const PREVIA_SEGUNDOS = 300;
+/** Teto do que a prévia guarda (o JSON do formulário), bem abaixo do corpo de 1 MiB. */
+export const TETO_PREVIA_BYTES = 256 * 1024;
+const chavePrevia = (dono: number) => `rh:cartaz:previa:${dono}`;
+
+/** Texto do app: a prévia passou do teto (carga1-06). */
+export const MENSAGEM_PREVIA_GRANDE = 'A pré-visualização ficou grande demais. Reduza o texto ou o CSS.';
 
 const CorpoPrevia = RH.ConfiguracaoCartaz.extend({
   mes: z.coerce.number().int().optional(),
@@ -228,15 +238,19 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
   // A prévia (o "preview" do PHP: POST sem gravar, aberto no quadro). O papel
   // só abre num <iframe> por GET (a CSP do app não aceita o HTML do papel
   // escrito pela tela), e o GET não leva o token CSRF: a tela manda os
-  // valores do formulário por POST, recebe um código de uso curto (10 min,
+  // valores do formulário por POST, recebe um código de uso curto (5 min,
   // preso à pessoa) e abre o papel com ele. Nada é gravado em settings.
   app.post(
     '/config/aniversariantes/previa',
     { config: { perm: 'rh:birthdays.configure' }, schema: { body: CorpoPrevia } },
-    async (req) => {
+    async (req, reply) => {
       const codigo = randomBytes(24).toString('base64url');
       const dono = autenticado(req).usuario.id;
-      await redis.set(chavePrevia(codigo), JSON.stringify({ dono, corpo: req.body }), 'EX', PREVIA_SEGUNDOS);
+      const valor = JSON.stringify({ codigo, corpo: req.body });
+      if (Buffer.byteLength(valor, 'utf8') > TETO_PREVIA_BYTES) {
+        return recusar(reply, MENSAGEM_PREVIA_GRANDE, 413);
+      }
+      await redis.set(chavePrevia(dono), valor, 'EX', PREVIA_SEGUNDOS);
       return { previa: codigo } satisfies RH.PreviaCartaz;
     },
   );
@@ -248,15 +262,15 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
       schema: { params: z.object({ codigo: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/) }) },
     },
     async (req, reply) => {
-      const guardado = await redis.get(chavePrevia(req.params.codigo));
-      let lido: { dono?: unknown; corpo?: unknown } | null;
+      const guardado = await redis.get(chavePrevia(autenticado(req).usuario.id));
+      let lido: { codigo?: unknown; corpo?: unknown } | null;
       try {
-        lido = guardado ? (JSON.parse(guardado) as { dono?: unknown; corpo?: unknown }) : null;
+        lido = guardado ? (JSON.parse(guardado) as { codigo?: unknown; corpo?: unknown }) : null;
       } catch {
         lido = null;
       }
       const corpo = CorpoPrevia.safeParse(lido?.corpo);
-      if (!lido || lido.dono !== autenticado(req).usuario.id || !corpo.success) {
+      if (!lido || lido.codigo !== req.params.codigo || !corpo.success) {
         return reply
           .code(404)
           .type('text/plain; charset=utf-8')

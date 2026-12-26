@@ -454,13 +454,22 @@ describe('a lista de privilégios do Node', () => {
       for (const [op, cols] of Object.entries(daLista.get(l.tabela)!))
         if (op !== 'DELETE') expect(cols, `${l.tabela} ${op} por coluna`).not.toBe('tabela');
       const upd = daLista.get(l.tabela)!.UPDATE;
+      // A única exceção: a resposta identificada da pesquisa, que a
+      // anonimização desliga sorteando o id e truncando created_at ao dia da
+      // pesquisa (parte c, revisão 1, seg1-06) — conferida logo abaixo.
+      const desligaResposta = l.tabela === 'rh_survey_responses';
       if (Array.isArray(upd))
         for (const c of ['id', 'created_by', 'created_at', 'uploaded_by'])
-          expect(upd, `${l.tabela} UPDATE ${c}`).not.toContain(c);
+          if (!desligaResposta || !['id', 'created_at'].includes(c))
+            expect(upd, `${l.tabela} UPDATE ${c}`).not.toContain(c);
       // a ficha não muda de dono (o vínculo conta ↔ funcionário é o único que troca de funcionário)
       if (Array.isArray(upd) && l.tabela !== 'rh_user_profile')
         expect(upd, `${l.tabela} UPDATE employee_id`).not.toContain('employee_id');
     }
+    expect([...(daLista.get('rh_survey_responses')!.UPDATE as string[])].sort()).toEqual(
+      ['answer', 'created_at', 'id', 'user_id'].sort(),
+    );
+    expect(daLista.get('rh_survey_participations')!.UPDATE).toEqual(['completed_at']);
     // o IP e o navegador de quem assinou: só gravados
     const ass = daLista.get('rh_digital_signatures')!;
     expect(ass.SELECT).not.toContain('signer_ip');
@@ -503,7 +512,16 @@ describe('a lista de privilégios do Node', () => {
     expect(msgs.DELETE).toBeUndefined();
     expect(msgs.UPDATE).toBeUndefined();
     expect([...(canal.UPDATE as string[])].sort()).toEqual(
-      ['closed_at', 'handled_by', 'internal_notes', 'response', 'responded_at', 'status'].sort(),
+      // updated_at gravado com a hora cheia (revisão 1, seg1-03): sem ele o ON UPDATE punha o segundo
+      [
+        'closed_at',
+        'handled_by',
+        'internal_notes',
+        'response',
+        'responded_at',
+        'status',
+        'updated_at',
+      ].sort(),
     );
     // a abertura não grava quem abriu: o schema não tem IP, navegador nem usuário
     for (const c of canal.INSERT as string[]) expect(c).not.toMatch(/ip|agent|user|handled_by/);
@@ -1897,6 +1915,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         sql`UPDATE rh_complaints SET created_at = DATE_FORMAT(NOW() - INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') WHERE id = ${denuncia}`,
       );
       await definirSettings(db, { 'cron.executor': 'node' });
+      // sem o marcador de outro arquivo: o passo do canal olha as últimas 72 horas (carga1-03)
+      await db.execute(sql`DELETE FROM settings WHERE setting_key = 'tarefas.rh-rotina.canal_ate_hora'`);
       const linhas: string[] = [];
       const codigo = await executarTarefa('rh-rotina', {
         banco: restrito.deps.banco,

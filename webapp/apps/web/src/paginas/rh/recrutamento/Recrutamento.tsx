@@ -8,7 +8,7 @@
  * por um "Mover para" em cada cartão; soltar em "Inscritos" não é aceito
  * (como no PHP); em erro, o aviso e o cartão volta.
  */
-import { useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RH } from '@unificar/shared';
@@ -346,6 +346,15 @@ export function ProcessoSeletivo() {
   const [alvo, setAlvo] = useState<number | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  // web1-05: depois de mover, o foco vai para o cartão na coluna nova e a
+  // região viva anuncia para onde ele foi (o "Mover para" some com o cartão).
+  const [anuncio, setAnuncio] = useState('');
+  const [focar, setFocar] = useState<number | null>(null);
+  useEffect(() => {
+    if (focar === null) return;
+    document.querySelector<HTMLElement>(`.rh-kanban [data-candidate-id="${focar}"]`)?.focus();
+    setFocar(null);
+  }, [focar, consulta.data]);
   if (!pode('recruitment.view')) return <SemPermissao />;
   if (consulta.error instanceof ErroDaApi && consulta.error.status === 404)
     return (
@@ -371,6 +380,9 @@ export function ProcessoSeletivo() {
     const daColuna = antes.colunas.find((c) => c.candidatos.some((x) => x.id === candidatoId));
     if (!daColuna || daColuna.etapaId === etapaId) return;
     cliente.setQueryData(chave, { ...antes, colunas: moverLocal(antes.colunas, candidatoId, etapaId) });
+    const destino = antes.colunas.find((c) => c.etapaId === etapaId)?.nome ?? '';
+    setAnuncio(`Candidato movido para ${destino}`);
+    setFocar(candidatoId);
     try {
       await api.post(`/rh/recrutamento/vagas/${id}/mover`, RH.MovimentoNoKanban, {
         candidatoId,
@@ -380,6 +392,8 @@ export function ProcessoSeletivo() {
     } catch (falha) {
       // Em erro, o aviso e o cartão volta (RHC55).
       cliente.setQueryData(chave, antes);
+      setAnuncio(`Candidato voltou para ${daColuna.nome}`);
+      setFocar(candidatoId);
       avisarRh('erro', textoDoErro(falha, 'Falha ao mover.'));
     }
   }
@@ -491,7 +505,7 @@ export function ProcessoSeletivo() {
             </div>
           </div>
           {linkPublico && (
-            <div className="mt-3 p-2 bg-light rounded">
+            <div className="mt-3 p-2 bg-light rounded rh-link-publico">
               <label className="small text-muted d-block mb-1" htmlFor="publicJobUrl">
                 <i className="bi bi-link-45deg me-1" aria-hidden="true" />
                 Link público para candidatos (compartilhe em redes sociais, sites, etc.):
@@ -527,6 +541,9 @@ export function ProcessoSeletivo() {
         </div>
       )}
 
+      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {anuncio}
+      </div>
       <div className="rh-kanban" aria-label="Etapas do processo" role="region" tabIndex={0}>
         {colunas.map((col) => {
           const chaveCol = col.etapaId ?? 0;
@@ -557,6 +574,7 @@ export function ProcessoSeletivo() {
                     key={c.id}
                     className={`rh-kanban-cartao mb-2 p-2 border rounded shadow-sm${arrastando === c.id ? ' rh-escolhido' : ''}`}
                     data-candidate-id={c.id}
+                    tabIndex={-1}
                     draggable={podeEditar}
                     onDragStart={(e) => {
                       e.dataTransfer.setData('text/plain', String(c.id));

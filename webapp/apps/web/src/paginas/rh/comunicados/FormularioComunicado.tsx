@@ -41,6 +41,7 @@ import {
   MC,
   OpcoesDeDepartamento,
   urlDoArquivoParteC,
+  useAvisoAoSair,
   useImagemDaApi,
 } from '../parteC';
 
@@ -102,6 +103,15 @@ function Formulario({ c, opcoes }: { c: RH.ComunicadoEdicao | null; opcoes: RH.O
     removerCapa: false,
     removerAnexo: false,
   });
+  // web1-03: o que foi digitado (campos, corpo ou arquivo escolhido) pergunta antes de sair.
+  const [inicial] = useState(() => JSON.stringify(v));
+  const aviso = useAvisoAoSair(
+    () =>
+      JSON.stringify(v) !== inicial ||
+      !!editor.current?.sujo() ||
+      !!capa.current?.files?.length ||
+      !!anexo.current?.files?.length,
+  );
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const capaAtual = useImagemDaApi(`/rh/comunicados/${c?.id ?? 0}/capa`, !!c?.capa);
@@ -144,6 +154,7 @@ function Formulario({ c, opcoes }: { c: RH.ComunicadoEdicao | null; opcoes: RH.O
         ? await api.formulario('PUT', `/rh/comunicados/${c.id}`, RH.GravacaoParteC, dados)
         : await api.formulario('POST', '/rh/comunicados', RH.GravacaoParteC, dados);
       editor.current?.marcarLimpo();
+      aviso.liberar();
       await cliente.invalidateQueries({ queryKey: CHAVE_C.comunicados });
       avisarRh('sucesso', r.mensagem, '/rh/comunicados');
       void navegar('/rh/comunicados');

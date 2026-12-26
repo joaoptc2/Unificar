@@ -443,7 +443,10 @@ rh_rewards                SELECT(image_path) sql-opcional
 # Comunicados, pesquisas, recrutamento, candidatura pública, banco de
 # talentos e onboarding, com as colunas que o código lê e grava; os
 # limpadores da anonimização (DR205) pedem o UPDATE de user_id/answer das
-# respostas e o DELETE das leituras e das candidaturas. As linhas de
+# respostas e o DELETE das leituras e das candidaturas; desde a revisão 1
+# (seg1-06) também o UPDATE de id/created_at das respostas identificadas
+# (id sorteado, dia da pesquisa) e do completed_at das participações (só o
+# dia), para a resposta não voltar à pessoa pelo instante nem pelo id. As linhas de
 # rh_public_submissions, rh_candidates e rh_announcements que a limpeza da
 # parte (a) já usava foram estendidas aqui. Desde a etapa Deploy desta parte
 # as tabelas estão no objeto `schema` do Drizzle (origem "drizzle": o
@@ -453,8 +456,8 @@ rh_announcements          SELECT(id,title,summary,body,body_html,type,department
 rh_announcement_reads     SELECT(announcement_id,user_id),INSERT(announcement_id,user_id),DELETE drizzle
 rh_surveys                SELECT(id,title,description,type,anonymous,department_id,show_in_portal,send_email,emailed_at,notified_at,status,starts_at,ends_at,created_by,created_at),INSERT(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,created_by),UPDATE(title,description,type,anonymous,department_id,show_in_portal,send_email,status,starts_at,ends_at,notified_at,emailed_at),DELETE drizzle
 rh_survey_questions       SELECT(id,survey_id,question,type,options,required,help_text,sort_order),INSERT(survey_id,question,type,options,required,help_text,sort_order),UPDATE(question,type,options,required,help_text,sort_order),DELETE drizzle
-rh_survey_responses       SELECT(id,survey_id,question_id,user_id,rating,answer),INSERT(id,survey_id,question_id,user_id,rating,answer,created_at),UPDATE(user_id,answer) drizzle
-rh_survey_participations  SELECT(survey_id,user_id,completed_at),INSERT(survey_id,user_id,completed_at) drizzle
+rh_survey_responses       SELECT(id,survey_id,question_id,user_id,rating,answer),INSERT(id,survey_id,question_id,user_id,rating,answer,created_at),UPDATE(id,user_id,answer,created_at) drizzle
+rh_survey_participations  SELECT(survey_id,user_id,completed_at),INSERT(survey_id,user_id,completed_at),UPDATE(completed_at) drizzle
 rh_recruitment_jobs       SELECT(id,title,description,requirements,department_id,status,created_at),INSERT(title,description,requirements,department_id,status,created_by),UPDATE(title,description,requirements,department_id,status),DELETE drizzle
 rh_recruitment_steps      SELECT(id,job_id,name,step_order),INSERT(job_id,name,step_order) drizzle
 rh_candidates             SELECT(id,job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,current_step_id,in_talent_pool,notes,created_at),INSERT(job_id,full_name,email,phone,cpf,area,experience,resume_path,access_token,status,lgpd_consent_at,lgpd_consent_ip),UPDATE(current_step_id,status,notes,in_talent_pool),DELETE drizzle
@@ -471,11 +474,13 @@ rh_onboarding_progress    SELECT(id,employee_id,template_id,item_id,completed,co
 #    devolvido), da lista e do detalhe da comissão, e do anexo; o UPDATE da
 #    apuração (situação, notas internas, conclusão, quem apura, hora da
 #    resposta e do encerramento) — o CASE do responded_at lê response e
-#    responded_at, o COALESCE lê handled_by.
+#    responded_at, o COALESCE lê handled_by. O updated_at vai junto, na hora
+#    cheia (revisão 1, seg1-03): sem ele, o ON UPDATE CURRENT_TIMESTAMP da
+#    coluna gravava o segundo exato de cada apuração e mensagem.
 #  - rh_complaint_messages: só acrescenta (a mensagem da comissão leva o
 #    user_id de quem respondeu; a do denunciante, NULL).
 # Fica de fora, de propósito: DELETE nas duas (nem a anonimização apaga
 # denúncia: a do denunciante não tem dono; RHC84), UPDATE de qualquer coluna
 # da abertura (protocolo, chave, relato, anexo) e de qualquer mensagem.
-rh_complaints             SELECT(id,protocol,key_hash,status,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,response,internal_notes,handled_by,responded_at,closed_at,created_at),INSERT(protocol,key_hash,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,status,created_at,updated_at),UPDATE(status,internal_notes,response,handled_by,responded_at,closed_at) drizzle
+rh_complaints             SELECT(id,protocol,key_hash,status,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,response,internal_notes,handled_by,responded_at,closed_at,created_at),INSERT(protocol,key_hash,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,status,created_at,updated_at),UPDATE(status,internal_notes,response,handled_by,responded_at,closed_at,updated_at) drizzle
 rh_complaint_messages     SELECT(id,complaint_id,author,user_id,body,created_at),INSERT(complaint_id,author,user_id,body,created_at) drizzle

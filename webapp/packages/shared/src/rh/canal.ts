@@ -197,10 +197,17 @@ export const MensagemComissao = z.object({
 });
 export type MensagemComissao = z.infer<typeof MensagemComissao>;
 
-/** Relatório do passo `canal` da rotina (DR219): só contagens. */
+/**
+ * Relatório do passo `canal` da rotina (DR219): só contagens. canalRespostas
+ * conta as MENSAGENS do denunciante nas horas tratadas (fid1-05); canalAnexos,
+ * os anexos levados da espera para a pasta definitiva (seg1-04);
+ * canalAnexosSemAcesso, presente só quando a pasta recusou a gravação.
+ */
 export const RelatorioCanalRh = z.object({
   canalDenuncias: z.number().int().nonnegative(),
   canalRespostas: z.number().int().nonnegative(),
   canalNotificacoes: z.number().int().nonnegative(),
+  canalAnexos: z.number().int().nonnegative(),
+  canalAnexosSemAcesso: z.number().int().nonnegative().optional(),
 });
 export type RelatorioCanalRh = z.infer<typeof RelatorioCanalRh>;

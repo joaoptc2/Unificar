@@ -395,7 +395,11 @@ describe('canal de denúncias', () => {
       );
     expect((await msg(den.app)).map((m) => sem(m))).toEqual((await msg(den.php)).map((m) => sem(m)));
     const la = await linhaDen(den.app);
-    expect(sem(la, FORA_DEN)).toEqual(sem(await linhaDen(den.php), FORA_DEN));
+    // responded_at: o PHP grava o segundo exato; o app, a hora cheia (revisão 1, seg1-03)
+    expect(sem(la, [...FORA_DEN, 'responded_at'])).toEqual(
+      sem(await linhaDen(den.php), [...FORA_DEN, 'responded_at']),
+    );
+    expect(String(la!.responded_at)).toMatch(/ \d{2}:00:00$/);
     expect(la).toMatchObject({ status: 'em_apuracao', handled_by: ids.comissao });
     expect(await auditoriaDesde(desde, 'comissao', {})).toEqual([]);
   });
@@ -425,6 +429,9 @@ describe('canal de denúncias', () => {
       expect(l.responded_at).not.toBeNull();
       expect(l.closed_at).not.toBeNull();
     }
+    // no app, só a hora cheia (revisão 1, seg1-03)
+    expect(String(la!.responded_at)).toMatch(/ \d{2}:00:00$/);
+    expect(String(la!.closed_at)).toMatch(/ \d{2}:00:00$/);
     expect(await auditoriaDesde(desde, 'comissao', { den: den.app })).toEqual(auditPhp);
     expect(auditPhp.map((a) => a.acao)).toEqual(['update']);
   });

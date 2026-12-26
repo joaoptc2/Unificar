@@ -71,9 +71,11 @@
   height: 12px;
 }
 /* Estrelas da avaliação (.star-rating do PHP); o rádio fica acessível ao teclado. */
+/* Revisão 1 (web1-04): de 1 a 5 na ordem do DOM (sem row-reverse, que
+   invertia as setas do teclado); a estrela escolhida e as de antes têm a
+   classe .acesa; sob o mouse, a prévia acende até a estrela apontada. */
 .estrelas {
   display: inline-flex;
-  flex-direction: row-reverse;
   gap: 2px;
 }
 .estrelas input {
@@ -88,10 +90,12 @@
   cursor: pointer;
   line-height: 1;
 }
-.estrelas input:checked ~ label,
-.estrelas label:hover,
-.estrelas label:hover ~ label {
+.estrelas label.acesa,
+.estrelas:hover label {
   color: #f5b301;
+}
+.estrelas label:hover ~ label {
+  color: #adb5bd;
 }
 .estrelas input:focus-visible + label {
   outline: 2px solid var(--bs-primary);

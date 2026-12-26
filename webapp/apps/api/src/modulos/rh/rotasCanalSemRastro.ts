@@ -6,37 +6,50 @@
  * O contexto já apaga cookie, IP, cadeia de proxies, user-agent e referer,
  * tira o Set-Cookie, não loga e responde 404 a qualquer outro caminho ou
  * método (o GET da consulta incluso: XR205). Aqui:
- *  - a abertura gasta o bilhete (GETDEL) ANTES de olhar o formulário: sem
- *    bilhete válido, 403 e nada gravado; o recibo (protocolo e chave) sai
- *    uma vez, na resposta 201 (XR201) — nunca em sessão, cookie ou Redis;
- *  - o anexo (opcional) passa pelo envio do RH, vai para a pasta
- *    `complaints/` da raiz privada com nome aleatório e `anexo.<ext>` como
- *    nome guardado; o arquivo e a pasta ficam com o mtime da hora cheia;
+ *  - a abertura lê o multipart em fluxo e gasta o bilhete assim que o campo
+ *    chega, ANTES do anexo (a tela o manda primeiro): sem bilhete válido
+ *    antes do arquivo, o arquivo é lido e descartado sem tocar o disco, 403 e
+ *    nada gravado (revisão 1, seg1-07); o recibo (protocolo e chave) sai uma
+ *    vez, na resposta 201 (XR201) — nunca em sessão, cookie ou Redis;
+ *  - o anexo (opcional) passa pelo envio do RH e vai para a pasta de ESPERA
+ *    `complaints/.espera/` com nome aleatório e o mtime da hora cheia; o
+ *    passo `canal` da tarefa da hora seguinte o recria em `complaints/` (o
+ *    ctime e o birthtime do arquivo final são os da tarefa, não do envio:
+ *    seg1-04); `anexo.<ext>` é o nome guardado;
  *  - a consulta e a resposta levam protocolo e chave no CORPO (XR205); as
  *    falhas contam por um HMAC do endereço que o Nginx entrega num cabeçalho
  *    próprio, descartado na hora (DR203, XR204).
  * Nenhuma ação daqui audita, loga ou notifica: o aviso da comissão é da
  * tarefa da hora cheia (XR203).
  */
+import { createWriteStream } from 'node:fs';
 import { utimes } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { join } from 'node:path';
+import { Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { randomBytes } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { Nucleo, RH } from '@unificar/shared';
 import {
+  EnvioInterrompido,
   PERFIL_RH,
   PedidoRecusado,
   apagarSemErro,
+  contarBytesDoPedido,
+  criarPastaCompartilhada,
   destinoDoEnvio,
   gravarAtomico,
+  nomeComoOPhp,
   opcoesDoMultipart,
   pedidoGrandeDemais,
   raizesDaConfig,
+  type ArquivoRecebido,
 } from '../../nucleo/arquivos';
-import { lerFormularioRh, veioArquivo } from './arquivos';
+import { erroDoParserMultipart, pedidoInterrompidoPeloCliente } from '../../nucleo/pedidoInterrompido';
 import {
+  PASTA_ESPERA_DO_CANAL,
   abrirDenuncia,
   contarFalha,
   encerrada,
@@ -44,6 +57,7 @@ import {
   falhasDoEndereco,
   gastarBilhete,
   gravarMensagem,
+  inicioDaHora,
   mensagensDaDenuncia,
   procurarPorCredenciais,
   type DenunciaPelaChave,
@@ -66,8 +80,97 @@ const SUB_DENUNCIAS = 'complaints';
 
 const espera = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
-/** Início da hora cheia atual, em segundos (o @touch do PHP: floor(time()/3600)*3600). */
-const inicioDaHora = () => Math.floor(Date.now() / 1000 / 3600) * 3600;
+/** Sumidouro do anexo que chega sem bilhete válido antes dele: lido e jogado fora, nada no disco. */
+const paraNada = () =>
+  new Writable({
+    write(_c, _e, feito) {
+      feito();
+    },
+  });
+
+interface FormularioDaAbertura {
+  campos: Record<string, string>;
+  arquivo: ArquivoRecebido | null;
+  /** Veio arquivo escolhido acima do teto (descartado). */
+  descartado: boolean;
+  /** O bilhete chegou ANTES do anexo (ou sem anexo) e foi gasto agora. */
+  bilheteValido: boolean;
+}
+
+/**
+ * Lê a abertura em fluxo (seg1-07): os campos para a memória; o bilhete é
+ * gasto no momento em que o campo chega; o anexo só é gravado (num
+ * temporário da pasta de espera) se o bilhete já veio e valia. Sem multipart
+ * (JSON, sem anexo), o bilhete do corpo é gasto aqui.
+ */
+async function lerAbertura(
+  req: FastifyRequest,
+  pastaEspera: string | null,
+  aceitos: ReadonlySet<string>,
+  gastar: (bilhete: unknown) => Promise<boolean>,
+): Promise<FormularioDaAbertura> {
+  const campos: Record<string, string> = {};
+  if (!req.isMultipart()) {
+    const corpo = (req.body ?? {}) as Record<string, unknown>;
+    for (const k of aceitos) {
+      const v = corpo[k];
+      if (typeof v === 'string') campos[k] = v;
+      else if (typeof v === 'number' && Number.isFinite(v)) campos[k] = String(v);
+      else if (typeof v === 'boolean') campos[k] = v ? '1' : '';
+    }
+    return { campos, arquivo: null, descartado: false, bilheteValido: await gastar(campos.bilhete) };
+  }
+  contarBytesDoPedido(req, TETO_PEDIDO_ABERTURA);
+  let bilhete: 'ausente' | 'valido' | 'invalido' = 'ausente';
+  let arquivo: ArquivoRecebido | null = null;
+  let descartado = false;
+  let temporario: string | null = null;
+  try {
+    for await (const parte of req.parts()) {
+      if (parte.type === 'file') {
+        const nome = nomeComoOPhp(parte.filename ?? '');
+        const aceita = parte.fieldname === 'anexo' && nome !== '' && !arquivo && !descartado;
+        if (!aceita || bilhete !== 'valido' || !pastaEspera) {
+          // Sem bilhete válido antes do arquivo: nada vai para o disco (seg1-07).
+          if (aceita && bilhete === 'ausente') bilhete = 'invalido';
+          await pipeline(parte.file, paraNada());
+          if (aceita && bilhete === 'valido' && !pastaEspera)
+            throw new PedidoRecusado(500, 'sem_pasta', MN.erroAoMover);
+          continue;
+        }
+        await criarPastaCompartilhada(pastaEspera);
+        temporario = join(pastaEspera, `.envio-${randomBytes(8).toString('hex')}.part`);
+        const destino = createWriteStream(temporario, { flags: 'wx', mode: 0o640 });
+        await pipeline(parte.file, destino);
+        if (parte.file.truncated) {
+          await apagarSemErro(temporario);
+          temporario = null;
+          descartado = true;
+          continue;
+        }
+        arquivo = { nome, tipoDoNavegador: parte.mimetype, temporario, bytes: destino.bytesWritten };
+      } else {
+        if (!aceitos.has(parte.fieldname)) continue;
+        const valor = typeof parte.value === 'string' ? parte.value : String(parte.value);
+        if (parte.fieldname === 'bilhete' && bilhete === 'ausente') {
+          bilhete = (await gastar(valor)) ? 'valido' : 'invalido';
+        }
+        campos[parte.fieldname] = valor;
+      }
+    }
+  } catch (e) {
+    await apagarSemErro(temporario);
+    if (e instanceof PedidoRecusado) throw e;
+    const codigo = (e as { code?: string }).code;
+    if (codigo === 'FST_PARTS_LIMIT' || codigo === 'FST_FILES_LIMIT' || codigo === 'FST_FIELDS_LIMIT') {
+      throw new PedidoRecusado(413, 'grande', MENSAGEM_ABERTURA_GRANDE);
+    }
+    if (pedidoInterrompidoPeloCliente(req, e)) throw new EnvioInterrompido();
+    if (erroDoParserMultipart(e)) throw new PedidoRecusado(400, 'requisicao', 'Requisição inválida.');
+    throw e;
+  }
+  return { campos, arquivo, descartado, bilheteValido: bilhete === 'valido' };
+}
 
 /** O endereço que o Nginx entregou (só para o HMAC), apagado do pedido na hora. */
 function tirarEndereco(req: FastifyRequest): string | null {
@@ -118,17 +221,19 @@ export const rotasDoCanalSemRastro: FastifyPluginAsyncZod = async (app) => {
       return reply.code(413).send({ erro: 'grande', mensagem: MENSAGEM_ABERTURA_GRANDE });
     }
     const aceitos = new Set(Object.keys(RH.AberturaDenuncia.shape));
-    let form;
+    const destino = destinoDoEnvio(PERFIL_RH, raizes, { sub: SUB_DENUNCIAS });
+    const pastaEspera = destino ? join(destino.pasta, PASTA_ESPERA_DO_CANAL) : null;
+    let form: FormularioDaAbertura;
     try {
-      form = await lerFormularioRh(req, config, aceitos, 'anexo', SUB_DENUNCIAS);
+      form = await lerAbertura(req, pastaEspera, aceitos, (b) => gastarBilhete(redis, config, b));
     } catch (e) {
       if (e instanceof PedidoRecusado)
         return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
       throw e;
     }
     const temporario = form.arquivo?.temporario;
-    // DR201: o bilhete primeiro — sem ele, nada é gravado (e o temporário sai).
-    if (!(await gastarBilhete(redis, form.campos.bilhete))) {
+    // DR201: sem o bilhete gasto (antes do anexo), nada é gravado.
+    if (!form.bilheteValido) {
       await apagarSemErro(temporario);
       return reply.code(403).send({ erro: 'bilhete', mensagem: MC.bilheteInvalido });
     }
@@ -152,7 +257,7 @@ export const rotasDoCanalSemRastro: FastifyPluginAsyncZod = async (app) => {
     let anexoToken: string | null = null;
     let anexoNome: string | null = null;
     let anexoCaminho: string | null = null;
-    if (veioArquivo(form)) {
+    if (form.arquivo !== null || form.descartado) {
       const recusa = (erro: string) => {
         const m = `${MC.anexoRecusado}${erro}`;
         return reply.code(422).send({ erro: 'validacao', mensagem: m, erros: [m], campos: ['anexo'] });
@@ -162,21 +267,21 @@ export const rotasDoCanalSemRastro: FastifyPluginAsyncZod = async (app) => {
         return recusa(MN.arquivoExcedeMb('5'));
       }
       try {
-        const destino = destinoDoEnvio(PERFIL_RH, raizes, { sub: SUB_DENUNCIAS });
-        if (!destino) return recusa(MN.erroAoMover);
+        if (!destino || !pastaEspera) return recusa(MN.erroAoMover);
         const v = await PERFIL_RH.validar(form.arquivo);
         if (v.erros.length > 0) return recusa(v.erros[0]!);
         // O nome guardado é neutro (o original pode identificar o autor) e o do
         // disco só aleatório (o do Upload levava o segundo exato da abertura).
+        // O arquivo espera em .espera/ até a tarefa da hora seguinte (seg1-04);
+        // o token já aponta para o lugar definitivo.
         const ext = v.extensao.toLowerCase();
         const { nome, caminho } = await gravarAtomico(
-          destino.pasta,
+          pastaEspera,
           form.arquivo.temporario,
           () => randomBytes(20).toString('hex') + (ext ? `.${ext}` : ''),
         );
         const hora = inicioDaHora();
         await utimes(caminho, hora, hora).catch(() => undefined);
-        await utimes(dirname(caminho), hora, hora).catch(() => undefined);
         anexoToken = destino.token(nome);
         anexoNome = `anexo${ext ? `.${ext}` : ''}`;
         anexoCaminho = caminho;
@@ -202,10 +307,6 @@ export const rotasDoCanalSemRastro: FastifyPluginAsyncZod = async (app) => {
     } catch (e) {
       await apagarSemErro(anexoCaminho ?? undefined);
       throw e;
-    }
-    if (anexoCaminho) {
-      const hora = inicioDaHora();
-      await utimes(dirname(anexoCaminho), hora, hora).catch(() => undefined);
     }
     return reply.code(201).send(recibo satisfies RH.ReciboDenuncia);
   });

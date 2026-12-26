@@ -65,6 +65,7 @@ import {
   rodarComandoDasTarefas,
 } from '../apoio/nucleo';
 import { CONFIG_PHP, RAIZ } from '../apoio/servidorPhp';
+import { CHAVE_ULTIMA_HORA_DO_CANAL } from '../../src/modulos/rh/canal';
 
 const P = 'rh6s_';
 const SEMEADO = nomeDaCopia('rhsem');
@@ -468,9 +469,10 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       'rh_public_submissions',
       'settings',
     ]);
-    expect(dNode.settings!.inseridas.concat(Object.keys(dNode.settings!.alteradas))).toEqual([
-      Nucleo.chaveExecucao('rh-rotina'),
-    ]);
+    // e o marcador do passo canal (parte c, revisão 1, carga1-03): só a última hora tratada
+    expect(dNode.settings!.inseridas.concat(Object.keys(dNode.settings!.alteradas)).sort()).toEqual(
+      [Nucleo.chaveExecucao('rh-rotina'), CHAVE_ULTIMA_HORA_DO_CANAL].sort(),
+    );
 
     // 1. Notificações: as mesmas apagadas, por id; o Node não insere nenhuma.
     // parte (c): o Node grava os avisos de aniversariantes (os mesmos do PHP, RHC82) e, das
@@ -588,6 +590,7 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       canalDenuncias: expect.any(Number),
       canalRespostas: expect.any(Number),
       canalNotificacoes: expect.any(Number),
+      canalAnexos: expect.any(Number),
       aniversariantes: expect.any(Number),
       avisosAniversario: expect.any(Number),
       notificacoesApagadas: 2,
@@ -645,7 +648,11 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
       '[rh] Limpeza concluída.',
     ]);
     const dTroca = diferenca(depoisPhp, await retratar(b));
-    const chavesDoNode = [Nucleo.CHAVE_EXECUTOR, Nucleo.chaveExecucao('rh-rotina')];
+    const chavesDoNode = [
+      Nucleo.CHAVE_EXECUTOR,
+      Nucleo.chaveExecucao('rh-rotina'),
+      CHAVE_ULTIMA_HORA_DO_CANAL,
+    ];
     expect(Object.keys(dTroca)).toEqual(['settings']);
     for (const k of dTroca.settings!.inseridas.concat(Object.keys(dTroca.settings!.alteradas))) {
       expect(chavesDoNode).toContain(k);

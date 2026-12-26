@@ -8,6 +8,7 @@
  * Auditoria só com o id (RHC30); nada daqui loga título, corpo ou e-mail.
  */
 import { sql } from 'drizzle-orm';
+import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '@unificar/db';
 import { escaparHtml, sanitizarHtml, semTagsPhp } from '@unificar/documentos';
 import { Aparencia, RH, trimPhp } from '@unificar/shared';
@@ -337,11 +338,13 @@ export async function htmlDoEmail(db: Db, config: Config, a: LinhaComunicado): P
 /**
  * Announcement::dispatch: (1) no portal e ainda sem `notified_at`, uma
  * notificação para cada pessoa do público com conta ATIVA (XR214), num
- * `notificar` só (lote numa transação), e grava `notified_at`; (2) com
- * `send_email` e ainda sem `emailed_at`, os e-mails pela fila e grava
- * `emailed_at` mesmo sem destinatário. A marca é tomada antes do envio
- * (UPDATE ... WHERE notified_at IS NULL): dois pedidos ao mesmo tempo não
- * duplicam.
+ * `notificar` só, e grava `notified_at`; (2) com `send_email` e ainda sem
+ * `emailed_at`, os e-mails pela fila e grava `emailed_at` mesmo sem
+ * destinatário. carga1-02: cada marca (UPDATE ... WHERE notified_at IS NULL)
+ * vai na MESMA transação do que ela marca — a linha fica presa até o COMMIT,
+ * então dois pedidos ao mesmo tempo não duplicam, e uma falha no meio desfaz
+ * a marca junto com o que já tinha sido gravado (nada se perde: a próxima
+ * gravação refaz). O PHP marca depois do laço (Announcement.php:126-160).
  */
 export async function despachar(db: Db, config: Config, id: number): Promise<RH.DespachoComunicado> {
   const r: RH.DespachoComunicado = { notificados: 0, emailsEnfileirados: 0 };
@@ -350,58 +353,83 @@ export async function despachar(db: Db, config: Config, id: number): Promise<RH.
   const publico = await publicoAlvo(db, a.department_id);
 
   if (a.show_in_portal === 1 && !a.notified_at) {
-    const tomou = afetadas(
-      await db.execute(
-        sql`UPDATE rh_announcements SET notified_at = NOW() WHERE id = ${id} AND notified_at IS NULL`,
-      ),
-    );
-    if (tomou > 0) {
+    await db.transaction(async (tx) => {
+      const tomou = afetadas(
+        await tx.execute(
+          sql`UPDATE rh_announcements SET notified_at = NOW() WHERE id = ${id} AND notified_at IS NULL`,
+        ),
+      );
+      if (tomou === 0) return;
       const destinatarios = publico.filter((p) => p.usuarioId !== null).map((p) => p.usuarioId!);
-      if (destinatarios.length > 0) {
-        const mensagem =
-          a.summary && a.summary !== '' ? a.summary : mbSubstr(a.body ?? '', L.caracteresMensagemNotificacao);
-        const aviso = avisoCortado(`Comunicado: ${a.title}`, mensagem);
-        r.notificados = await notificar(db, {
-          destinatarios,
-          modulo: 'rh',
-          tipo: a.type === 'urgente' ? 'warning' : 'info',
-          titulo: aviso.titulo,
-          mensagem: aviso.mensagem,
-          link: `index.php?m=rh&page=my&action=announcement&id=${id}`,
-        });
-      }
-    }
+      if (destinatarios.length === 0) return;
+      const mensagem =
+        a.summary && a.summary !== '' ? a.summary : mbSubstr(a.body ?? '', L.caracteresMensagemNotificacao);
+      const aviso = avisoCortado(`Comunicado: ${a.title}`, mensagem);
+      r.notificados = await notificar(tx, {
+        destinatarios,
+        modulo: 'rh',
+        tipo: a.type === 'urgente' ? 'warning' : 'info',
+        titulo: aviso.titulo,
+        mensagem: aviso.mensagem,
+        link: `index.php?m=rh&page=my&action=announcement&id=${id}`,
+      });
+    });
   }
 
   if (a.send_email === 1 && !a.emailed_at) {
-    const tomou = afetadas(
-      await db.execute(
-        sql`UPDATE rh_announcements SET emailed_at = NOW() WHERE id = ${id} AND emailed_at IS NULL`,
-      ),
-    );
-    if (tomou > 0) {
-      const destinatarios = publico
-        .filter((p) => p.emailReal !== null)
-        .map((p) => ({ email: p.emailReal!, nome: p.nome }));
-      if (destinatarios.length > 0) {
-        r.emailsEnfileirados = await enfileirarVarios(db, destinatarios, {
-          assunto: `[Comunicado] ${a.title}`,
-          html: await htmlDoEmail(db, config, a),
-          modulo: 'rh',
-          refTipo: 'announcement',
-          refId: id,
-        });
-      }
-    }
+    const destinatarios = publico
+      .filter((p) => p.emailReal !== null)
+      .map((p) => ({ email: p.emailReal!, nome: p.nome }));
+    const html = destinatarios.length > 0 ? await htmlDoEmail(db, config, a) : '';
+    await db.transaction(async (tx) => {
+      const tomou = afetadas(
+        await tx.execute(
+          sql`UPDATE rh_announcements SET emailed_at = NOW() WHERE id = ${id} AND emailed_at IS NULL`,
+        ),
+      );
+      if (tomou === 0 || destinatarios.length === 0) return;
+      r.emailsEnfileirados = await enfileirarVarios(tx, destinatarios, {
+        assunto: `[Comunicado] ${a.title}`,
+        html,
+        modulo: 'rh',
+        refTipo: 'announcement',
+        refId: id,
+      });
+    });
   }
   return r;
 }
 
-/** A mensagem de afterSave com as contagens do despacho. */
-export function mensagemComDespacho(base: string, d: RH.DespachoComunicado): string {
+/** O código do log quando o despacho não termina (só o código, nada do comunicado). */
+export const CODIGO_DESPACHO = 'DESPACHO_RH';
+
+/**
+ * carga1-02: o item já foi gravado; se o despacho falha, a resposta é de
+ * sucesso com o aviso de que o envio será refeito (as marcas voltaram com a
+ * transação), em vez de 500 com o item publicado.
+ */
+export async function despachoSemDerrubar(
+  log: FastifyBaseLogger,
+  fazer: () => Promise<RH.DespachoComunicado>,
+): Promise<{ despacho: RH.DespachoComunicado; pendente: boolean }> {
+  try {
+    return { despacho: await fazer(), pendente: false };
+  } catch (e) {
+    const erro = e as { code?: string; cause?: { code?: string } };
+    log.error(
+      { codigo: CODIGO_DESPACHO, erro: erro.code ?? erro.cause?.code ?? '-' },
+      'rh: despacho do aviso não terminou',
+    );
+    return { despacho: { notificados: 0, emailsEnfileirados: 0 }, pendente: true };
+  }
+}
+
+/** A mensagem de afterSave com as contagens do despacho (e o aviso, se ele não terminou). */
+export function mensagemComDespacho(base: string, d: RH.DespachoComunicado, pendente = false): string {
   let m = base;
   if (d.notificados) m += ` ${d.notificados} funcionário(s) notificado(s) no portal.`;
   if (d.emailsEnfileirados) m += ` ${d.emailsEnfileirados} e-mail(s) enfileirado(s).`;
+  if (pendente) m += RH.MENSAGENS_RH_PARTE_C.despachoPendente;
   return m;
 }
 

@@ -113,10 +113,10 @@ HIGIENE=${UNIFICAR_HIGIENE:-/usr/local/lib/unificar/restaurar-higiene.sql}
 # (nucleo/totp.ts), o segredo de 2FA em configuração (nucleo/doisFatores.ts)
 # e o número de migrações pendentes guardado para o aviso do topo
 # (admin/migracoes.ts; no PHP ele morava na sessão e caía com ela).
-# parte (c) do RH: o bilhete de uso único da abertura de denúncia
-# (modulos/rh/canal.ts, só o sha256 do bilhete, sem a pessoa): emitido antes
-# da restauração, não abre denúncia depois dela.
-REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'rh:canal:bilhete:*' 'migracoes:pendentes')
+# O bilhete da abertura de denúncia (parte c do RH) não mora no Redis desde
+# a revisão 1: é assinado com uma chave da memória do Node, e o reinício do
+# app aqui embaixo troca a chave — nenhum bilhete de antes vale depois.
+REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'migracoes:pendentes')
 
 inicio=$(date +%s)
 carimbo=$(date +%Y%m%d-%H%M%S)

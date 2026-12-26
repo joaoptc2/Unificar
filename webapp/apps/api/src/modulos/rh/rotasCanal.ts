@@ -10,7 +10,10 @@
  * mensagem da comissão não audita (C/ComplaintController.php:101-121).
  *
  * A emissão do bilhete é silenciosa (logLevel 'silent'): não audita, não
- * conta por pessoa e não loga — nem o "incoming request" do Fastify (DR201).
+ * loga — nem o "incoming request" do Fastify —, não renova a sessão
+ * (naoRenovaSessao: a atividade e o prazo da sessão não ficam com o instante
+ * do pedido) e não grava nada no Redis; a cota por conta e o teto global
+ * ficam só na memória do processo (DR201; revisão 1, seg1-01, seg1-02).
  */
 import { sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -19,6 +22,7 @@ import { z } from 'zod';
 import { RH } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import {
+  CotaDeBilhetes,
   emitirBilhete,
   encerrada,
   listaDaComissao,
@@ -57,8 +61,10 @@ export interface DenunciaDaComissao {
 }
 
 export const rotasDoCanal: FastifyPluginAsyncZod = async (app) => {
-  const { config, redis } = app.deps;
+  const { config } = app.deps;
   const { db } = app.deps.banco;
+  /** A cota de bilhetes deste processo (memória; DR201). */
+  const cota = new CotaDeBilhetes();
 
   /** A chave do canal vale (DR204)? Senão, a resposta 403. */
   async function exigirCanal(
@@ -193,14 +199,14 @@ export const rotasDoCanal: FastifyPluginAsyncZod = async (app) => {
     '/denuncias/bilhete',
     {
       logLevel: 'silent',
-      config: { perm: { todas: ['rh:my.view', 'rh:complaints.create'] } },
+      config: { perm: { todas: ['rh:my.view', 'rh:complaints.create'] }, naoRenovaSessao: true },
     },
     async (req, reply) => {
       const ctx = autenticado(req);
       if (!(await podeVerCanal(db, ctx.permissoes, config, ctx.usuario.id, 'complaints.create'))) {
         return semPermissao(reply);
       }
-      const b = await emitirBilhete(redis, config);
+      const b = emitirBilhete(cota, config, ctx.usuario.id);
       if (!b) return reply.code(429).send({ erro: 'muitas_requisicoes', mensagem: MC.canalOcupado });
       return b;
     },

@@ -35,6 +35,7 @@ import {
   comunicadoParaLeitura,
   derivarCorpo,
   despachar,
+  despachoSemDerrubar,
   listaDeComunicados,
   marcarLido,
   mensagemComDespacho,
@@ -194,8 +195,8 @@ export const rotasDosComunicados: FastifyPluginAsyncZod = async (app) => {
         return { mensagem: '', tipo: 'sucesso' as const, id };
       }
       await autenticado(req).auditar('publish', 'announcements', id);
-      const despacho = await despachar(db, config, id);
-      return sucesso(mensagemComDespacho(M.comunicadoPublicado, despacho), { id, despacho });
+      const { despacho, pendente } = await despachoSemDerrubar(req.log, () => despachar(db, config, id));
+      return sucesso(mensagemComDespacho(M.comunicadoPublicado, despacho, pendente), { id, despacho });
     },
   );
 
@@ -430,12 +431,13 @@ export const rotasDosComunicados: FastifyPluginAsyncZod = async (app) => {
           ? M.comunicadoPublicado
           : M.comunicadoRascunho;
       let despacho: RH.DespachoComunicado = { notificados: 0, emailsEnfileirados: 0 };
+      let pendente = false;
       if (gravado && (await publicadoAgora(db, gravado.published_at))) {
-        despacho = await despachar(db, config, id);
+        ({ despacho, pendente } = await despachoSemDerrubar(req.log, () => despachar(db, config, id)));
       }
       return reply
         .code(antigo ? 200 : 201)
-        .send(sucesso(mensagemComDespacho(base, despacho), { id, despacho }));
+        .send(sucesso(mensagemComDespacho(base, despacho, pendente), { id, despacho }));
     } finally {
       await descartarFormulario(form);
     }

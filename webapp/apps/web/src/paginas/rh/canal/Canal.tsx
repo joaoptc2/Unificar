@@ -9,9 +9,15 @@
  *  - fora do shell (sem sino, sem poller, sem menu): a página não faz outro
  *    pedido além dos do canal; a de acompanhamento nem pergunta quem está
  *    logado (nenhum /auth/me);
- *  - o bilhete de uso único é pedido no contexto autenticado na hora do
- *    envio e vai só no corpo do POST sem rastro (DR201); a tela nunca o
- *    guarda além do envio;
+ *  - o bilhete de uso único é pedido no contexto autenticado ao abrir o
+ *    formulário (e renovado antes de vencer, a cada 10 min no máximo), não
+ *    na hora do envio: o pedido autenticado não marca o instante da
+ *    denúncia (revisão 1, seg1-02). Fica só numa ref desta tela (nada em
+ *    armazenamento do navegador), vai como o primeiro campo do POST sem
+ *    rastro (o anexo, o último: o servidor confere o bilhete antes de ler o
+ *    arquivo, seg1-07) e é esquecido depois de cada envio e ao sair da
+ *    página. Se o servidor recusar o bilhete (403: vencido ou já gasto), a
+ *    tela pede outro e tenta uma vez só (DR201);
  *  - o recibo (protocolo e chave) existe só no estado desta tela (XR201,
  *    DR202): nada em URL, histórico, localStorage, sessionStorage ou cache;
  *    ao sair da página (pagehide) ou ao voltar a ela do cache de páginas do
@@ -28,7 +34,7 @@
  * pessoa os digita. O nome da instituição não aparece no topo do canal: buscá-
  * lo seria mais um pedido, fora do contexto sem rastro.
  */
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Nucleo, RH, type MeResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../../../api';
@@ -71,7 +77,7 @@ function useEsquecerAoSair(esquecer: () => void): void {
 /** A moldura das telas do canal (a barra escura da página pública do PHP), sem shell. */
 export function MolduraDoCanal({ titulo, children }: { titulo: string; children: ReactNode }) {
   useEffect(() => {
-    classeDoCorpo('portal-body', ['rh-canal', 'bg-light']);
+    classeDoCorpo('portal-body', ['rh-canal']);
     document.body.classList.add('sem-topo');
     document.title = titulo;
     // A página pública não entra em buscadores (RHC21).
@@ -83,7 +89,7 @@ export function MolduraDoCanal({ titulo, children }: { titulo: string; children:
   }, [titulo]);
   return (
     <>
-      <nav className="navbar navbar-dark bg-dark" aria-label="Canal de denúncias">
+      <nav className="navbar bg-dark rh-faixa-do-canal" aria-label="Canal de denúncias">
         <div className="container">
           <span className="navbar-brand fw-bold text-wrap">
             <i className="bi bi-shield-exclamation me-1" aria-hidden="true" /> Canal de denúncias
@@ -131,6 +137,73 @@ const VAZIA = {
   consentimento: false,
 };
 
+/** De quanto em quanto tempo, no máximo, o bilhete guardado é trocado por um novo (seg1-02). */
+export const RENOVAR_BILHETE_MS = 10 * 60 * 1000;
+/** Folga antes do vencimento: um bilhete a menos disso do fim não vai no envio. */
+const FOLGA_DO_BILHETE_MS = 60 * 1000;
+
+/**
+ * O bilhete da abertura, pedido ao abrir o formulário e renovado antes de
+ * vencer (seg1-02): o pedido autenticado não acompanha o envio. Só numa ref.
+ */
+function useBilheteDaAbertura(ativo: boolean) {
+  const guardado = useRef<{ valor: string; vence: number } | null>(null);
+  const pedindo = useRef<Promise<string> | null>(null);
+  const pedir = useCallback((): Promise<string> => {
+    pedindo.current ??= api
+      .post('/rh/denuncias/bilhete', RH.BilheteDenuncia)
+      .then((b) => {
+        guardado.current = { valor: b.bilhete, vence: Date.now() + b.validoPor * 1000 };
+        return b.bilhete;
+      })
+      .finally(() => {
+        pedindo.current = null;
+      });
+    return pedindo.current;
+  }, []);
+  useEffect(() => {
+    if (!ativo) return;
+    let parado = false;
+    let relogio: number | undefined;
+    const ciclo = () => {
+      pedir()
+        .then(() => {
+          if (parado) return;
+          const resta = (guardado.current?.vence ?? 0) - Date.now() - 2 * FOLGA_DO_BILHETE_MS;
+          relogio = window.setTimeout(ciclo, Math.max(30_000, Math.min(RENOVAR_BILHETE_MS, resta)));
+        })
+        .catch(() => {
+          // Sem bilhete agora (cota da hora, rede): o envio pede um.
+        });
+    };
+    ciclo();
+    return () => {
+      parado = true;
+      window.clearTimeout(relogio);
+    };
+  }, [ativo, pedir]);
+  return {
+    /** O bilhete guardado, se ainda vale com folga; senão, um novo. */
+    obter: (): Promise<string> => {
+      const b = guardado.current;
+      guardado.current = null;
+      return b && b.vence - Date.now() > FOLGA_DO_BILHETE_MS ? Promise.resolve(b.valor) : pedir();
+    },
+    /** Outro bilhete (o anterior foi recusado). */
+    novo: (): Promise<string> => {
+      guardado.current = null;
+      return pedir();
+    },
+    esquecer: () => {
+      guardado.current = null;
+    },
+    /** Depois de um envio que falhou, já deixa outro na mão para a próxima tentativa. */
+    repor: () => {
+      void pedir().catch(() => undefined);
+    },
+  };
+}
+
 function Abertura() {
   const [v, setV] = useState(VAZIA);
   const [erro, setErro] = useState<string | null>(null);
@@ -138,9 +211,14 @@ function Abertura() {
   const [recibo, setRecibo] = useState<RH.ReciboDenuncia | null>(null);
   const anexo = useRef<HTMLInputElement>(null);
   const avisoErro = useRef<HTMLDivElement>(null);
+  // Depois de um envio aceito, nenhum bilhete novo nesta visita: um pedido
+  // autenticado logo depois da denúncia marcaria quem acabou de abri-la.
+  const [enviou, setEnviou] = useState(false);
+  const bilhete = useBilheteDaAbertura(!enviou);
   useEsquecerAoSair(() => {
     setRecibo(null);
     setV(VAZIA);
+    bilhete.esquecer();
   });
   useEffect(() => {
     if (erro) avisoErro.current?.focus();
@@ -168,32 +246,47 @@ function Abertura() {
       return;
     }
     setEnviando(true);
-    let bilhete: RH.BilheteDenuncia;
+    let valor: string;
     try {
-      bilhete = await api.post('/rh/denuncias/bilhete', RH.BilheteDenuncia);
+      valor = await bilhete.obter();
     } catch (falha) {
       setErro(falha instanceof ErroDaApi ? falha.message : MC.bilheteInvalido);
       setEnviando(false);
       return;
     }
-    const dados = new FormData();
-    dados.set('bilhete', bilhete.bilhete);
-    dados.set('categoria', v.categoria);
-    dados.set('ocorridoEm', v.ocorridoEm);
-    dados.set('assunto', v.assunto);
-    dados.set('relato', v.relato);
-    dados.set('local', v.local);
-    dados.set('envolvidos', v.envolvidos);
-    dados.set('contato', v.contato);
-    dados.set('consentimento', '1');
-    if (arquivo) dados.set('anexo', arquivo);
+    // O bilhete primeiro e o anexo por último: o servidor recusa um bilhete
+    // ruim antes de ler o arquivo (seg1-07).
+    const montar = (b: string) => {
+      const dados = new FormData();
+      dados.set('bilhete', b);
+      dados.set('categoria', v.categoria);
+      dados.set('ocorridoEm', v.ocorridoEm);
+      dados.set('assunto', v.assunto);
+      dados.set('relato', v.relato);
+      dados.set('local', v.local);
+      dados.set('envolvidos', v.envolvidos);
+      dados.set('contato', v.contato);
+      dados.set('consentimento', '1');
+      if (arquivo) dados.set('anexo', arquivo);
+      return dados;
+    };
     try {
-      const r = await enviarSemRastro('/denuncias', RH.ReciboDenuncia, dados);
+      let r: RH.ReciboDenuncia;
+      try {
+        r = await enviarSemRastro('/denuncias', RH.ReciboDenuncia, montar(valor));
+      } catch (falha) {
+        if (!(falha instanceof ErroDaApi && falha.status === 403)) throw falha;
+        // Vencido ou já gasto: outro bilhete, uma vez só.
+        r = await enviarSemRastro('/denuncias', RH.ReciboDenuncia, montar(await bilhete.novo()));
+      }
+      bilhete.esquecer();
+      setEnviou(true);
       setRecibo(r);
       setV(VAZIA);
       if (anexo.current) anexo.current.value = '';
       window.scrollTo(0, 0);
     } catch (falha) {
+      bilhete.repor();
       setErro(
         falha instanceof ErroDaApi && falha.status === 0
           ? TEXTOS_CANAL.semConfirmacao

@@ -30,14 +30,19 @@ function mensagemDe(erro: unknown, reserva: string): string {
 
 function usePaginaPublica(titulo: string): void {
   useEffect(() => {
-    classeDoCorpo('portal-body', ['rh-publico', 'bg-light']);
+    classeDoCorpo('portal-body', ['rh-publico']);
   }, []);
   useEffect(() => {
     document.title = titulo;
   }, [titulo]);
 }
 
-/** A navbar azul do PHP com a marca da instituição. */
+/**
+ * A navbar azul do PHP com a marca da instituição. Revisão 1 (web1-02): o
+ * texto e o botão da faixa usam a cor "sobre a primária" do tema (no escuro a
+ * primária clareia e o branco fixo do navbar-dark/btn-outline-light caía
+ * abaixo de 4,5:1); o conteúdo segue a camada de contraste (rh-parte-c.css).
+ */
 function Moldura({
   instituicao,
   acompanhar = false,
@@ -49,14 +54,14 @@ function Moldura({
 }) {
   return (
     <>
-      <nav className="navbar navbar-dark bg-primary" aria-label="Trabalhe conosco">
+      <nav className="navbar bg-primary rh-faixa-publica" aria-label="Trabalhe conosco">
         <div className="container">
           <Link className="navbar-brand fw-bold text-wrap text-break" to="/publico/rh/vagas">
             <i className="bi bi-hospital me-1" aria-hidden="true" /> {instituicao ? `${instituicao} — ` : ''}
             Trabalhe Conosco
           </Link>
           {acompanhar && (
-            <Link to="/publico/rh/vagas/acompanhar" className="btn btn-outline-light btn-sm">
+            <Link to="/publico/rh/vagas/acompanhar" className="btn btn-sm rh-botao-da-faixa">
               <i className="bi bi-search me-1" aria-hidden="true" /> Acompanhar Candidatura
             </Link>
           )}

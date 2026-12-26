@@ -331,9 +331,11 @@ exit 0
         '[Service]\nReadWritePaths=-/srv/unificar/uploads/chat/attachments\n',
       );
       // O complemento da rh-rotina como o provisionar.sh o escreve (webapp_rh_escrita ... rotina):
-      // só as três pastas da limpeza de órfãos nas duas raízes do RH, no lugar de @@RH_ESCRITA@@.
+      // as três pastas da limpeza de órfãos nas duas raízes do RH e a complaints/ da privada
+      // (revisão 1 da parte c, seg1-04), no lugar de @@RH_ESCRITA@@.
       const escritaRh = ['/srv/unificar/storage/uploads/rh', '/srv/unificar/uploads/rh']
         .flatMap((raiz) => ['documents', 'certificates', 'resumes'].map((sub) => `-${raiz}/${sub}`))
+        .concat('-/srv/unificar/storage/uploads/rh/complaints')
         .join(' ');
       mkdirSync(join(units, 'unificar-tarefa@rh-rotina.service.d'), { recursive: true });
       writeFileSync(

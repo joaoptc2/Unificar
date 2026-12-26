@@ -33,6 +33,7 @@ import {
   enviosNaHora,
   gerarTokenCandidatura,
   jaCandidatou,
+  naFilaDaCandidatura,
   vagaPublica,
   vagasAbertas,
 } from './recrutamento';
@@ -110,7 +111,8 @@ export const rotasPublicasDoRh: FastifyPluginAsyncZod = async (app) => {
       const teto = config.RH_CANDIDATURAS_POR_HORA;
       if (teto > 0 && (await enviosNaHora(db, ip)) >= teto) return recusar(reply, MR.limiteDeEnvios, 429);
       if (!f.aceite) return recusar(reply, MR.semAceite);
-      if (f.nome === '' || f.email === '') return recusar(reply, MR.nomeEEmail);
+      // `empty()` do PHP: o nome "0" conta como vazio (revisão 1, fid1-04).
+      if (f.nome === '' || f.nome === '0' || f.email === '') return recusar(reply, MR.nomeEEmail);
       if (f.cpf !== '' && !RH.cpfValido(f.cpf)) return recusar(reply, M.cpfInvalido);
       if (
         Array.from(f.nome).length > L.caracteresNomeCandidato ||
@@ -118,7 +120,10 @@ export const rotasPublicasDoRh: FastifyPluginAsyncZod = async (app) => {
       ) {
         return recusar(reply, MR.extensos);
       }
-      if (await jaCandidatou(db, f.vagaId, f.email)) return recusar(reply, MR.jaCandidatou, 409);
+      // Revisão 1 (seg1-05, XR234): a vaga e o currículo são conferidos ANTES
+      // da duplicidade. No PHP (PDR228) a mensagem "já se candidatou" vinha
+      // antes de conferir a vaga: com uma vaga encerrada, ela dizia se um
+      // e-mail qualquer já se candidatara, sem passar por mais nada.
       const vaga = await buscarVaga(db, f.vagaId);
       if (!vaga || vaga.status !== 'aberta') return recusar(reply, MR.vagaEncerrada, 404);
 
@@ -130,24 +135,46 @@ export const rotasPublicasDoRh: FastifyPluginAsyncZod = async (app) => {
         curriculo = r.token;
         caminho = r.caminho;
       }
+      const email200 = Array.from(f.email).slice(0, 200).join('');
       const token = gerarTokenCandidatura();
+      let desfecho: 'gravada' | 'teto' | 'duplicada';
       try {
-        await db.transaction(async (tx) => {
-          await tx.execute(sql`
-            INSERT INTO rh_candidates
-              (job_id, full_name, email, phone, cpf, area, experience, resume_path, access_token, status,
-               lgpd_consent_at, lgpd_consent_ip)
-            VALUES (${f.vagaId}, ${f.nome}, ${f.email}, ${f.telefone}, ${f.cpf}, ${f.area}, ${f.experiencia},
-                    ${curriculo}, ${token}, 'inscrito', NOW(), ${ip.slice(0, 45)})`);
-          await tx.execute(sql`
-            INSERT INTO rh_public_submissions (ip_address, job_id, email)
-            VALUES (${ip.slice(0, 45)}, ${f.vagaId}, ${Array.from(f.email).slice(0, 200).join('')})`);
+        // carga1-01 (XR235): o teto e a duplicidade são conferidos de novo, e
+        // a linha gravada, numa fila só — sem corrida entre envios simultâneos.
+        desfecho = await naFilaDaCandidatura(async () => {
+          if (teto > 0 && (await enviosNaHora(db, ip)) >= teto) return 'teto';
+          if (await jaCandidatou(db, f.vagaId, f.email)) {
+            // A tentativa repetida conta no teto por IP (seg1-05): a pergunta
+            // "este e-mail já se candidatou?" custa um envio, como os outros.
+            await db.execute(sql`
+              INSERT INTO rh_public_submissions (ip_address, job_id, email)
+              VALUES (${ip.slice(0, 45)}, ${f.vagaId}, ${email200})`);
+            return 'duplicada';
+          }
+          await db.transaction(async (tx) => {
+            await tx.execute(sql`
+              INSERT INTO rh_candidates
+                (job_id, full_name, email, phone, cpf, area, experience, resume_path, access_token, status,
+                 lgpd_consent_at, lgpd_consent_ip)
+              VALUES (${f.vagaId}, ${f.nome}, ${f.email}, ${f.telefone}, ${f.cpf}, ${f.area}, ${f.experiencia},
+                      ${curriculo}, ${token}, 'inscrito', NOW(), ${ip.slice(0, 45)})`);
+            await tx.execute(sql`
+              INSERT INTO rh_public_submissions (ip_address, job_id, email)
+              VALUES (${ip.slice(0, 45)}, ${f.vagaId}, ${email200})`);
+          });
+          return 'gravada';
         });
       } catch (e) {
         await apagarSemErro(caminho);
         const err = e as { name?: string; code?: string };
         req.log.error({ tipo: err?.name ?? 'Error', codigo: err?.code ?? null }, 'rh: candidatura falhou');
         return recusar(reply, 'Não foi possível registrar a candidatura. Tente novamente.', 500);
+      }
+      if (desfecho !== 'gravada') {
+        await apagarSemErro(caminho);
+        return desfecho === 'teto'
+          ? recusar(reply, MR.limiteDeEnvios, 429)
+          : recusar(reply, MR.jaCandidatou, 409);
       }
       return reply.code(201).send({
         ...sucesso(MR.inscricaoRealizada + token),

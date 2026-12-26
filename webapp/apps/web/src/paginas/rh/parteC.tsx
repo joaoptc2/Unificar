@@ -7,10 +7,12 @@
  * Arquivo próprio desta parte: o comum.tsx da parte (a) é tocado pela (b).
  */
 import '../../estilos/rh-parte-c.css';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useBlocker } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { RH } from '@unificar/shared';
 import { BASE, PREFIXO_API } from '../../api';
+import { AVISO_ALTERACOES_DA_TELA, haAlteracoesNaoSalvas, registrarAlteracoes } from '../../sessao';
 import { rotuloDaOpcao } from './comum';
 
 export const MC = RH.MENSAGENS_RH_PARTE_C;
@@ -141,4 +143,44 @@ export function dataHoraCurta(v: string | null | undefined): string {
 export function quandoDaComissao(v: string): string {
   const hora = v.slice(11, 13);
   return hora ? `${dataCurta(v)}, por volta das ${hora} h` : dataCurta(v);
+}
+
+/**
+ * Revisão 1 (web1-03): o formulário com algo digitado pergunta antes de sair
+ * — pelo Voltar da tela, por um link do menu (bloqueio da navegação do app),
+ * ao recarregar ou fechar a aba (beforeunload) e no Sair do menu e na faixa
+ * de sessão (registrarAlteracoes), como o editor da Intranet. `sujo` diz se
+ * há algo não salvo; `liberar()` vem antes de navegar depois de salvar.
+ */
+export function useAvisoAoSair(sujo: () => boolean): { liberar: () => void } {
+  const atual = useRef(sujo);
+  const liberado = useRef(false);
+  useEffect(() => {
+    atual.current = sujo;
+  });
+  const estaSujo = useCallback(() => !liberado.current && atual.current(), []);
+  const bloqueio = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      currentLocation.pathname !== nextLocation.pathname && estaSujo() && haAlteracoesNaoSalvas(),
+  );
+  useEffect(() => {
+    if (bloqueio.state !== 'blocked') return;
+    if (window.confirm(AVISO_ALTERACOES_DA_TELA)) bloqueio.proceed();
+    else bloqueio.reset();
+  }, [bloqueio]);
+  useEffect(() => registrarAlteracoes(estaSujo, AVISO_ALTERACOES_DA_TELA), [estaSujo]);
+  useEffect(() => {
+    function antesDeSair(e: BeforeUnloadEvent) {
+      if (!estaSujo()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    window.addEventListener('beforeunload', antesDeSair);
+    return () => window.removeEventListener('beforeunload', antesDeSair);
+  }, [estaSujo]);
+  return {
+    liberar: () => {
+      liberado.current = true;
+    },
+  };
 }

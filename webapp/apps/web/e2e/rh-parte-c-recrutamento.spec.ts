@@ -213,6 +213,11 @@ test('o RH arrasta o cartão, move pelo teclado, aprova e reprova (com confirma�
   await grupo.getByRole('button', { name: 'Entrevista RH' }).focus();
   await page.keyboard.press('Enter');
   await expect(coluna('Entrevista RH').getByRole('article', { name: CANDIDATA.nome })).toBeVisible();
+  // Revisão 1 (web1-05): o foco vai para o cartão na coluna nova e a região viva anuncia a etapa.
+  await expect(coluna('Entrevista RH').getByRole('article', { name: CANDIDATA.nome })).toBeFocused();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Candidato movido para Entrevista RH' }),
+  ).toBeAttached();
   await expect.poll(async () => (await candidatoPorEmail(CANDIDATA.email))?.etapaNome).toBe('Entrevista RH');
 
   // Aprovar na etapa.

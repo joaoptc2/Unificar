@@ -6,20 +6,28 @@
  *
  * Anonimato ESTRUTURAL (a regra de ouro do ComplaintController):
  *  - nada aqui grava, loga ou audita quem abriu, consultou ou respondeu — a
- *    linha não tem user_id, employee_id nem IP; o bilhete é guardado no
- *    Redis pelo sha256, sem vínculo com a conta, a sessão ou o pedido;
- *  - toda hora gravada do canal é a hora CHEIA (a abertura, updated_at, as
- *    mensagens dos dois lados — XR206/DR209 — e o mtime do anexo);
+ *    linha não tem user_id, employee_id nem IP; o bilhete é ASSINADO e não
+ *    fica em lugar nenhum na emissão (revisão 1, seg1-01): só o gasto marca o
+ *    Redis, sem vínculo com a conta, a sessão ou o pedido;
+ *  - nenhuma chave do canal no Redis tem prazo relativo ao pedido: todas
+ *    vencem numa fronteira fixa de 15 minutos (seg1-01);
+ *  - toda hora gravada do canal é a hora CHEIA (a abertura, updated_at,
+ *    responded_at, closed_at, as mensagens dos dois lados — XR206/DR209,
+ *    seg1-03 — e o mtime do anexo; o anexo só chega à pasta definitiva na
+ *    tarefa da hora seguinte, seg1-04);
  *  - as notificações da comissão saem SÓ pela tarefa da hora cheia
  *    (`passoCanal`, por `notificarCanalDaHora`; XR203);
  *  - as falhas do acompanhamento contam por um HMAC do endereço com um sal
  *    que gira a cada 15 min (XR204); o endereço nunca é guardado.
  *
- * Onde trocar cada decisão: `emitirBilhete`/`gastarBilhete` (DR201),
- * `contarFalha` (DR203), `podeVerCanal` (DR204), `gravarMensagem` (DR209) e
- * `passoCanal` (DR219).
+ * Onde trocar cada decisão: `CotaDeBilhetes`/`emitirBilhete`/`gastarBilhete`
+ * (DR201), `contarFalha` (DR203), `podeVerCanal` (DR204), `gravarMensagem`
+ * (DR209) e `passoCanal`/`moverAnexosDaEspera` (DR219).
  */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
+import { copyFile, readdir, stat, unlink, utimes } from 'node:fs/promises';
+import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Db } from '@unificar/db';
@@ -27,6 +35,7 @@ import { RH } from '@unificar/shared';
 import type { Config } from '../../config';
 import { notificarCanalDaHora } from '../../nucleo/notificacoes';
 import { Permissoes } from '../../nucleo/permissoes';
+import { gravarConfiguracao, lerConfiguracao, tabelaDeConfiguracoes } from '../../nucleo/settings';
 import { afetadas, chaveDuplicada, idInserido, linhas } from './comum';
 
 const L = RH.LIMITES_RH_PARTE_C;
@@ -36,52 +45,137 @@ const L = RH.LIMITES_RH_PARTE_C;
 // ---------------------------------------------------------------------------
 
 const PREFIXO = 'rh:canal:';
-const chaveBilhete = (hash: string) => `${PREFIXO}bilhete:${hash}`;
-const chaveTetoDaHora = (hora: string) => `${PREFIXO}bilhetes:${hora}`;
+/** Os bilhetes já gastos de um balde de 15 min (um conjunto por balde, que vence no fim da validade dele). */
+const chaveGastos = (balde: number) => `${PREFIXO}gastos:${balde}`;
 const chaveSal = (periodo: number) => `${PREFIXO}sal:${periodo}`;
 const chaveFalhas = (hmac: string) => `${PREFIXO}falhas:${hmac}`;
-/** A última hora cheia já tratada pelo passo `canal` da rotina (só a hora). */
-export const CHAVE_ULTIMA_HORA_DO_CANAL = `${PREFIXO}ultima-hora`;
-
-/** Período do sal das falhas e prazo do contador (DR203). */
-const SEGUNDOS_PERIODO_SAL = 15 * 60;
-
-/** "AAAA-MM-DD HH" da hora cheia atual em UTC (só para nomear o teto global, sem nada da denúncia). */
-function horaDoTeto(agora = Date.now()): string {
-  return new Date(agora).toISOString().slice(0, 13);
-}
-
-const sha256 = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
-
-// ---------------------------------------------------------------------------
-// Bilhete de uso único (DR201)
-// ---------------------------------------------------------------------------
 
 /**
- * Emite o bilhete que a abertura gasta no contexto sem rastro: 32 bytes
- * aleatórios (base64url). O Redis guarda só o sha256 do bilhete, com o
- * prazo de RH_CANAL_BILHETE_MINUTOS; um teto GLOBAL por hora cheia contém a
- * inundação sem contar por pessoa. null = teto da hora atingido (429).
+ * A última hora cheia já tratada pelo passo `canal` da rotina (carga1-03):
+ * em settings, no espaço `tarefas.` que a visão do Node grava (o mesmo do
+ * registro de execução). Só a hora, nada da denúncia.
  */
-export async function emitirBilhete(
-  redis: Redis,
-  config: Pick<Config, 'RH_CANAL_BILHETE_MINUTOS' | 'RH_CANAL_BILHETES_POR_HORA'>,
-): Promise<RH.BilheteDenuncia | null> {
-  const teto = chaveTetoDaHora(horaDoTeto());
-  const emitidos = await redis.incr(teto);
-  if (emitidos === 1) await redis.expire(teto, 2 * 3600);
-  if (emitidos > config.RH_CANAL_BILHETES_POR_HORA) return null;
-  const bilhete = randomBytes(32).toString('base64url');
-  const validoPor = config.RH_CANAL_BILHETE_MINUTOS * 60;
-  await redis.set(chaveBilhete(sha256(bilhete)), '1', 'EX', validoPor);
-  return { bilhete, validoPor };
+export const CHAVE_ULTIMA_HORA_DO_CANAL = 'tarefas.rh-rotina.canal_ate_hora';
+
+/** Período do sal das falhas e prazo do contador (DR203): baldes fixos de 15 min. */
+const SEGUNDOS_PERIODO_SAL = 15 * 60;
+
+const sha256 = (t: string | Buffer) => createHash('sha256').update(t).digest('hex');
+
+// ---------------------------------------------------------------------------
+// Bilhete de uso único (DR201; revisão 1: seg1-01, seg1-02, carga1-05)
+// ---------------------------------------------------------------------------
+
+/** Os bilhetes vencem em fronteiras fixas: baldes de 15 min. */
+const SEGUNDOS_BALDE = 15 * 60;
+
+/**
+ * A chave que assina os bilhetes: aleatória, só na memória deste processo
+ * (a unit sobe um `node` só). Reiniciar o processo — publicação, restauração
+ * de backup — invalida os bilhetes ainda não gastos, e a tela pede outro.
+ * Nada no Redis nem no disco: a emissão não deixa marca nenhuma.
+ */
+const CHAVE_DOS_BILHETES = randomBytes(32);
+
+const baldeDe = (ms: number) => Math.floor(ms / 1000 / SEGUNDOS_BALDE);
+
+/** Quantos baldes depois do da emissão o bilhete ainda vale (15 min → 1: vale de 15 a 30 min). */
+function baldesDeValidade(minutos: number): number {
+  return Math.max(1, Math.ceil((minutos * 60) / SEGUNDOS_BALDE));
 }
 
-/** Gasta o bilhete numa operação só (GETDEL): true = valia e agora não vale mais. */
-export async function gastarBilhete(redis: Redis, bilhete: unknown): Promise<boolean> {
+const assinatura = (corpo: Buffer) =>
+  createHmac('sha256', CHAVE_DOS_BILHETES).update(corpo).digest().subarray(0, 12);
+
+/**
+ * A cota de bilhetes, só na MEMÓRIA do processo (seg1-02, carga1-05): por
+ * conta e por hora cheia (UTC), e um teto global da hora que vale só a
+ * partir do segundo bilhete de cada conta — o primeiro de cada conta na hora
+ * nunca é negado, então uma conta (ou várias) não fecha o canal para as
+ * outras. A conta entra por um HMAC com um sal aleatório que é trocado (e o
+ * mapa inteiro apagado) a cada hora: nada no Redis, no banco ou no log, e
+ * nenhum instante guardado além da hora. Com mais de um processo, cada um
+ * contaria o seu (hoje a unit sobe um só).
+ */
+export class CotaDeBilhetes {
+  private hora = -1;
+  private sal = randomBytes(32);
+  private porConta = new Map<string, number>();
+  private total = 0;
+
+  /** true = pode emitir (e já conta); false = 429. */
+  reservar(usuarioId: number, porConta: number, porHora: number, agora = Date.now()): boolean {
+    const hora = Math.floor(agora / 3_600_000);
+    if (hora !== this.hora) {
+      this.hora = hora;
+      this.sal = randomBytes(32);
+      this.porConta = new Map();
+      this.total = 0;
+    }
+    const marca = createHmac('sha256', this.sal).update(String(usuarioId)).digest('hex').slice(0, 32);
+    const ja = this.porConta.get(marca) ?? 0;
+    if (ja >= porConta) return false;
+    if (ja >= 1 && this.total >= porHora) return false;
+    this.porConta.set(marca, ja + 1);
+    this.total += 1;
+    return true;
+  }
+}
+
+/**
+ * Emite o bilhete que a abertura gasta no contexto sem rastro: 16 bytes
+ * aleatórios, o balde de 15 min da emissão e 12 bytes de HMAC (32 bytes em
+ * base64url). Nada é gravado: nem Redis, nem sessão (a rota não a renova),
+ * nem log. null = cota da conta ou teto global da hora (429).
+ */
+export function emitirBilhete(
+  cota: CotaDeBilhetes,
+  config: Pick<
+    Config,
+    'RH_CANAL_BILHETE_MINUTOS' | 'RH_CANAL_BILHETES_POR_HORA' | 'RH_CANAL_BILHETES_POR_CONTA'
+  >,
+  usuarioId: number,
+  agora = Date.now(),
+): RH.BilheteDenuncia | null {
+  if (!cota.reservar(usuarioId, config.RH_CANAL_BILHETES_POR_CONTA, config.RH_CANAL_BILHETES_POR_HORA, agora))
+    return null;
+  const balde = baldeDe(agora);
+  const corpo = Buffer.alloc(20);
+  randomBytes(16).copy(corpo, 0);
+  corpo.writeUInt32BE(balde, 16);
+  const bilhete = Buffer.concat([corpo, assinatura(corpo)]).toString('base64url');
+  const vence = (balde + baldesDeValidade(config.RH_CANAL_BILHETE_MINUTOS) + 1) * SEGUNDOS_BALDE;
+  return { bilhete, validoPor: Math.max(1, vence - Math.floor(agora / 1000)) };
+}
+
+/**
+ * Gasta o bilhete: confere a assinatura (tempo constante) e o balde, e marca
+ * o gasto num conjunto do balde da EMISSÃO (`SADD`, numa operação só) que
+ * vence no fim da validade daquele balde — nunca um prazo contado do pedido.
+ * true = valia e agora não vale mais.
+ */
+export async function gastarBilhete(
+  redis: Redis,
+  config: Pick<Config, 'RH_CANAL_BILHETE_MINUTOS'>,
+  bilhete: unknown,
+  agora = Date.now(),
+): Promise<boolean> {
   if (typeof bilhete !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(bilhete)) return false;
-  const v = await redis.getdel(chaveBilhete(sha256(bilhete)));
-  return v === '1';
+  const bruto = Buffer.from(bilhete, 'base64url');
+  if (bruto.length !== 32) return false;
+  const corpo = bruto.subarray(0, 20);
+  if (!timingSafeEqual(bruto.subarray(20), assinatura(corpo))) return false;
+  const balde = corpo.readUInt32BE(16);
+  const atual = baldeDe(agora);
+  const n = baldesDeValidade(config.RH_CANAL_BILHETE_MINUTOS);
+  if (balde > atual || atual - balde > n) return false;
+  const chave = chaveGastos(balde);
+  const r = await redis
+    .multi()
+    .sadd(chave, sha256(corpo.subarray(0, 16)))
+    .expireat(chave, (balde + n + 1) * SEGUNDOS_BALDE)
+    .exec();
+  return Number(r?.[0]?.[1] ?? 0) === 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,33 +301,42 @@ export function encerrada(situacao: string): boolean {
 // ---------------------------------------------------------------------------
 
 /** O sal do período atual (aleatório, no Redis com prazo de 30 min): depois que some, ninguém refaz o HMAC. */
-async function salDoPeriodo(redis: Redis): Promise<string> {
-  const periodo = Math.floor(Date.now() / 1000 / SEGUNDOS_PERIODO_SAL);
+async function salDoPeriodo(redis: Redis, periodo: number): Promise<string> {
   const chave = chaveSal(periodo);
   const novo = randomBytes(32).toString('hex');
-  await redis.set(chave, novo, 'EX', 2 * SEGUNDOS_PERIODO_SAL, 'NX');
+  // Vence numa fronteira fixa (o fim do período seguinte), não a contar do pedido (seg1-01).
+  await redis.set(chave, novo, 'EXAT', (periodo + 2) * SEGUNDOS_PERIODO_SAL, 'NX');
   return (await redis.get(chave)) ?? novo;
 }
 
+const periodoAtual = () => Math.floor(Date.now() / 1000 / SEGUNDOS_PERIODO_SAL);
+
 /** HMAC-SHA256(sal, endereço) em 16 bytes hexadecimais; o endereço é descartado por quem chama. */
-async function marcaDoEndereco(redis: Redis, endereco: string): Promise<string> {
-  const sal = await salDoPeriodo(redis);
+async function marcaDoEndereco(redis: Redis, endereco: string, periodo: number): Promise<string> {
+  const sal = await salDoPeriodo(redis, periodo);
   return createHmac('sha256', sal).update(endereco, 'utf8').digest('hex').slice(0, 32);
 }
 
 /** Falhas recentes do endereço (0 sem endereço: sem o cabeçalho do Nginx não há contagem). */
 export async function falhasDoEndereco(redis: Redis, endereco: string | null): Promise<number> {
   if (!endereco) return 0;
-  const v = await redis.get(chaveFalhas(await marcaDoEndereco(redis, endereco)));
+  const v = await redis.get(chaveFalhas(await marcaDoEndereco(redis, endereco, periodoAtual())));
   return Number(v ?? 0) || 0;
 }
 
-/** Conta uma falha do endereço (prazo de 15 min); nada no banco, nada no log. */
+/**
+ * Conta uma falha do endereço até o fim do período de 15 min (o HMAC muda
+ * com o sal do período seguinte); nada no banco, nada no log.
+ */
 export async function contarFalha(redis: Redis, endereco: string | null): Promise<void> {
   if (!endereco) return;
-  const chave = chaveFalhas(await marcaDoEndereco(redis, endereco));
-  const n = await redis.incr(chave);
-  if (n === 1) await redis.expire(chave, SEGUNDOS_PERIODO_SAL);
+  const periodo = periodoAtual();
+  const chave = chaveFalhas(await marcaDoEndereco(redis, endereco, periodo));
+  await redis
+    .multi()
+    .incr(chave)
+    .expireat(chave, (periodo + 1) * SEGUNDOS_PERIODO_SAL)
+    .exec();
 }
 
 /** A espera da falha: min(3 s, 0,4 s × (1 + min(falhas, 6))) (RHC22). */
@@ -248,7 +351,8 @@ export function esperaDaFalha(falhas: number): number {
 /**
  * Complaint::addMessage com a hora CHEIA nos dois lados (XR206/DR209): a do
  * denunciante sem user_id; a da comissão com o user_id de quem escreve e
- * responded_at = agora na denúncia.
+ * responded_at = a hora cheia na denúncia (seg1-03: nem responded_at nem o
+ * updated_at do ON UPDATE ficam com o segundo exato).
  */
 export async function gravarMensagem(
   db: Db,
@@ -261,7 +365,9 @@ export async function gravarMensagem(
     INSERT INTO rh_complaint_messages (complaint_id, author, user_id, body, created_at)
     VALUES (${denunciaId}, ${autor}, ${autor === 'comissao' ? usuarioId : null}, ${corpo}, ${HORA_CHEIA_DO_BANCO})`);
   if (autor === 'comissao') {
-    await db.execute(sql`UPDATE rh_complaints SET responded_at = NOW() WHERE id = ${denunciaId}`);
+    await db.execute(
+      sql`UPDATE rh_complaints SET responded_at = ${HORA_CHEIA_DO_BANCO}, updated_at = ${HORA_CHEIA_DO_BANCO} WHERE id = ${denunciaId}`,
+    );
   }
 }
 
@@ -355,9 +461,13 @@ export async function contarDenunciasEmAberto(db: Db): Promise<number> {
 
 /**
  * Salvar a apuração (RHC19): situação fora da lista mantém a atual;
- * responded_at = agora quando a conclusão nova difere da gravada; closed_at
- * = agora ao encerrar. Devolve as situações antiga e nova (para a auditoria)
- * ou null se a denúncia não existe.
+ * responded_at = a hora cheia quando a conclusão nova difere da gravada;
+ * closed_at = a hora cheia ao encerrar (seg1-03; updated_at também). O
+ * responded_at vem ANTES de response no SET: o MariaDB avalia as atribuições
+ * da esquerda para a direita, e depois de `response = nova` a comparação
+ * nunca dava diferente (o responded_at não era gravado — achado da revisão 1).
+ * Devolve as situações antiga e nova (para a auditoria) ou null se a
+ * denúncia não existe.
  */
 export async function salvarApuracao(
   db: Db,
@@ -373,10 +483,12 @@ export async function salvarApuracao(
   const fechou = encerrada(situacao);
   await db.execute(sql`
     UPDATE rh_complaints
-       SET status = ${situacao}, internal_notes = ${a.notasInternas || null}, response = ${a.conclusao || null},
+       SET responded_at = CASE WHEN ${a.conclusao} <> COALESCE(response, '') THEN ${HORA_CHEIA_DO_BANCO}
+                               ELSE responded_at END,
+           status = ${situacao}, internal_notes = ${a.notasInternas || null}, response = ${a.conclusao || null},
            handled_by = ${usuarioId},
-           responded_at = CASE WHEN ${a.conclusao} <> COALESCE(response, '') THEN NOW() ELSE responded_at END,
-           closed_at = ${fechou ? sql`NOW()` : sql`NULL`}
+           closed_at = ${fechou ? HORA_CHEIA_DO_BANCO : sql`NULL`},
+           updated_at = ${HORA_CHEIA_DO_BANCO}
      WHERE id = ${id}`);
   return { antes: c.status, depois: situacao };
 }
@@ -393,7 +505,8 @@ export async function mensagemDaComissao(
 ): Promise<void> {
   await gravarMensagem(db, id, 'comissao', corpo, usuarioId);
   await db.execute(sql`
-    UPDATE rh_complaints SET status = 'em_apuracao', handled_by = COALESCE(handled_by, ${usuarioId})
+    UPDATE rh_complaints SET status = 'em_apuracao', handled_by = COALESCE(handled_by, ${usuarioId}),
+                             updated_at = ${HORA_CHEIA_DO_BANCO}
      WHERE id = ${id} AND status = 'nova'`);
 }
 
@@ -450,7 +563,83 @@ export async function comissao(db: Db, config: Pick<Config, 'RH_CANAL_ADMIN_GLOB
 }
 
 // ---------------------------------------------------------------------------
-// Passo `canal` da rh-rotina (DR219, XR203)
+// Anexo: espera até a hora cheia seguinte (seg1-04)
+// ---------------------------------------------------------------------------
+
+/**
+ * A pasta de espera do anexo, dentro de `complaints/`: o arquivo nasce aqui
+ * (o ctime e o birthtime dele têm o instante do envio, que não se apaga do
+ * userland) e só é RECRIADO na pasta definitiva pela tarefa da hora cheia
+ * seguinte. A espera fica fora do backup (deploy/vps/backup.sh).
+ */
+export const PASTA_ESPERA_DO_CANAL = '.espera';
+
+/** Início da hora cheia de um instante, em segundos (o @touch do PHP: floor(time()/3600)*3600). */
+export const inicioDaHora = (ms = Date.now()) => Math.floor(ms / 1000 / 3600) * 3600;
+
+/**
+ * Leva para `complaints/` os anexos da espera cujas horas já acabaram: cópia
+ * para um arquivo NOVO (ctime e birthtime da rodada da tarefa, não do envio),
+ * com o mtime da hora cheia do envio, e só então apaga o da espera. Os da
+ * hora corrente ficam para a rodada seguinte (movê-los agora entregaria que o
+ * envio foi entre a hora cheia e a rodada). Devolve quantos foram e quantos
+ * ficaram por falta de acesso à pasta.
+ */
+export async function moverAnexosDaEspera(
+  pastaDenuncias: string,
+  simular: boolean,
+  agora = Date.now(),
+): Promise<{ movidos: number; semAcesso: number }> {
+  const espera = join(pastaDenuncias, PASTA_ESPERA_DO_CANAL);
+  let nomes: string[];
+  try {
+    nomes = await readdir(espera);
+  } catch (e) {
+    const codigo = (e as NodeJS.ErrnoException).code;
+    if (codigo === 'ENOENT') return { movidos: 0, semAcesso: 0 };
+    if (codigo === 'EACCES' || codigo === 'EPERM') return { movidos: 0, semAcesso: 1 };
+    throw e;
+  }
+  const horaAtual = inicioDaHora(agora);
+  let movidos = 0;
+  let semAcesso = 0;
+  for (const nome of nomes) {
+    // Só os nomes do canal: <40 hex>[.<ext>]; o temporário do envio (.envio-*.part) fica.
+    if (!/^[0-9a-f]{40}(\.[a-z0-9]{1,10})?$/.test(nome)) continue;
+    const origem = join(espera, nome);
+    let hora: number;
+    try {
+      hora = Math.floor((await stat(origem)).mtimeMs / 1000 / 3600) * 3600;
+    } catch {
+      continue;
+    }
+    if (hora >= horaAtual) continue;
+    if (simular) {
+      movidos++;
+      continue;
+    }
+    const destino = join(pastaDenuncias, nome);
+    try {
+      await copyFile(origem, destino, fsConstants.COPYFILE_EXCL);
+    } catch (e) {
+      const codigo = (e as NodeJS.ErrnoException).code;
+      if (codigo === 'EACCES' || codigo === 'EPERM' || codigo === 'EROFS') {
+        semAcesso++;
+        continue;
+      }
+      if (codigo !== 'EEXIST') throw e;
+      // Já copiado numa rodada interrompida: só falta apagar o da espera.
+    }
+    await utimes(destino, hora, hora);
+    await unlink(origem);
+    movidos++;
+  }
+  if (movidos > 0 && !simular) await utimes(pastaDenuncias, horaAtual, horaAtual).catch(() => undefined);
+  return { movidos, semAcesso };
+}
+
+// ---------------------------------------------------------------------------
+// Passo `canal` da rh-rotina (DR219, XR203; revisão 1: carga1-03/04/07, fid1-05)
 // ---------------------------------------------------------------------------
 
 /** "AAAA-MM-DD HH:00:00" + n horas (texto do banco, sem fuso). */
@@ -462,110 +651,145 @@ function somarHoras(hora: string, n: number): string {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:00:00`;
 }
 
-/** Teto de horas tratadas numa execução (a rotina parada por dias não segura uma transação sem fim). */
-const HORAS_POR_EXECUCAO = 72;
+/** Sem marcador (primeira rodada do executor do Node): as últimas 72 horas encerradas. */
+const HORAS_SEM_MARCADOR = 72;
+/** Teto da volta atrás com marcador (uma parada de até 31 dias não perde aviso nenhum). */
+const HORAS_NO_MAXIMO = 31 * 24;
+
+const FORMATO_HORA = /^\d{4}-\d{2}-\d{2} \d{2}:00:00$/;
 
 export interface OpcoesPassoCanal {
   db: Db;
-  /**
-   * O marcador da última hora tratada (opcional: a tarefa não tem Redis). Sem
-   * ele, cada execução olha as últimas HORAS_POR_EXECUCAO horas encerradas, e
-   * a conferência das notificações já gravadas evita a repetição.
-   */
-  redis?: Redis;
-  config: Pick<Config, 'RH_CANAL_ADMIN_GLOBAL'>;
+  config: Pick<Config, 'RH_CANAL_ADMIN_GLOBAL' | 'DB_CONFIGURACOES_PELA_VISAO'>;
   simular: boolean;
+  /** A pasta `complaints/` da raiz privada do RH (null/ausente: os anexos esperam). */
+  pastaDenuncias?: string | null;
+  /** Relógio do processo (os testes avançam a hora para os anexos). */
+  agora?: number;
 }
 
 /**
- * As notificações da comissão das horas cheias já encerradas desde a última
- * tratada (o marcador no Redis; ausente, só a última hora encerrada): para
- * cada denúncia aberta naquela hora, "Nova denúncia <protocolo>" (warning) e,
- * para cada denúncia com resposta do denunciante naquela hora, "Nova mensagem
- * na denúncia <protocolo>" (info) — gravadas por `notificarCanalDaHora` com
- * created_at = a hora. Antes de gravar confere se o aviso daquela hora já
- * existe (repetir o passo não duplica). Só contagens saem daqui.
+ * As notificações da comissão das horas cheias encerradas DESDE A ÚLTIMA
+ * TRATADA (carga1-03): o marcador `tarefas.rh-rotina.canal_ate_hora` em
+ * settings (só a hora); sem ele, as últimas 72 horas; com ele, no máximo 31
+ * dias para trás. Duas consultas pela faixa inteira (as denúncias e as
+ * respostas do denunciante), agrupadas por hora cheia; para cada hora,
+ * "Nova denúncia <protocolo>" (warning) por denúncia aberta nela e "Nova
+ * mensagem na denúncia <protocolo>" (info) por denúncia com resposta nela —
+ * um aviso por denúncia por hora, mesmo com várias respostas (XR231) —,
+ * gravadas por `notificarCanalDaHora` com created_at = a hora. Antes de
+ * gravar, confere se o aviso já existe para as contas da comissão (pelo
+ * índice de user_id: carga1-04). O marcador avança depois de gravar; os
+ * anexos das horas encerradas vão para a pasta definitiva (seg1-04). Só
+ * contagens saem daqui: canalRespostas conta MENSAGENS (fid1-05).
  */
 export async function passoCanal(o: OpcoesPassoCanal): Promise<RH.RelatorioCanalRh> {
-  const rel: RH.RelatorioCanalRh = { canalDenuncias: 0, canalRespostas: 0, canalNotificacoes: 0 };
+  const rel: RH.RelatorioCanalRh = {
+    canalDenuncias: 0,
+    canalRespostas: 0,
+    canalNotificacoes: 0,
+    canalAnexos: 0,
+  };
   const [{ agora }] = linhas<{ agora: string }>(
     await o.db.execute(sql`SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00') AS agora`),
   ) as [{ agora: string }];
   const ultimaEncerrada = somarHoras(agora, -1);
-  const marcador = o.redis ? await o.redis.get(CHAVE_ULTIMA_HORA_DO_CANAL) : null;
-  let hora =
-    marcador && /^\d{4}-\d{2}-\d{2} \d{2}:00:00$/.test(marcador) && marcador < ultimaEncerrada
+  const marcador = await lerConfiguracao(o.db, CHAVE_ULTIMA_HORA_DO_CANAL);
+  const limiteAtras = somarHoras(ultimaEncerrada, -(HORAS_NO_MAXIMO - 1));
+  let inicio =
+    marcador && FORMATO_HORA.test(marcador)
       ? somarHoras(marcador, 1)
-      : o.redis
-        ? ultimaEncerrada
-        : somarHoras(ultimaEncerrada, -(HORAS_POR_EXECUCAO - 1));
-  if (marcador === ultimaEncerrada) return rel;
-  const limite = somarHoras(hora, HORAS_POR_EXECUCAO - 1);
-  let destinatarios: number[] | null = null;
-  while (hora <= ultimaEncerrada && hora <= limite) {
-    const novas = linhas<{ id: number; protocol: string; category: string }>(
-      await o.db.execute(
-        sql`SELECT id, protocol, category FROM rh_complaints WHERE created_at = ${hora} ORDER BY id`,
-      ),
-    );
-    const respostas = linhas<{ id: number; protocol: string }>(
+      : somarHoras(ultimaEncerrada, -(HORAS_SEM_MARCADOR - 1));
+  if (inicio < limiteAtras) inicio = limiteAtras;
+
+  if (inicio <= ultimaEncerrada) {
+    const novas = linhas<{ id: number; protocol: string; category: string; hora: string }>(
       await o.db.execute(sql`
-        SELECT DISTINCT c.id, c.protocol FROM rh_complaint_messages m JOIN rh_complaints c ON c.id = m.complaint_id
-         WHERE m.author = 'denunciante' AND m.created_at = ${hora} ORDER BY c.id`),
+        SELECT id, protocol, category, DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00') AS hora
+          FROM rh_complaints WHERE created_at BETWEEN ${inicio} AND ${ultimaEncerrada} ORDER BY id`),
     );
-    rel.canalDenuncias += novas.length;
-    rel.canalRespostas += respostas.length;
-    if (novas.length + respostas.length > 0) {
-      destinatarios ??= await comissao(o.db, o.config);
-      const avisos: { titulo: string; mensagem: string; link: string; tipo: string }[] = [];
-      for (const n of novas) {
-        const rotulo =
-          RH.ROTULOS_CATEGORIA_DENUNCIA[n.category as RH.CategoriaDenuncia] ??
-          RH.ROTULOS_CATEGORIA_DENUNCIA.outro;
-        avisos.push({
-          titulo: `Nova denúncia ${n.protocol}`,
-          mensagem: `Categoria: ${rotulo}. Abra para apurar.`,
-          link: `index.php?m=rh&page=complaints&action=show&id=${Number(n.id)}`,
-          tipo: 'warning',
-        });
-      }
-      for (const r of respostas) {
-        avisos.push({
-          titulo: `Nova mensagem na denúncia ${r.protocol}`,
-          mensagem: 'O denunciante respondeu.',
-          link: `index.php?m=rh&page=complaints&action=show&id=${Number(r.id)}`,
-          tipo: 'info',
-        });
-      }
-      const pendentes = [];
-      // XRI201 (etapa Integrar, docs/porte-rh-parte-c.md §17.7): o aviso já
-      // gravado vale até a hora cheia SEGUINTE inclusive. O pedido do PHP
-      // (Complaint::notifyCommittee/notifyReply, até a virada) grava a denúncia
-      // e o aviso cada um com a hora cheia do seu instante: o pedido que
-      // atravessa a hora deixa a denúncia na hora H e o aviso em H+1, e a
-      // conferência só em H avisava a comissão de novo depois da troca do
-      // executor.
-      const ateAHoraSeguinte = somarHoras(hora, 1);
-      for (const a of avisos) {
-        const [ja] = linhas<{ n: number }>(
-          await o.db.execute(sql`
-            SELECT COUNT(*) AS n FROM notifications
-             WHERE module = 'rh' AND title = ${a.titulo} AND link = ${a.link}
-               AND created_at BETWEEN ${hora} AND ${ateAHoraSeguinte}`),
-        );
-        if (Number(ja?.n ?? 0) === 0) pendentes.push(a);
-      }
-      if (pendentes.length > 0 && destinatarios.length > 0 && !o.simular) {
+    const respostas = linhas<{ id: number; protocol: string; hora: string; n: number }>(
+      await o.db.execute(sql`
+        SELECT c.id, c.protocol, DATE_FORMAT(m.created_at, '%Y-%m-%d %H:00:00') AS hora, COUNT(*) AS n
+          FROM rh_complaint_messages m JOIN rh_complaints c ON c.id = m.complaint_id
+         WHERE m.author = 'denunciante' AND m.created_at BETWEEN ${inicio} AND ${ultimaEncerrada}
+         GROUP BY c.id, c.protocol, hora ORDER BY hora, c.id`),
+    );
+    rel.canalDenuncias = novas.length;
+    rel.canalRespostas = respostas.reduce((t, r) => t + Number(r.n), 0);
+    const porHora = new Map<string, { titulo: string; mensagem: string; link: string; tipo: string }[]>();
+    const avisar = (hora: string, a: { titulo: string; mensagem: string; link: string; tipo: string }) => {
+      const lista = porHora.get(hora) ?? [];
+      lista.push(a);
+      porHora.set(hora, lista);
+    };
+    for (const n of novas) {
+      const rotulo =
+        RH.ROTULOS_CATEGORIA_DENUNCIA[n.category as RH.CategoriaDenuncia] ??
+        RH.ROTULOS_CATEGORIA_DENUNCIA.outro;
+      avisar(n.hora, {
+        titulo: `Nova denúncia ${n.protocol}`,
+        mensagem: `Categoria: ${rotulo}. Abra para apurar.`,
+        link: `index.php?m=rh&page=complaints&action=show&id=${Number(n.id)}`,
+        tipo: 'warning',
+      });
+    }
+    for (const r of respostas) {
+      avisar(r.hora, {
+        titulo: `Nova mensagem na denúncia ${r.protocol}`,
+        mensagem: 'O denunciante respondeu.',
+        link: `index.php?m=rh&page=complaints&action=show&id=${Number(r.id)}`,
+        tipo: 'info',
+      });
+    }
+    if (porHora.size > 0) {
+      const destinatarios = await comissao(o.db, o.config);
+      for (const hora of [...porHora.keys()].sort()) {
+        const avisos = porHora.get(hora)!;
+        const pendentes = [];
+        // XRI201 (§17.7): o aviso já gravado vale até a hora cheia SEGUINTE
+        // inclusive (o pedido do PHP que atravessa a hora). carga1-04: pelas
+        // contas da comissão, que o índice idx_notif_user(user_id, …) alcança.
+        const ateAHoraSeguinte = somarHoras(hora, 1);
+        for (const a of avisos) {
+          if (destinatarios.length === 0) break;
+          const [ja] = linhas<{ n: number }>(
+            await o.db.execute(sql`
+              SELECT COUNT(*) AS n FROM notifications
+               WHERE user_id IN (${sql.join(
+                 destinatarios.map((d) => sql`${d}`),
+                 sql`, `,
+               )})
+                 AND module = 'rh' AND title = ${a.titulo} AND link = ${a.link}
+                 AND created_at BETWEEN ${hora} AND ${ateAHoraSeguinte}`),
+          );
+          if (Number(ja?.n ?? 0) === 0) pendentes.push(a);
+        }
+        if (pendentes.length === 0 || destinatarios.length === 0) continue;
+        if (o.simular) {
+          rel.canalNotificacoes += pendentes.length * destinatarios.length;
+          continue;
+        }
         rel.canalNotificacoes += await notificarCanalDaHora(o.db, {
           hora,
-          notificacoes: pendentes.map((a) => ({ ...a, destinatarios: destinatarios! })),
+          notificacoes: pendentes.map((a) => ({ ...a, destinatarios })),
         });
-      } else if (o.simular) {
-        rel.canalNotificacoes += pendentes.length * (destinatarios?.length ?? 0);
       }
     }
-    if (!o.simular && o.redis) await o.redis.set(CHAVE_ULTIMA_HORA_DO_CANAL, hora, 'EX', 30 * 24 * 3600);
-    hora = somarHoras(hora, 1);
+    if (!o.simular) {
+      await gravarConfiguracao(
+        o.db,
+        CHAVE_ULTIMA_HORA_DO_CANAL,
+        ultimaEncerrada,
+        tabelaDeConfiguracoes(o.config),
+      );
+    }
+  }
+
+  if (o.pastaDenuncias) {
+    const r = await moverAnexosDaEspera(o.pastaDenuncias, o.simular, o.agora);
+    rel.canalAnexos = r.movidos;
+    if (r.semAcesso > 0) rel.canalAnexosSemAcesso = r.semAcesso;
   }
   return rel;
 }

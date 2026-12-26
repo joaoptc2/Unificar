@@ -127,7 +127,15 @@ export const ConfiguracaoCartaz = z.object({
   css: z.string().max(200_000),
   mostrarFoto: z.boolean(),
   ordem: z.enum(['day', 'name']),
-  visual: z.record(z.string(), z.unknown()),
+  /**
+   * As chaves do modo visual (normalizarVisualCartaz lê só as conhecidas):
+   * até 64 chaves de até 64 caracteres e 16 KB no total (carga1-06).
+   */
+  visual: z
+    .record(z.string().max(64), z.unknown())
+    .refine((v) => Object.keys(v).length <= 64 && JSON.stringify(v).length <= 16_384, {
+      message: 'Opções do modo visual além do limite.',
+    }),
 });
 export type ConfiguracaoCartaz = z.infer<typeof ConfiguracaoCartaz>;
 

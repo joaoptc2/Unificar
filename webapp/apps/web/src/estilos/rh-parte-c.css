@@ -144,6 +144,92 @@ body.portal-body.rh-publico {
   padding-top: 0;
 }
 
+/* Revisão 1 (web1-01, web1-02): contraste das páginas sem o shell no tema
+   escuro e no "seguir o aparelho" com o aparelho escuro.
+   - o corpo dessas páginas não leva mais o .bg-light do Bootstrap: no escuro
+     o --bs-light é um cinza médio (o fundo do tema clareado 22%), e os
+     links soltos na página (o "Ver outras vagas", a "Política de
+     Privacidade") ficavam a 2,77:1 sobre ele; o fundo é o do tema;
+   - a faixa do canal é .bg-dark, que o portal pinta com o texto do tema e a
+     superfície por cima (no escuro, fundo claro): o título herda essa cor em
+     vez do branco fixo do navbar-dark (1,24:1);
+   - a faixa das vagas é .bg-primary: título e botão são pretos ou brancos
+     conforme a luminância da primária de verdade, como os selos (o
+     --portal-on-primary, calculado para a primária da paleta clara, ficava
+     a 3,92:1 sobre a primária clareada do escuro);
+   - os links e os botões-link do conteúdo seguem a camada de contraste da
+     Aparência (portal.css, .portal-main), que fora do shell não alcançava;
+   - dentro das caixas .bg-light (o --portal-surface-2, mais claro que o
+     cartão no escuro) o link e o botão contornado puxam mais para o texto:
+     o link do consentimento ficava a 4,36:1 e o "Copiar" do link público
+     da vaga a 4,2:1. */
+.rh-faixa-do-canal .navbar-brand,
+.rh-faixa-publica .navbar-brand {
+  color: inherit;
+}
+.navbar.rh-faixa-publica {
+  --rh-sobre-a-faixa: var(--portal-on-primary);
+  color: var(--rh-sobre-a-faixa);
+}
+@supports (color: oklch(from red l c h)) {
+  .navbar.rh-faixa-publica {
+    --rh-sobre-a-faixa: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+}
+.rh-faixa-publica .rh-botao-da-faixa {
+  --bs-btn-color: var(--rh-sobre-a-faixa);
+  --bs-btn-border-color: var(--rh-sobre-a-faixa);
+  --bs-btn-hover-color: var(--portal-primary);
+  --bs-btn-hover-bg: var(--rh-sobre-a-faixa);
+  --bs-btn-hover-border-color: var(--rh-sobre-a-faixa);
+  --bs-btn-active-color: var(--portal-primary);
+  --bs-btn-active-bg: var(--rh-sobre-a-faixa);
+  --bs-btn-active-border-color: var(--rh-sobre-a-faixa);
+}
+body.portal-body:is(.rh-canal, .rh-publico) main .btn-link {
+  --bs-btn-color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+  --bs-btn-hover-color: color-mix(
+    in srgb,
+    var(--bs-link-hover-color) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+body.portal-body:is(.rh-canal, .rh-publico)
+  main
+  a:not(.btn, .nav-link, .dropdown-item, .list-group-item, .page-link, .badge) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+body.portal-body:is(.rh-canal, .rh-publico)
+  main
+  .bg-light
+  a:not(.btn, .nav-link, .dropdown-item, .list-group-item, .page-link, .badge) {
+  color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 50%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+body.portal-body:is(.rh-canal, .rh-publico) main .alert a:not(.btn) {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.portal-body .rh-link-publico .btn-outline-primary {
+  --bs-btn-color: color-mix(
+    in srgb,
+    var(--portal-primary) 45%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+}
+
 /* Onboarding (V/onboarding/*): larguras e alturas que o PHP punha em style. */
 .rh-col-progresso {
   width: 220px;

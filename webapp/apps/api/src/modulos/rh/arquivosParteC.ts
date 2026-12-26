@@ -8,6 +8,7 @@
  * Nenhuma linha daqui loga nome de arquivo, conteúdo ou caminho.
  */
 import { createWriteStream } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -34,7 +35,7 @@ import {
 import { erroDoParserMultipart, pedidoInterrompidoPeloCliente } from '../../nucleo/pedidoInterrompido';
 import { departamentoDaConta } from './parteC';
 import { linhas } from './comum';
-import { podeVerCanal } from './canal';
+import { PASTA_ESPERA_DO_CANAL, podeVerCanal } from './canal';
 
 const MN = Nucleo.MENSAGENS_NUCLEO;
 
@@ -191,8 +192,11 @@ export async function gravarArquivoParteC(
  * (complaints.view, com a regra do administrador global da DR204).
  */
 export function tiposDeDownloadParteC(
-  config: Pick<Config, 'RH_CANAL_ADMIN_GLOBAL'>,
+  config: Pick<Config, 'RH_CANAL_ADMIN_GLOBAL' | 'UPLOADS_DIR' | 'STORAGE_DIR'>,
 ): Readonly<Record<string, TipoDeDownload>> {
+  const pastaDenuncias = destinoDoEnvio(PERFIL_RH, raizesDaConfig(config), {
+    sub: SUBPASTAS_PARTE_C.denuncia,
+  })?.pasta;
   return {
     announcement: {
       perfil: PERFIL_RH,
@@ -238,10 +242,31 @@ export function tiposDeDownloadParteC(
             sql`SELECT attachment_path AS token, attachment_name AS nome FROM rh_complaints WHERE id = ${id} LIMIT 1`,
           ),
         );
-        return l ? { token: l.token, nome: l.nome } : null;
+        if (!l) return null;
+        // seg1-04: até a tarefa da hora seguinte, o anexo espera em complaints/.espera/
+        // (o token já aponta para o lugar definitivo).
+        const token = l.token ? await tokenDoAnexoNaEspera(pastaDenuncias, l.token) : l.token;
+        return { token, nome: l.nome };
       },
     },
   };
+}
+
+/** O token do anexo da denúncia: o da espera se o arquivo ainda não foi para complaints/. */
+async function tokenDoAnexoNaEspera(pasta: string | undefined, token: string): Promise<string> {
+  const m = /^(storage\/uploads\/complaints\/)([0-9a-f]{40}(?:\.[a-z0-9]{1,10})?)$/.exec(token);
+  if (!pasta || !m) return token;
+  try {
+    await access(join(pasta, m[2]!));
+    return token;
+  } catch {
+    try {
+      await access(join(pasta, PASTA_ESPERA_DO_CANAL, m[2]!));
+      return `${m[1]}${PASTA_ESPERA_DO_CANAL}/${m[2]}`;
+    } catch {
+      return token;
+    }
+  }
 }
 
 /**
