@@ -1,0 +1,96 @@
+/**
+ * Tarefas pessoais (modules/meu/pages/tarefas.php; docs/porte-meu-espaco.md
+ * MS46–MS53).
+ */
+import { z } from 'zod';
+import {
+  CampoAparado,
+  CampoMeu,
+  DataBanco,
+  DataHoraBanco,
+  IdRegistro,
+  LIMITES_MEU,
+  PRIORIDADES,
+  type Prioridade,
+  bytesUtf8,
+  cortarCaracteres,
+  textoDoCampo,
+  vazioPhp,
+} from './comum';
+import { MENSAGENS_MEU, NOVAS_MENSAGENS_MEU } from './mensagens';
+
+export const SITUACOES_TAREFA = ['aberta', 'fazendo', 'concluida'] as const;
+export type SituacaoTarefa = (typeof SITUACOES_TAREFA)[number];
+export const ROTULOS_SITUACAO_TAREFA: Record<SituacaoTarefa, string> = {
+  aberta: 'Aberta',
+  fazendo: 'Fazendo',
+  concluida: 'Concluída',
+};
+
+export const TarefaEntrada = z.object({
+  titulo: CampoAparado,
+  detalhe: CampoAparado,
+  prazo: CampoAparado,
+  prioridade: CampoMeu,
+});
+export type TarefaEntrada = z.infer<typeof TarefaEntrada>;
+
+export interface TarefaNormalizada {
+  titulo: string;
+  detalhe: string | null;
+  prazo: string | null;
+  prioridade: Prioridade;
+}
+
+function dataValida(iso: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return false;
+  const [a, mes, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return a >= 1000 && mes >= 1 && mes <= 12 && d >= 1 && d <= new Date(Date.UTC(a, mes, 0)).getUTCDate();
+}
+
+/**
+ * POST criar/editar (tarefas.php): título obrigatório; prazo inválido →
+ * sem prazo (XMS3: só AAAA-MM-DD real; o strtotime aceitava mais formas);
+ * prioridade fora da lista → normal; detalhe vazio → null.
+ */
+export function normalizarTarefa(
+  t: TarefaEntrada,
+): { ok: true; valores: TarefaNormalizada } | { ok: false; erro: string } {
+  if (t.titulo === '') return { ok: false, erro: MENSAGENS_MEU.tarefaSemTitulo };
+  if (bytesUtf8(t.detalhe) > LIMITES_MEU.bytesTexto)
+    return { ok: false, erro: NOVAS_MENSAGENS_MEU.textoLongoDemais };
+  const p = textoDoCampo(t.prioridade);
+  return {
+    ok: true,
+    valores: {
+      titulo: cortarCaracteres(t.titulo, LIMITES_MEU.caracteresTitulo),
+      detalhe: vazioPhp(t.detalhe) ? null : t.detalhe,
+      prazo: dataValida(t.prazo) ? t.prazo : null,
+      prioridade: (PRIORIDADES as readonly string[]).includes(p) ? (p as Prioridade) : 'normal',
+    },
+  };
+}
+
+/** Troca de situação; concluída grava concluida_em = agora, as outras limpam. */
+export const SituacaoTarefaEntrada = z.object({ situacao: z.enum(SITUACOES_TAREFA) });
+
+export const TarefaResposta = z.object({
+  id: IdRegistro,
+  titulo: z.string(),
+  detalhe: z.string().nullable(),
+  prazo: DataBanco.nullable(),
+  prioridade: z.enum(PRIORIDADES),
+  situacao: z.enum(SITUACOES_TAREFA),
+  concluidaEm: DataHoraBanco.nullable(),
+  /** 'solicitacao' quando nasceu de um pedido aceito (MS60). */
+  origem: z.string().nullable(),
+  origemId: z.number().int().nullable(),
+});
+export type TarefaResposta = z.infer<typeof TarefaResposta>;
+
+export const ListaTarefasResposta = z.object({
+  abertas: z.array(TarefaResposta),
+  concluidas: z.array(TarefaResposta),
+});
+export type ListaTarefasResposta = z.infer<typeof ListaTarefasResposta>;

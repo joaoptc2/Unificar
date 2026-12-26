@@ -271,6 +271,16 @@ backup externo tem cópias recentes e um ensaio de restauração.
      PHP até a virada, com a descrição, a receita de reprodução e a
      gravidade guardadas em `porte-rh-parte-c.md` §6, e o app já o corrige
      (o XR de cada um).
+   - Os do Meu espaço e do Assistente
+     ([`porte-meu-espaco.md`](porte-meu-espaco.md#6-defeitos-do-php-achados),
+     §6), PDMS1 a PDMS18, também ficam no PHP até a virada; o app já nasce
+     sem eles, cada um com a divergência e o teste da §5 daquele documento.
+     Os de gravidade alta ou de perda de dado: **PDMS1** (a auditoria do
+     e-mail pessoal grava o endereço da caixa, o host e o destinatário;
+     LGPD), **PDMS2** (linha antiga com segurança "nenhuma" faz o login IMAP
+     em texto claro) e **PDMS6** (a trava das perguntas do formulário é lida
+     fora da transação: um pedido enviado nesse intervalo perde as
+     respostas). Por decisão do dono de 24/12/2026, o PHP não é corrigido.
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).

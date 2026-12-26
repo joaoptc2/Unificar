@@ -1,0 +1,1152 @@
+# Porte do Meu espaço e do Assistente — etapa 8 da migração total (especificação)
+
+Este documento é a especificação da **etapa 8** do plano da migração total
+([`migracao-total.md`](migracao-total.md), §3.2, §3.6 e §5): o módulo **Meu
+espaço** inteiro (MEU1 Hoje, agenda, notas e tarefas; MEU2 solicitações e
+formulários; MEU3 caixa de e-mail pessoal; MEU4 Assistente) e o **N9**
+(Assistente no núcleo: `core/src/Assistente.php` e a tela de administração
+"Assistente (IA)").
+
+Convenções, como nos portes anteriores:
+
+- **MS1..MS140** — requisitos (comportamento observável do PHP, com
+  arquivo:linha); o identificador `MEU1..MEU4` fica reservado para os itens
+  do plano.
+- **XMS1..** — divergências deliberadas (cada uma com o motivo e o teste que
+  a prova).
+- **PDMS1..** — defeitos do PHP achados nesta leitura (gravidade e
+  reprodução). Pela decisão de 24/12, **nenhum deles é corrigido no PHP de
+  produção**: ficam no PHP até a virada; o app já nasce sem eles (a
+  divergência correspondente está na tabela do §5).
+- **DMS1..** — decisões desta etapa. As marcadas **padrão a confirmar pelo
+  dono** são as escolhas que o dono pode trocar sem refazer o porte; cada
+  uma diz o que muda se for trocada.
+
+Etapas desta frente: **especificar** (este documento, os contratos e o
+schema), API, Web, Deploy e Integrar, como nas etapas 2 a 10.
+
+**Regra que manda no desenho do Assistente.** Nenhum identificador de modelo
+de IA aparece em arquivo versionado (código, testes, documentação, SQL,
+commits). A lista de modelos e preços vem da configuração (DMS6); os testes
+usam nomes fictícios (`modelo-teste-a`, `modelo-teste-b`); o diferencial lê a
+lista do PHP em tempo de execução (§7.1) sem gravá-la em arquivo nem em
+saída versionada; o roteiro da virada cita só o arquivo e a função de onde
+copiar (§12.4).
+
+## Sumário
+
+1. [Escopo, fontes e o que já mudou no PHP](#1-escopo-fontes-e-o-que-já-mudou-no-php)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões](#4-decisões)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Plano de testes](#7-plano-de-testes)
+8. [Colunas lidas e gravadas, privilégios](#8-colunas-lidas-e-gravadas-privilégios)
+9. [Contratos](#9-contratos)
+10. [Schema](#10-schema)
+11. [Dependências](#11-dependências)
+12. [Encaixe e pendências](#12-encaixe-e-pendências)
+
+## 1. Escopo, fontes e o que já mudou no PHP
+
+### 1.1 Arquivos lidos (todas as linhas)
+
+| Arquivo                                  | Linhas | O que tem                                                               |
+| ---------------------------------------- | -----: | ----------------------------------------------------------------------- |
+| `modules/meu/module.php`                 |    137 | nome, ícone, nome por pessoa, `todos`, permissões, menu                 |
+| `modules/meu/index.php`                  |     32 | roteador por `page`                                                     |
+| `modules/meu/lib.php`                    |    508 | consultas, escopo, prazo, data por extenso, formulários, e-mail         |
+| `modules/meu/pages/hoje.php`             |    159 | tela Hoje                                                               |
+| `modules/meu/pages/agenda.php`           |    473 | agenda (mês, semana, ano) e formulário do compromisso                   |
+| `modules/meu/pages/notas.php`            |    190 | notas                                                                   |
+| `modules/meu/pages/tarefas.php`          |    217 | tarefas                                                                 |
+| `modules/meu/pages/solicitacoes.php`     |    339 | pedidos entre colegas                                                   |
+| `modules/meu/pages/formularios.php`      |    294 | construtor e listas de formulários                                      |
+| `modules/meu/pages/formulario.php`       |    181 | preencher o formulário de outra pessoa                                  |
+| `modules/meu/pages/email.php`            |    433 | caixa de e-mail pessoal                                                 |
+| `modules/meu/pages/assistente.php`       |    251 | Assistente                                                              |
+| `core/src/Assistente.php`                |    364 | chave, modelo, teto, custo, marcas sensíveis, chamada, registro, resumo |
+| `core/controllers/admin_assistente.php`  |    219 | tela "Assistente (IA)" da administração                                 |
+| `core/src/ImapCliente.php`               |    402 | cliente IMAP próprio (TLS, STARTTLS, LOGIN, SELECT, FETCH, STORE)       |
+| `core/src/Mime.php`                      |    347 | leitor MIME (cabeçalhos, partes, charset, anexos)                       |
+| `sql/modules/meu.sql`, migrações 015–018 |      — | tabelas `meu_*` e `ia_uso` (conferidas no information_schema; §10)      |
+
+Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
+`assistente_test` e o item do menu), `scripts/anonimizar-copia.php` (linhas
+292–475, 585 e 1282), `docs/roteiro-de-testes/meu.md` (MEU-01..MEU-19) e
+`docs/correcoes-legado.md`.
+
+### 1.2 Correções já em produção que tocam o módulo
+
+- **Notas** (`docs/correcoes-legado.md`): a cor fora da paleta não dá mais
+  "Undefined array key" (`notas.php:33-36`); as quebras de linha aparecem
+  (pre-wrap) e o "&" não vira `&amp;` na edição (`notas.php:102`, `146`). O
+  app nasce com as duas.
+- **U6** (corte do aviso no núcleo, `Notifications::caber`): título em 189
+  pontos de código + "…", mensagem em 65 532 bytes + "…", link longo vira
+  nulo. O Meu espaço chama o aviso em quatro pontos (MS16) e o app usa o
+  mesmo corte (`caberNoAviso` do núcleo) antes do `notificar()`.
+- **D1, D9, D10 e D11** são da Manutenção e do RH: **não tocam
+  `modules/meu`** (conferido com `grep` em `modules/meu`).
+- **Decisão 14** ("revisar as negações do Meu espaço",
+  `correcoes-permissoes-producao.md` §4): o módulo é `todos` (MS2); as
+  negações por chave continuam valendo e o app usa o mesmo cálculo do
+  núcleo (`permissoes.ts`), já conferido no diferencial de permissões.
+
+## 2. Requisitos
+
+### 2.1 Módulo, menu, escopo, Hoje e encaixe (MS1–MS19)
+
+- **MS1** — Módulo "Meu espaço", ícone `bi-person-workspace`; o nome que a
+  pessoa vê é o **primeiro nome** dela (`trim(explode(' ', trim(name))[0])`,
+  vazio → "Meu espaço") (`module.php:29-39`). No app: `NOME_POR_PESSOA.meu`
+  do núcleo (já existe).
+- **MS2** — `'todos' => true`: todo usuário ativo tem o módulo sem ficha; as
+  permissões são as do catálogo (agenda, notas, tarefas `view`/`manage`;
+  solicitações `view`/`enviar`/`responder`; e-mail `view`/`manage`/`enviar`;
+  assistente `usar`; formulários `view`/`manage`), todas concedidas por
+  padrão e negáveis por chave (`module.php`; catálogo
+  `packages/shared/src/permissoes/catalogo.ts`, já com o `meu`).
+- **MS3** — **Escopo pessoal.** Toda leitura e escrita de agenda, notas e
+  tarefas filtra `user_id = ?` no WHERE (`lib.php:38-91`; `meu_registro` e
+  `meu_excluir` com lista branca de tabelas). Solicitações: só quem é **uma
+  das pontas** (remetente ou destinatário) carrega ou age
+  (`lib.php:159-193`). Formulários: só o dono edita (`lib.php:254-279`);
+  outra pessoa só vê os ativos de donos ativos (`formularios.php:96-102`,
+  `formulario.php:24-35`). **Nenhum administrador vê a organização de outra
+  pessoa** — não há tela nem consulta para isso. No app: teste com dois
+  usuários em **toda** rota (§7.3).
+- **MS4** — "Hoje", "agora", o prazo e o "mês corrente" seguem o relógio de
+  São Paulo (o PHP usa `date()` no fuso do servidor: `lib.php:25-31`,
+  `hoje.php:26-31`, `Assistente.php:122-131`). No app: `nucleo/datas.ts`.
+- **MS5** — Menu na ordem do `module.php`: Hoje (sempre), Agenda
+  (`agenda.view`), Tarefas (`tarefas.view`), Notas (`notas.view`),
+  Solicitações (`solicitacoes.view`), Formulários (`formularios.view`),
+  E-mail (`email.view`), Assistente (`assistente.usar` **e** Assistente
+  ligado), com os ícones do PHP. Contrato: `Meu.ITENS_MENU_MEU`.
+- **MS6** — Roteador por `page` (não `p`), saneado com `[^a-z0-9\-]`,
+  padrão `hoje`; páginas hoje, agenda, tarefas, notas, solicitacoes,
+  formularios, formulario, email, assistente; outra → 404 "Página não
+  encontrada no Meu espaço." (`index.php`).
+- **MS7** — Coleta de campos com a semântica do PHP: `trim()` do PHP (só
+  espaço, `\t\n\r\0\x0B`), e o `?:` trata `''` e `'0'` como vazios (título de
+  nota "0" vira nulo, observação "0" vira nula). Contrato: `vazioPhp`,
+  `CampoAparado`, `cortarOuNulo`.
+- **MS8** — Permissões por ação: GET da tela exige o `view` do assunto;
+  gravar exige o `manage` (agenda `agenda.php:17`, notas `notas.php:20`,
+  tarefas, formulários `formularios.php:23`, conta de e-mail
+  `email.php:32`); pedir exige `solicitacoes.enviar`
+  (`solicitacoes.php:32`, e também para enviar formulário,
+  `formulario.php:42`); responder exige `solicitacoes.responder`
+  (`solicitacoes.php:80`); cancelar exige `solicitacoes.enviar`
+  (`solicitacoes.php:119`); responder e-mail exige `email.enviar`
+  (`email.php:115`); Assistente exige `assistente.usar`
+  (`assistente.php:17`).
+- **MS9** — Todo POST confere o CSRF (`Csrf::check`). No app: a proteção do
+  núcleo (cabeçalho do token e origem), e cada ação devolve o aviso que o
+  PHP mostraria (`MensagemResposta`).
+- **MS10** — Hoje: "Bom dia" (< 12 h), "Boa tarde" (< 18 h) ou "Boa noite",
+  vírgula e o primeiro nome (`hoje.php:28-35`); data por extenso com a
+  primeira letra maiúscula ("Quarta-feira, 16 de setembro de 2026",
+  `meu_data_extenso`, `lib.php:114-121`); alertas "N pessoa(s) estão
+  esperando sua resposta." (pedidos recebidos pendentes,
+  `hoje.php:40-45`) e "N tarefa(s) com prazo vencido." (`hoje.php:50-55`,
+  XMS16).
+- **MS11** — Cartão "Hoje na agenda" (`agenda.view`): compromissos que tocam
+  o dia (`meu_eventos`), "Dia inteiro" ou "HH:MM–HH:MM · local", selo
+  "agora" no que está em curso (`hoje.php:60-90`, XMS16), "Nenhum
+  compromisso hoje.", link para a semana.
+- **MS12** — Cartão "Próximas tarefas" (`tarefas.view`): 8 abertas na ordem
+  de `meu_tarefas_abertas` (`lib.php:49-58`: sem prazo por último, prazo,
+  prioridade alta/normal/baixa, ordem, id), ícone na alta, dia/mês colorido
+  por estado do prazo, "Nada pendente.", link "Todas".
+- **MS13** — Cartão "Notas recentes" (`notas.view`), só se houver: 4 não
+  arquivadas (fixadas primeiro, `meu_notas`), trecho de 90 caracteres do
+  texto sem tags (`hoje.php:146`), "Sem título", marca de fixada.
+- **MS14** — **Tradutor de endereços antigos** `index.php?m=meu&page=…`
+  (§3.4): toda página conhecida tem destino no app, com os parâmetros que a
+  tela usa (`vista`, `ref`, `semana`, `editar`, `arquivadas`, `aba`,
+  `todas`, `ver`, `nova`, `q`, `id`, `config`, `funcao`); os links que o PHP
+  grava nos avisos (`page=solicitacoes&ver=N` e `&aba=enviadas&ver=N`)
+  abrem o pedido no app. Nenhum destino fora do domínio.
+- **MS15** — Tradutor da administração: `m=admin&a=assistente` →
+  `/admin/assistente`; `assistente_save` e `assistente_test` são só POST e
+  continuam sem destino (`admin.php`).
+- **MS16** — Avisos pelo `notificar()` do núcleo, com o corte U6 antes:
+  nova solicitação ao destinatário ("Nova solicitação de NOME", mensagem =
+  título cortado em 160, `solicitacoes.php:62-64`), resposta ao remetente
+  ("Solicitação Aceita: título cortado em 120", mensagem = resposta ou nula,
+  `solicitacoes.php:110-113`), formulário preenchido ao dono ("Formulário
+  preenchido por NOME", mensagem = título do formulário cortado em 160,
+  `formulario.php:81-83`), todos com `tipo` 'solicitacao', `modulo` 'meu' e
+  link no formato antigo; mais o lembrete da agenda (MS33).
+- **MS17** — Auditoria: `meu.solicitacao.responder` (situação e id do
+  remetente, `solicitacoes.php:108-109`), `meu.solicitacao.cancelar` (id do
+  destinatário, `solicitacoes.php:121-122`), `meu.email.abrir` e
+  `meu.email.responder` (`email.php:98-99`, `152-153`; só ids no app,
+  XMS2), `ia.envio_com_marca` (função e marcas, `assistente.php:126-127`),
+  `ia.chave` e `ia.config` (`admin_assistente.php:32-49`). O resto do módulo
+  não audita: o dado é só da pessoa.
+- **MS18** — O anonimizador (`scripts/anonimizar-copia.php`) já cobre o
+  módulo: apaga `ia_uso`, `meu_email_contas`, `meu_eventos`, `meu_notas`,
+  `meu_tarefas`, `meu_solicitacoes` e `meu_formulario_respostas`; mantém
+  título e perguntas dos formulários e embaralha a descrição (linhas 292,
+  313, 468–475); força `ia.ativo = '0'` (linha 1282) e só mantém das chaves
+  do Assistente `ia.modelo` e `ia.teto_centavos` (linha 585). Conferido; as
+  chaves novas do app (§3.5) não são pessoais (§12.3). O atacante
+  (`tests/ambiente/atacante.php`) não precisa de caminho novo: as tabelas
+  pessoais do módulo são apagadas inteiras (não sobra linha para cruzar por
+  id ou por data) e dos formulários ficam só título, perguntas e o dono
+  (`meu_formularios.user_id`, papel de acesso, linha 292); a classificação
+  obrigatória de toda coluna de texto e de conta (`tests/ambiente/testar.php`,
+  linhas 1037, 1190 e 1784–1790) recusa uma coluna `meu_*` nova até ela ser
+  classificada.
+- **MS19** — Vínculo com pessoa inativa (decisão de 23/12): pedir a uma
+  pessoa inativa é recusado ("Escolha uma pessoa ativa para receber a
+  solicitação.", `meu_usuario_valido`, `lib.php:229-236`); formulário de
+  dono inativo dá 404 (`formulario.php:31-35`) e some da lista dos outros
+  (`formularios.php:101`); pedidos já gravados com uma ponta inativa
+  continuam visíveis e respondíveis. No app a contraparte inativa aparece
+  com "(inativo)" (XMS1).
+
+### 2.2 Agenda (MS20–MS35)
+
+- **MS20** — Tela exige `agenda.view` (`agenda.php:12`); criar, editar e
+  excluir exigem `agenda.manage` (`agenda.php:17`); avisos "Compromisso
+  criado.", "Compromisso atualizado.", "Compromisso excluído."
+  (`agenda.php:53-71`).
+- **MS21** — Vistas mês (padrão), semana e ano; `?semana=` antigo sem
+  `vista` abre a semana; vista desconhecida vira mês (`agenda.php:81-89`).
+- **MS22** — Referência `ref` (dia); semana começa na segunda
+  (`agenda.php:108-111`); ano começa em 1º/jan (`:112-116`); mês em 1º do mês
+  (`:126`); botões anterior/próximo andam uma unidade da vista
+  (`:192-194`).
+- **MS23** — Consulta por **interseção** (o compromisso começa até o fim do
+  período e termina depois do início dele: `inicio<=fim_do_periodo` e
+  `fim>=inicio_do_periodo`), ordem `dia_inteiro DESC, inicio`
+  (`lib.php:38-46`): o plantão que vira a noite aparece nos dois dias.
+- **MS24** — Distribuição por dia: cada compromisso entra em todos os dias
+  que toca (`agenda.php:132-140`).
+- **MS25** — Rótulo do período: semana "d/m/Y a d/m/Y", ano "AAAA", mês
+  "Mês de AAAA".
+- **MS26** — Total do período "N compromisso(s)" (`agenda.php:171-197`): no
+  mês, conta só os que tocam o mês real (a grade mostra dias dos meses
+  vizinhos, que não contam).
+- **MS27** — Semana: um bloco por dia, "Livre" sem compromissos
+  (`agenda.php:206-221`), hora de início ou "Dia inteiro", local.
+- **MS28** — Mês: grade de semanas, até 3 compromissos por dia e "+N mais"
+  (link para a semana do dia) (`agenda.php:254-300`).
+- **MS29** — Ano: 12 mini-calendários com o dia marcado quando há
+  compromisso, link para a semana (`agenda.php:310-340`).
+- **MS30** — Formulário: Título (200), Dia, Dia inteiro, Início, Fim (ajuda
+  "Fim antes do início vira o dia seguinte (plantão noturno)."), Local
+  (opcional, 200), Cor (padrão `#0d5c8f`), Lembrete (Sem lembrete, 10 min
+  antes, 30 min antes, 1 hora antes, 1 dia antes), Observação; o dia padrão
+  é o dia clicado ou a referência (`agenda.php:360-440`).
+- **MS31** — Normalização (`agenda.php:23-50`): título obrigatório e dia
+  válido ("Informe ao menos o título e o dia."); horas vazias → 08:00 e
+  09:00; dia inteiro → 00:00:00 a 23:59:59; fora do dia inteiro, fim ≤
+  início → fim no dia seguinte; cor por `Tokens::color` (inválida → sem cor);
+  local cortado em 200 e vazio → nulo; observação vazia → nula. Contrato:
+  `Meu.normalizarEvento` (XMS3 para as formas que o `strtotime` aceitava).
+- **MS32** — Lembrete: só 0, 10, 30, 60 ou 1440 minutos (outro → 0);
+  `lembrete_min` nulo quando 0; `lembrete_em = início − minutos`
+  (`agenda.php:45-47`).
+- **MS33** — **O lembrete dispara** (novo; o PHP grava e nunca lê,
+  PDMS7): a tarefa `meu-lembretes` manda um aviso no sino ao dono quando
+  `lembrete_em` chega (DMS1, XMS15). Título "Lembrete: TÍTULO" (corte U6),
+  mensagem "HH:MM" ou "Dia inteiro" e o local, link
+  `index.php?m=meu&page=agenda&vista=semana&ref=AAAA-MM-DD`, tipo
+  'lembrete'. Um aviso por compromisso e horário de lembrete, nunca
+  repetido.
+- **MS34** — Editar e excluir só compromisso do próprio dono
+  (`meu_registro`/`meu_excluir`); o PHP ignora em silêncio um id de outra
+  pessoa; o app responde 404 "Compromisso não encontrado." (o mesmo para
+  inexistente, sem revelar que existe).
+- **MS35** — Depois de gravar, a tela volta à mesma vista e referência
+  (`agenda.php:73-77`); no app a vista e a referência ficam no endereço.
+
+### 2.3 Notas (MS36–MS45)
+
+- **MS36** — Tela exige `notas.view` (`notas.php:12`); gravar exige
+  `notas.manage` (`notas.php:20`).
+- **MS37** — Conteúdo cortado em 200 000 caracteres **antes** do
+  sanitizador de HTML do núcleo (`notas.php:30`); título cortado em 200,
+  "0"/vazio → nulo. No app: `sanitizarHtml` de `packages/documentos` (o
+  porte do HtmlSanitizer, já com diferencial).
+- **MS38** — Título vazio e texto sem tags vazio → "A nota está vazia."
+  (`notas.php:31-34`).
+- **MS39** — Cor só da paleta `''`, `#fff8c5`, `#dcffe4`, `#dbeafe`,
+  `#fae8ff`, `#ffe4e6`; fora dela → sem cor (`notas.php:12`, `35-36`).
+- **MS40** — Lista: fixadas primeiro, depois as mexidas mais recentemente
+  (`ORDER BY fixada DESC, updated_at DESC`, `lib.php:62-71`); o banco
+  atualiza `updated_at` em toda gravação (ON UPDATE).
+- **MS41** — Fixar e arquivar alternam (`1 - fixada`, `1 - arquivada`) sem
+  aviso (`notas.php:54-57`).
+- **MS42** — Vista das arquivadas com o contador "Arquivadas (N)"
+  (`notas.php:66-81`); arquivar e restaurar voltam à vista de onde vieram.
+- **MS43** — Excluir com confirmação "Excluir esta nota? Não é reversível.";
+  "Nota excluída." (`notas.php:58-61`).
+- **MS44** — Exibição: o HTML sanitizado com quebras preservadas; a edição
+  mostra o texto (correção já em produção, §1.2).
+- **MS45** — Rodapé com `updated_at` em d/m/Y H:i; vazios "Nenhuma nota
+  ainda." e "Nenhuma nota arquivada."; avisos "Nota criada." e "Nota salva."
+  (`notas.php:41-53`).
+
+### 2.4 Tarefas (MS46–MS53)
+
+- **MS46** — Tela exige `tarefas.view`; gravar exige `tarefas.manage`.
+- **MS47** — Criar/editar (`tarefas.php:21-48`): título obrigatório ("A
+  tarefa precisa de um título."), prazo inválido → sem prazo, prioridade
+  baixa/normal/alta (outra → normal), detalhe vazio → nulo; "Tarefa
+  criada." e "Tarefa atualizada.".
+- **MS48** — Estado do prazo (`meu_prazo_estado`, `lib.php:95-105`): sem
+  prazo, vencida (< hoje), hoje, próxima (até hoje + 3 dias), futura; selos
+  "Vencida", "Hoje", "Em breve · d/m", senão d/m/Y.
+- **MS49** — Situação aberta, fazendo ou concluída; concluir grava
+  `concluida_em` = agora; reabrir limpa (`tarefas.php:49-55`).
+- **MS50** — Listas: abertas na ordem do MS12, sem limite; concluídas, as 20
+  últimas por `concluida_em DESC` (`tarefas.php:62-68`).
+- **MS51** — Excluir só a própria; "Tarefa excluída." (`tarefas.php:56-59`).
+- **MS52** — "N em aberto"; vazio "Nada pendente. Aproveite."; botão
+  "Reabrir" nas concluídas.
+- **MS53** — A tarefa nascida de um pedido aceito guarda `origem =
+'solicitacao'` e `origem_id`; concluir a tarefa **não** mexe no pedido
+  (como no PHP).
+
+### 2.5 Solicitações (MS54–MS70)
+
+- **MS54** — Tela exige `solicitacoes.view` (`solicitacoes.php:20`).
+- **MS55** — Abas "recebidas" (padrão) e "enviadas"; por padrão só as
+  abertas (pendente ou aceita); "Mostrar encerradas"/"Só as abertas"
+  (`solicitacoes.php:128-133`, `lib.php:174-193`).
+- **MS56** — Ordem: pendente, aceita, concluída, recusada, cancelada; sem
+  prazo por último; prazo; mais novas primeiro (`lib.php:188-190`).
+- **MS57** — A lista mostra o nome da outra ponta; selo de pendentes
+  recebidas (`meu_solicitacoes_pendentes`, `lib.php:195-205`).
+- **MS58** — Pedido novo (com `solicitacoes.enviar`): busca de pessoas ativas
+  sem a própria, por nome, usuário ou setor (LIKE escapado), ordem por nome,
+  20 (`meu_pessoas`, `lib.php:211-227`); sem busca, as 20 primeiras por
+  nome.
+- **MS59** — Enviar (`solicitacoes.php:31-67`): pessoa ativa, não você
+  mesmo, título obrigatório (nessa ordem, com os textos do PHP); prazo
+  inválido → sem prazo; prioridade fora da lista → normal; mensagem vazia →
+  nula; aviso ao destinatário (MS16); "Solicitação enviada para NOME.";
+  volta às enviadas.
+- **MS60** — Aceitar cria **uma** tarefa para quem aceitou (se o pedido
+  ainda não tem): título, detalhe "Solicitação de NOME" + "\n\n" + mensagem
+  (quando há), prazo e prioridade do pedido, origem 'solicitacao'
+  (`solicitacoes.php:89-99`).
+- **MS61** — Responder (só o destinatário): situação aceita, recusada ou
+  concluída; resposta vazia → nula; `respondida_em` = agora; `tarefa_id` do
+  MS60 (`solicitacoes.php:100-105`). No app a tarefa e o pedido gravam numa
+  **transação** (MEU2; XMS5).
+- **MS62** — Situação inválida no POST volta ao pedido sem gravar
+  (`solicitacoes.php:81-85`). Transições aceitas no app: pendente →
+  aceita/recusada/concluída; aceita → concluída (XMS5).
+- **MS63** — Auditoria e aviso ao remetente da resposta (MS16, MS17);
+  "Resposta registrada.".
+- **MS64** — Cancelar: só o remetente, só pendente, com
+  `solicitacoes.enviar`; auditoria; "Solicitação cancelada."
+  (`solicitacoes.php:118-125`).
+- **MS65** — Detalhe só para quem é ponta (`meu_solicitacao`,
+  `lib.php:159-172`); senão "Solicitação não encontrada." (404 no app).
+- **MS66** — Pedido nascido de formulário mostra as respostas (rótulo do
+  campo e resposta, na ordem dos campos) e o título do formulário.
+- **MS67** — Botões: destinatário com pedido pendente vê "Aceitar (vira
+  tarefa minha)" e "Recusar"; pendente ou aceita, "Concluir"; remetente com
+  pedido pendente vê "Cancelar".
+- **MS68** — Vazios "Ninguém pediu nada a você." e "Você não pediu nada a
+  ninguém.".
+- **MS69** — Links dos avisos no formato antigo (MS14, MS16).
+- **MS70** — Contador de pendentes recebidas no Hoje (MS10) e no selo da
+  aba.
+
+### 2.6 Formulários (MS71–MS84)
+
+- **MS71** — Listas exigem `formularios.view`; criar, editar e excluir
+  exigem `formularios.manage`; enviar o formulário de outra pessoa exige
+  `solicitacoes.enviar` (`formularios.php:17-23`, `formulario.php:18`,
+  `42`).
+- **MS72** — "Meus formulários": ordem ativos primeiro e título; número de
+  pedidos (usos); selo "inativo" (`formularios.php:88-92`, `254`).
+- **MS73** — "Formulários de outras pessoas": ativos, de donos ativos, sem os
+  meus, ordem nome do dono e título, 50 (`formularios.php:96-102`); vazio
+  "Ninguém publicou formulários ainda.".
+- **MS74** — Construtor: linhas com Pergunta (500), Tipo (Texto curto, Texto
+  longo, Escolha única, Múltipla escolha, Sim / Não, Número, Data, Nota de 1
+  a 5), Obrigatória, Dica (255) e opções (uma por linha); "Mais uma
+  pergunta" (`formularios.php:150-200`). A tela reutiliza o componente de
+  perguntas do RH (RHC52), generalizado (DMS9).
+- **MS75** — Normalização das perguntas (`meu_campos_do_post`,
+  `lib.php:287-322`): linha sem rótulo ignorada; tipo desconhecido → texto
+  curto; opções aparadas, vazias fora, cortadas em 200, repetidas mantidas;
+  escolha sem opção vira texto curto; rótulo em 500; dica em 255 (vazia ou
+  "0" → nula); ordem 0, 1, 2…; opções gravadas como JSON com "/" escapado.
+  Contrato: `Meu.normalizarCampos` (diferencial no §7.1).
+- **MS76** — Salvar (`formularios.php:28-71`): título obrigatório ("O
+  formulário precisa de um título."); editar só o próprio ("Formulário não
+  encontrado."); `ativo` desmarcado = inativo; cabeçalho e perguntas numa
+  transação; "Formulário salvo.".
+- **MS77** — **Perguntas travadas** quando o formulário já gerou pedido
+  (`meu_formulario_congelado`, `lib.php:281-284`; aviso e campos só leitura
+  na tela, `formularios.php:116-193`): título, descrição e ativo continuam
+  editáveis. No app a contagem é refeita **dentro** da transação, com a
+  linha do formulário travada (XMS6).
+- **MS78** — Excluir: travado → "Este formulário já gerou N
+  solicitação(ões). Desative-o em vez de excluir — excluir levaria junto as
+  respostas."; senão exclui (as perguntas vão junto por CASCADE)
+  (`formularios.php:73-85`). `meu_solicitacoes.formulario_id` não tem chave
+  estrangeira: a trava é da aplicação.
+- **MS79** — Abrir o formulário de outra pessoa (`formulario.php:24-39`):
+  inativo → 404 "Formulário não encontrado ou desativado."; dono inativo →
+  404 "A pessoa dona deste formulário não está mais ativa."; o próprio →
+  aviso "Este formulário é seu — para editá-lo, use a tela de formulários."
+  e vai para a edição.
+- **MS80** — Campos por tipo (`formulario.php:110-170`): texto longo
+  (textarea), escolha (lista "Selecione"), múltipla (caixas), sim/não
+  (rádios), nota (lista 1–5), número, data, texto curto (5 000); "Resumo do
+  pedido", "Observação (opcional)", botão "Enviar para NOME".
+- **MS81** — Conferência de cada resposta (`meu_valida_resposta`,
+  `lib.php:328-372`): nota e número pelo `(int)` do PHP, nota presa em 1..5;
+  múltipla = as marcadas que existem, na ordem e com repetição, unidas por
+  " · "; escolha por igualdade exata; sim/não → [1, "Sim"] ou [0, "Não"];
+  data → AAAA-MM-DD (XMS3); texto aparado e cortado em 5 000. Contrato:
+  `Meu.conferirRespostaMeu`.
+- **MS82** — Obrigatórias sem resposta: "Faltou responder: a; b; c; d; e e
+  mais N." (cinco primeiras) e nada é gravado (`formulario.php:56-60`).
+- **MS83** — Envio numa transação (`formulario.php:62-79`): pedido ao dono
+  (título = resumo ou o título do formulário, cortado em 200; mensagem vazia
+  → nula; `formulario_id`) e as respostas não vazias.
+- **MS84** — Aviso ao dono (MS16); "Enviado para NOME."; vai ao pedido nas
+  enviadas.
+
+### 2.7 Caixa de e-mail pessoal (MS85–MS110)
+
+- **MS85** — Tela exige `email.view` (`email.php:20`); configurar exige
+  `email.manage`; responder exige `email.enviar`. No app, atrás do
+  interruptor `meu.email.ativo` (DMS2), que nasce ligado.
+- **MS86** — Configurar (`email.php:31-71`): e-mail completo
+  (`FILTER_VALIDATE_EMAIL`, "Informe o endereço de e-mail completo.");
+  host IMAP vazio → `imap.zoho.com`, SMTP vazio → `smtp.zoho.com`;
+  segurança IMAP ssl/starttls (outra → ssl); porta `(int)` ou 993/143
+  conforme a segurança, presa em 1..65535; segurança SMTP ssl/tls (outra →
+  ssl); porta SMTP `(int)` presa em 1..65535 (vazia vira 1, PDMS16); caixa
+  vazia → INBOX; campos em 190; grava (upsert) com `ativo = 1`; "Caixa
+  configurada. Agora informe a senha de aplicativo para abrir.". Contrato:
+  `Meu.normalizarConta`.
+- **MS87** — **SSRF**: os dois hosts têm de resolver só para endereços
+  públicos — um único IP interno, reservado, loopback ou link-local reprova;
+  nome que não resolve reprova; IP literal confere o próprio IP
+  (`meu_email_host_publico`, `lib.php:419-460`); "Servidor de e-mail
+  inválido: informe um endereço público (não é permitido apontar para redes
+  internas).". No app: `conferidorDeDestino` do núcleo
+  (`nucleo/email/redeSegura.ts`), ao salvar **e** ao conectar.
+- **MS88** — **TLS obrigatório**: a gravação nunca grava 'nenhuma'
+  (`email.php:47-52`). No app, uma linha antiga com 'nenhuma' não conecta e
+  pede reconfiguração (XMS8, PDMS2).
+- **MS89** — Portas: o PHP aceita qualquer uma; no app, só as portas da
+  lista de saída configurada (DMS3, XMS8).
+- **MS90** — Abrir a caixa (`email.php:74-106`): recusa a senha se a
+  requisição chegou por http (salvo endereço local): "A senha não foi
+  aceita: esta requisição chegou por http, e a senha trafegaria em texto
+  claro. Acesse o portal por https."; senha vazia → "Informe a senha de
+  aplicativo."; conecta, autentica e seleciona a caixa; grava `ultimo_ok`;
+  "Caixa aberta. A senha vale até você sair do sistema."; falha → tranca e
+  "Não consegui abrir a caixa: MOTIVO".
+- **MS91** — **A senha nunca vai ao banco**: vive na sessão
+  (`lib.php:376-405`), sai no "Trancar" ("Senha esquecida nesta sessão.",
+  `email.php:108-111`) e no fim da sessão. No app: cifrada no Redis com
+  chave que não está no Redis (DMS4, XMS14); nunca em log, auditoria ou
+  mensagem de erro.
+- **MS92** — Conexão: no app, no **IP já conferido**, com o nome no SNI e na
+  conferência do certificado (rede segura do núcleo); o PHP conecta pelo
+  nome e resolve de novo (PDMS3).
+- **MS93** — IMAP (`ImapCliente.php:52-102`): saudação `* OK`; `ssl` direto
+  ou `STARTTLS` antes de tudo; `LOGIN` com usuário e senha entre aspas
+  (escapados `\` e `"`, sem CR/LF); verificação de certificado ligada; o
+  registro de diagnóstico omite as credenciais.
+- **MS94** — `SELECT` da caixa configurada; o total vem de `EXISTS`
+  (`ImapCliente.php:104-113`).
+- **MS95** — Lista das 25 mais recentes (`listar`, `ImapCliente.php:139-173`;
+  `email.php:181`): UID, lida, De, Assunto ("(sem assunto)"), data sem o dia
+  da semana; mais novas primeiro; não lidas em negrito; data em d/m H:i.
+- **MS96** — Ler (`mensagem`, `ImapCliente.php:175-219`): `UID FETCH
+BODY.PEEK[]`, corte em 2 MiB com aviso "truncada", marca `\Seen` depois.
+  No app a busca é parcial (`BODY.PEEK[]<0.2097152>`), sem o recuo que
+  dessincroniza a conexão (PDMS12).
+- **MS97** — MIME (`Mime.php`): separa cabeçalho e corpo (`\r\n\r\n` ou
+  `\n\n`); cabeçalhos com continuação, primeiro vence, chaves minúsculas;
+  `=?…?=` decodificado; endereços; partes até 8 níveis, fronteira com a
+  caixa original; anexo = `attachment` ou com nome e não `text/*`; corpo
+  base64/quoted-printable; charset convertido para UTF-8 (UTF-8 válido é
+  mantido; desconhecido não derruba); caracteres de controle limpos; texto
+  do HTML quando não há parte de texto. Contrato de saída:
+  `Meu.MensagemLida`.
+- **MS98** — HTML exibido **sanitizado** (`email.php:381`,
+  `HtmlSanitizer::clean`); no app, além disso, imagens remotas bloqueadas
+  com aviso (XMS7).
+- **MS99** — Sem HTML, o texto com quebras; mensagem cortada mostra o aviso.
+- **MS100** — Anexos **só listados** (nome, tamanho) com "baixe pelo
+  webmail"; nunca baixados nem guardados. Teto do app: 50 listados, nome em 255.
+- **MS101** — Erro com "recusad" na mensagem tranca a caixa
+  (`email.php:190-194`); a mensagem de erro aparece sem a senha.
+- **MS102** — `ultimo_ok` gravado a cada abertura bem-sucedida.
+- **MS103** — Responder (`email.php:114-166`): caixa trancada → "A caixa está
+  trancada."; destinatário e-mail válido e corpo não vazio → senão "Confira
+  o destinatário e escreva a resposta."; host SMTP público → senão
+  "Servidor SMTP inválido: reconfigure a caixa com um endereço público.".
+- **MS104** — Assunto "Re: " uma vez (tira um prefixo re/res/rv/enc/fw/fwd,
+  corta em 180) e a citação "\n\nEm d/m/Y às H:i, NOME escreveu:\n> …" com
+  até 40 linhas e "[...]" (`lib.php:488-508`). Contratos:
+  `Meu.assuntoDeResposta`, `Meu.citarMensagem`.
+- **MS105** — Envio pelo **SMTP da própria pessoa** (host, porta,
+  segurança, usuário e senha da sessão), corpo HTML com o texto escapado e
+  quebras (`nl2br(core_e(corpo))`), remetente com o nome do usuário
+  (`email.php:136-150`); "Resposta enviada para X.". No app, pelo cliente
+  SMTP do núcleo (`nucleo/email/smtp.ts`), no IP conferido.
+- **MS106** — Falha: "Não consegui enviar: MOTIVO" com a senha trocada por
+  "(senha omitida)" (`email.php:157-165`).
+- **MS107** — Auditoria de abrir e responder: no app só ids e o resultado
+  (XMS2).
+- **MS108** — Textos da tela: instruções da senha de aplicativo do Zoho com
+  link, aviso de página por http, "Nenhuma mensagem." (`email.php:225-343`).
+- **MS109** — Tetos do cliente IMAP: 20 s por operação
+  (`meu_email_conectar`), prazo renovado por comando, literais `{n}` lidos
+  por tamanho com teto, resposta com mais de 20 000 linhas recusada
+  (`ImapCliente.php:227-275`).
+- **MS110** — No app, cliente IMAP e leitor MIME próprios, portados do PHP
+  (DMS5).
+
+### 2.8 Assistente — tela da pessoa (MS111–MS125)
+
+- **MS111** — Exige `assistente.usar`; desligado → 404 "O assistente não
+  está ligado nesta instalação. Um administrador pode ligá-lo em
+  Administração › Assistente." (`assistente.php:17-23`). Ligado =
+  `ia.ativo = '1'` e chave legível (`Assistente.php:71-95`); no app também
+  exige a lista de modelos (DMS6).
+- **MS112** — O item do menu só aparece com o Assistente ligado (MS5); o
+  menu consulta a configuração.
+- **MS113** — Três funções, com rótulo, ajuda e instrução de sistema do PHP
+  (`assistente.php:32-58`): organizar ("Transformar anotação em tarefas",
+  texto livre), resumir ("Resumir minhas solicitações abertas", dados do
+  portal), responder ("Rascunhar uma resposta", texto livre + intenção);
+  função desconhecida → organizar. Contrato: `Meu.DEFINICOES_FUNCOES`.
+- **MS114** — Resumir monta uma linha por pedido **recebido e aberto**:
+  "- TÍTULO (pedido por um colega, prioridade P, prazo d/m/Y, situação S)";
+  **o nome de quem pediu não vai** (`assistente.php:72-90`).
+- **MS115** — Responder com intenção: "MENSAGEM RECEBIDA:\n…\n\nO QUE
+  RESPONDER:\n…" (`assistente.php:99-103`).
+- **MS116** — Vazio: "Escreva ou cole o texto." ou "Não há nada para
+  resumir: você não tem solicitações abertas." (`assistente.php:105-110`).
+- **MS117** — Marcas sensíveis (`Assistente.php:164-188`): CPF pontuado ou 11
+  dígitos isolados; 15 dígitos (Cartão Nacional de Saúde); palavras
+  prontuário, paciente, leito, CID-10, diagnóstico, internação (sem
+  diferenciar maiúsculas, com acento). Contrato: `Meu.marcasSensiveis`
+  (diferencial no §7.1).
+- **MS118** — Com marca e sem "Confirmo que não há dado de paciente neste
+  texto", **para antes de enviar** e mostra os avisos; confirmado, segue e
+  audita `ia.envio_com_marca` com a função e as marcas, sem o texto
+  (`assistente.php:118-128`).
+- **MS119** — O texto mostrado antes de sair é **exatamente** o que sai
+  (XMS9), já cortado em 24 000 caracteres com aviso (XMS10).
+- **MS120** — Chamada: instrução de sistema da função, o texto como mensagem
+  do usuário, `max_tokens` 1 500 (faixa 256..8 000), tempo total 60 s, uma
+  tentativa (`Assistente.php:241-275`). No app pelo SDK oficial (DMS7).
+- **MS121** — Erros com os textos do PHP (`Assistente.php:216-232`,
+  `277-328`): desligado, sem texto, teto atingido, sem rede, resposta não
+  JSON, 401, 402, 404, 413, 429, ≥ 500, outros com a mensagem da API.
+  Contrato: `Meu.ERROS_ASSISTENTE`, `Meu.explicarErroHttp`.
+- **MS122** — Resposta = os blocos de texto concatenados e aparados; vazia
+  com `stop_reason` 'refusal' → "O modelo recusou responder a este pedido.",
+  senão "A resposta veio vazia." (`Assistente.php:290-301`).
+- **MS123** — "Resta US$ X no mês" quando há teto (`assistente.php:142-149`).
+- **MS124** — Textos da tela: "A resposta aparece aqui.", "Confira antes de
+  usar…", o aviso de que o texto sai do hospital.
+- **MS125** — **Nada do texto enviado nem da resposta** vai a `ia_uso`, à
+  auditoria ou ao log (o PHP só registra contagens; no Node também: N9).
+
+### 2.9 Assistente — custo, teto e registro (MS126–MS132)
+
+- **MS126** — Modelos e preços (centavos de dólar por milhão de tokens de
+  entrada e de saída) vêm da configuração no app (DMS6); o modelo gravado
+  fora da lista vira o primeiro da lista (XMS12; no PHP, um padrão fixo,
+  `Assistente.php:107-111`).
+- **MS127** — Custo em milésimos de centavo = round((entrada × preço de
+  entrada + saída × preço de saída) / 1000), meio para longe do zero
+  (`Assistente.php:147-152`); falha **depois** de sair custa a estimativa
+  ceil(caracteres/4) tokens de entrada (`Assistente.php:204-213`).
+- **MS128** — Teto mensal em centavos (`ia.teto_centavos`, padrão 2 000,
+  0 = sem teto); gasto do mês = soma de `milicentavos` desde o dia 1º às
+  00:00 **sem filtrar `ok`**; saldo = teto − floor(gasto/1000), nunca
+  negativo (`Assistente.php:114-145`); saldo ≤ 0 recusa antes de sair.
+- **MS129** — No app, conferir o teto e reservar o custo são **atômicos**
+  (trava com `Nucleo.SQL_NOME_DA_TRAVA` e linha de reserva antes de sair;
+  DMS8, XMS13); teste de corrida (§7.3).
+- **MS130** — `ia_uso`: user_id, função (40), modelo (60), tokens de entrada e
+  de saída, milicentavos, caracteres enviados, ok, erro (255), ms
+  (`Assistente.php:331-345`). No app o erro guarda só a categoria fixa
+  (XMS11).
+- **MS131** — Resumo do mês: chamadas, centavos (floor), tokens (entrada +
+  saída), falhas (`ok = 0`) (`Assistente.php:348-363`).
+- **MS132** — Chave da API cifrada com a chave do app no formato do
+  `MailSecret` (v1, AES-256-GCM), ilegível = desligado e avisado
+  (`Assistente.php:76-104`). No app: `nucleo/email/segredo.ts` (mesmo
+  formato; a chave gravada pelo PHP é lida com a mesma `APP_KEY`).
+
+### 2.10 Administração "Assistente (IA)" (MS133–MS140)
+
+- **MS133** — Tela só do administrador global, no menu entre "E-mail" e
+  "Auditoria", ícone `bi-stars` (`admin.php`; AD26 do porte da
+  administração).
+- **MS134** — Salvar (`admin_assistente.php:20-52`): chave em branco mantém
+  a guardada; "remover" apaga e desliga; auditoria `ia.chave` com os textos
+  "Chave da API do assistente atualizada"/"… removida"; modelo fora da lista
+  vira o padrão; teto preso em 0..1 000 000; ligar sem chave → aviso "O
+  assistente não foi ligado: falta a chave da API." e fica desligado;
+  auditoria `ia.config` (ativo, modelo); "Configuração do assistente
+  salva.".
+- **MS135** — "Testar a conexão" manda "teste" com 100 tokens e mostra
+  "Funcionou. A API respondeu: "…160 caracteres…" (N tokens de entrada, M de
+  saída, X ms)." ou o erro (`admin_assistente.php:55-75`); o teste entra em
+  `ia_uso` (função 'teste') e no teto.
+- **MS136** — Tela: os quatro avisos, a chave em campo de senha (nunca
+  mostrada; marcador de "guardada"), aviso de `APP_KEY` de exemplo, o
+  modelo com rótulo e o preço "US$ x / US$ y por milhão (entrada/saída)",
+  o teto com "US$ X por mês." ou "Sem teto — desaconselhado.".
+- **MS137** — "Uso deste mês": barra com cor ≥ 90 % perigo, ≥ 70 % alerta,
+  chamadas, gasto estimado, tokens, falhas.
+- **MS138** — No app a tela também edita a lista de modelos e preços
+  (DMS6); sem lista, a tela avisa que o Assistente está indisponível.
+- **MS139** — Desligado por padrão: sem `ia.ativo = '1'` não há chamada
+  (DMS2).
+- **MS140** — Endpoint fixo da API do fornecedor em produção; servidor falso
+  local só nos testes, injetado pelo código do teste (DMS7).
+
+## 3. Superfície nova
+
+### 3.1 Rotas da API (`/app/api`)
+
+Do módulo (`defineModule` com `slug: 'meu'`; todas autenticadas, com o
+escopo do MS3 e as permissões do MS8):
+
+| Método e rota                                       | O que faz                                              | Requisitos  |
+| --------------------------------------------------- | ------------------------------------------------------ | ----------- |
+| `GET /meu/hoje`                                     | saudação, data, alertas, agenda do dia, tarefas, notas | MS10–MS13   |
+| `GET /meu/agenda?vista&ref&semana`                  | período, rótulo, total e compromissos                  | MS21–MS29   |
+| `POST /meu/agenda/eventos`                          | criar                                                  | MS30–MS32   |
+| `PUT /meu/agenda/eventos/:id`                       | editar                                                 | MS31, MS34  |
+| `DELETE /meu/agenda/eventos/:id`                    | excluir                                                | MS34        |
+| `GET /meu/notas?arquivadas`                         | lista e contador de arquivadas                         | MS40, MS42  |
+| `POST /meu/notas`, `PUT /meu/notas/:id`             | criar, editar                                          | MS37–MS39   |
+| `POST /meu/notas/:id/fixar`, `/arquivar`            | alternar                                               | MS41        |
+| `DELETE /meu/notas/:id`                             | excluir                                                | MS43        |
+| `GET /meu/tarefas`                                  | abertas e 20 concluídas                                | MS50        |
+| `POST /meu/tarefas`, `PUT /meu/tarefas/:id`         | criar, editar                                          | MS47        |
+| `PUT /meu/tarefas/:id/situacao`                     | aberta, fazendo, concluída                             | MS49        |
+| `DELETE /meu/tarefas/:id`                           | excluir                                                | MS51        |
+| `GET /meu/solicitacoes?aba&todas`                   | lista e pendentes                                      | MS55–MS57   |
+| `GET /meu/solicitacoes/:id`                         | detalhe com respostas do formulário                    | MS65, MS66  |
+| `GET /meu/pessoas?q`                                | busca de pessoas para pedir                            | MS58        |
+| `POST /meu/solicitacoes`                            | pedir                                                  | MS59        |
+| `POST /meu/solicitacoes/:id/resposta`               | aceitar, recusar, concluir                             | MS60–MS63   |
+| `POST /meu/solicitacoes/:id/cancelar`               | cancelar                                               | MS64        |
+| `GET /meu/formularios`                              | meus e de outras pessoas                               | MS72, MS73  |
+| `GET /meu/formularios/:id`                          | o meu, para editar (usos, perguntas)                   | MS76, MS77  |
+| `POST /meu/formularios`, `PUT /meu/formularios/:id` | salvar                                                 | MS75–MS77   |
+| `DELETE /meu/formularios/:id`                       | excluir                                                | MS78        |
+| `GET /meu/formularios/:id/responder`                | o de outra pessoa, para preencher                      | MS79, MS80  |
+| `POST /meu/formularios/:id/envios`                  | enviar                                                 | MS81–MS84   |
+| `GET /meu/email`                                    | configuração (sem senha), aberta?, conexão segura?     | MS85, MS90  |
+| `PUT /meu/email/conta`                              | configurar                                             | MS86–MS89   |
+| `POST /meu/email/abrir`, `/trancar`                 | senha na sessão; esquecer                              | MS90, MS91  |
+| `GET /meu/email/mensagens`                          | 25 mais recentes                                       | MS95        |
+| `GET /meu/email/mensagens/:uid`                     | ler (marca lida)                                       | MS96–MS101  |
+| `POST /meu/email/mensagens/:uid/resposta`           | responder pelo SMTP da pessoa                          | MS103–MS107 |
+| `GET /meu/assistente`                               | funções, ligado, saldo                                 | MS111–MS113 |
+| `POST /meu/assistente/previa`                       | texto exato, marcas, assinatura                        | MS114–MS119 |
+| `POST /meu/assistente/envio`                        | chamada com a prévia assinada                          | MS118–MS125 |
+
+Da administração (registradas com as outras em `contextos/autenticado.ts`,
+só administrador global):
+
+| Método e rota                  | O que faz                               | Requisitos   |
+| ------------------------------ | --------------------------------------- | ------------ |
+| `GET /admin/assistente`        | configuração (sem a chave) e uso do mês | MS133–MS138  |
+| `PUT /admin/assistente`        | salvar                                  | MS134, MS138 |
+| `POST /admin/assistente/teste` | testar a conexão                        | MS135        |
+
+Corpo sigiloso: `POST /meu/email/abrir` (senha), `PUT /admin/assistente`
+(chave) e as duas rotas de envio do Assistente (texto) nunca entram em log
+— nem o corpo nem o erro serializado (`serializarErro` do núcleo; teste no
+§7.5). Respostas de toda rota do Meu espaço com `Cache-Control: no-store`
+(DMS11).
+
+### 3.2 Rotas da web
+
+`/meu` (Hoje), `/meu/agenda`, `/meu/tarefas`, `/meu/notas`,
+`/meu/solicitacoes`, `/meu/formularios`, `/meu/formularios/:id/responder`,
+`/meu/email`, `/meu/assistente` e `/admin/assistente`. As telas ficam em
+pedaços carregados sob demanda (DMS12).
+
+### 3.3 Tarefa do agendador
+
+| Comando                              | Cadência                          | Saída (só números)                       |
+| ------------------------------------ | --------------------------------- | ---------------------------------------- |
+| `node dist/tarefas.js meu-lembretes` | a cada 5 min (`OnCalendar=*:0/5`) | `meu-lembretes: avisos=N compromissos=M` |
+
+Executor único (§8.5 do plano), trava por tarefa, registro
+`tarefas.meu-lembretes.ultima_execucao`, marca d'água `meu.lembretes.ate`
+gravada na mesma transação dos avisos (DMS1). Saída, journal e registro só
+com contagens — nunca título, local ou nome (decisão de 23/12, teste no
+§7.2).
+
+### 3.4 Tradutor de endereços antigos
+
+| Endereço antigo (`index.php?…`)                          | Destino no app                      |
+| -------------------------------------------------------- | ----------------------------------- |
+| `m=meu` ou `m=meu&page=hoje`                             | `/meu`                              |
+| `m=meu&page=agenda[&vista][&ref][&semana][&editar]`      | `/meu/agenda?…` (mesmos parâmetros) |
+| `m=meu&page=tarefas[&editar]`                            | `/meu/tarefas?…`                    |
+| `m=meu&page=notas[&arquivadas][&editar]`                 | `/meu/notas?…`                      |
+| `m=meu&page=solicitacoes[&aba][&todas][&ver][&nova][&q]` | `/meu/solicitacoes?…`               |
+| `m=meu&page=formularios[&editar]`                        | `/meu/formularios?…`                |
+| `m=meu&page=formulario&id=N`                             | `/meu/formularios/N/responder`      |
+| `m=meu&page=email[&config][&ver]`                        | `/meu/email?…`                      |
+| `m=meu&page=assistente[&funcao]`                         | `/meu/assistente?…`                 |
+| `m=admin&a=assistente`                                   | `/admin/assistente`                 |
+| `m=admin&a=assistente_save` / `assistente_test`          | sem destino (só POST)               |
+| `m=meu&page=<outra>`                                     | sem destino (o PHP dá 404; DMS13)   |
+
+Os parâmetros são copiados só quando batem o formato (números, datas
+AAAA-MM-DD, valores da lista); o resto é descartado. Teste no
+`nucleo-tradutor` (§7.3).
+
+### 3.5 Configuração nova
+
+| Chave (settings) ou variável                            | O que é                                                     | Padrão                            |
+| ------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
+| `ia.ativo`, `ia.chave`, `ia.modelo`, `ia.teto_centavos` | as do PHP, mesmo formato                                    | desligado; teto 2 000             |
+| `ia.modelos` (settings)                                 | lista JSON `[{id, rotulo, entrada, saida}]` editada na tela | ausente (Assistente indisponível) |
+| `IA_MODELOS` (ambiente)                                 | a mesma lista, usada se `ia.modelos` estiver ausente        | ausente                           |
+| `meu.email.ativo` (settings)                            | interruptor da caixa pessoal                                | '1' (como no PHP)                 |
+| `MEU_EMAIL_PORTAS_IMAP`, `MEU_EMAIL_PORTAS_SMTP`        | portas de saída permitidas                                  | 993,143 e 465,587                 |
+| `meu.lembretes.ate` (settings)                          | marca d'água da tarefa de lembretes                         | criada na primeira rodada         |
+
+### 3.6 Onde mora o código (para as etapas seguintes)
+
+- API do módulo: `apps/api/src/modulos/meu/` (índice com `defineModule`,
+  rotas por assunto, `enderecosAntigos.ts`, `lembretes.ts` da tarefa,
+  `email/imap.ts` e `email/mime.ts` portados, a tela do Assistente da
+  pessoa sobre o serviço do núcleo).
+- Serviço do Assistente (N9): `apps/api/src/nucleo/assistente/`
+  (configuração e chave cifrada, lista de modelos da configuração, cliente
+  do SDK, custo, reserva atômica do teto e registro em `ia_uso`).
+- Administração: serviço em `apps/api/src/admin/assistente.ts` e rotas em
+  `apps/api/src/rotas/admin/assistente.ts`, no padrão das outras telas do
+  admin (`admin/email` com `rotas/admin/email.ts`).
+- Núcleo (mudanças delimitadas, com teste próprio): o menu do módulo passa a
+  poder consultar a configuração (gancho opcional assíncrono no
+  `defineModule`, chamado por `modulosDoUsuario`) para o item do
+  Assistente; o `ArmazemSessoes` ganha um campo extra cifrado por sessão
+  (guardar, ler, apagar; escrito só com sessão viva) para a senha da caixa.
+- Web: `apps/web/src/paginas/meu/` e `paginas/admin/assistente/` em pedaços
+  próprios; `menus.ts` com "Assistente (IA)" entre "E-mail" e "Auditoria" e
+  `/admin/assistente` → chave `assistente`; o componente de perguntas
+  generalizado (DMS9).
+
+## 4. Decisões
+
+Padrões **a confirmar pelo dono** (DMS1–DMS6, DMS8, DMS11) e decisões
+técnicas desta etapa.
+
+- **DMS1 — Lembrete da agenda (padrão a confirmar pelo dono).** Vira aviso
+  no sino pela tarefa `meu-lembretes` do agendador (executor único, timer
+  próprio a cada 5 minutos, trava, fuso de São Paulo). A rodada pega os
+  compromissos com `lembrete_em` em (marca d'água, agora] — com a janela
+  limitada às últimas 24 h depois de uma parada — manda um aviso por
+  compromisso e grava a nova marca d'água **na mesma transação** dos avisos:
+  sem disparo repetido, nem depois de uma queda no meio. Lembrete que já
+  passou quando o compromisso foi salvo não dispara (como hoje: nada
+  dispara). Sem coluna nova no banco. **Troca:** "tirar o campo da tela" =
+  não instalar o timer e esconder o campo Lembrete (o dado gravado fica).
+- **DMS2 — Cortes (padrão a confirmar pelo dono).** O Assistente e a caixa
+  de e-mail pessoal são portados inteiros, cada um atrás de um interruptor:
+  o Assistente nasce **desligado** (`ia.ativo`), o e-mail nasce **como no
+  PHP** (ligado, com as permissões; `meu.email.ativo = '1'`). **Troca:**
+  desligar o interruptor esconde o item do menu e responde 404 nas rotas.
+- **DMS3 — Saída de rede do e-mail (padrão a confirmar pelo dono).** Aceitar
+  IMAP/SMTP de qualquer host **público**, com a trava de SSRF ao salvar e ao
+  conectar, conectando no IP conferido. As portas aceitas são as da lista
+  configurada (padrão 993 e 143 para IMAP, 465 e 587 para SMTP), as mesmas
+  que o Deploy abre na regra de saída do firewall do VPS; com o interruptor
+  do e-mail desligado, o Deploy fecha essa saída. **Troca:** lista de hosts
+  fixa (ex.: só o provedor da instituição) = uma variável a mais e o mesmo
+  conferidor.
+- **DMS4 — Senha da caixa (padrão a confirmar pelo dono).** Nunca no banco.
+  Fica num campo próprio do hash da sessão no Redis (`sess:<h>`), cifrada
+  com AES-256-GCM e chave derivada (HKDF) da `APP_KEY` com o id **cru** da
+  sessão como sal (que só existe no cookie) e o id do usuário na
+  informação — quem lê o Redis não lê a senha. Escrita só se a sessão
+  existir; apagada no "Trancar", no logout e na expiração (vai junto com a
+  sessão); nunca em log, auditoria ou mensagem de erro.
+- **DMS5 — Cliente IMAP e leitor MIME próprios.** Porte do `ImapCliente` e
+  do `Mime` em vez de biblioteca: a superfície é pequena (conectar com TLS
+  ou STARTTLS, LOGIN, SELECT, FETCH de cabeçalhos, FETCH parcial do corpo,
+  STORE `\Seen`, LOGOUT), cada byte tem teto, cada comando tem prazo, a
+  conexão vai ao IP conferido com o nome no SNI, não há registro nem proxy
+  embutidos, e o porte permite o diferencial contra o `Mime::mensagem` do
+  PHP com o mesmo corpus. As bibliotecas maduras olhadas (cliente IMAP e
+  leitor MIME populares do ecossistema Node) trazem árvores grandes de
+  dependências (registro, envio, conversões) e saídas diferentes das do
+  PHP — que teriam de ser normalizadas de volta. O envio usa o cliente SMTP
+  do núcleo (`nucleo/email/smtp.ts`), já com a rede segura. O app já tem um
+  cliente IMAP mínimo no teste de recebimento da administração
+  (`apps/api/src/admin/email/caixa.ts`: conexão com `node:tls` no IP
+  conferido pelo `conferidorDeDestino`, nome no SNI, `decodificarCabecalho`
+  dos `=?…?=`, `ocultarSegredos` nas mensagens de erro): o porte reaproveita
+  essas peças em vez de reescrevê-las; se a etapa API levar a parte comum
+  para o núcleo (`nucleo/email/`), o teste da tela do admin continua verde
+  sem mudança de comportamento.
+- **DMS6 — Modelos e preços (padrão a confirmar pelo dono).** Vêm da
+  configuração, nunca do repositório: `ia.modelos` no banco, editada na tela
+  de administração, e `IA_MODELOS` no ambiente do servidor como reserva. Sem
+  lista, o Assistente fica indisponível (menu sem o item, rotas 404) e a
+  tela da administração avisa. O modelo gravado fora da lista vira o
+  primeiro dela. O custo segue a conta do PHP (MS127), e o diferencial lê a
+  lista do PHP em tempo de execução (§7.1). Na virada, a lista é copiada de
+  `core/src/Assistente.php`, função `modelos()` (§12.4).
+- **DMS7 — Cliente da API.** SDK oficial TypeScript do fornecedor
+  (`@anthropic-ai/sdk`, versão exata, §11; desenho conferido com o guia de
+  TypeScript do skill da API do fornecedor, que a etapa API carrega de novo
+  antes de escrever o cliente). O
+  construtor recebe tudo explícito, para nada vir do ambiente do processo:
+  `apiKey` (a chave decifrada só na hora da chamada; com uma credencial
+  passada em código o SDK não lê `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`
+  nem perfil), `baseURL` fixo da API (constante no código; passado, o SDK
+  não lê `ANTHROPIC_BASE_URL`), `timeout: 60_000` (milissegundos no SDK
+  TypeScript; o PHP tem 60 s no total), `maxRetries: 0` (uma tentativa,
+  como o PHP; o padrão do SDK é 2), `logLevel: 'off'` (o SDK leria
+  `ANTHROPIC_LOG` e, em `debug`, registraria pedido e resposta) e
+  `openTelemetry: { traces: false, propagation: false }` (sem spans nem
+  cabeçalho de rastreio). O SDK ainda lê `ANTHROPIC_CUSTOM_HEADERS`: o
+  `webapp.env` não define nenhuma variável `ANTHROPIC_*` (conferido no teste
+  de implantação na etapa Deploy). A requisição repete a do PHP: instrução de
+  sistema, uma mensagem do usuário, `max_tokens` da função; sem amostragem
+  (a versão da API que o SDK manda recusa), sem `thinking` (omitido: cada
+  modelo usa o próprio padrão, como no PHP), sem `effort` e sem fallbacks no
+  servidor — a resposta tem de vir do modelo configurado, cujo preço entra
+  na conta do custo (MS127), e o PHP não manda nada disso. O raciocínio que
+  o modelo fizer conta dentro do `max_tokens` e nos tokens de saída
+  cobrados; a etapa API mede, com o servidor falso e a lista fictícia, o
+  caso `stop_reason` 'max_tokens' sem texto (cai em "A resposta veio
+  vazia.", como no PHP). Versão da API e cabeçalho da chave: XMS18. Erros
+  tipados do SDK mapeados para os textos do MS121, do mais específico ao
+  mais geral (`APIConnectionTimeoutError` e `APIConnectionError` antes do
+  genérico; 401, 402, 404, 413, 429 e ≥ 500 pelo `status` do `APIError`).
+  Nos testes, um servidor falso local é passado ao construtor pelo próprio
+  teste (nunca por variável de ambiente lida em produção).
+- **DMS8 — Teto atômico (padrão a confirmar pelo dono).** Antes de sair:
+  trava curta (`GET_LOCK` com `Nucleo.SQL_NOME_DA_TRAVA`), confere o saldo
+  e grava uma linha de reserva em `ia_uso` com o custo **máximo** da
+  chamada (entrada estimada pelo texto + `max_tokens` de saída, `ok = 0`,
+  erro "Em andamento"), solta a trava e chama; na volta, a linha recebe o
+  custo real e o resultado. Sem conseguir a trava em 5 s, recusa com o
+  texto do teto. Uma queda no meio deixa a reserva (conservador). Teste de
+  corrida com chamadas simultâneas.
+- **DMS9 — Componente de perguntas.** A tela do construtor e do
+  preenchimento reutiliza `componentes/perguntas/Perguntas.tsx` do RH,
+  generalizado por propriedade com o conjunto de tipos e os rótulos (o Meu
+  espaço tem "Texto longo" e não tem "Escala"); a regra de normalização e
+  de conferência é a do Meu espaço (contratos do §9), porque difere da das
+  pesquisas do RH em quatro pontos (opções repetidas, escolha sem opção vira
+  texto, nota presa em 1..5, múltipla unida por " · ").
+- **DMS10 — Auditoria só com ids.** As ações auditadas (MS17) gravam ids,
+  situação, nomes das marcas e "ok"; nunca endereço de e-mail, host, título,
+  texto ou nome.
+- **DMS11 — Nada pessoal no navegador (padrão a confirmar pelo dono).**
+  Respostas do Meu espaço com `no-store`; o service worker não as guarda; nada
+  do módulo no `localStorage` (nem rascunho de nota ou de texto do
+  Assistente).
+- **DMS12 — Telas sob demanda.** As telas do Meu espaço e a da
+  administração do Assistente ficam em pedaços carregados sob demanda; o
+  pacote principal (perto de 2 052 384 bytes, teto 2 097 152) ganha só as
+  rotas e o menu. O relatório da etapa Web mostra o antes e o depois.
+- **DMS13 — Página antiga desconhecida** (`m=meu&page=<outra>`) não tem
+  destino no tradutor (o PHP dava 404).
+
+## 5. Divergências deliberadas
+
+| Id    | O que muda                                                                                                                                                    | Motivo                                                               | Teste que prova                                                          |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| XMS1  | Contraparte inativa aparece com "(inativo)"; pedir a inativo e formulário de dono inativo continuam recusados                                                 | decisão de 23/12                                                     | integração `meu-solicitacoes` (inativo gravado aceito, novo recusado)    |
+| XMS2  | Auditoria de abrir/responder e-mail sem endereço, host ou destinatário (só ids e ok)                                                                          | LGPD (PDMS1)                                                         | integração `meu-email` lê `audit_log` e procura o endereço               |
+| XMS3  | Dia e prazo só AAAA-MM-DD de calendário real; hora só HH:MM; data da resposta idem                                                                            | defeito corrigido (PDMS13) e impossibilidade técnica (o `strtotime`) | `shared/test/meu.test.ts` e diferencial do evento (datas válidas iguais) |
+| XMS4  | Texto acima de 65 535 bytes, número fora do INT e construtor acima de 200 perguntas → 422 com aviso                                                           | defeito corrigido (PDMS14: erro do banco)                            | integração (422 e nada gravado)                                          |
+| XMS5  | Resposta só nas transições válidas; tarefa e pedido gravados numa transação                                                                                   | integridade (PDMS4, PDMS5; MEU2)                                     | integração com POST forjado e corrida de dois "aceitar"                  |
+| XMS6  | Trava das perguntas conferida dentro da transação com a linha do formulário travada                                                                           | perda de dado (PDMS6)                                                | integração de corrida: salvar perguntas × enviar formulário              |
+| XMS7  | HTML do e-mail sem imagens remotas (aviso "imagens bloqueadas")                                                                                               | privacidade (PDMS8)                                                  | integração com mensagem de corpus e e2e (nenhuma requisição externa)     |
+| XMS8  | 'nenhuma' não conecta; conexão no IP conferido; só portas da lista                                                                                            | segurança (PDMS2, PDMS3; DMS3)                                       | integração com resolvedor falso (troca de DNS) e servidor IMAP falso     |
+| XMS9  | Prévia assinada: sai exatamente o texto mostrado (o PHP recalculava o resumo e não mostrava a intenção)                                                       | transparência (PDMS10; MEU4)                                         | integração: pedido muda entre prévia e envio, o enviado é o da prévia    |
+| XMS10 | Corte de 24 000 caracteres antes da prévia, com aviso                                                                                                         | transparência (PDMS10)                                               | integração com 24 001 caracteres                                         |
+| XMS11 | `ia_uso.erro` só com a categoria fixa (sem a mensagem da API); nada do texto no log do Node                                                                   | N9, LGPD (PDMS11)                                                    | integração com servidor falso devolvendo 400 com texto; captura do log   |
+| XMS12 | Lista de modelos e preços da configuração; fora da lista → primeiro da lista; sem lista → indisponível                                                        | regra do projeto (nenhum identificador versionado)                   | integração com lista fictícia; varredura do repositório no Integrar      |
+| XMS13 | Teto mensal reservado antes de sair (atômico)                                                                                                                 | defeito corrigido (PDMS9)                                            | corrida: 20 chamadas simultâneas com saldo para 3                        |
+| XMS14 | Senha da caixa cifrada na sessão do Redis, morre com a sessão                                                                                                 | segurança (DMS4)                                                     | integração: lê o hash da sessão e não acha a senha; logout apaga         |
+| XMS15 | Lembrete da agenda dispara (aviso no sino)                                                                                                                    | defeito corrigido (PDMS7; DMS1)                                      | integração da tarefa `meu-lembretes` (§7.2)                              |
+| XMS16 | Hoje: "agora" compara data e hora completas; "tarefas com prazo vencido" conta todas as abertas                                                               | defeito corrigido (PDMS15)                                           | integração `meu-hoje` com plantão e 9 vencidas                           |
+| XMS17 | Editar/excluir id de outra pessoa ou inexistente → 404 (o PHP ignorava em silêncio)                                                                           | API precisa de resposta                                              | matriz de dois usuários (§7.3)                                           |
+| XMS18 | Chamada à API de IA com o `anthropic-version` e o cabeçalho da chave do SDK (`Authorization: Bearer`), não os do PHP (`2023-06-01`, `x-api-key`); corpo igual | impossibilidade técnica (o SDK oficial fixa os dois; DMS7)           | integração: o servidor falso confere método, caminho, cabeçalhos e corpo |
+
+## 6. Defeitos do PHP achados
+
+**Ficam no PHP até a virada** (decisão de 24/12); o app já nasce sem eles
+(§5). Os três primeiros — LGPD, segurança e perda de dado — vão destacados
+no topo do relatório desta etapa.
+
+| Id     | Gravidade               | Defeito e onde                                                                                                                                                                                   | Reprodução                                                                                                          |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| PDMS1  | alta (LGPD)             | Auditoria grava o e-mail da caixa e o host (`email.php:98-99`) e remetente/destinatário da resposta (`:152-153`)                                                                                 | abrir a caixa e responder; `SELECT details FROM audit_log WHERE action LIKE 'meu.email.%'`                          |
+| PDMS2  | alta (segurança)        | Linha antiga com `seguranca='nenhuma'` faz LOGIN em texto claro (`ImapCliente.php:56`, `tcp://` sem STARTTLS); idem `smtp_seg='nenhuma'`                                                         | `UPDATE meu_email_contas SET seguranca='nenhuma'`; abrir a caixa contra um IMAP de teste sem TLS e capturar o LOGIN |
+| PDMS3  | média (segurança)       | A trava de SSRF confere o nome e a conexão resolve de novo (`lib.php:419-480`, `ImapCliente.php:65`): DNS que muda entre as duas passa                                                           | resolvedor de teste que responde IP público e depois 127.0.0.1                                                      |
+| PDMS4  | média (integridade)     | Responder não confere a situação: POST forjado reabre recusada, cancelada ou concluída (`solicitacoes.php:79-114`)                                                                               | cancelar um pedido; o destinatário manda `op=responder&situacao=aceita` com o token da tela                         |
+| PDMS5  | baixa                   | Aceitar cria a tarefa e atualiza o pedido fora de transação (`solicitacoes.php:91-105`): falha no meio deixa tarefa órfã ou dois "aceitar" criam duas                                            | dois POST de "aceitar" simultâneos                                                                                  |
+| PDMS6  | média (perda de dado)   | Trava das perguntas lida antes da transação (`formularios.php:36-66`): pedido enviado nesse intervalo perde as respostas (DELETE dos campos em CASCADE)                                          | salvar perguntas e enviar o formulário ao mesmo tempo (atraso artificial entre a leitura e o DELETE)                |
+| PDMS7  | média (funcional)       | Lembrete da agenda gravado e nunca lido (`agenda.php:45-47`; nenhuma rotina usa `lembrete_em`)                                                                                                   | criar compromisso com lembrete; nada chega                                                                          |
+| PDMS8  | média (privacidade)     | Imagens remotas do e-mail carregam no navegador (`email.php:381`; o sanitizador mantém `img src` externo)                                                                                        | mensagem com `<img src="https://…">` aberta na tela                                                                 |
+| PDMS9  | baixa                   | Teto do Assistente confere antes e registra depois (`Assistente.php:228-231`, `306-310`): chamadas simultâneas passam do teto                                                                    | teto quase no fim e várias chamadas ao mesmo tempo                                                                  |
+| PDMS10 | baixa (transparência)   | O texto mostrado não é o que sai: o resumo é recalculado no envio, a intenção do "responder" não aparece e o corte em 24 000 é silencioso (`assistente.php:94-133`, `184`; `Assistente.php:243`) | marca sensível no resumo, novo pedido chega, confirmar                                                              |
+| PDMS11 | baixa                   | `ia_uso.erro` guarda a mensagem devolvida pela API (`Assistente.php:327`, `340`)                                                                                                                 | chave inválida com mensagem da API; `SELECT erro FROM ia_uso`                                                       |
+| PDMS12 | baixa (disponibilidade) | Mensagem com literal acima do limite: o recuo manda outro comando no mesmo socket com os bytes pendentes (`ImapCliente.php:179-187`, `248`)                                                      | servidor IMAP de teste com literal grande                                                                           |
+| PDMS13 | baixa                   | Hora da agenda concatenada sem conferir (`agenda.php:27-35`): "25:99" ou texto vira erro do banco ou data inválida                                                                               | POST com `hora_inicio=abc`                                                                                          |
+| PDMS14 | baixa                   | TEXT acima de 64 KiB (observação, mensagem, detalhe, resposta) e número fora do INT na resposta do formulário dão erro do banco                                                                  | POST com 70 000 bytes; resposta numérica "99999999999"                                                              |
+| PDMS15 | baixa                   | Hoje: "agora" compara só a hora (plantão que passa da meia-noite nunca fica "agora"); "tarefas vencidas" conta só entre as 8 carregadas (`hoje.php:20`, `50-53`, `72-74`)                        | plantão 19:00–07:00 às 20:00; 9 tarefas vencidas mostram 8                                                          |
+| PDMS16 | baixa                   | Porta SMTP vazia grava 1 (`email.php:63`)                                                                                                                                                        | salvar com a porta SMTP em branco                                                                                   |
+| PDMS17 | baixa                   | Estimativa da falha usa o texto antes do corte de 24 000 (`Assistente.php:204-213`)                                                                                                              | texto de 100 000 caracteres com chave recusada; `chars_enviados` e custo acima do enviado                           |
+| PDMS18 | baixa (tela)            | A tela oferece "Nenhuma" na segurança IMAP e SMTP (`email.php:256`, `272`), mas a gravação troca por ssl em silêncio                                                                             | escolher "Nenhuma" e salvar                                                                                         |
+
+## 7. Plano de testes
+
+### 7.1 Diferenciais contra o PHP (mesmas entradas, mesmo banco)
+
+- **Funções** (PHP por `php -r` com o arquivo do PHP carregado; o app pelos
+  contratos): `meu_campos_do_post`, `meu_valida_resposta`,
+  `meu_prazo_estado`, `meu_data_extenso`, `meu_email_assunto_resposta`,
+  `meu_email_citar`, `Tokens::color`, `Assistente::marcasSensiveis`
+  (corpus fixo + gerador aleatório com acentos, dígitos e separadores) e o
+  custo: a lista de modelos do PHP é lida em tempo de execução
+  (`Assistente::modelos()` por `php -r`), mantida só em memória, e o custo
+  de cada entrada é comparado com `custoMilicentavos` para pares de tokens
+  (0, 1, 499, 500, 1 500, 10⁶). Nada da lista vai a arquivo, saída de teste
+  ou instantâneo.
+- **MIME e IMAP:** corpus sintético de mensagens (multipart aninhado,
+  base64, quoted-printable, charsets latin1/utf-8/desconhecido, anexos,
+  `=?…?=`) passado ao `Mime::mensagem` do PHP e ao porte; o cliente IMAP de
+  cada lado contra o mesmo servidor IMAP falso (transcrição comparada,
+  credenciais fictícias).
+- **Fluxos (o mesmo gesto no PHP na porta 94xx e no app, no mesmo banco,
+  linhas comparadas):** agenda criar/editar/excluir (com plantão, dia
+  inteiro, último dia do mês, fevereiro bissexto); notas criar/editar/fixar/
+  arquivar/excluir; tarefas; solicitação enviar/aceitar/recusar/concluir/
+  cancelar (tarefa criada igual); formulário salvar (perguntas iguais, JSON
+  das opções igual), excluir, enviar (respostas iguais); conta de e-mail
+  salvar (linha igual).
+- **Leituras:** listas (período da agenda, notas, tarefas, solicitações com
+  os filtros, formulários) comparadas por id e ordem com as funções do
+  `lib.php` no mesmo banco; resumo do mês e saldo do Assistente lidos das
+  mesmas linhas de `ia_uso`.
+
+### 7.2 Rotina
+
+`meu-lembretes` não tem par no PHP: teste de integração numa cópia do banco —
+janela (marca d'água, agora], fuso de São Paulo (relógio fixo), sem
+repetição em duas rodadas seguidas, sem repetição depois de queda entre o
+aviso e a marca (transação), limite de 24 h depois de parada, trava (duas
+rodadas simultâneas, um só aviso), executor único (`cron.executor = 'php'`
+→ não roda), saída e journal só com números (§7.5).
+
+### 7.3 Integração
+
+- **Matriz de dois usuários em toda rota** (§3.1): A cria, B tenta ler,
+  editar, excluir, responder, cancelar, abrir o formulário inativo — sempre
+  404 sem vazar existência; o administrador global também não vê nada de A.
+- **Permissões por ação** (negação por chave de cada permissão do catálogo)
+  e CSRF.
+- **Solicitações:** transições (XMS5), corrida de dois "aceitar" (uma
+  tarefa), contraparte inativa (XMS1), avisos com o corte U6 (título de 500
+  caracteres).
+- **Formulários:** corrida salvar × enviar (XMS6), tetos (XMS4), dono
+  inativo.
+- **E-mail:** servidores IMAP e SMTP falsos com TLS de autoridade de teste;
+  SSRF (127.0.0.1, 10.0.0.1, 169.254.169.254, `::1`, nome que resolve para
+  interno, troca de DNS entre conferir e conectar); porta fora da lista;
+  'nenhuma' antiga; senha nunca no banco, no log, na auditoria nem no erro
+  (varredura); senha cifrada no hash da sessão e apagada no logout; http
+  recusado; mensagem grande (corte de 2 MiB sem dessincronizar).
+- **Assistente:** servidor falso local (HTTP) passado ao cliente; prévia
+  assinada (texto alterado → recusa "previaVencida"); corte de 24 000;
+  marcas e confirmação com auditoria só de nomes; erros 401/402/404/413/
+  429/500/529/conexão/tempo esgotado com os textos do PHP; resposta vazia e
+  recusa; `ia_uso` sem texto; **corrida do teto** (20 simultâneas, saldo
+  para 3 → no máximo 3 saem); menu com e sem Assistente ligado (consulta a
+  configuração); sem lista de modelos → indisponível.
+- **Tradutor** (`nucleo-tradutor`): cada linha do §3.4 com destino e
+  parâmetros; nenhum destino fora do domínio.
+
+### 7.4 E2E (Playwright, `--workers=2`)
+
+Telas com dois perfis (pessoa comum e pessoa com negações), o fluxo do
+pedido entre dois usuários (enviar, sino, aceitar, tarefa), formulário
+entre dois usuários, agenda nas três vistas, notas com HTML colado, caixa
+de e-mail com servidores falsos, Assistente com servidor falso, tela
+"Assistente (IA)" na posição do menu, celular, teclado, CSP e service
+worker (nada de `/app/api/meu` no cache). Os testes que hoje usam 'meu' como
+"módulo não portado" passam a usar um módulo fictício só de teste (§12.2).
+
+### 7.5 LGPD
+
+Captura do log do Node, do journal da tarefa e de `audit_log` em cada teste
+de integração do módulo: nenhum título, texto, local, nome, e-mail, senha
+ou trecho de mensagem; só ids e contagens. CPF só no padrão 000.000.0XX-XX;
+e-mails só `@example.com`.
+
+## 8. Colunas lidas e gravadas, privilégios
+
+| Tabela                       | Lê                                                  | Grava                                                                                                                                    | Exclui |
+| ---------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `meu_eventos`                | todas                                               | user_id (só no INSERT), titulo, descricao, local, inicio, fim, dia_inteiro, cor, lembrete_min, lembrete_em                               | sim    |
+| `meu_notas`                  | todas                                               | user_id (INSERT), titulo, conteudo, cor, fixada, arquivada                                                                               | sim    |
+| `meu_tarefas`                | todas                                               | user_id, origem, origem_id (INSERT), titulo, detalhe, prazo, prioridade, situacao, concluida_em                                          | sim    |
+| `meu_solicitacoes`           | todas                                               | remetente_id, destinatario_id, formulario_id, titulo, mensagem, prioridade, prazo (INSERT); situacao, resposta, respondida_em, tarefa_id | não    |
+| `meu_formularios`            | todas                                               | user_id (INSERT), titulo, descricao, ativo                                                                                               | sim    |
+| `meu_formulario_campos`      | todas                                               | formulario_id, rotulo, tipo, opcoes, obrigatorio, ajuda, ordem (INSERT)                                                                  | sim    |
+| `meu_formulario_respostas`   | todas                                               | solicitacao_id, campo_id, nota, resposta (INSERT)                                                                                        | não    |
+| `meu_email_contas`           | todas                                               | user_id, host, porta, seguranca, usuario, caixa, smtp_host, smtp_porta, smtp_seg, ativo (upsert); ultimo_ok                              | não    |
+| `ia_uso`                     | created_at, milicentavos, tokens_in, tokens_out, ok | user_id, funcao, modelo, tokens_in, tokens_out, milicentavos, chars_enviados, ok, erro, ms (INSERT e UPDATE da reserva)                  | não    |
+| `users`                      | id, name, username, sector, job_title, active       | —                                                                                                                                        | —      |
+| `settings`                   | `ia.*`, `meu.email.ativo`, `meu.lembretes.ate`      | `ia.ativo`, `ia.chave`, `ia.modelo`, `ia.teto_centavos`, `ia.modelos`, `meu.lembretes.ate`                                               | —      |
+| `notifications`, `audit_log` | pelo núcleo                                         | pelo `notificar()` e pelo `registrarAuditoria()`                                                                                         | —      |
+
+Os privilégios por coluna entram em `deploy/vps/mariadb/webapp-privilegios.txt`
+na etapa Deploy, que também põe estas tabelas no objeto `schema` (§10). O
+usuário do Node não tem DELETE em `meu_solicitacoes`, nas respostas, em
+`ia_uso` nem em `meu_email_contas` (o PHP nunca apaga essas linhas; as
+respostas vão junto por CASCADE com a solicitação, que o app também não
+apaga).
+
+## 9. Contratos
+
+`packages/shared/src/meu/` (namespace `Meu` no `@unificar/shared`):
+
+| Arquivo           | Conteúdo                                                                                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `comum.ts`        | menu (MS5), páginas antigas, limites, prioridades, `vazioPhp`, campos, estado do prazo, data por extenso, saudação, primeiro nome, "(inativo)" |
+| `mensagens.ts`    | textos do PHP (`MENSAGENS_MEU`, `ERROS_ASSISTENTE`) e os novos do app (`NOVAS_MENSAGENS_MEU`)                                                  |
+| `agenda.ts`       | vistas, lembretes, `EventoEntrada`, `normalizarEvento`, respostas                                                                              |
+| `notas.ts`        | paleta, `NotaEntrada`, `prepararNota`, respostas                                                                                               |
+| `tarefas.ts`      | situações, `TarefaEntrada`, `normalizarTarefa`, respostas                                                                                      |
+| `solicitacoes.ts` | situações e selos, ordem, transições, `normalizarSolicitacao`, respostas                                                                       |
+| `formularios.ts`  | tipos e rótulos, `normalizarCampos`, `conferirRespostaMeu`, `mensagemFaltouResponder`, respostas                                               |
+| `email.ts`        | seguranças, limites, portas padrão, `normalizarConta`, `assuntoDeResposta`, `citarMensagem`, respostas (sem senha)                             |
+| `assistente.ts`   | funções e instruções, marcas sensíveis, custo, saldo, modelos de configuração, erros, prévia e envio, configuração                             |
+
+Funções puras testadas em `packages/shared/test/meu.test.ts`; os casos de
+borda conferidos à mão contra o PHP nesta etapa (mesmas saídas) viram
+diferencial na etapa API (§7.1).
+
+## 10. Schema
+
+`packages/db/src/schema/meu.ts`, escrito a partir do information_schema de
+um banco recém-criado e conferido por
+`packages/db/test/schema-confere-meu.test.ts` (colunas, tipos, nulidade,
+padrões, auto_increment, índices — inclusive `fk_meu_sol_tarefa` e
+`fk_meu_resp_campo` —, chaves estrangeiras com as regras): 9 tabelas
+(`meu_eventos`, `meu_notas`, `meu_tarefas`, `meu_solicitacoes`,
+`meu_formularios`, `meu_formulario_campos`, `meu_formulario_respostas`,
+`meu_email_contas`, `ia_uso`). Exportado à parte em `src/index.ts`, **fora**
+do objeto `schema`, até a etapa Deploy conceder os privilégios (o teste
+confere isso). As flags usam `flagNumerica` (o número gravado), porque o PHP
+filtra e ordena por elas no SQL. Nenhuma coluna nova: o lembrete usa marca
+d'água em `settings` (DMS1).
+
+## 11. Dependências
+
+| Pacote              | Versão (exata) | Publicada  | Licença    | Onde       | Por quê                                                            |
+| ------------------- | -------------- | ---------- | ---------- | ---------- | ------------------------------------------------------------------ |
+| `@anthropic-ai/sdk` | 1.20.0         | 10/12/2026 | Apache-2.0 | `apps/api` | SDK oficial TypeScript do fornecedor da API que o PHP chama (DMS7) |
+
+Dependências trazidas: `@opentelemetry/api` 1.10.0 (Apache-2.0, 20/10/2026),
+`json-schema-to-ts` 3.1.1 (MIT), `ts-algebra` 2.0.0 (MIT),
+`standardwebhooks` 1.3.0 (MIT, 17/11/2026), `@stablelib/base64` 1.0.1 (MIT),
+`fast-sha256` 1.3.0 (Unlicense) — todas publicadas há mais de duas semanas.
+O `@opentelemetry/api` entra como par opcional do `drizzle-orm` e do
+`vitest` no lockfile (uma instância só). Nenhuma biblioteca de IMAP ou MIME
+(DMS5).
+
+## 12. Encaixe e pendências
+
+### 12.1 Mudanças delimitadas no núcleo (etapa API)
+
+- Menu: gancho opcional e assíncrono no `defineModule` para o menu consultar
+  a configuração (o do Meu espaço lê `ia.ativo`, a chave legível e a lista
+  de modelos), com teste no `nucleo-modulos`.
+- Sessão: campo extra cifrado por sessão no `ArmazemSessoes` (DMS4), com
+  teste de que o campo morre com a sessão e não é legível sem o cookie.
+- Tarefas: `meu-lembretes` registrada no `dist/tarefas.js`.
+
+### 12.2 Testes que hoje usam 'meu' como "não portado"
+
+Passam a um módulo fictício só de teste (por exemplo `teste-nao-portado`),
+sem perder o que testam:
+
+- `apps/web/e2e/apoio/nucleo.ts` (`MODULO_AUDITORIA_E2E`, a auditoria de um
+  módulo sem tela);
+- `e2e/nucleo-notificacoes.spec.ts`, `e2e/nucleo-revisao1.spec.ts` e
+  `e2e/nucleo-revisao2.spec.ts` (avisos com `m=meu&page=escala`, a página
+  "não portada" do sino; `escala` continua sem destino pelo DMS13, mas o
+  módulo passa a ter tela);
+- `e2e/shell.spec.ts` (`/app/meu` como "módulo do catálogo ainda não
+  portado" → "Página não encontrada"; passa a abrir o Hoje, e o caso de não
+  encontrado vai para o módulo fictício);
+- `apps/api/test/integracao/acesso.test.ts` (o `/me` que espera só
+  `['intranet']` nos módulos e o "Meu espaço de teste" do nome por pessoa:
+  passam a usar o módulo real);
+- `apps/api/test/diferencial/nucleo-sino-php.test.ts` (o aviso "Nova
+  solicitação (fictícia)" com `m=meu&page=solicitacoes&ver=5` espera destino
+  nulo: passa a esperar o pedido no app, MS14);
+- o caso `['m=admin&a=assistente', null]` de
+  `apps/api/test/diferencial/nucleo-tradutor.test.ts` (passa a ter destino,
+  MS15).
+
+Conferidos e sem mudança: `apps/api/test/integracao/nucleo-rotas.test.ts`
+(o "não portado" de lá é `m=enfermagem&page=escala`, página que não existe),
+`apps/api/test/diferencial/nucleo-notificacoes.test.ts` (o destino esperado
+é calculado pelo próprio tradutor) e os diferenciais de permissões que usam
+o catálogo do `meu` (o catálogo não muda).
+
+### 12.3 Catálogo, anonimizador, roteiro
+
+- Catálogo: o `meu` já está em `catalogo.ts` e no `pnpm conferir:catalogo`;
+  nenhuma permissão nova.
+- Anonimizador: cobre o módulo (MS18). As chaves novas `ia.modelos` (lista
+  de modelos e preços), `meu.email.ativo` e `meu.lembretes.ate` não são
+  pessoais; a etapa Integrar confere se `ia.modelos` entra na lista das
+  chaves mantidas (linha 585) ou se a cópia anonimizada nasce sem lista.
+- Roteiro: `docs/roteiro-de-testes/meu.md` (MEU-01..MEU-19) é reescrito para o
+  app na etapa Integrar, com os casos novos (lembrete, prévia do
+  Assistente, imagens bloqueadas).
+
+### 12.4 Para a virada (etapa 11)
+
+- Copiar a lista de modelos e preços de `core/src/Assistente.php`, função
+  `modelos()`, para `ia.modelos` (com o modelo padrão do PHP primeiro) —
+  sem ela o Assistente fica indisponível (DMS6).
+- A chave da API gravada pelo PHP é lida com a mesma `APP_KEY` (MS132).
+- Linhas de `meu_email_contas` com 'nenhuma' pedem reconfiguração (XMS8);
+  contar antes da virada (`SELECT COUNT(*) … WHERE seguranca='nenhuma' OR
+smtp_seg='nenhuma'`).
+- Regra de saída do firewall para as portas do DMS3; timer de
+  `meu-lembretes`.
+- A senha da caixa não migra (vivia na sessão PHP): cada pessoa abre a
+  caixa de novo.

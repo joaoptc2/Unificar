@@ -22,3 +22,6 @@ export * as Enfermagem from './enfermagem';
 export * as Chat from './chat';
 // RH (etapa 6, parte a) como namespace: ParamId, Paginacao e outros coincidem com os de outros módulos.
 export * as RH from './rh';
+// Meu espaço e Assistente (etapa 8): início (docs/porte-meu-espaco.md §9).
+export * as Meu from './meu';
+// Meu espaço e Assistente: fim.
