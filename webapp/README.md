@@ -288,16 +288,23 @@ pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh
 ```
 
 A parte (c) do RH (`docs/porte-rh-parte-c.md`, §15) está na mesma faixa `rh`,
-em quatro arquivos: `rh-parte-c-canal.spec.ts` (o canal de denúncias:
-abertura com anexo, recibo que não fica em lugar nenhum, acompanhamento sem
-login, comissão), `rh-parte-c-comunicados.spec.ts` (comunicados e pesquisas),
-`rh-parte-c-recrutamento.spec.ts` (vaga, candidatura pública com currículo,
-kanban, banco de talentos e CSV) e `rh-parte-c-onboarding.spec.ts`
-(onboarding, aniversariantes, cartaz, aba da Administração e o menu por
-perfil). O `e2e/apoio/rhParteC.ts` (chamado do `e2e/preparar.ts`) cria as
-contas, os departamentos e os funcionários fictícios desses arquivos e apaga
-o que uma execução anterior deixou (títulos "E2E c ...", e-mails
-`e2e.c.*@example.com`, o canal inteiro e o layout do cartaz). Só eles:
+em quatro arquivos das telas: `rh-parte-c-canal.spec.ts` (o canal de
+denúncias: abertura com anexo, recibo que não fica em lugar nenhum,
+acompanhamento sem login, comissão), `rh-parte-c-comunicados.spec.ts`
+(comunicados e pesquisas), `rh-parte-c-recrutamento.spec.ts` (vaga,
+candidatura pública com currículo, kanban, banco de talentos e CSV) e
+`rh-parte-c-onboarding.spec.ts` (onboarding, aniversariantes, cartaz, aba da
+Administração e o menu por perfil); mais o `rh-parte-c-canal-sw.spec.ts` (as
+telas do canal com o service worker no controle: nada do canal entra no
+cache, §16) e os das revisões, `rh-parte-c-revisao1.spec.ts` e
+`rh-parte-c-revisao2.spec.ts` (§18 e §19). Os dois de contraste e tema
+escuro (`aparencia-rh-parte-c.spec.ts` e
+`aparencia-rh-parte-c-revisao2.spec.ts`) mudam a Aparência de todo o portal
+e rodam no projeto `exclusivos`, no fim. O `e2e/apoio/rhParteC.ts` (chamado
+do `e2e/preparar.ts`) cria as contas, os departamentos e os funcionários
+fictícios desses arquivos e apaga o que uma execução anterior deixou
+(títulos "E2E c ...", e-mails `e2e.c.*@example.com`, o canal inteiro e o
+layout do cartaz). Só os da faixa `rh`:
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh e2e/rh-parte-c-
@@ -608,6 +615,27 @@ desenvolvimento roda o TypeScript; no servidor, o build
 ```bash
 node apps/api/scripts/rh-senhas-reenviar.mjs [--todos]            # prévia
 node apps/api/scripts/rh-senhas-reenviar.mjs [--todos] --aplicar  # grava
+```
+
+### RH (parte c): roteiro, rotina e medição
+
+O roteiro (`e2e-ambiente/rh-parte-c.roteiro.ts`, `docs/roteiro-rh-parte-c.md`:
+RH-35, RH-36, RH-41, RH-44, RH-47, RH-48 e RH-60 a RH-63) roda como os
+outros, contra um app no banco do ambiente de testes recém-zerado, só por
+HTTP; o RH-63 (a rotina disparada à mão) só com `AMBIENTE_COMANDO_ROTINA`, e
+o aviso da comissão no sino só com `AMBIENTE_ROTINA_HORA_SEGUINTE=1` (o
+comando roda depois da virada da hora da denúncia do RH-44, porque o canal
+só avisa pela hora cheia encerrada). O diferencial da rotina (passos `canal`
+e `aniversarios`) no banco semeado (`test/diferencial/rh-parte-c-rotina-semeado.test.ts`)
+e os de fluxo contra o PHP vivo (`rh-fluxos-parte-c`, `rh-parte-c-funcoes`,
+`rh-parte-c-aniversarios`, `rh-parte-c-revisao2`) entram no `pnpm test`. A
+medição (listas, CSV, resultados das pesquisas, despacho dos e-mails,
+rotina; resultados em `docs/porte-rh-parte-c.md`, §17.8) fica pulada no
+`pnpm test`:
+
+```bash
+cd apps/api && MEDIR_RH_PARTE_C=1 MEDIR_RH_PARTE_C_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> npx vitest run test/integracao/rh-parte-c-medicoes.test.ts
 ```
 
 ### Planejamento: roteiro, diferenciais e medição

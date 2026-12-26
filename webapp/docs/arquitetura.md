@@ -891,21 +891,32 @@ por blocos delimitados (`// parte (c): início` … `fim`): as rotas
 autenticadas num plugin só (`rotasParteC.ts`, uma linha no `rotas.ts`), as
 públicas (`rotasPublicasRh.ts`: vagas, candidatura, acompanhamento e
 exclusão pelo token só por POST, política) e as **sem rastro** do canal de
-denúncias (`rotasCanalSemRastro.ts`) no `defineModule`. O canal segue o
-desenho da fundação: o bilhete de uso único é emitido no contexto
-autenticado (Redis, sem vínculo com a conta, TTL curto, teto global por
-hora) e gasto no sem rastro, que grava a denúncia com a hora cheia, guarda
-só o sha256 da chave, renomeia o anexo e devolve o recibo só na resposta;
-as falhas do acompanhamento são contadas no Redis pelo HMAC do endereço com
-sal que gira (nenhum IP em claro), e as notificações da comissão saem só da
-tarefa da hora cheia (`notificarCanalDaHora`). A `rh-rotina` ganhou, no
-começo, os passos `canal` e `aniversarios` (`tarefasParteC.ts`), com saída e
-registro só de contagens. Formulário com dois arquivos (a capa e o anexo do
+denúncias (`rotasCanalSemRastro.ts`) no `defineModule`. O canal segue o desenho da fundação, no estado final das revisões
+(porte-rh-parte-c.md §18, §19 e §21): o bilhete de uso único é emitido no
+contexto autenticado sem vínculo com a conta, **assinado** (HMAC com chave
+que só existe na memória do processo) e com o balde de 15 min; a cota por
+conta e o teto global por hora também ficam na memória, e os bilhetes gastos
+num conjunto por balde na memória — o envio sem rastro não toca o Redis. A
+tela pede o bilhete ao abrir o formulário; se precisar pedir na hora do
+envio, espera um intervalo sorteado de 15 a 45 s antes do POST. O envio
+grava a denúncia com a hora cheia (as mensagens da conversa ganham id
+sorteado por denúncia), guarda só o sha256 da chave,
+põe o anexo numa área de espera (`complaints/.espera/`, movido pela tarefa
+da hora) e devolve o recibo só na resposta; as falhas do acompanhamento são
+contadas no Redis pelo HMAC do endereço com sal que gira na memória (nenhum
+IP em claro, e o contador é a única chave do canal no Redis); as rotas da
+comissão não escrevem log (Node e Nginx), e as notificações da comissão
+saem só da tarefa da hora cheia (`notificarCanalDaHora`, marcador
+`tarefas.rh-rotina.canal_ate_hora`). A `rh-rotina` ganhou, no começo, os
+passos `canal` e `aniversarios` (`tarefasParteC.ts`), com saída e registro
+só de contagens. Formulário com dois arquivos (a capa e o anexo do
 comunicado) é lido por `lerFormularioComArquivos` (`arquivosParteC.ts`), com
 os arquivos novos gravados antes da transação e os antigos apagados só
 depois dela. As chaves `rh.birthdays.*` vão pela visão de configurações; as
-tabelas desta parte entraram na lista de privilégios por coluna, menos o
-canal (`rh_complaint*`), que entra na etapa Deploy com a revisão própria.
+tabelas desta parte, o canal (`rh_complaint*`) inclusive, estão na lista de
+privilégios por coluna (etapa Deploy, §16), e as telas do canal
+(`/app/canal/...`) são servidas pelo contexto estático sem log nem limite
+por IP.
 
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem

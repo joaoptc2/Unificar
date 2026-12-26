@@ -242,6 +242,20 @@ backup externo tem cópias recentes e um ensaio de restauração.
      (XR10, DR19 e a visão `unificar_webapp_contas` sem administradores), e
      a consulta somente leitura dos vínculos de risco já gravados fica para
      a etapa 11 (§5, junção da etapa 6a).
+   - Os do RH parte (c)
+     ([`porte-rh-parte-c.md`](porte-rh-parte-c.md#6-defeitos-do-php-achados),
+     §6), PDR201 a PDR233, também ficam no PHP até a virada; o app corrige
+     todos, cada um com teste, menos os dois que mudam regra de negócio
+     (PDR223, o aniversário de 29/02 em ano não bissexto, e PDR225, trocar a
+     pesquisa entre anônima e identificada com respostas), que ficam como no
+     PHP e vão ao dono (DR212 e DR206). Nenhum é urgente no sentido do PDR1.
+     Os de gravidade média são os de anonimato do canal de denúncias
+     (**PDR201**, o recibo guardado na sessão ao lado do `user_id`;
+     **PDR202**, o IP em claro nas falhas do acompanhamento; **PDR204**, a
+     ordem das mensagens situando a resposta do denunciante), o **PDR228**
+     (a candidatura pública responde "já se candidatou" antes de conferir a
+     vaga: oráculo de e-mail) e o **PDR233** (o corpo do comunicado copiado
+     inteiro na fila de e-mail por destinatário, imagens coladas incluídas).
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).
@@ -1031,6 +1045,29 @@ rotina diária que avisa quem tem `birthdays.view`.
   CSS do admin (mesmo sanitizador e filtro); idade e foto no cartaz devem
   continuar desligáveis.
 
+> **Etapa 6c (26/12/2026).** RH8 e RH10 a RH13 (a parte (c) da etapa 6)
+> portados, revisados em duas rodadas, verificados e fechados:
+> [`porte-rh-parte-c.md`](porte-rh-parte-c.md) (§14 a §21: servidor, telas,
+> publicação, integração, revisões e conferência final; §22: velocidade do
+> porte). As decisões de desenho do RH8 ficaram assim: o bilhete de uso
+> único é assinado com chave que só existe na memória do processo (nada no
+> Redis), com a cota por conta e o teto global também na memória (DR201); o
+> recibo sai só na resposta do POST (DR202); as falhas do acompanhamento são
+> contadas pelo HMAC do endereço com sal que gira na memória, sem IP em
+> claro (DR203); o administrador global lê o canal como no PHP, com a opção
+> `RH_CANAL_ADMIN_GLOBAL=nao` (DR204, §10 item 22); as telas do canal, o
+> pedido do bilhete e as rotas da comissão ficam fora do access log e do
+> error log, e o service worker não guarda nada do canal; as notificações da
+> comissão saem só do passo `canal` da `rh-rotina`, com a hora cheia
+> (DR219). Os arquivos do app que as telas do canal carregam ainda ficam no
+> log (DR221): fechar na etapa 11, antes de o canal ir para o app. Dos
+> riscos de RH10 a RH13: a pesquisa anônima nasce com a U4 (DR207); o CSV do
+> banco de talentos neutraliza fórmulas e audita a exportação (DR216); as
+> páginas públicas e o kanban não usam CDN; excluir pelo token apaga também
+> o IP e o e-mail dos envios; a atribuição de checklist não lista
+> desligados; a rotina de aniversários só escreve contagens (PDR224). Na
+> junção, os arquivos comuns que esta parte toca estão na §12 de lá.
+
 #### RH14. Dashboard, busca global e notificações do RH
 
 Contadores, gráficos, próximos vencimentos, aniversariantes, alertas de
@@ -1726,6 +1763,36 @@ preparação e do dia da virada:
   de arquivo do RH (`<STORAGE_DIR>/uploads/rh` e `<UPLOADS_DIR>/rh`); até lá
   as pastas são do PHP, o envio de arquivo do RH pelo app é recusado e a
   rotina `rh-rotina` sai com erro sem apagar nada (`porte-rh.md` §16).
+
+**Etapa 11: RH parte (c) (junção da etapa 6c, 26/12/2026).** Passos da
+preparação e do dia da virada (`porte-rh-parte-c.md` §16 e §21;
+`deploy/vps/README.md`, "RH parte (c) no servidor"):
+
+- antes de o canal de denúncias ir para o app, servir sem log os arquivos
+  do app que as telas do canal carregam (DR221): um bloco de estáticos sem
+  `access_log` e com `error_log /dev/null` dentro do `^~ /app/` do Nginx, e
+  as rotas de arquivo do `contextos/estatico.ts` em `logLevel: 'silent'`;
+  sem isso, a lacuna no access log (os arquivos sem página nem API depois),
+  cruzada com a hora cheia da denúncia, estreita a lista de quem denunciou;
+- conferir na produção a migração 023 (o contador das respostas das
+  pesquisas em 2^41, U4): sem ela, o app recusa a resposta anônima com 503
+  (DR207);
+- no levantamento único dos privilégios, as colunas de `rh_complaints` e
+  `rh_complaint_messages` (sem DELETE, sem UPDATE nas mensagens; o INSERT das
+  mensagens com a coluna `id`); sem elas, o passo `canal` da `rh-rotina`
+  conta `canalSemAcesso` e não avisa a comissão;
+- na troca do executor (§8.5), os avisos de aniversário (`check_birthdays`
+  do cron do PHP) e os avisos da comissão passam ao passo `aniversarios` e
+  ao passo `canal` da `rh-rotina` no mesmo passo, para não rodarem nos dois
+  lados nem ficarem sem nenhum;
+- na virada, o modo "sem PHP" do `permissoes.sh` passa ao Node as pastas
+  `complaints/` (com a área de espera `.espera/`, fora do backup),
+  `announcement_files/`, `resumes/` e as capas públicas; até lá o envio de
+  arquivo da parte (c) pelo app é recusado no VPS;
+- o Redis da produção com `OBJECT` e `MONITOR` desligados (`rename-command`
+  no `redis/unificar.conf`, já no modelo);
+- o backup leva as denúncias em claro (DR218): cópia fora do VPS sempre
+  cifrada e retenção curta, a confirmar pelo dono.
 
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
@@ -3016,6 +3083,25 @@ e com uma contingência curta (até a manhã de D+1).
 > segurança própria, o ritmo desta parte é teto razoável, e a ponta de cima da
 > faixa (310) segue como a conta prudente. A recomendação da nota da etapa 1
 > (~275 a 405 h para o resto) fica como está.
+
+> **Etapa 6c medida (26/12/2026).** A parte (c) do RH (canal de denúncias,
+> comunicados e pesquisas, recrutamento com as vagas públicas, onboarding e
+> aniversariantes) portou 6 073 linhas de PHP (5 135 de código;
+> `porte-rh-parte-c.md` §22) — 28% das 21 400 que a §5 dá à etapa 6; a Minha
+> Área e o painel, que a §5 punha nesta parte, ficaram para a parte (d).
+> Pelas datas dos commits, a construção levou 14,0 h, as duas rodadas de
+> revisão com as correções ~8,5 h, a verificação independente com a correção
+> das correções ~2,2 h e o fechamento ~2,5 h; relógio de parede com as
+> frentes em paralelo (a parte b andou ao mesmo tempo). Construindo, ~430
+> linhas por hora; no nível 1 (~25,0 h), ~245, no meio da faixa do bloco B
+> (190 a 310); no nível 2 (~27,1 h), ~225. As revisões confirmaram 50 achados
+> (29 e 21), as de gravidade alta quase todas no canal; a verificação
+> independente reabriu 1 e o fechamento só achou lacunas de teste e de
+> documento. O que isso muda na conta: o canal custou o que a §5 previa (a
+> revisão de segurança própria), e o ritmo ficou abaixo da parte (a) (370);
+> para a parte (d), sem o canal e com o componente de perguntas pronto, a
+> ponta de cima da faixa (310) segue como a conta prudente, e a recomendação
+> da nota da etapa 1 (~275 a 405 h para o resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 

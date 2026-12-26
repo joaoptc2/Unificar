@@ -94,6 +94,12 @@ Convenções (as de [`porte-rh.md`](porte-rh.md), com as faixas desta parte):
 14. [Estado na etapa API (servidor), 25/12/2026](#14-estado-na-etapa-api-servidor-25122026)
 15. [Estado na etapa Web (telas), 25/12/2026](#15-estado-na-etapa-web-telas-25122026)
 16. [Estado na etapa Deploy, 25/12/2026](#16-estado-na-etapa-deploy-25122026)
+17. [Estado na etapa Integrar, 25/12/2026](#17-estado-na-etapa-integrar-25122026)
+18. [Revisão, rodada 1 (correções), 25/12/2026](#18-revisão-rodada-1-correções-25122026)
+19. [Revisão, rodada 2 (correções), 26/12/2026](#19-revisão-rodada-2-correções-26122026)
+20. [Revisão: correção das correções, 26/12/2026](#20-revisão-correção-das-correções-26122026)
+21. [Conferência final, 26/12/2026](#21-conferência-final-26122026)
+22. [Velocidade do porte](#22-velocidade-do-porte)
 
 ---
 
@@ -1992,24 +1998,37 @@ XR220).
 A parte (c) roda em paralelo com a (b) e é juntada ao principal em
 separado. Para não brigar nos arquivos comuns, cada toque num arquivo
 comum é **uma linha ou um bloco delimitado** (`// parte (c): início` …
-`// parte (c): fim`) que chama um arquivo próprio desta parte. Nesta etapa
-(especificar) os toques são só dois: o `export *` dos contratos novos no
-`packages/shared/src/rh/index.ts` (bloco delimitado) e a linha do schema no
-`packages/db/src/index.ts` (§10). Os demais entram na etapa de construção:
+`// parte (c): fim`, ou o mesmo em comentário de JSX; no CSS, um bloco
+comentado) que chama um
+arquivo próprio desta parte. A tabela abaixo é a lista **como ficou** no
+fim da construção (conferida na §21). A especificação previa também tocar
+`apps/api/src/modulos/rh/arquivos.ts`, `packages/shared/src/rh/catalogo.ts`
+e `packages/shared/src/rh/rotina.ts`; a construção evitou os três com
+arquivos próprios (`arquivosParteC.ts`, `RH.MENU_PARTE_C` em
+`packages/shared/src/rh/parteC.ts` e `tarefasParteC.ts`), e
+`PASSOS_ROTINA_RH` continua o da parte (a).
 
-| Arquivo comum (parte a)                                                                                                               | O que a parte (c) acrescenta                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `apps/api/src/modulos/rh/rotas.ts`                                                                                                    | o registro das rotas autenticadas desta parte (uma chamada por arquivo de rotas)                              |
-| `apps/api/src/modulos/rh/modulo.ts`                                                                                                   | os itens do menu (RHC3), `rotasPublicas` e `rotasSemRastro`                                                   |
-| `apps/api/src/modulos/rh/tarefas.ts`                                                                                                  | os passos `canal` e `aniversarios` antes dos da (b) (§3.6), de `tarefasParteC.ts`                             |
-| `apps/api/src/modulos/rh/anonimizacao.ts`                                                                                             | `...LIMPADORES_PARTE_C` no fim de `LIMPADORES` (DR205)                                                        |
-| `apps/api/src/modulos/rh/arquivos.ts`                                                                                                 | `announcement`, `resume` e `complaint` em `TIPOS_DOWNLOAD_RH` (RHC6)                                          |
-| `apps/api/src/modulos/rh/enderecosAntigos.ts`                                                                                         | a chamada a `enderecosAntigosParteC.ts` antes do destino genérico (§3.5, XR225)                               |
-| `packages/shared/src/rh/catalogo.ts`                                                                                                  | `PAGINAS_PARTE_C` em `ROTAS_RH`, `birthdays` em `ABAS_ADMIN_RH`, `TIPOS_DOWNLOAD_PARTE_C` em `TIPOS_DOWNLOAD` |
-| `packages/shared/src/rh/rotina.ts`                                                                                                    | `canal` no começo de `PASSOS_ROTINA_RH` (`aniversarios` já está lá)                                           |
-| `apps/web/src/...` (rotas e menu do RH)                                                                                               | as rotas da web de §3.4 e o botão da ficha (RHC7)                                                             |
-| `packages/db/src/schema/index.ts`                                                                                                     | a linha de `rh-parte-c` (sai de `packages/db/src/index.ts`), na etapa Deploy, com os privilégios              |
-| `deploy/vps/mariadb/webapp-privilegios.txt`, `deploy/vps/nginx/unificar-app.conf`, `usuario-do-banco.test.ts`, `playwright.config.ts` | as linhas desta parte (§3.8, §8), na etapa Deploy                                                             |
+| Arquivo comum                                                                | O que a parte (c) acrescenta                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/modulos/rh/rotas.ts`                                           | o registro de `rotasDaParteC` (`rotasParteC.ts` registra os arquivos de rotas desta parte)                                                                                                                                                                                                                                                            |
+| `apps/api/src/modulos/rh/modulo.ts`                                          | os itens do menu (RHC3, de `RH.MENU_PARTE_C`), `birthdays.configure` na seção Configuração (RHC4), `rotasPublicas` e `rotasSemRastro`                                                                                                                                                                                                                 |
+| `apps/api/src/modulos/rh/tarefas.ts`                                         | `passosDaParteC(ctx)` antes da limpeza (`canal` e `aniversarios`, de `tarefasParteC.ts`), os erros e as contagens desses passos                                                                                                                                                                                                                       |
+| `apps/api/src/modulos/rh/anonimizacao.ts`                                    | o laço de `LIMPADORES_PARTE_C` depois de `LIMPADORES` (DR205) e os campos `email`, `nomes`, `mesNascimento` e `filaPelaVisao` de `PessoaAnonimizada`                                                                                                                                                                                                  |
+| `apps/api/src/modulos/rh/rotasFicha.ts`                                      | `announcement`, `resume` e `complaint` no download por tipo, de `tiposDeDownloadParteC` (`arquivosParteC.ts`; RHC6)                                                                                                                                                                                                                                   |
+| `apps/api/src/modulos/rh/enderecosAntigos.ts`                                | três chamadas a `enderecosAntigosParteC.ts`: a aba `birthdays`, as páginas desta parte (§3.5, XR225) e os três tipos de download                                                                                                                                                                                                                      |
+| `apps/api/src/config.ts`                                                     | as sete variáveis `RH_*` da §3.7                                                                                                                                                                                                                                                                                                                      |
+| `apps/api/src/contextos/estatico.ts`                                         | a rota `/canal/*` sem log nem limite por IP (XR208)                                                                                                                                                                                                                                                                                                   |
+| `packages/shared/src/rh/index.ts`                                            | os `export *` dos contratos desta parte (§9)                                                                                                                                                                                                                                                                                                          |
+| `packages/db/src/schema/index.ts`                                            | a linha de `rh-parte-c` (§10)                                                                                                                                                                                                                                                                                                                         |
+| `apps/web/src/main.tsx`                                                      | `ROTAS_FORA_DO_SHELL_PARTE_C`, `ROTAS_RH_PARTE_C` e `ROTAS_ADMIN_RH_PARTE_C` (`paginas/rh/rotasParteC.tsx`)                                                                                                                                                                                                                                           |
+| `apps/web/src/menus.ts`                                                      | o `page` de cada tela desta parte (o item marcado no menu)                                                                                                                                                                                                                                                                                            |
+| `apps/web/src/paginas/admin/paineis.tsx`                                     | a aba `birthdays` → `aniversariantes` da Administração do RH                                                                                                                                                                                                                                                                                          |
+| `apps/web/src/paginas/rh/Ficha.tsx`                                          | o botão do checklist de admissão/desligamento (RHC7)                                                                                                                                                                                                                                                                                                  |
+| `apps/web/src/estilos/telas.css`                                             | a cor do texto da barra do cartaz no tema escuro (revisão 2, web2-03)                                                                                                                                                                                                                                                                                 |
+| `apps/web/e2e/preparar.ts`                                                   | `prepararRhParteC(pool)` depois da parte (a)                                                                                                                                                                                                                                                                                                          |
+| testes comuns                                                                | `nucleo-tradutor`, `rh-rotina`, `rh-rotina-semeado`, `rh-tradutor`, `contextos`, `executor-unico`, `nucleo-rotas`, `usuario-do-banco`, `implantacao`, `porte-rh-superficie`, `rh-limpeza-pastas` e `schema-confere` (as linhas desta parte)                                                                                                           |
+| `deploy/vps/` (§16)                                                          | `mariadb/webapp-privilegios.txt`, `mariadb/webapp-visoes.sql`, `nginx/unificar-app.conf`, `nginx/unificar.conf`, `redis/unificar.conf`, `lib/webapp.sh`, `backup.sh`, `restaurar.sh`, `smoke-test.sh`, `publicar.filtro`, `ensaio/ensaio-local.sh`, `systemd/unificar-tarefa@rh-rotina.service.d/rh.conf`, `webapp/webapp.env.modelo` e o `README.md` |
+| `.env.example`, `docs/arquitetura.md`, `README.md`, `docs/porte-rh.md` (§12) | as linhas desta parte                                                                                                                                                                                                                                                                                                                                 |
 
 **Com a parte (a).** Reusa sem mudar: o serviço de arquivos (perfil do
 RH, a recusa do token `complaints/` fora do tipo `complaint`), a
@@ -2069,7 +2088,8 @@ pronto aqui:
   desligados e que o binlog, se houver, não sai do servidor; (2) quem tem
   acesso de administrador ao servidor pode ligar log a qualquer momento:
   fora do alcance do app; (3) a quantidade de bilhetes emitidos por hora é
-  contada no Redis (sem quem pediu) e some com o prazo; (4) o backup leva as
+  contada sem quem pediu e some com o prazo (no Redis na especificação; na
+  memória do processo desde a revisão 1, §18.1 e §21); (4) o backup leva as
   denúncias em claro (DR218).
 - **U4 e o contador**: o app não tem `ALTER` (§8). Num banco em que a
   migração 023 não rodou, a resposta anônima é recusada com 503 (DR207) até
@@ -2292,7 +2312,7 @@ produção**: o executor continua `php`, o timer da `rh-rotina` só liga com
 | Nginx          | `unificar-app.conf`, blocos "parte (c)": comunicados até 14 MB; `/app/api/publico/rh/` em 1 MB e a candidatura em 10 MB; a abertura sem rastro até 6 MB com o 413 em JSON da tela (`@unificar_canal_grande`, sem log); a consulta e a resposta com o endereço da conexão num cabeçalho só do canal (`X-Unificar-Canal-Origem`, DR220) e sem os demais cabeçalhos que identificam; o bilhete (`location =`) e as telas (`location ^~ /app/canal/`, só GET/HEAD) fora do `^~ /app/`, sem access log, com `error_log /dev/null` e sem cookie, Referer, navegador nem endereço. Nenhuma CSP do Nginx e nenhum host novo | `implantacao.test.ts` (tetos e textos do 413 amarrados ao código, blocos fora do `/app/`, sem log, sem cabeçalhos do cliente); smoke e ensaio (abaixo)                                                                                                                                                                                                                                                    |
 | Node           | `contextos/estatico.ts` (bloco delimitado): `/canal/*` servido por uma rota própria com `logLevel: 'silent'` (o `index.html` com `no-store`; 404 fora de `^[a-z-]{1,40}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                          | `contextos.test.ts` (as duas telas com o shell, `no-store`, sem cookie e sem linha de log no nível `trace`; arquivo, subpasta, maiúscula ou vazio → 404 sem o shell); ensaio: "o log do Node não tem pedido do canal"                                                                                                                                                                                     |
 | Service worker | sem mudança no `vite.config.ts` (a API, o sem rastro incluso, é `NetworkOnly`; as telas saem do shell do precache)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `implantacao.test.ts` (config e `dist/sw.js` sem `/canal/` nem sem rastro) e o e2e novo `rh-parte-c-canal-sw.spec.ts` (com o service worker no controle, abrir as duas telas e consultar não acrescenta chave ao cache; nenhuma chave com `/canal/` ou `/api/`)                                                                                                                                           |
-| Restauração    | `restaurar.sh` apaga também os bilhetes ainda não gastos (`rh:canal:bilhete:*` sob o `REDIS_PREFIX`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `implantacao.test.ts`                                                                                                                                                                                                                                                                                                                                                                                     |
+| Restauração    | `restaurar.sh` apagava também os bilhetes ainda não gastos (`rh:canal:bilhete:*`); desde a revisão 1 o bilhete não mora no Redis e o reinício do app troca a chave, e o script não apaga mais nada do canal (§18.1, §21)                                                                                                                                                                                                                                                                                                                                                                                            | `implantacao.test.ts`                                                                                                                                                                                                                                                                                                                                                                                     |
 | Rotina         | sem mudança de unit nem de timer: a `rh-rotina` (de hora em hora aos 5 minutos, `TimeoutStartSec` de 55 minutos, `GET_LOCK` do núcleo) roda `canal` e `aniversarios` no começo (§3.6). No ensaio, a rodada inteira levou 84–146 ms; os dois passos leem as horas encerradas desde o marcador (consultas por índice: `created_at` das denúncias e `user_id IN (...)` com intervalo em `notifications`, revisão 1) e gravam um aviso por denúncia: cabem na hora e na trava                                                                                                                                           | ensaio, `tarefas` (abaixo); `smoke-test.sh --tarefas` exige o timer da `rh-rotina`; `prazo_da_tarefa`/`esperadas_t` mantidos                                                                                                                                                                                                                                                                              |
 | Raiz privada   | nada: `complaints/`, `announcement_files/` e `resumes/` já estavam no `permissoes.sh` (`RH_PRIVADAS`) e nas `ReadWritePaths` da unit; as pastas são do PHP até a etapa 11                                                                                                                                                                                                                                                                                                                                                                                                                                           | ensaio: complemento da unit só com as pastas de órfãos (nem `complaints/` nem as públicas)                                                                                                                                                                                                                                                                                                                |
 | Ensaio e smoke | `ensaio-local.sh`: sondas do canal (`testar_canal_rh_parte_c`), passos da parte (c) da `rh-rotina`, recusas do isolamento, `ENSAIO_E2E_ARGS` (repetir só uma parte do e2e) e o `limpar` apaga as chaves do Redis do prefixo da rodada; `smoke-test.sh --app`: o canal fora do access log e os 413 dos três tetos novos; `publicar.filtro`: `/.git` sem a barra (num `git worktree` o `.git` é um arquivo e ia para o portal)                                                                                                                                                                                        | `bash -n`, `shellcheck -x`, ensaio                                                                                                                                                                                                                                                                                                                                                                        |
@@ -3260,3 +3280,270 @@ faixas seguintes, rodados depois em separado: `chromium-sozinho` 34 de 34,
 `exclusivos-marcados` 7 de 7, `modulo-desligado` sem teste fora dos
 exclusivos; `verificar.php` com os 7 alvos idênticos ao golden. O deploy
 não mudou (sem ensaio).
+
+---
+
+## 21. Conferência final, 26/12/2026
+
+### 21.1 O que foi conferido
+
+O PHP lido na §1.1 contra os requisitos RHC1–RHC85, o código, os testes e
+os documentos, com os itens de fechamento da §5 do plano
+([`migracao-total.md`](migracao-total.md), §5):
+
+- **tradutor**: os endereços antigos da parte (c) (§3.5, XR225) com teste
+  (`rh-tradutor-parte-c.test.ts` e as linhas novas do diferencial
+  `rh-tradutor`), §17.5;
+- **roteiro dos testadores**: os casos RH-35, RH-36, RH-41, RH-44, RH-47,
+  RH-48 e RH-60 a RH-63 reescritos (`docs/roteiro-rh-parte-c.md`) e
+  executados no ambiente de testes (`e2e-ambiente/rh-parte-c.roteiro.ts`),
+  §17.4;
+- **colunas lidas e gravadas**: a §8, conferida contra o schema
+  (`schema-confere-rh-parte-c.test.ts`) e contra o arquivo de privilégios
+  (`usuario-do-banco.test.ts`, que percorre a parte inteira só com os
+  GRANT), §17.6;
+- **rotinas com diferencial**: os passos `canal` e `aniversarios` da
+  `rh-rotina` contra o `check_birthdays.php` e os avisos do canal do PHP no
+  banco semeado do ambiente de testes, com o executor trocado
+  (`rh-parte-c-rotina-semeado.test.ts`), §17.2.
+
+Também conferidos, sem lacuna: o valor inativo do departamento em vaga,
+comunicado e pesquisa (XR210–XR212, decisão do dono de 23/12/2026), na API
+e no e2e; a saída e o registro da rotina de aniversários só com contagens
+(PDR224); o encaixe com a parte (d) (§12); a receita do backup com as
+denúncias (DR218) no `deploy/vps/README.md`.
+
+### 21.2 Lacunas achadas e corrigidas
+
+Nenhuma de comportamento: duas de teste e seis de documento.
+
+- **RHC25 e DR19 sem teste próprio.** A conta da comissão (preset
+  `comissao`) não é "conta comum" para o RH: nem o vínculo pelo CPF nem a
+  redefinição da senha podem alcançá-la. O código já recusava (a conta tem
+  chaves além do preset `funcionario`), mas nenhum teste montava essa conta.
+  Teste novo `rh-parte-c-fechamento.test.ts`: (1) as chaves da comissão não
+  estão no preset do RH, e o RH não abre `GET /api/rh/denuncias` (403); (2)
+  o vínculo pelo CPF de uma conta com as permissões da comissão é recusado
+  com 422 e a mensagem da DR19, sem perfil gravado, com a senha e a conta
+  intactas e a auditoria `employee_access.link_refused` com o motivo
+  `conta_com_permissoes`; (3) com a conta já vinculada, a redefinição da
+  senha pelo RH dá 403 e não troca a senha. Prova: com `contaComum`
+  ignorando as chaves além do preset (mutante em `acessos.ts`), o caso (2)
+  falha; com o arquivo restaurado, os três passam.
+- **§3.2 e §3.3 sem amarra.** A tabela da API autenticada (§3.1) já era
+  conferida contra as rotas registradas (`porte-rh-superficie.test.ts`); as
+  da API pública e da sem rastro não. Teste novo
+  `porte-rh-parte-c-superficie.test.ts`: cada linha das duas tabelas é uma
+  rota registrada e cada rota registrada tem a sua linha; todas declaram
+  `public: true`; as do canal só aceitam POST (XR205, XR216).
+- **`deploy/vps/README.md` reformatado inteiro.** A etapa Deploy passou o
+  formatador no arquivo todo (505 linhas acrescentadas e 306 tiradas, quase
+  tudo tabela realinhada e linha quebrada de outro jeito), o que escondia as
+  mudanças de conteúdo e brigaria na junção com as outras frentes, que
+  também mexem nele. O arquivo voltou à formatação do principal, só com o
+  que a parte (c) muda (a seção "RH parte (c) no servidor", as linhas novas
+  das tabelas de conferências e de tarefas, o limite do Nginx, o bilhete fora
+  do Redis e o `ENSAIO_E2E_ARGS`): 197 linhas acrescentadas e 8 trocadas.
+  Na mesma passada, a frase da rotina que ainda dizia "olha as últimas 72"
+  passou ao marcador da revisão 1.
+- **Este documento**: o sumário parava na §16; a tabela da §12 era o plano
+  da especificação (tocar `arquivos.ts`, o `catalogo.ts` e o `rotina.ts` do
+  shared, que a construção evitou) e não tinha o que a construção tocou
+  (`rotasFicha.ts`, `config.ts`, `contextos/estatico.ts`, `paineis.tsx`,
+  `telas.css` e outros) — a §12 agora lista o que ficou; a §16 dizia que o
+  `restaurar.sh` apaga os bilhetes do Redis e a §13 que a contagem dos
+  bilhetes fica no Redis, o que a revisão 1 tirou. As seções de estado de
+  cada etapa (§14 a §17) ficam como registro do desenho daquela etapa; o
+  estado final está nas revisões (§18 a §20) e nesta seção.
+- **`docs/arquitetura.md`**: o parágrafo da parte (c) descrevia o bilhete no
+  Redis com prazo e os privilégios do canal como pendentes; agora descreve o
+  desenho final (bilhete assinado com chave em memória, gastos em memória,
+  espera sorteada na tela, rotas da comissão sem log, privilégios no
+  arquivo).
+- **`webapp/README.md`**: a lista dos e2e da parte (c) não tinha o
+  `rh-parte-c-canal-sw`, os das revisões e os de contraste (que rodam no
+  projeto `exclusivos`), e não havia a seção do roteiro, da rotina e da
+  medição da parte (c), como a da parte (a).
+- **`docs/migracao-total.md`**: nada da etapa 6c; agora há os defeitos do
+  PHP (§2, item 3), a nota da etapa em §3.6 (depois do RH13), os passos da
+  etapa 11 (§5) e a medida da etapa (§11.7).
+- **`docs/roteiro-rh-parte-c.md`**: o RH-44 não dizia o que o testador vê
+  quando a tela precisa da espera sorteada ("Preparando o envio
+  protegido…", até um minuto); agora diz, e explica que na abertura normal
+  ela não acontece.
+
+## 22. Velocidade do porte
+
+Números da parte (c), no mesmo critério das partes (a) e (b)
+([`porte-rh.md`](porte-rh.md#18-velocidade-do-porte), §18): linhas totais e
+"de código" (sem linha em branco nem linha só de comentário), contadas no
+fechamento (26/12/2026) com scripts de rascunho que não ficam no
+repositório, para conferir a estimativa do plano
+([`migracao-total.md`](migracao-total.md), §5 e §11).
+
+### 22.1 O que foi portado (PHP)
+
+Os arquivos da §1.1, inteiros, menos o que a parte (a) já tinha contado (o
+roteador, o catálogo e a Administração do módulo, `AuditLog`, `Lgpd` e o
+`DownloadController`, lidos aqui só para o encaixe):
+
+| Parte       | Arquivos                                                                                                                                                                                                                                                                                                |    Linhas | De código |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Controllers | `Complaint`, `ComplaintAdmin`, `Announcement`, `Survey`, `Recruitment`, `PublicRecruitment`, `TalentPool`, `Onboarding` e `Birthday` (`C/*Controller.php`), mais `C/MyController.php` 61–119 (a área do funcionário que abre o canal, os comunicados e as pesquisas)                                    |     1 887 |     1 495 |
+| Modelos     | `Complaint`, `Announcement`, `Survey`, `Candidate` e `OnboardingTemplate` (`R/app/models/`)                                                                                                                                                                                                             |       825 |       625 |
+| Helpers     | `H/BirthdayPoster.php` e `H/RateLimit.php`                                                                                                                                                                                                                                                              |       584 |       429 |
+| Rotina      | `R/cron/check_birthdays.php`                                                                                                                                                                                                                                                                            |        75 |        45 |
+| Telas       | `V/complaints/*`, `V/announcements/*`, `V/surveys/*`, `V/recruitment/*`, `V/public_recruitment/*`, `V/talent_pool/*`, `V/privacy/*`, `V/onboarding/*` e `V/birthdays/*`, mais `V/admin/birthdays.php`, `V/my/_denuncias.php`, `V/my/complaint_receipt.php`, `V/my/announcement.php` e `V/my/survey.php` |     2 702 |     2 541 |
+| **Total**   | 48 arquivos                                                                                                                                                                                                                                                                                             | **6 073** | **5 135** |
+
+Fora da conta: o SQL das tabelas (lido para o schema Drizzle), os avisos do
+canal gravados pelo núcleo do PHP (portados na etapa 1) e as telas da Minha
+Área e o painel, que ficaram para a parte (d) (§12).
+
+### 22.2 O que foi escrito (TypeScript, testes e publicação)
+
+O diff de `webapp/` e `deploy/vps/` desde `31df80d` (o commit anterior à
+etapa) até a árvore do fechamento, sem o `pnpm-lock.yaml` e sem documento:
+
+| Código                                                                                                                                                                                                                                                                                      | Linhas (+) | De código (+) | Removidas |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: | --------: |
+| API (`apps/api/src`: canal 1 490, pesquisas 1 070, comunicados com o despacho 1 009, recrutamento com as rotas públicas 973, aniversariantes 885, onboarding 357, arquivos 287, anonimização 256, tradutor 149, o resto 409: encaixe no módulo, tarefas, configuração e o estático sem log) |      6 885 |         5 543 |         5 |
+| Telas (`apps/web/src`: recrutamento com as páginas públicas e o banco de talentos 1 878, canal com a comissão 1 482, aniversariantes com o cartaz 944, pesquisas 894, o componente de perguntas 878, comunicados 833, onboarding 754, folhas de estilo 299, encaixe e comum 531)            |      8 493 |         7 805 |         1 |
+| Contratos e mensagens (`packages/shared/src/rh`)                                                                                                                                                                                                                                            |      1 795 |         1 408 |         0 |
+| Schema (`packages/db`: as tabelas da parte c)                                                                                                                                                                                                                                               |        472 |           391 |         0 |
+| **Total do código**                                                                                                                                                                                                                                                                         | **17 645** |    **15 147** |     **6** |
+
+| Testes                                                                                                                                                                                  | Linhas (+) | De código (+) |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: |
+| Diferenciais contra o PHP (fluxos, funções, aniversários, rotina no banco semeado, revisão 2, o arquivo PHP de apoio e as linhas novas do tradutor e das rotinas)                       |      2 503 |         2 131 |
+| Integração (`rh-parte-c`, `-canal`, `-revisao1`, `-revisao2`, `-revisao2-canal`, `-revisao2-carga`, `-fechamento`, `-medicoes` e os casos novos do `usuario-do-banco` e do `contextos`) |      4 065 |         3 583 |
+| Unidade da API (`rh-tradutor-parte-c`, `implantacao`, `porte-rh-parte-c-superficie`, `porte-rh-superficie`, `rh-limpeza-pastas`) e dos pacotes (`shared`, `db`)                         |  583 + 489 |     479 + 426 |
+| Apoio da API (`apoio/rh-banco-parte-c.ts`)                                                                                                                                              |        418 |           363 |
+| E2E (9 specs novos e o apoio `apoio/rhParteC.ts`)                                                                                                                                       |      2 533 |         2 126 |
+| Roteiro dos testadores executado no ambiente de testes (`e2e-ambiente/rh-parte-c.roteiro.ts`)                                                                                           |        626 |           531 |
+| **Total dos testes**                                                                                                                                                                    | **11 217** |     **9 639** |
+
+Publicação (`deploy/vps`, sem o README): +604 linhas (375 de código), −30;
+o Nginx do canal e das páginas públicas (+229) e o ensaio com as sondas do
+canal (+224) são quase tudo. Documentos: esta especificação (~3 400 linhas),
+o roteiro `roteiro-rh-parte-c.md` (+347), o `deploy/vps/README.md` (+197) e
+as notas em `porte-rh.md`, `arquitetura.md`, `migracao-total.md` e no
+`README.md`.
+
+**Proporções** (linhas de código): **2,9 linhas de TypeScript por linha de
+PHP portada** (parte a: 2,0; parte b: 3,2); **1,9 de testes** (a: 1,4; b:
+2,1); **4,8 no total** (a: 3,4; b: 5,4). Metade do PHP da parte (c) são telas
+(2 541 linhas de código de HTML com PHP no meio), que no app saem mais curtas
+por linha; o que pesa do lado do app é o canal (anonimato que o PHP não tem:
+bilhete assinado, envio sem rastro, hora cheia, ids sorteados, comissão sem
+log) e o componente de perguntas, que serve às pesquisas e vai servir à
+parte (d). Os testes do canal (cinco arquivos de integração, ~1 850 linhas)
+são um terço da integração.
+
+### 22.3 Testes, por tipo
+
+Casos escritos (`it(`/`test(` acrescentados); os gerados por tabela (as
+linhas do tradutor e das rotinas) só aparecem na execução:
+
+| Tipo                     | Arquivos                                                                                                                                                                                                                                 | Casos escritos |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: |
+| Unidade                  | API: `implantacao` (11), `rh-tradutor-parte-c` (5), `porte-rh-parte-c-superficie` (3); pacotes: `shared` `rh-parte-c.test.ts` (17), `db` `schema-confere-rh-parte-c` (8)                                                                 |             44 |
+| Integração               | `rh-parte-c` (27), `-revisao1` (17), `-revisao2-canal` (9), `-canal` (7), `-medicoes` (6, pulados no `pnpm test`), `-revisao2-carga` (6), `-fechamento` (3), `-revisao2` (2), `usuario-do-banco` (3), `contextos` (2)                    |             82 |
+| Diferencial contra o PHP | `rh-fluxos-parte-c` (19), `rh-parte-c-funcoes` (7), `rh-parte-c-revisao2` (7), `rh-parte-c-rotina-semeado` (2), `rh-parte-c-aniversarios` (1); mais as linhas novas de `rh-tradutor`, `rh-rotina` e `rh-rotina-semeado`                  |             36 |
+| E2E                      | `rh-parte-c-comunicados` (8), `-recrutamento` (7), `-revisao2` (7), `-canal` (6), `-onboarding` (6), `-revisao1` (5), `-canal-sw` (1), `aparencia-rh-parte-c` (1) e `aparencia-rh-parte-c-revisao2` (1, cada um percorre todos os temas) |             42 |
+| Roteiro executado        | `e2e-ambiente/rh-parte-c.roteiro.ts` (os casos RH-35, RH-36, RH-41, RH-44, RH-47, RH-48 e RH-60 a RH-63, contra o app no banco do ambiente de testes)                                                                                    |             11 |
+| **Total**                |                                                                                                                                                                                                                                          |        **215** |
+
+Os diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`).
+
+### 22.4 Tempo
+
+Pelas datas dos commits do ramo (UTC; cada etapa vai do commit anterior ao
+seu), com a mesma ressalva da parte (a): é relógio de parede, com as frentes
+da migração em paralelo dividindo as vagas do `pesado.sh` e do `ensaio.sh`
+(a parte b andou ao mesmo tempo, do mesmo commit de partida):
+
+| Etapa                                                | De → até (commits)        |      Relógio |
+| ---------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                          | 25/12 07:23 → 08:58       |       1 h 35 |
+| API                                                  | 25/12 08:58 → 11:59       |       3 h 01 |
+| Telas                                                | 25/12 11:59 → 14:56       |       2 h 57 |
+| Publicação                                           | 25/12 14:56 → 18:24       |       3 h 28 |
+| Integrar                                             | 25/12 18:24 → 21:23       |       2 h 59 |
+| **Construção**                                       |                           |  **14 h 00** |
+| Revisão, rodada 1 (4 lentes), verificação e correção | 25/12 21:23 → 26/12 01:09 |       3 h 46 |
+| Revisão, rodada 2, verificação e correção            | 26/12 01:09 → 05:53       |       4 h 44 |
+| Verificação independente e correção das correções    | 26/12 05:53 → 08:02       |       2 h 09 |
+| Fechamento (esta conferência)                        | 26/12 08:02 → ~10:30      |      ~2 h 28 |
+| **Total**                                            | 25/12 07:23 → ~10:30      | **~27 h 07** |
+
+Construir (com a publicação) levou ~52% do tempo; revisar, verificar e
+corrigir, ~39%; o fechamento, ~9%. As revisões confirmaram 50 achados nas
+duas rodadas (29 na rodada 1, 21 na rodada 2; as de gravidade alta quase
+todas no canal), todos corrigidos com teste; a verificação independente
+reabriu 1 (seg1-03, um teste que não pegava a volta do defeito, §20) e o
+fechamento só achou lacunas de teste e de documento (§21.2).
+
+Ritmo: 6 073 linhas de PHP em 14 h 00 de construção ≈ **430 linhas por
+hora** só construindo (parte a: ~580; parte b: ~260). No **nível 1** do
+plano (construção, as duas rodadas com as correções e o fechamento: ~25,0 h)
+≈ **245 linhas por hora**; no **nível 2** (mais a verificação independente e
+a correção das correções: ~27,1 h) ≈ **225** (parte a: 370 e 320).
+
+### 22.5 O que foi mais caro
+
+1. **O canal de denúncias.** O PHP grava o recibo na sessão, o IP em claro e
+   a ordem das mensagens pelo id (PDR201, PDR202, PDR204); o app tinha de
+   ser anônimo de verdade (DR201 a DR205): bilhete assinado com chave em
+   memória, envio sem rastro, datas na hora cheia, ids das mensagens
+   sorteados, HMAC do IP com sal em memória, rotas da comissão e a página do
+   canal fora do log, avisos só pela rotina. As duas rodadas de revisão
+   acharam ali o que sobrava (o bilhete no Redis, o `OBJECT IDLETIME`, a
+   ordem dos ids das mensagens) e a verificação independente, um teste que
+   não pegava a volta da hora exata; cada correção pediu teste das duas
+   pontas (o que o atacante vê e o que a comissão precisa).
+2. **A publicação** (3 h 28, a etapa mais longa da construção): o Nginx do
+   canal sem log e com limite próprio, as páginas públicas de vagas com o
+   envio de currículo, o `rename-command` do Redis e o ensaio com sondas do
+   canal contra o Nginx de verdade.
+3. **A revisão 2** (4 h 44): a lente de segurança voltou ao canal com as
+   correções da rodada 1 e achou o que só aparece lendo o Redis e o
+   MariaDB por fora.
+4. **Os diferenciais de fluxo** (`rh-fluxos-parte-c`, ~1 060 linhas): o
+   mesmo caso gravado pelo PHP e pelo app no mesmo banco para comunicados,
+   pesquisas (anônimas e não), recrutamento e onboarding, com o normalizador
+   das datas que o canal grava na hora cheia.
+
+### 22.6 O que os portes anteriores barataram
+
+- **O núcleo (etapa 1)**: avisos no sino, fila de e-mail (o despacho dos
+  comunicados e das pesquisas é a fila, com o corpo sem as imagens
+  embutidas e com teto, XR244, contra o PDR233),
+  tarefas com trava e registro (a parte c são dois passos novos na
+  `rh-rotina`, `canal` e `aniversarios`), serviço de arquivos (anexos,
+  currículos, capas, o `.espera` do canal) e o tradutor de endereços
+  antigos.
+- **A parte (a) do RH**: a ficha (a aba de onboarding entrou como mais uma),
+  a anonimização com os limpadores, o arquivo de privilégios por coluna com
+  o `usuario-do-banco` e a regra da conta comum (DR19), que a conta da
+  comissão já respeitava.
+- **A Manutenção (etapa 7)**: as páginas públicas com limite de taxa e o
+  envio de arquivo de quem não tem conta, de onde saíram as vagas públicas;
+  **a Aparência**: os temas e o e2e de contraste por tema, que os dois specs
+  `aparencia-rh-parte-c` seguem; **o piloto e Documentos**: o sanitizador
+  de HTML (`sanitizarHtml`) dos comunicados.
+- **Os portes de módulo** em geral: o desenho do documento, os harnesses
+  diferenciais, o roteiro dos testadores executado contra o app e a
+  publicação com timer e complemento do serviço.
+
+### 22.7 Contra a estimativa
+
+A §5 do plano dá 21 400 linhas à etapa 6 inteira; a parte (c) portou 6 073
+(28%), e as três partes juntas, 17 132 (80%; o resto é a parte d: a Minha
+Área, o painel e as solicitações, mais o SQL, que entrou no schema). Pelo
+bloco B da §11.3 (190 a 310 linhas por hora no nível 1), a parte (c) daria
+20 a 32 h; mediu ~25 h, no meio da faixa, abaixo da parte (a) (370) e perto
+do que a nota da etapa 6a chamou de conta prudente para as partes com o
+canal (310), menos o custo próprio do anonimato. Nota em
+[`migracao-total.md`](migracao-total.md), §11.7.

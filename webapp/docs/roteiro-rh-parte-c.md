@@ -200,6 +200,12 @@ denunciante aguardando resposta da comissão"); dentro, a resposta aparece como
 > comissão sai na rotina da hora seguinte (com a hora cheia), não no momento
 > do envio. A consulta antiga (`index.php?m=rh&page=complaint_track`) leva a
 > `/app/canal/acompanhar`.
+>
+> Se o botão mostrar **"Preparando o envio protegido…"** (a página ficou
+> aberta muito tempo, ou a primeira tentativa foi recusada), espere sem fechar
+> a página: o envio sai sozinho em até um minuto. A espera sorteada separa o
+> pedido feito com o seu login do envio sem login, para que um não denuncie o
+> outro pelo horário. Na abertura normal da página ela não acontece.
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |
