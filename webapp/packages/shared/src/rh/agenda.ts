@@ -12,6 +12,7 @@ import { z } from 'zod';
 import {
   CampoData,
   CampoInteiro,
+  CampoMarcado,
   CARACTERES_MAX_TEXTO,
   DataBanco,
   enumOuVazio,
@@ -117,16 +118,52 @@ export const CompromissoEntrada = z.object({
       const t = stringRh(v ?? '');
       return t === '' ? COR_PADRAO_AGENDA : t;
     }),
+  /**
+   * Caixa "Termina no dia seguinte" (só do app, XR133): confirma que o fim
+   * igual ou antes do início é de propósito — o compromisso passa da
+   * meia-noite. Não é gravada: a ordem das horas já diz isso.
+   */
+  dia_seguinte: CampoMarcado,
 });
 export type CompromissoEntrada = z.infer<typeof CompromissoEntrada>;
 
 /**
- * Revisão 1, web1-07 (XR127; o PHP aceitava "15:00 – 09:00", PDR126): com as
- * duas horas preenchidas, o fim tem de ser depois do início (o compromisso é
- * de um dia só). Compara HH:MM.
+ * Com as duas horas, fim igual ou antes do início = o compromisso termina no
+ * dia seguinte (passa da meia-noite; com as horas iguais, 24 h, como a escala
+ * de 24 h, fid1-02). É assim que o app lê e mostra o compromisso: o PHP grava
+ * qualquer ordem (PDR126) e o FullCalendar dele não mostrava o fim do dia
+ * seguinte (PDR131). Compara HH:MM.
  */
-export function ordemDoCompromissoValida(inicio: string | null, fim: string | null): boolean {
-  return !inicio || !fim || fim.slice(0, 5) > inicio.slice(0, 5);
+export function terminaNoDiaSeguinte(inicio: string | null, fim: string | null): boolean {
+  return !!inicio && !!fim && fim.slice(0, 5) <= inicio.slice(0, 5);
+}
+
+/**
+ * web1-07 (XR127, revista na correção das correções, XR133): o fim igual ou
+ * antes do início só é aceito com a confirmação "Termina no dia seguinte" —
+ * pega o "15:00 – 09:00" digitado por engano sem recusar o compromisso que
+ * passa da meia-noite (23:00 – 00:30), que o PHP grava e o app mostrava.
+ */
+export function ordemDoCompromissoValida(
+  inicio: string | null,
+  fim: string | null,
+  diaSeguinte = false,
+): boolean {
+  return diaSeguinte || !terminaNoDiaSeguinte(inicio, fim);
+}
+
+/**
+ * As horas mudaram em relação ao gravado? (HH:MM; vazio = sem hora). Na
+ * edição, a ordem só é conferida quando muda (XR133): o registro antigo com o
+ * fim antes do início, como o PHP grava, continua editável no título, no
+ * funcionário etc. sem obrigar a mexer nas horas.
+ */
+export function horasDoCompromissoMudaram(
+  gravado: { event_time: string | null; end_time: string | null },
+  novo: { event_time: string | null; end_time: string | null },
+): boolean {
+  const hhmm = (t: string | null) => (t ? t.slice(0, 5) : '');
+  return hhmm(gravado.event_time) !== hhmm(novo.event_time) || hhmm(gravado.end_time) !== hhmm(novo.end_time);
 }
 
 export const CompromissoParaEditar = z.object({

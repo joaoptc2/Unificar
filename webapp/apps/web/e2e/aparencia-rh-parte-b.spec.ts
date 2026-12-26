@@ -224,7 +224,8 @@ test('formulários recusam a ordem invertida antes de enviar (web1-07)', async (
   await page.getByLabel('Hora Início').fill('15:00');
   await page.getByLabel('Hora Fim').fill('09:00');
   await page.getByRole('button', { name: 'Cadastrar' }).click();
-  await expect(page.getByRole('alert')).toContainText('O horário de fim tem de ser depois do início.');
+  // XR133: a mensagem agora orienta a marcar "Termina no dia seguinte" quando for o caso.
+  await expect(page.getByRole('alert')).toContainText('O horário de fim não é depois do início.');
   await expect(page).toHaveURL(/\/rh\/agenda\/novo/);
   expect(pedidos).toEqual([]);
   vigia.conferir();

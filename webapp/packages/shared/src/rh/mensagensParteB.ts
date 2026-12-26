@@ -225,8 +225,16 @@ export const MENSAGENS_RH_B = {
   leiturasLotadas: 'Muitas consultas pesadas ao mesmo tempo. Tente de novo em instantes.',
   /** app (XR127): emissão depois do vencimento. */
   vencimentoEmissaoDepois: 'A data de emissão não pode ser depois do vencimento.',
-  /** app (XR127): compromisso que termina antes (ou na hora) de começar. */
-  agendaFimAntesDoInicio: 'O horário de fim tem de ser depois do início.',
+  /**
+   * app (XR127, XR133): fim igual ou antes do início sem a confirmação de que
+   * o compromisso termina no dia seguinte.
+   */
+  agendaFimAntesDoInicio:
+    'O horário de fim não é depois do início. Se o compromisso termina no dia seguinte, marque "Termina no dia seguinte"; senão, corrija o horário.',
+  /** app (XR133): a caixa do formulário do compromisso. */
+  agendaTerminaNoDiaSeguinte: 'Termina no dia seguinte',
+  /** app (XR133): o fim do compromisso que passa da meia-noite, na agenda ("23:00 – 00:30 (dia seguinte)"). */
+  agendaSufixoDiaSeguinte: '(dia seguinte)',
 } as const;
 
 /** Chaves cujos textos não existem no PHP (divergências XR da parte b). */
@@ -248,6 +256,8 @@ export const CHAVES_SO_DO_APP_PARTE_B = [
   'leiturasLotadas',
   'vencimentoEmissaoDepois',
   'agendaFimAntesDoInicio',
+  'agendaTerminaNoDiaSeguinte',
+  'agendaSufixoDiaSeguinte',
 ] as const satisfies readonly (keyof typeof MENSAGENS_RH_B)[];
 
 /** Rótulos das listas de dias do catálogo (C/VaccineController.php:189-190), usados na mensagem acima. */

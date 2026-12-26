@@ -395,8 +395,11 @@ export function FormularioVencimento() {
   async function gravar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (ocupado) return;
-    // Revisão 1, web1-07 (PDR125/XR127): a emissão não pode ser depois do vencimento (o servidor confere de novo).
-    if (!RH.ordemDoVencimentoValida(campos.issue_date, campos.expiry_date)) {
+    // web1-07 (PDR125/XR127): a emissão não pode ser depois do vencimento (o servidor confere de
+    // novo). Na edição, só quando uma das datas muda (XR133): o gravado pelo PHP continua editável.
+    const datasMudaram =
+      !r || (r.issue_date ?? '') !== campos.issue_date || r.expiry_date !== campos.expiry_date;
+    if (datasMudaram && !RH.ordemDoVencimentoValida(campos.issue_date, campos.expiry_date)) {
       setErro(B.vencimentoEmissaoDepois);
       return;
     }

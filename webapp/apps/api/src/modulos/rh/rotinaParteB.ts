@@ -38,6 +38,7 @@ import { avaliarFuncionario } from './vacinas/motor';
 import {
   abrirSolicitacao,
   catalogo,
+  ISOLAMENTO_DA_SOLICITACAO,
   registrosDeVarios,
   solicitacaoEmAberto,
   usuariosComChaveRh,
@@ -378,6 +379,9 @@ export async function passoVacinas(
         continue;
       }
       try {
+        // XR132: READ COMMITTED (ISOLAMENTO_DA_SOLICITACAO): a conferência
+        // "já há solicitação aberta?" abaixo lê o que já foi gravado, e o
+        // abrirSolicitacao, aqui um savepoint, reconfere com leitura que trava.
         const r = await db.transaction(async (tx) => {
           const t = tx as unknown as Db;
           const res = await t.execute(
@@ -431,7 +435,7 @@ export async function passoVacinas(
             email = s.email;
           }
           return { aberta, email };
-        });
+        }, ISOLAMENTO_DA_SOLICITACAO);
         if (r === null) {
           rel.ignoradosPorMarca++;
           continue;

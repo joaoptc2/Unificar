@@ -116,15 +116,27 @@ async function lerVencimento(db: Db, id: number): Promise<LinhaVencimento | null
     : null;
 }
 
-/** As recusas do formulário (RHB12/RHB13; XR114 também na edição). */
-function conferirEntrada(d: RH.VencimentoEntrada): string[] {
+/**
+ * As recusas do formulário (RHB12/RHB13; XR114 também na edição). A ordem
+ * emissão ≤ vencimento (XR127) só é conferida no cadastro e quando a edição
+ * muda uma das duas datas (XR133): o vencimento antigo com a emissão depois,
+ * como o PHP grava (PDR125), continua editável no título, no tipo etc.
+ */
+function conferirEntrada(
+  d: RH.VencimentoEntrada,
+  gravado: { issue_date: string | null; expiry_date: string } | null = null,
+): string[] {
   if (!(d.employee_id > 0) || d.title === '' || !d.expiry_date) return [B.vencimentoObrigatorios];
+  const datasMudaram =
+    !gravado || (gravado.issue_date ?? null) !== d.issue_date || gravado.expiry_date !== d.expiry_date;
   return erros(
     // ENUM vazio ou fora da lista: o PHP gravava '' (ou dava 500 no modo estrito); o app recusa (XR14).
     d.type === '' ? M.valorInvalido('Tipo') : null,
     teto('Título', d.title, 200),
     tetoTexto('Descrição', d.description),
-    RH.ordemDoVencimentoValida(d.issue_date, d.expiry_date) ? null : B.vencimentoEmissaoDepois,
+    !datasMudaram || RH.ordemDoVencimentoValida(d.issue_date, d.expiry_date)
+      ? null
+      : B.vencimentoEmissaoDepois,
   );
 }
 
@@ -364,7 +376,7 @@ export const rotasDosVencimentos: FastifyPluginAsyncZod = async (app) => {
         await apagarSemErro(form.arquivo?.temporario);
         return naoEncontrado(reply, B.vencimentoNaoEncontrado);
       }
-      const ruins = conferirEntrada(d);
+      const ruins = conferirEntrada(d, antigo);
       if (ruins.length > 0) {
         await apagarSemErro(form.arquivo?.temporario);
         return recusar(reply, ruins);

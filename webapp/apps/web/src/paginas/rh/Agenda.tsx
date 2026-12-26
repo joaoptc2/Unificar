@@ -14,7 +14,9 @@
  * schedules.view, como no PHP (DR113).
  *
  * Divergências: o formulário de edição tem "Excluir" para quem tem
- * schedules.delete (XR116, DR126); a edição valida título e data (XR114).
+ * schedules.delete (XR116, DR126); a edição valida título e data (XR114); o
+ * fim igual ou antes do início pede "Termina no dia seguinte" e a agenda
+ * mostra "(dia seguinte)" (XR127, XR133).
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -51,9 +53,12 @@ function quando(ev: RH.EventoAgenda): string {
   return ev.inicio ? `${dataBr(ev.data)}, ${ev.inicio}` : dataBr(ev.data);
 }
 
+/** "HH:MM – HH:MM", com "(dia seguinte)" quando o compromisso passa da meia-noite (XR133). */
 function horario(ev: RH.EventoAgenda): string {
   if (!ev.inicio) return 'Dia inteiro';
-  return ev.fim ? `${ev.inicio} – ${ev.fim}` : ev.inicio;
+  if (!ev.fim) return ev.inicio;
+  const seguinte = RH.terminaNoDiaSeguinte(ev.inicio, ev.fim) ? ` ${B.agendaSufixoDiaSeguinte}` : '';
+  return `${ev.inicio} – ${ev.fim}${seguinte}`;
 }
 
 const anoDentro = (mes: string) =>
@@ -310,6 +315,8 @@ interface Campos {
   event_time: string;
   end_time: string;
   description: string;
+  /** "Termina no dia seguinte" (XR133): não é gravada, confirma o fim igual ou antes do início. */
+  dia_seguinte: boolean;
 }
 
 export function FormularioCompromisso() {
@@ -344,6 +351,7 @@ export function FormularioCompromisso() {
     event_time: '',
     end_time: '',
     description: '',
+    dia_seguinte: false,
   });
   const carregado = useRef(false);
   useEffect(() => {
@@ -359,6 +367,8 @@ export function FormularioCompromisso() {
       event_time: (r.event_time ?? '').slice(0, 5),
       end_time: (r.end_time ?? '').slice(0, 5),
       description: r.description ?? '',
+      // O gravado com o fim igual ou antes do início é lido como "termina no dia seguinte" (XR133).
+      dia_seguinte: RH.terminaNoDiaSeguinte(r.event_time, r.end_time),
     });
   }, [registro.data]);
   const [erro, setErro] = useState<string | null>(null);
@@ -371,17 +381,29 @@ export function FormularioCompromisso() {
   if (opcoes.isError) return <FalhaAoCarregar erro={opcoes.error} />;
   if ((editar && !registro.data) || !opcoes.data) return <Carregando />;
 
-  const mudar = (campo: keyof Campos) => (valor: string) => setCampos((c) => ({ ...c, [campo]: valor }));
+  const mudar = (campo: Exclude<keyof Campos, 'dia_seguinte'>) => (valor: string) =>
+    setCampos((c) => ({ ...c, [campo]: valor }));
   const voltar = `/rh/agenda?mes=${campos.event_date.slice(0, 7)}`;
+  const passaDaMeiaNoite = RH.terminaNoDiaSeguinte(campos.event_time || null, campos.end_time || null);
+  // Na edição, a ordem só é conferida quando as horas mudam (XR133), como no servidor.
+  const horasMudaram =
+    !editar ||
+    !registro.data ||
+    RH.horasDoCompromissoMudaram(registro.data, {
+      event_time: campos.event_time || null,
+      end_time: campos.end_time || null,
+    });
 
   async function gravar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (ocupado) return;
-    // Revisão 1, web1-07 (PDR126/XR127): com as duas horas, o fim depois do início (o servidor confere de novo).
+    // web1-07 (PDR126/XR127, XR133): fim igual ou antes do início só com "Termina no dia
+    // seguinte" (o servidor confere de novo).
     if (
+      horasMudaram &&
       campos.event_time &&
       campos.end_time &&
-      !RH.ordemDoCompromissoValida(campos.event_time, campos.end_time)
+      !RH.ordemDoCompromissoValida(campos.event_time, campos.end_time, campos.dia_seguinte)
     ) {
       setErro(B.agendaFimAntesDoInicio);
       return;
@@ -389,7 +411,11 @@ export function FormularioCompromisso() {
     setOcupado(true);
     setErro(null);
     try {
-      const corpo = { ...campos, employee_id: campos.employee_id || '0' };
+      const corpo = {
+        ...campos,
+        employee_id: campos.employee_id || '0',
+        dia_seguinte: passaDaMeiaNoite && campos.dia_seguinte ? '1' : '',
+      };
       const r = editar
         ? await api.put(`/rh/agenda/${id}`, RH.MensagemResposta, corpo)
         : await api.post('/rh/agenda', RH.MensagemResposta, corpo);
@@ -532,6 +558,22 @@ export function FormularioCompromisso() {
                       onChange={(e) => mudar('end_time')(e.target.value)}
                     />
                   </div>
+                  {passaDaMeiaNoite && (
+                    <div className="col-12">
+                      <div className="form-check">
+                        <input
+                          id="ag-dia-seguinte"
+                          type="checkbox"
+                          className="form-check-input"
+                          checked={campos.dia_seguinte}
+                          onChange={(e) => setCampos((c) => ({ ...c, dia_seguinte: e.target.checked }))}
+                        />
+                        <label className="form-check-label" htmlFor="ag-dia-seguinte">
+                          {B.agendaTerminaNoDiaSeguinte}
+                        </label>
+                      </div>
+                    </div>
+                  )}
                   <div className="col-12">
                     <label className="form-label" htmlFor="ag-descricao">
                       Descrição

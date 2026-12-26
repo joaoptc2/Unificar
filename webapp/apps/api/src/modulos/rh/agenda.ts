@@ -11,7 +11,8 @@
  * Quem tem `schedules.view` vê o nome do funcionário no evento (DR113, como o
  * PHP). Intervalo do feed com teto (DR131). Divergências: XR114 (editar
  * valida e dá 404), XR116 (excluir pelo formulário), XR117 (excluir
- * inexistente dá 404), XR107 (funcionário com valor inativo).
+ * inexistente dá 404), XR107 (funcionário com valor inativo), XR127/XR133
+ * (ordem das horas, com o compromisso que termina no dia seguinte).
  */
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -70,8 +71,18 @@ async function lerCompromisso(db: Db, id: number): Promise<LinhaCompromisso | nu
     : null;
 }
 
-/** As recusas do compromisso (getFormData; XR114 também na edição). */
-function conferir(d: RH.CompromissoEntrada, corpo: unknown): string[] {
+/**
+ * As recusas do compromisso (getFormData; XR114 também na edição). A ordem
+ * das horas (XR127, XR133): fim igual ou antes do início só com "Termina no
+ * dia seguinte" (`dia_seguinte`); na edição, só quando as horas mudam — o
+ * registro antigo gravado pelo PHP com o fim antes do início continua
+ * editável sem mexer nelas.
+ */
+function conferir(
+  d: RH.CompromissoEntrada,
+  corpo: unknown,
+  gravado: { event_time: string | null; end_time: string | null } | null = null,
+): string[] {
   if (d.title === '' || !d.event_date) return [B.agendaObrigatorios];
   return erros(
     teto('Título', d.title, 200),
@@ -80,12 +91,13 @@ function conferir(d: RH.CompromissoEntrada, corpo: unknown): string[] {
     d.event_time !== null && !RH.HORA_VALIDA.test(d.event_time) ? B.agendaHoraInvalida : null,
     d.end_time !== null && !RH.HORA_VALIDA.test(d.end_time) ? B.agendaHoraInvalida : null,
     RH.CorHex.safeParse(d.color).success ? null : M.valorInvalido('Cor'),
-    // web1-07 (revisão 1, XR127): fim depois do início, com as duas horas.
+    // web1-07 (XR127, XR133): fim depois do início, ou a confirmação de que termina no dia seguinte.
     d.event_time !== null &&
       d.end_time !== null &&
       RH.HORA_VALIDA.test(d.event_time) &&
       RH.HORA_VALIDA.test(d.end_time) &&
-      !RH.ordemDoCompromissoValida(d.event_time, d.end_time)
+      (!gravado || RH.horasDoCompromissoMudaram(gravado, d)) &&
+      !RH.ordemDoCompromissoValida(d.event_time, d.end_time, d.dia_seguinte)
       ? B.agendaFimAntesDoInicio
       : null,
   );
@@ -204,7 +216,7 @@ export const rotasDaAgenda: FastifyPluginAsyncZod = async (app) => {
       const antigo = await lerCompromisso(db, req.params.id);
       if (!antigo) return naoEncontrado(reply, B.compromissoNaoEncontrado);
       const d = req.body;
-      const ruins = conferir(d, corpoBruto(req));
+      const ruins = conferir(d, corpoBruto(req), antigo);
       if (ruins.length > 0) return recusar(reply, ruins);
       if (d.employee_id > 0) {
         const f = await conferirFuncionario(db, d.employee_id, antigo.employee_id);

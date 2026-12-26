@@ -128,20 +128,42 @@ export async function avaliarDoFuncionario(
   return avaliarFuncionario(c.ativo, c.inteiro, await registrosDe(db, funcionarioId), hoje);
 }
 
-/** VaccineRequest::open: a solicitação em aberto (aberta/enviada) do funcionário para a vacina. */
+/**
+ * VaccineRequest::open: a solicitação em aberto (aberta/enviada) do
+ * funcionário para a vacina.
+ *
+ * `travar` (XR132): leitura que trava (`FOR UPDATE`), que no InnoDB lê a
+ * última versão gravada, e não a foto da transação. É a reconferência do
+ * `abrirSolicitacao` depois de esperar a vez na linha do funcionário: uma
+ * leitura comum, numa transação REPEATABLE READ que já tinha lido antes (a
+ * da rotina), via a foto antiga e não enxergava o pedido que outra conexão
+ * acabara de gravar.
+ */
 export async function solicitacaoEmAberto(
   db: Db,
   funcionarioId: number,
   vacinaId: number,
+  opcoes: { travar?: boolean } = {},
 ): Promise<{ id: number } | null> {
   const [l] = linhas<{ id: number }>(
     await db.execute(sql`
       SELECT id FROM rh_vaccine_requests
        WHERE employee_id = ${funcionarioId} AND vaccine_id = ${vacinaId} AND status IN ('aberta', 'enviada')
-       ORDER BY id DESC LIMIT 1`),
+       ORDER BY id DESC LIMIT 1${opcoes.travar ? sql` FOR UPDATE` : sql``}`),
   );
   return l ? { id: Number(l.id) } : null;
 }
+
+/**
+ * Isolamento das transações que abrem solicitação (XR132): READ COMMITTED.
+ * Cada leitura comum vê o que já foi gravado e as leituras que travam não
+ * travam os vãos do índice (no REPEATABLE READ, dois pedidos de funcionários
+ * vizinhos no índice `idx_rh_vr_emp` podiam se travar um ao outro no INSERT
+ * e um deles cair com impasse). A correção não depende disso: a
+ * reconferência do `abrirSolicitacao` trava e lê a última versão em qualquer
+ * isolamento — isto só tira os vãos e deixa as leituras da rotina frescas.
+ */
+export const ISOLAMENTO_DA_SOLICITACAO = { isolationLevel: 'read committed' } as const;
 
 /**
  * VaccineRequest::notifyEmployee: o aviso ao usuário vinculado (se houver) e
@@ -217,6 +239,14 @@ export async function avisarFuncionarioDaSolicitacao(db: Db, id: number): Promis
  * um e-mail. O PHP conferia e inseria sem trava (PDR124). O aviso sai depois
  * do COMMIT, só para a nova; chamada dentro de outra transação (a rotina), a
  * de cá vira um savepoint e a trava vai até o fim da de fora.
+ *
+ * Correção das correções (XR132): a reconferência, depois da trava, é uma
+ * leitura que trava (`solicitacaoEmAberto(…, { travar: true })`). Com a
+ * leitura comum, a chamada de dentro da transação da rotina — que já tinha
+ * lido "nenhuma aberta" antes de esperar a trava — reconferia na foto antiga
+ * da transação e gravava um segundo pedido em cima do que o "Pedir
+ * comprovante" (ou outra conexão) gravara durante a espera. Sozinha, a
+ * transação é READ COMMITTED (ISOLAMENTO_DA_SOLICITACAO).
  */
 export async function abrirSolicitacao(
   db: Db,
@@ -229,16 +259,17 @@ export async function abrirSolicitacao(
     prazo: string | null;
   },
 ): Promise<{ id: number; nova: boolean; email: boolean }> {
+  // Dentro de outra transação (a rotina) vira savepoint e o isolamento é o da de fora.
   const r = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
     await t.execute(sql`SELECT id FROM rh_employees WHERE id = ${p.funcionarioId} FOR UPDATE`);
-    const ja = await solicitacaoEmAberto(t, p.funcionarioId, p.vacinaId);
+    const ja = await solicitacaoEmAberto(t, p.funcionarioId, p.vacinaId, { travar: true });
     if (ja) return { id: ja.id, nova: false };
     const ins = await t.execute(sql`
       INSERT INTO rh_vaccine_requests (employee_id, vaccine_id, kind, requested_by, due_date, message)
       VALUES (${p.funcionarioId}, ${p.vacinaId}, ${p.tipo}, ${p.por}, ${p.prazo}, ${p.mensagem || null})`);
     return { id: idInserido(ins), nova: true };
-  });
+  }, ISOLAMENTO_DA_SOLICITACAO);
   if (!r.nova) return { id: r.id, nova: false, email: false };
   const { email } = await avisarFuncionarioDaSolicitacao(db, r.id);
   return { id: r.id, nova: true, email };
