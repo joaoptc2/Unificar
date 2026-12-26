@@ -640,7 +640,9 @@ de vacinas da parte (b) (o RH-43 lê a sorologia que o RH-16 registra). A
 parte (d) não tem rotina. A medição (Minha Área, solicitações, brindes,
 painel frio e quente, busca, resgate e painéis frios ao mesmo tempo, com
 10 000 funcionários; resultados em `docs/porte-rh-parte-d.md`, §17.6) fica
-pulada no `pnpm test`:
+pulada no `pnpm test`. O roteiro também fica fora do `pnpm e2e`: depois de
+mexer nas telas desta parte, rode-o de novo (a conferência final o achou
+quebrado desde a revisão 1; `porte-rh-parte-d.md`, §20):
 
 ```bash
 cd apps/web && AMBIENTE_URL=http://localhost:<porta> \

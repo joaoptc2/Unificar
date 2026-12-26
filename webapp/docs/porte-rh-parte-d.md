@@ -1707,3 +1707,275 @@ divergências aprovadas em `excecoes.json`). `deploy/vps` não mudou.
   corre com a digitação; falhou também sozinho, numa máquina com outras
   frentes rodando ao mesmo tempo). Os 17 testes do `rh-parte-d.spec.ts`,
   inclusive o novo do carga1-vc-01, passaram nas duas rodadas.
+
+## 20. Conferência final
+
+A última etapa comparou de novo o PHP da parte (d) (as telas da Minha Área,
+das solicitações, dos brindes e do painel, a janela da busca, as rotas GET e
+POST do roteador, os botões, campos, mensagens, permissões e casos de erro,
+os avisos gravados e o feed de notificações) com os requisitos RHD1–RHD58, o
+código novo, os testes e os documentos, perguntando "o que está faltando?".
+Os itens de fechamento da §5 do plano estavam feitos: o tradutor dos
+endereços antigos (§17.4: `page=my`, `requests`, `rewards`, `dashboard`,
+`search` e `notifications`, provados pelo `diferencial/rh-parte-d-tradutor`
+e pelas linhas novas do `rh-tradutor`), o roteiro dos testadores reescrito e
+executado contra o app (§17.3, de novo abaixo), a lista de colunas lidas e
+gravadas igual ao arquivo de privilégios (§8, conferida pelo
+`unidade/porte-rh-superficie.test.ts`) e as rotinas (a parte d não tem
+rotina própria; a `rh-rotina` tem o diferencial no banco do ambiente de
+testes, §17.2). Cada requisito RHD1–RHD58 está nas tabelas de estado
+(§14, §15.2, §17.8, §18.2, §19.2) com o seu teste, e cada arquivo de teste
+citado na §7 existe. Os achados das revisões continuam fechados (§18, §19).
+
+A crítica não achou falta de código nem de teste; o que faltava eram
+documentos. A rodada limpa achou depois um teste quebrado, o roteiro dos
+testadores (a última linha):
+
+| Lacuna                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | O que mudou                                                                                                                                                                                                                                           | Prova                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| A §8 não dizia o que a anonimização lê e apaga: o critério dos avisos aos responsáveis (DR322, revisto na §19) e os nomes antigos da pessoa em `rh_employee_records`. A §17.5 conferiu a lista antes das revisões (§18, §19), que mudaram o que a anonimização lê e apaga                                                                                                                                                                                                       | Linha de `notifications` com as colunas lidas na anonimização e o DELETE dos avisos presos à pessoa; linha nova de `rh_employee_records` (só leitura, só na anonimização). A §17.5 fica como registro da integração                                   | `unidade/porte-rh-superficie.test.ts` (as tabelas da §8 contra `webapp-privilegios.txt`)                                      |
+| A §12.1 dizia que as rotas e colunas desta parte iriam para a §3.1 e a §8 do `porte-rh.md`; elas ficaram neste documento                                                                                                                                                                                                                                                                                                                                                        | §12.1 corrigida: o menu, o `ROTAS_RH` e o tradutor ganharam as linhas na construção; as rotas e colunas desta parte estão na §3.1 e na §8 deste documento, e o `porte-rh.md` só ganhou a linha da §12                                                 | `porte-rh-superficie.test.ts` lê os dois documentos                                                                           |
+| A §13 (Pendências) ainda listava o que as etapas fizeram                                                                                                                                                                                                                                                                                                                                                                                                                        | Reescrita com o que continua aberto no fim da etapa                                                                                                                                                                                                   | —                                                                                                                             |
+| `arquitetura.md` dizia que toda resposta da API sai com `no-store`, sem a exceção da imagem do brinde (XR319), e não dizia como o cache do painel evita a conta em dobro                                                                                                                                                                                                                                                                                                        | A regra ganhou a exceção (`cacheProprioNaApi`, `nucleo/cacheDaApi.ts`: `private, no-cache` com `ETag` e `Last-Modified`, 304) e a frase do painel (uma conta por chave no processo; o bloco das vacinas nas vagas das leituras pesadas, DR323, XR328) | `unidade/docs-ancoras.test.ts`                                                                                                |
+| O README do webapp não citava o `rh-parte-d-sw.spec.ts` nem os comandos do roteiro e da medição desta parte                                                                                                                                                                                                                                                                                                                                                                     | O parágrafo do e2e cita o spec do service worker; seção nova "RH (parte d): roteiro e medição" com os dois comandos                                                                                                                                   | `docs-ancoras.test.ts`                                                                                                        |
+| `migracao-total.md` não tinha os defeitos do PHP desta parte na §2, a nota da etapa na §3.6, o que a etapa 11 leva na §5 nem as medidas na §11                                                                                                                                                                                                                                                                                                                                  | §2 item 3 (PDR301–PDR316, com o PDR301 e os de LGPD e saúde em produção em destaque), nota "Etapa 6d" na §3.6, "Etapa 11: RH parte (d)" na §5, linhas na §11.2 e nota "Etapa 6d medida" na §11.7                                                      | `docs-ancoras.test.ts`                                                                                                        |
+| O README do `deploy/vps` dizia que toda a `/app/api/` sai com `no-store` pelo service worker, sem a exceção da imagem do brinde                                                                                                                                                                                                                                                                                                                                                 | O parágrafo do service worker cita a única exceção (`private, no-cache` com validadores, 304, XR319)                                                                                                                                                  | o smoke-test do ensaio abaixo confere a imagem e o `sw.js`                                                                    |
+| O sumário parava na §19                                                                                                                                                                                                                                                                                                                                                                                                                                                         | §20 e §21                                                                                                                                                                                                                                             | `docs-ancoras.test.ts`                                                                                                        |
+| O roteiro dos testadores (`e2e-ambiente/rh-parte-d.roteiro.ts`) estava quebrado desde a revisão 1: a web1-02 deixou montadas, escondidas, as abas já visitadas da Minha Área, e o roteiro procurava em `#painel-minha-area` inteiro. No RH-25, a seção "O RH pediu comprovantes" casou com o painel da aba e com o cartão (o modo estrito do Playwright recusa dois) e os 11 casos seguintes não rodaram. O roteiro não roda no `pnpm e2e`, e as revisões não o rodaram de novo | `abaDaMinhaArea` devolve só o painel que a aba controla (`aria-controls`), e o RH-42 procura em `#painel-vacinas`; o README do webapp diz para rodar o roteiro de novo depois de mexer nas telas desta parte                                          | o próprio roteiro, no build da cópia limpa: antes da correção, 4 passaram, o RH-25 falhou e 11 não rodaram; com ela, 16 de 16 |
+
+Nenhum requisito mudou de estado (a correção do roteiro é só do teste; a
+tela continua como a revisão 1 a deixou). Nenhuma divergência nova e nenhum defeito
+novo do PHP (os da parte d continuam PDR301 a PDR316, §6).
+
+**Rodada limpa final (26/12/2026, 22:25 → 23:25 UTC).** Numa cópia limpa do
+ramo no commit das correções acima (`31daff3`; clone novo,
+`config/config.php` copiado, sem `node_modules` nem `dist`, os bancos de
+teste recriados pelo `scripts/banco-local.php --recriar`), cada passo pesado
+pela fila do `pesado.sh`: `pnpm install --frozen-lockfile --offline`,
+`pnpm typecheck` e `pnpm lint` passaram; `pnpm test` (22:29 → 22:49): shared 688, db 319, documentos 82 e diagramas 12 passaram; na API, 223 arquivos passaram e 13 foram pulados, 3 468 testes passaram, 74 foram pulados (as medições, que só rodam quando se pede medição, e os que pedem o que esta máquina não tem, como na §17.1) e 1 falhou: o mesmo `admin-calculos.test.ts`, "as últimas migrações desmarcadas", da §19.5 (a soma de `permission_grants` depende do segundo em que cada lado roda a migração); rodado sozinho em seguida, passou (11 de 11); `pnpm e2e --workers=2` (22:51 → 23:15): 508 passaram, 2 falharam e 41 não rodaram (os projetos `chromium-sozinho` e `exclusivos-marcados`, que dependem do `chromium`); as duas falhas são as conhecidas fora do RH (`enfermagem-revisao1.spec.ts:152`, o web1-02 da Enfermagem, e `planejamento.spec.ts:439`, o diagrama) e passaram rodadas de novo com `--no-deps --workers=1` (2 de 2), assim como os 41 que não tinham rodado (41 de 41, 4,1 min); os 18 e2e desta parte (14 do `rh-parte-d.spec.ts`, 1 do `rh-parte-d-sw.spec.ts` e 3 do `aparencia-rh-parte-d.spec.ts`) passaram na primeira;
+`pnpm verificar:permkeys` confere o catálogo com os `module.php` (8 módulos, 248 permissões, 4 painéis); os treze diferenciais do RH no PHP 8.4
+(`PHP_BIN=/opt/php84/bin/php`: os oito das partes a e b, os dois desta parte
+— `rh-parte-d-fluxos` e `rh-parte-d-tradutor` — e os três das correções U2,
+U3 e U4) passaram, 176 testes em 13 arquivos (44 s); o `tests/caracterizacao/verificar.php` no PHP 8.3 deu os 7
+alvos idênticos ao golden (346 divergências aprovadas em `excecoes.json`) e
+o `tests/ambiente/testar.php` deu 199 ok e nenhuma falha. O PHP não mudou no ramo (o diff desde
+`c1c0f40` fora de `webapp/` e `deploy/vps/` é vazio).
+
+A etapa mexeu em `deploy/vps/` (§16), então: `bash -n` em todos os scripts
+e `shellcheck -x` sem aviso; o ensaio pelo `ensaio.sh` (22:30 → 22:36), com
+um roteiro que sobe o ensaio com o banco recriado e termina com `parar` e
+`limpar`, passou inteiro: `validar` (nginx -t, php-fpm -t, systemd-analyze,
+visudo, AppArmor, MariaDB e o `shellcheck` do próprio ensaio), `webapp`
+(build e publicação, 246 s), `webapp-testar` (os 13 e2e da parte d contra o
+Nginx do ensaio, com o service worker no controle, e o `smoke-test.sh
+--app`: 389 conferências, entre elas as imagens dos brindes, os 403 de
+`/uploads/rh/rewards/` para o que não é imagem, os 413 das rotas desta parte
+e o termo da busca fora do access log), `tarefas` (o `smoke-test.sh
+--tarefas`: 102 conferências, o executor trocado e a volta ao PHP), `parar`
+e `limpar` (as chaves do Redis da rodada e o banco apagados).
+
+**Roteiro dos testadores, de novo.** No banco do ambiente de testes
+recém-zerado (`php scripts/ambiente-testes.php <banco> --recriar`), contra o
+build da cópia limpa, com o roteiro corrigido (a última linha da tabela acima):
+16 de 16 passaram (56 s), e o log da API ficou vazio no nível `warn`.
+Antes da correção, no mesmo build, 4 passaram, o RH-25 falhou e 11 não rodaram.
+
+Na conferência do `git status --ignored`, nada sensível está fora do
+`.gitignore`: só o `config/config.php` local, os logs locais do PHP
+(`modules/documentos/logs/app_errors.log`, `storage/logs/php_errors.log`),
+o `scripts/__pycache__/` de um teste (apagado na limpeza) e os `node_modules` e `dist`; nenhum
+`dump.rdb`, `.env`, `test-results` ou relatório do Playwright, e nenhum
+arquivo fora do Git.
+
+## 21. Velocidade do porte
+
+Números da parte (d), no mesmo critério das partes (a) e (b)
+([`porte-rh.md`](porte-rh.md), §18 e §36): linhas totais e "de código" (sem
+linha em branco nem linha só de comentário), contadas no fechamento
+(26/12/2026) com um script de rascunho que não fica no repositório, para
+comparar com as outras partes e com a estimativa do plano
+([`migracao-total.md`](migracao-total.md), §5 e §11).
+
+### 21.1 O que foi portado (PHP)
+
+Os arquivos da §1 (RH9 sem o que é da parte c, e RH14), inteiros, menos o
+que a parte (c) leva:
+
+| Parte       | Arquivos                                                                                                                                                                                                                                                                                          |    Linhas | De código |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Controllers | `My` (129), `Request` (99), `Reward` (220), `Dashboard` (148), `Search` (137) e `Notification` (83) (`C/*Controller.php`)                                                                                                                                                                         |       816 |       651 |
+| Modelos     | `M/EmployeeRequest.php` (56), `M/Reward.php` (51) e `M/RewardRedemption.php` (61)                                                                                                                                                                                                                 |       168 |       134 |
+| Telas       | `V/my/index.php` sem as abas Comunicados e Pesquisas (linhas 271–334, parte c), `V/my/_top.php`, `V/my/_bottom.php`, `V/my/_vacinas.php`, `V/requests/index.php`, `V/rewards/index.php`, `V/rewards/form.php`, `V/dashboard/index.php` e a janela da busca em `V/layout/footer.php` (linhas 8–38) |     1 177 |     1 093 |
+| Script      | `A/global-search.js`                                                                                                                                                                                                                                                                              |       121 |       106 |
+| **Total**   | 19 arquivos                                                                                                                                                                                                                                                                                       | **2 282** | **1 984** |
+
+Fora da conta: a aba de denúncias da Minha Área e os blocos da parte (c) no
+painel (contados na parte c), o SQL das tabelas (lido para o schema
+Drizzle), o roteador e o catálogo (parte a) e o núcleo que o app já tinha
+(sino, tradutor, arquivos, tarefas), lidos só para o encaixe (§12). O
+inventário da §3.6 de `migracao-total.md` dá 1 478 linhas ao RH9 e 725
+(mais 121 do script) ao RH14, 2 324 no total, contadas lá com as abas da
+parte (c) e sem a janela da busca; a conta acima é 98% disso.
+
+### 21.2 O que foi escrito (TypeScript, testes e publicação)
+
+O diff de `webapp/` e `deploy/vps/` desde `c1c0f40` (o commit anterior à
+etapa) até a árvore do fechamento, sem o `pnpm-lock.yaml`:
+
+| Código                                                                                                                                                                                                                                                                       | Linhas (+) | De código (+) | Removidas |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: | --------: |
+| API (`apps/api/src`: brindes 678, Minha Área 485, painel 350, solicitações 302, anonimização 194, busca 164, tradutor 113, encaixe 132 — `parteD`, `rotasParteD`, `modulo`, `comum`, `rotas`, `anonimizacao` —, núcleo 26: `cacheDaApi.ts` novo e o gancho no `servidor.ts`) |      2 479 |         1 934 |        26 |
+| Telas (`apps/web/src`: abas da Minha Área 953, brindes 639, painel 604, solicitações 365, janela da busca 302, folha de estilo 252, Minha Área 216, comum 118, rotas e menu 79, o atalho da busca 49, o resto 28 — `Shell.tsx` incluído)                                     |      3 605 |         3 234 |           |
+| Contratos e mensagens (`packages/shared/src/rh`)                                                                                                                                                                                                                             |        911 |           697 |           |
+| Schema (`packages/db`: as tabelas da parte d)                                                                                                                                                                                                                                |        123 |            94 |           |
+| **Total do código**                                                                                                                                                                                                                                                          |  **7 118** |     **5 959** |    **26** |
+
+| Testes                                                                                                                                                                           | Linhas (+) | De código (+) |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: | ------------: |
+| Diferenciais contra o PHP (`rh-parte-d-fluxos` 767, o harness `php/rh-parte-d.php` 223, `rh-parte-d-tradutor` 124, linhas novas no `rh-tradutor` 15)                             |      1 129 |           974 |
+| Integração (`rh-parte-d` 1 384, `rh-parte-d-corrida` 325, `rh-parte-d-painel-cache` 230 e os casos novos do `usuario-do-banco` 89)                                               |      2 028 |         1 802 |
+| Medições (`rh-medicoes-parte-d`, pulado no `pnpm test`)                                                                                                                          |        651 |           560 |
+| Unidade da API (`implantacao-rh-parte-d` 230, `porte-rh-superficie` 29, `implantacao` 12) e dos pacotes (`shared` `rh-parte-d.test.ts` 248, `db` 9)                              |        528 |           435 |
+| Apoio da API (`apoio/rh-parte-d-banco.ts`)                                                                                                                                       |        208 |           168 |
+| E2E (`rh-parte-d.spec.ts` 669, apoio `rhParteD.ts` 138, `rh-parte-d-sw.spec.ts` 106, `aparencia-rh-parte-d.spec.ts` 105 e ajustes no apoio comum: contraste, contas, preparação) |      1 083 |           858 |
+| Roteiro dos testadores executado no ambiente de testes (`e2e-ambiente/rh-parte-d.roteiro.ts`)                                                                                    |        707 |           594 |
+| **Total dos testes**                                                                                                                                                             |  **6 334** |     **5 391** |
+
+Publicação (`deploy/vps`): +138 linhas (90 de código), −7 (smoke-test 104,
+`ensaio-local.sh` 17, privilégios 11, Nginx 6). Documentos: esta
+especificação (~1 980 linhas), o roteiro `roteiro-rh-parte-d.md` (463) e os
+acréscimos no README do `deploy/vps` (92), em `arquitetura.md`, no README do
+webapp, em `porte-rh.md` e em `migracao-total.md`.
+
+**Proporções** (linhas de código): **3,0 linhas de TypeScript por linha de
+PHP portada** (parte a: 2,0; parte b: 3,2); **2,7 de testes** (a: 1,4; b:
+2,1); **5,7 no total** (a: 3,4; b: 5,4). O PHP da parte (d) é fino: as telas
+são HTML com Bootstrap e Chart.js por CDN, a Minha Área é uma página só com
+abas que o servidor monta inteira, e o resgate e o painel são poucas
+consultas sem trava e sem cache próprio. No app, cada aba da Minha Área é
+uma tela com a sua leitura, o painel tem os gráficos empacotados, o cache
+por bloco com uma conta só por chave (§17.7, DR323) e o bloco que fica
+indisponível sem derrubar o resto (§19), o resgate tem a trava e a
+reconferência do saldo e do estoque (DR306, DR307), e a busca tem a janela
+acessível com o atalho. Os testes pesam quase tanto quanto o código: a
+corrida do resgate, a anonimização com os avisos presos à pessoa (DR322) e o
+cache do painel têm testes de várias conexões, e o e2e cobre o service
+worker no controle (§16).
+
+### 21.3 Testes, por tipo
+
+Casos escritos (`it(`/`test(` acrescentados); os gerados por tabela (as
+linhas do tradutor) só aparecem na execução:
+
+| Tipo                     | Arquivos                                                                                                                                              | Casos escritos |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------: |
+| Unidade                  | API: `implantacao-rh-parte-d` (13); pacotes: `shared` `rh-parte-d.test.ts` (17)                                                                       |             30 |
+| Integração               | `rh-parte-d` (35), `rh-parte-d-corrida` (7), `rh-parte-d-painel-cache` (7), `usuario-do-banco` (2), `rh-medicoes-parte-d` (6, pulados no `pnpm test`) |             57 |
+| Diferencial contra o PHP | `rh-parte-d-fluxos` (15), `rh-parte-d-tradutor` (4, mais as linhas da tabela do `rh-tradutor`)                                                        |             19 |
+| E2E                      | `rh-parte-d` (14 escritos, 17 na execução), `rh-parte-d-sw` (1), `aparencia-rh-parte-d` (1)                                                           |             16 |
+| Roteiro executado        | `e2e-ambiente/rh-parte-d.roteiro.ts` (os casos RH da parte d do roteiro, contra o app no banco do ambiente de testes)                                 |             16 |
+| **Total**                |                                                                                                                                                       |        **138** |
+
+Os diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`).
+
+### 21.4 Tempo
+
+Pelas datas dos commits do ramo (UTC), com a mesma ressalva das partes (a) e
+(b): é relógio de parede, com as frentes da migração em paralelo dividindo
+as vagas do `pesado.sh` e do `ensaio.sh`:
+
+| Etapa                                                | De → até (commits)  |     Relógio |
+| ---------------------------------------------------- | ------------------- | ----------: |
+| Especificar                                          | 26/12 04:32 → 06:16 |      1 h 44 |
+| API                                                  | 26/12 06:16 → 09:34 |      3 h 18 |
+| Telas                                                | 26/12 09:34 → 12:14 |      2 h 40 |
+| Publicação                                           | 26/12 12:14 → 13:58 |      1 h 44 |
+| Integrar                                             | 26/12 13:58 → 16:07 |      2 h 09 |
+| **Construção**                                       |                     | **11 h 35** |
+| Revisão, rodada 1 (4 lentes), verificação e correção | 26/12 16:07 → 19:08 |      3 h 01 |
+| Verificação independente e correção das correções    | 26/12 19:08 → 22:05 |      2 h 57 |
+| Fechamento (esta conferência)                        | 26/12 22:05 → 23:35 |      1 h 30 |
+| **Total**                                            | 26/12 04:32 → 23:35 | **19 h 03** |
+
+A parte (d) teve **uma** rodada de revisão, como a parte (b). Ela confirmou
+13 achados (4 de segurança, 2 de carga, 7 da web) e a rodada final achou
+mais 2 (o item ativo do menu nas subtelas e o apoio do e2e), todos
+corrigidos com teste (§18); a verificação independente reabriu 1 (seg1-04,
+os avisos presos à pessoa) e achou 1 regressão da própria correção
+(carga1-vc-01, o painel inteiro em 503 sem vaga para o bloco das vacinas),
+§19. O fechamento achou lacunas de documento e o roteiro dos testadores
+quebrado desde a revisão 1, corrigido no próprio roteiro (§20).
+
+Ritmo: 2 282 linhas de PHP em 11 h 35 de construção ≈ **197 linhas por
+hora** só construindo (parte a: ~580; parte b: ~260). Com a revisão, a
+correção e o fechamento (16 h 06, o equivalente ao nível 1 com uma rodada
+só) ≈ **140 linhas por hora**; com a verificação independente e a
+correção das correções (19 h 03) ≈ **120** (parte a: 370 e 320; parte b: 200
+e 180).
+
+### 21.5 O que foi mais caro
+
+1. **O resgate de brindes**: o PHP debita os pontos e o estoque sem trava
+   (PDR301); no app, a trava com a reconferência do saldo e do estoque, o
+   último item que some do catálogo quando reservado e o cancelamento que
+   devolve os dois (DR306, DR307), com testes de corrida de duas conexões
+   (`rh-parte-d-corrida`).
+2. **O painel**: os blocos com os gráficos empacotados, o cache por bloco
+   com a chave por pessoa e por dia, a conta que não pode rodar duas vezes
+   por chave (achado na integração, §17.7), o bloco das vacinas nas vagas das
+   leituras pesadas e a regressão desse bloco, que a verificação
+   independente achou e custou a correção das correções (DR323, XR328).
+3. **A anonimização dos avisos** (DR322): os avisos aos responsáveis levam o
+   nome da pessoa no texto, sem id; a regra que os acha sem apagar os de
+   outra pessoa foi reaberta duas vezes (rodada 1 e verificação), até ficar
+   presa ao nome atual e aos do histórico, com `BINARY`.
+4. **A Minha Área**: cinco abas que no PHP são uma página só, cada uma com a
+   sua leitura e o aviso de quem não tem vínculo (XR307), mais o e2e com o
+   service worker no controle (§16).
+5. **A busca sem CPF** (PDR307): a janela acessível com o atalho, o termo
+   fora do endereço e os grupos por permissão.
+
+### 21.6 O que os portes anteriores barataram
+
+- **O núcleo (etapa 1)**: o `notificar()` e o sino (as notificações do RH
+  são o feed do núcleo filtrado), o tradutor de endereços antigos, o serviço
+  de arquivos (as imagens dos brindes) e as tarefas com trava (a parte d não
+  tem rotina própria: §17.2). O único acréscimo ao núcleo foi o
+  `cacheDaApi.ts`, para a imagem do brinde ter o seu `Cache-Control` (XR319).
+- **As partes (a) e (b) do RH**: o `pedirFerias`/`decidirFerias` e o
+  comprovante de vacina, que a Minha Área chama em vez de repetir; o
+  `esquecerPainel`; os limpadores da anonimização (a parte d são mais
+  limpadores, `LIMPADORES_PARTE_D`); o arquivo de privilégios por coluna com
+  o `usuario-do-banco` e o `porte-rh-superficie`; as vagas das leituras
+  pesadas.
+- **Documentos parte 2**: o componente `Grafico` com o Chart.js empacotado,
+  usado pelos gráficos do painel.
+- **A Aparência**: o e2e de contraste por tema, que o `aparencia-rh-parte-d`
+  seguiu.
+- **Os portes de módulo** em geral: o desenho do documento, os harnesses
+  diferenciais, o roteiro dos testadores executado contra o app e a
+  publicação — a etapa Deploy levou 1 h 44 sem rotina nova, só privilégios,
+  a raiz pública das imagens, o service worker e o smoke.
+
+### 21.7 Contra a estimativa
+
+A §5 de `migracao-total.md` dá **21 400 linhas** para a etapa 6 inteira, em
+três partes; a Minha Área e o painel estavam na parte (c), e viraram a parte
+(d) quando a (c) foi dividida. A parte (d) portou 2 282 linhas de PHP (11%
+disso; 98% das 2 324 que o inventário da §3.6 dá a RH9 e RH14). Com as
+partes (a) e (b), 13 341 linhas (62% da etapa); a parte (c) é medida no
+próprio ramo (`porte-rh-parte-c.md`). A §11.3 põe o
+bloco B a **190 a 310 linhas por hora** no nível 1: para 2 282 linhas, de
+7,4 h a 12,0 h. A construção sozinha (11 h 35, ≈ 197 por hora) ficou dentro
+da faixa, na ponta de baixo; com a revisão, a correção e o fechamento
+(16 h 06, ≈ 140 por hora) a parte (d) ficou abaixo dela, e com a verificação
+independente (19 h 03, ≈ 120) mais ainda. O que explica: o custo fixo de
+cada parte (especificar, publicar com ensaio, integrar com roteiro e
+medições, as rodadas do e2e completo de ~25 min, a revisão com quatro
+lentes e o fechamento em cópia limpa) não diminui com o tamanho do PHP, e o
+PHP desta parte é fino (3,0 linhas de TypeScript por linha de PHP, como na
+parte b) e concentra os pontos de corrida e de LGPD (resgate, avisos com
+nome, busca com CPF). Para o resto do plano: dividir um módulo em partes
+pequenas custa caro por linha; uma parte abaixo de ~3 000 linhas de PHP
+deve contar com ~15 a 20 h de relógio, não com o ritmo do bloco B.

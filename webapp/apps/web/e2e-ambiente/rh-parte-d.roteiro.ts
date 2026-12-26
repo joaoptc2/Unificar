@@ -139,10 +139,17 @@ async function cartaoRh(page: Page): Promise<void> {
   await page.getByRole('link', { name: /^RH/ }).first().click();
 }
 
+/**
+ * Abre a aba e devolve só o painel dela. As abas já visitadas continuam
+ * montadas, escondidas (revisão 1, web1-02): procurar em `#painel-minha-area`
+ * inteiro acharia também o que está nas outras abas.
+ */
 async function abaDaMinhaArea(page: Page, nome: string): Promise<Locator> {
   await aba(page, nome).click();
   await expect(aba(page, nome)).toHaveAttribute('aria-selected', 'true');
-  return page.locator('#painel-minha-area');
+  const painel = page.locator(`#${await aba(page, nome).getAttribute('aria-controls')}`);
+  await expect(painel).toBeVisible();
+  return painel;
 }
 
 async function abrirFicha(page: Page, nome: string): Promise<void> {
@@ -485,7 +492,7 @@ test('RH-42: enviar comprovante de vacina pela Minha Área; a CCIH valida', asyn
   const depois = await abrir(browser, '000.000.002-72');
   await depois.goto('/app/rh/minha-area#vacinas');
   await expect(
-    depois.locator('#painel-minha-area li', { hasText: 'COVID-19 (vacina atualizada)' }).locator('.badge'),
+    depois.locator('#painel-vacinas li', { hasText: 'COVID-19 (vacina atualizada)' }).locator('.badge'),
   ).toHaveText('Em dia');
   await depois.context().close();
 });

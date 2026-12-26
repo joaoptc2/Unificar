@@ -2862,6 +2862,8 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 | ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
 | ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
 | ... parte (b) com a verificação independente e a correção das correções                        |                              ~180 |
+| ... parte (d) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~140 |
+| ... parte (d) com a verificação independente e a correção das correções                        |                              ~120 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
 O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos
@@ -3094,6 +3096,29 @@ e com uma contingência curta (até a manhã de D+1).
 > e a revisão de segurança própria, a ponta de baixo do bloco B (190) é a
 > conta prudente. A recomendação da nota da etapa 1 (~275 a 405 h para o
 > resto) fica como está.
+
+> **Etapa 6d medida (26/12/2026).** A parte (d) do RH (Minha Área sem as abas
+> da parte c, solicitações, brindes, painel, busca e notificações) portou
+> 2 282 linhas de PHP (1 984 de código; `porte-rh-parte-d.md` §21) — 11% das
+> 21 400 que a §5 dá à etapa 6. Pelas datas dos commits, a construção levou
+> ~11,6 h (≈ 197 linhas por hora, contra ~580 na parte a e ~260 na b), a
+> rodada única de revisão com a correção ~3,0 h, a verificação independente
+> com a correção das correções ~3,0 h e o fechamento ~1,5 h; é relógio de
+> parede com as frentes em paralelo dividindo o `pesado.sh`. Com uma rodada
+> de revisão só, o equivalente ao nível 1 (~16,1 h) deu ~140 linhas por hora,
+> abaixo da faixa do bloco B (190 a 310); com a verificação e a correção das
+> correções (~19,1 h), ~120. A revisão confirmou 13 achados (mais 2 na rodada
+> final), a verificação reabriu 1 e achou 1 regressão da própria correção, e
+> o fechamento achou lacunas de documento e o roteiro dos testadores quebrado
+> desde a revisão 1 (o roteiro executado não entra no `pnpm e2e`; as etapas
+> de correção precisam rodá-lo de novo). O que isso muda na conta: o
+> custo fixo de cada parte (especificar, publicar com ensaio, integrar com
+> roteiro e medições, a revisão com quatro lentes, as rodadas do e2e
+> completo e o fechamento em cópia limpa) não encolhe com o tamanho do PHP;
+> uma parte pequena (abaixo de ~3 000 linhas) sai por ~15 a 20 h de relógio,
+> não pelo ritmo do bloco B. Para o resto do plano, juntar módulos pequenos
+> numa etapa só barateia mais que dividi-los. A recomendação da nota da etapa
+> 1 (~275 a 405 h para o resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 
