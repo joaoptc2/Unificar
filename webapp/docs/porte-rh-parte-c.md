@@ -3372,6 +3372,70 @@ Nenhuma de comportamento: duas de teste e seis de documento.
   protegido…", até um minuto); agora diz, e explica que na abertura normal
   ela não acontece.
 
+### 21.3 Rodada limpa final
+
+Numa cópia limpa do ramo (clone do worktree no commit das lacunas da §21.2,
+sem `node_modules` nem `dist`, bancos recriados), pela trava de comandos
+pesados:
+
+- `pnpm install --frozen-lockfile --offline`, `typecheck`, `lint` e
+  `verificar:permkeys` sem erro (o catálogo do TypeScript igual ao dos
+  `module.php`: 8 módulos, 248 permissões, 4 painéis).
+- `test`: os pacotes com 378, 12, 668 e 82 testes passando; na API, 222
+  arquivos passaram e 3 falharam (14 testes, todos da importação da
+  Enfermagem, com 409 "Já há uma importação em andamento"). A trava dessa
+  importação é um `GET_LOCK` de nome fixo, que vale para o servidor MariaDB
+  inteiro, e durante a rodada uma conexão do e2e de outra frente da migração,
+  no mesmo servidor, segurava a trava. Com ela livre, os 3 arquivos
+  (`usuario-do-banco`, `enfermagem-rotas` e `enfermagem-fluxos`) passaram
+  (114 testes). Total da API: 225 arquivos e 3 442 testes passando (12
+  arquivos e 69 testes pulados, como antes).
+- `e2e` (`--workers=2`): 514 passaram, 5 falharam e 41 não rodaram (as
+  faixas depois da falha). Duas falhas eram a mesma trava (ENF-27 e o
+  `enfermagem-revisao1` "web1-02"), uma era o ENF-02 com a máquina carregada
+  (a URL conferida antes de o filtro terminar) e duas eram do chat. Repetidos
+  em separado: os specs inteiros da Enfermagem (`enfermagem-fluxos` e
+  `enfermagem-revisao1`) passaram, e as faixas que não rodaram também
+  (`chromium-sozinho`, `modulo-desligado` e `exclusivos-marcados`: 41 de 41).
+  O chat falha de forma intermitente também sozinho ("conversa entre duas
+  pessoas": 1 de 3 passou; "emoji personalizado" passou sozinho): ao
+  escolher a menção ou o emoji, o compositor do chat põe o cursor no lugar
+  num `requestAnimationFrame`, e o teste digita antes desse quadro, então as
+  letras saem fora de ordem ("oi @Ana.Conversa o bem?tud"). Não é da parte
+  (c): `Compositor.tsx` e `chat.spec.ts` são da etapa 10 e não mudaram neste
+  ramo (são iguais em todos os ramos da migração). Fica registrado para quem
+  cuida do chat: a correção cabe no compositor (pôr o cursor no mesmo passo
+  em que o texto muda) ou no teste (esperar o cursor antes de digitar).
+- Diferenciais da parte (c) e do RH no PHP 8.4 (`rh-parte-c-funcoes`,
+  `rh-parte-c-aniversarios`, `rh-fluxos-parte-c`, `rh-parte-c-revisao2`,
+  `rh-parte-c-rotina-semeado`, `rh-tradutor`, `rh-rotina`,
+  `rh-rotina-semeado` e `nucleo-tradutor`): 9 arquivos, 282 testes passando.
+- `tests/caracterizacao/verificar.php` (PHP 8.3): os 7 alvos idênticos ao
+  golden (346 divergências aprovadas em `excecoes.json`).
+  `tests/ambiente/testar.php`: 199 conferências, nenhuma falha.
+- `deploy/vps`: `bash -n` e `shellcheck -x` sem aviso nos scripts que a
+  parte (c) mudou (`backup.sh`, `ensaio/ensaio-local.sh`, `lib/webapp.sh`,
+  `restaurar.sh` e `smoke-test.sh`).
+- Ensaio (`ensaio.sh` com roteiro próprio, banco `unificar_rh6c_final_ens`,
+  rodado de uma cópia do worktree numa pasta temporária atravessável, apagada
+  no fim, como na §16): `subir --recriar-banco`, `validar` (sem erro),
+  `webapp` (a versão construída na caixa do `deploy` e o `/healthz` 200 pelo
+  Nginx), `webapp-testar` com o e2e filtrado da §16 (`--no-deps`,
+  `--project=rh` e os specs `rh-parte-c-canal-sw`, `rh-parte-c-comunicados` e
+  `rh-parte-c-onboarding`: 15 passaram atrás do Nginx), smoke `--app` com 327
+  conferências, as recusas do isolamento (apagar denúncia ou mensagem,
+  reescrever relato ou mensagem), todas as sondas do canal (nenhuma linha no
+  access log, no error log nem no log do Node; 413, 422 e 429 em JSON) e do
+  teto por IP (candidaturas 1 a 3 com 201 e a 4ª com 429, com
+  `X-Forwarded-For` forjado); `tarefas` com a `rh-rotina` sem o canal nem os
+  aniversários no executor `php` e, no `node`, 1 denúncia, 0 resposta e 4
+  notificações no passo `canal` e 1 aniversariante e 5 avisos no passo
+  `aniversarios`, sem repetir na rodada seguinte, e o smoke `--tarefas` com
+  102 conferências; `parar` e `limpar` (34 chaves do Redis do prefixo da
+  rodada apagadas). Todos os passos saíram com 0.
+
+Nenhuma falha da rodada é da parte (c).
+
 ## 22. Velocidade do porte
 
 Números da parte (c), no mesmo critério das partes (a) e (b)
@@ -3475,11 +3539,11 @@ da migração em paralelo dividindo as vagas do `pesado.sh` e do `ensaio.sh`
 | Revisão, rodada 1 (4 lentes), verificação e correção | 25/12 21:23 → 26/12 01:09 |       3 h 46 |
 | Revisão, rodada 2, verificação e correção            | 26/12 01:09 → 05:53       |       4 h 44 |
 | Verificação independente e correção das correções    | 26/12 05:53 → 08:02       |       2 h 09 |
-| Fechamento (esta conferência)                        | 26/12 08:02 → ~10:30      |      ~2 h 28 |
-| **Total**                                            | 25/12 07:23 → ~10:30      | **~27 h 07** |
+| Fechamento (esta conferência)                        | 26/12 08:02 → ~10:00      |      ~1 h 58 |
+| **Total**                                            | 25/12 07:23 → ~10:00      | **~26 h 37** |
 
-Construir (com a publicação) levou ~52% do tempo; revisar, verificar e
-corrigir, ~39%; o fechamento, ~9%. As revisões confirmaram 50 achados nas
+Construir (com a publicação) levou ~53% do tempo; revisar, verificar e
+corrigir, ~40%; o fechamento, ~7%. As revisões confirmaram 50 achados nas
 duas rodadas (29 na rodada 1, 21 na rodada 2; as de gravidade alta quase
 todas no canal), todos corrigidos com teste; a verificação independente
 reabriu 1 (seg1-03, um teste que não pegava a volta do defeito, §20) e o
@@ -3487,9 +3551,9 @@ fechamento só achou lacunas de teste e de documento (§21.2).
 
 Ritmo: 6 073 linhas de PHP em 14 h 00 de construção ≈ **430 linhas por
 hora** só construindo (parte a: ~580; parte b: ~260). No **nível 1** do
-plano (construção, as duas rodadas com as correções e o fechamento: ~25,0 h)
-≈ **245 linhas por hora**; no **nível 2** (mais a verificação independente e
-a correção das correções: ~27,1 h) ≈ **225** (parte a: 370 e 320).
+plano (construção, as duas rodadas com as correções e o fechamento: ~24,5 h)
+≈ **250 linhas por hora**; no **nível 2** (mais a verificação independente e
+a correção das correções: ~26,6 h) ≈ **230** (parte a: 370 e 320).
 
 ### 22.5 O que foi mais caro
 
@@ -3543,7 +3607,7 @@ A §5 do plano dá 21 400 linhas à etapa 6 inteira; a parte (c) portou 6 073
 (28%), e as três partes juntas, 17 132 (80%; o resto é a parte d: a Minha
 Área, o painel e as solicitações, mais o SQL, que entrou no schema). Pelo
 bloco B da §11.3 (190 a 310 linhas por hora no nível 1), a parte (c) daria
-20 a 32 h; mediu ~25 h, no meio da faixa, abaixo da parte (a) (370) e perto
+20 a 32 h; mediu ~24,5 h, no meio da faixa, abaixo da parte (a) (370) e perto
 do que a nota da etapa 6a chamou de conta prudente para as partes com o
 canal (310), menos o custo próprio do anonimato. Nota em
 [`migracao-total.md`](migracao-total.md), §11.7.

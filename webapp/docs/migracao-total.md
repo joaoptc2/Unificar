@@ -3091,17 +3091,18 @@ e com uma contingência curta (até a manhã de D+1).
 > Área e o painel, que a §5 punha nesta parte, ficaram para a parte (d).
 > Pelas datas dos commits, a construção levou 14,0 h, as duas rodadas de
 > revisão com as correções ~8,5 h, a verificação independente com a correção
-> das correções ~2,2 h e o fechamento ~2,5 h; relógio de parede com as
+> das correções ~2,2 h e o fechamento ~2,0 h; relógio de parede com as
 > frentes em paralelo (a parte b andou ao mesmo tempo). Construindo, ~430
-> linhas por hora; no nível 1 (~25,0 h), ~245, no meio da faixa do bloco B
-> (190 a 310); no nível 2 (~27,1 h), ~225. As revisões confirmaram 50 achados
+> linhas por hora; no nível 1 (~24,5 h), ~250, no meio da faixa do bloco B
+> (190 a 310); no nível 2 (~26,6 h), ~230. As revisões confirmaram 50 achados
 > (29 e 21), as de gravidade alta quase todas no canal; a verificação
 > independente reabriu 1 e o fechamento só achou lacunas de teste e de
 > documento. O que isso muda na conta: o canal custou o que a §5 previa (a
 > revisão de segurança própria), e o ritmo ficou abaixo da parte (a) (370);
-> para a parte (d), sem o canal e com o componente de perguntas pronto, a
-> ponta de cima da faixa (310) segue como a conta prudente, e a recomendação
-> da nota da etapa 1 (~275 a 405 h para o resto) fica como está.
+> para a parte (d), sem o canal e com o componente de perguntas pronto, o
+> ritmo desta parte (~250, dentro da faixa do bloco B) é a conta prudente e o
+> da parte (a) é o teto, e a recomendação da nota da etapa 1 (~275 a 405 h
+> para o resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 
