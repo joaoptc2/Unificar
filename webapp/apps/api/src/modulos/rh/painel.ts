@@ -34,7 +34,15 @@ import type { Db } from '@unificar/db';
 import { RH } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { agoraSaoPaulo } from '../../nucleo/datas';
-import { SEGUNDOS_CACHE_PAINEL, chaveDoBlocoDoPainel, chavePainel, hoje, linhas } from './comum';
+import {
+  SEGUNDOS_CACHE_PAINEL,
+  calculosDoPainel,
+  chaveDoBlocoDoPainel,
+  chavePainel,
+  geracaoAtualDoPainel,
+  hoje,
+  linhas,
+} from './comum';
 import { pode } from './rotasFuncionarios';
 import { contagemDeVacinasEmAlerta } from './vacinas/servico';
 import { resumoDeVencimentos } from './vencimentos';
@@ -190,7 +198,12 @@ export const CARREGADORES_PAINEL: Carregadores = {
 
 type Registro = Partial<Record<string, (c: ContextoDoPainel) => Promise<unknown>>>;
 
-/** Lê do cache ou calcula e guarda (300 s). Falha do Redis: calcula sem cache. */
+/**
+ * Lê do cache ou calcula e guarda (300 s). Falha do Redis: calcula sem cache.
+ * Com o cache vazio, um cálculo só por chave no processo (§17.7): quem chega
+ * enquanto ele corre espera o mesmo resultado; o cálculo que uma gravação
+ * tornou velho (esquecerPainel no meio) não grava o cache.
+ */
 async function doCache<T>(
   redis: Redis,
   chave: string,
@@ -203,13 +216,25 @@ async function doCache<T>(
   } catch (e) {
     req.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel indisponível');
   }
-  const r = await calcular();
+  const geracao = geracaoAtualDoPainel();
+  const andando = calculosDoPainel.get(chave);
+  if (andando && andando.geracao === geracao) return (await andando.valor) as T;
+  const valor = (async () => {
+    const r = await calcular();
+    if (geracaoAtualDoPainel() !== geracao) return r;
+    try {
+      await redis.set(chave, JSON.stringify(r), 'EX', SEGUNDOS_CACHE_PAINEL);
+    } catch (e) {
+      req.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel não gravado');
+    }
+    return r;
+  })();
+  calculosDoPainel.set(chave, { geracao, valor });
   try {
-    await redis.set(chave, JSON.stringify(r), 'EX', SEGUNDOS_CACHE_PAINEL);
-  } catch (e) {
-    req.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel não gravado');
+    return await valor;
+  } finally {
+    if (calculosDoPainel.get(chave)?.valor === valor) calculosDoPainel.delete(chave);
   }
-  return r;
 }
 
 /**

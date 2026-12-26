@@ -1,0 +1,114 @@
+/**
+ * Cache do painel do RH com pedidos ao mesmo tempo (docs/porte-rh-parte-d.md
+ * §17.7, achado da medição da etapa Integrar): com o cache vazio, os pedidos
+ * que chegam juntos esperam UM cálculo por chave (o bloco de vacinas lê todos
+ * os ativos e todos os registros na memória; 20 painéis frios ao mesmo tempo
+ * passavam de 550 MB de heap com 9 000 ativos), e o cálculo que uma gravação
+ * tornou velho (esquecerPainel no meio dele) não é servido a quem chega
+ * depois nem gravado no cache.
+ *
+ * Usa o montarPainel com carregadores de teste (o registro é parâmetro), sobre
+ * o Redis do ambiente de testes (o keyPrefix aleatório do ambiente).
+ */
+import type { FastifyRequest } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chaveDoBlocoDoPainel, chavePainel, esquecerPainel, hoje } from '../../src/modulos/rh/comum';
+import { montarPainel, type ContextoDoPainel } from '../../src/modulos/rh/painel';
+import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
+
+let amb: AmbienteTeste;
+const req = { log: { warn: () => {} } } as unknown as FastifyRequest;
+const pode = async () => true;
+const contexto = (): ContextoDoPainel => ({ db: amb.deps.banco.db, dia: hoje(), usuarioId: 1 });
+
+/** Uma promessa que o teste resolve quando quer (o cálculo "demorado"). */
+function portao<T>() {
+  let abrir!: (v: T) => void;
+  const aberto = new Promise<T>((r) => (abrir = r));
+  return { aberto, abrir };
+}
+
+beforeAll(async () => {
+  amb = await montarAmbiente();
+});
+
+afterAll(async () => {
+  await esquecerPainel(amb.deps.redis);
+  await amb?.encerrar();
+});
+
+describe('cache do painel do RH com pedidos ao mesmo tempo', () => {
+  it('10 pedidos com o cache vazio calculam o bloco de vacinas uma vez só e recebem o mesmo valor', async () => {
+    await esquecerPainel(amb.deps.redis);
+    let calculos = 0;
+    const p = portao<void>();
+    const registro = {
+      vacinas: async () => {
+        calculos++;
+        await p.aberto;
+        return { vencida: 1, vencendo: 2, pendente: 3, funcionarios: 4 };
+      },
+    };
+    const pedidos = Array.from({ length: 10 }, () =>
+      montarPainel(amb.deps.redis, contexto(), pode, req, registro),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    p.abrir();
+    const blocos = await Promise.all(pedidos);
+    expect(calculos).toBe(1);
+    for (const b of blocos)
+      expect(b.vacinas).toEqual({ vencida: 1, vencendo: 2, pendente: 3, funcionarios: 4 });
+    // O valor foi para o cache: o próximo pedido nem chama o carregador.
+    await montarPainel(amb.deps.redis, contexto(), pode, req, registro);
+    expect(calculos).toBe(1);
+  });
+
+  it('o mesmo vale para o valor comum (blocos sem chave própria)', async () => {
+    await esquecerPainel(amb.deps.redis);
+    let calculos = 0;
+    const p = portao<void>();
+    const registro = {
+      admissoes_30_dias: async () => {
+        calculos++;
+        await p.aberto;
+        return 7;
+      },
+    };
+    const pedidos = Array.from({ length: 10 }, () =>
+      montarPainel(amb.deps.redis, contexto(), pode, req, registro),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    p.abrir();
+    const blocos = await Promise.all(pedidos);
+    expect(calculos).toBe(1);
+    for (const b of blocos) expect(b.admissoes_30_dias).toBe(7);
+    expect(JSON.parse((await amb.deps.redis.get(chavePainel())) ?? 'null')).toEqual({ admissoes_30_dias: 7 });
+  });
+
+  it('a gravação no meio do cálculo: quem chega depois calcula de novo e o valor velho não vai ao cache', async () => {
+    await esquecerPainel(amb.deps.redis);
+    const velho = portao<void>();
+    const novo = portao<void>();
+    let n = 0;
+    const registro = {
+      vacinas: async () => {
+        const meu = ++n;
+        await (meu === 1 ? velho.aberto : novo.aberto);
+        return { vencida: meu, vencendo: 0, pendente: 0, funcionarios: 0 };
+      },
+    };
+    const antes = montarPainel(amb.deps.redis, contexto(), pode, req, registro);
+    await new Promise((r) => setTimeout(r, 30));
+    // Uma gravação (cadastro, vacina, desligamento...) esquece o painel enquanto o cálculo corre.
+    await esquecerPainel(amb.deps.redis);
+    const depois = montarPainel(amb.deps.redis, contexto(), pode, req, registro);
+    await new Promise((r) => setTimeout(r, 30));
+    novo.abrir();
+    expect((await depois).vacinas).toEqual({ vencida: 2, vencendo: 0, pendente: 0, funcionarios: 0 });
+    velho.abrir();
+    expect((await antes).vacinas).toEqual({ vencida: 1, vencendo: 0, pendente: 0, funcionarios: 0 });
+    expect(n).toBe(2);
+    const guardado = JSON.parse((await amb.deps.redis.get(chaveDoBlocoDoPainel('vacinas'))) ?? 'null');
+    expect(guardado).toEqual({ vencida: 2, vencendo: 0, pendente: 0, funcionarios: 0 });
+  });
+});

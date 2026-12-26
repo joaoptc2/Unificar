@@ -33,6 +33,7 @@ corrigido no app e mantido no PHP até a virada.
 14. Estado no servidor (etapa 6d — API)
 15. Estado na web (etapa 6d — web)
 16. Estado na implantação (etapa 6d — deploy)
+17. Estado na integração (etapa 6d — Integrar)
 
 ## 1. Escopo e fontes lidas
 
@@ -688,8 +689,10 @@ caso prova está no §15.2.
 
 ### 7.7 Roteiro de testes
 
-RH-01, RH-02, RH-30, RH-37 a RH-40, RH-42 e RH-50 reescritos para o app na
-etapa de integração.
+Feito na etapa de integração: [`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md),
+com RH-01, RH-02, RH-25 (o passo da Minha Área), RH-30, RH-37 a RH-40, RH-42,
+RH-43, RH-49 (o cartão de quem não tem o painel), RH-50 e os casos novos da
+migração RH-70 a RH-73, executado no ambiente de testes (§17.3).
 
 ## 8. Colunas lidas e gravadas
 
@@ -818,9 +821,9 @@ blocos delimitados `// parte (c): início … fim`.
 - Privilégios por coluna (§8): feitos na etapa API (§14) e conferidos com o
   usuário restrito; o smoke-test e o README do `deploy/vps` com as rotas
   novas: **feito** na etapa de implantação (§16).
-- Roteiro RH-xx reescrito na etapa de integração.
+- Roteiro RH-xx reescrito: **feito** na etapa de integração (§17.3).
 - As pendências da etapa API estão no §14.4; as da etapa Web, no §15.6; as
-  da implantação, no §16.4.
+  da implantação, no §16.4; as da integração, no §17.9.
 
 ## 14. Estado no servidor (etapa 6d — API)
 
@@ -1226,3 +1229,289 @@ e no fim as chaves do Redis do prefixo da rodada apagadas.
   deste ramo ainda avisa "`.git` foi copiado" ao rodar de uma cópia do
   worktree. Não é desta parte e chega com a junção.
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309 (§13).
+
+## 17. Estado na integração (etapa 6d — Integrar)
+
+Etapa Integrar da parte (d), 26/12/2026. Um defeito de carga do app foi
+achado nas medições e corrigido com teste de regressão (XRI301, §17.7): com
+o cache do painel vazio, cada pedido que chegava junto recalculava o bloco de
+vacinas (todos os ativos × todos os registros, na memória), e 40 painéis
+frios ao mesmo tempo esgotaram o heap de 512 MB da unit. Fora ele, o código
+do app não mudou: as falhas das primeiras execuções do roteiro eram do
+próprio roteiro automatizado (§17.3), e as outras medições (§17.6) não
+mostraram consulta repetida por linha nem lista sem teto que não fosse a do
+PHP. A etapa acrescentou o roteiro da parte (d)
+([`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md) e
+`apps/web/e2e-ambiente/rh-parte-d.roteiro.ts`), o teste de medições, o
+teste de regressão do painel e esta seção. Nenhum defeito novo do PHP.
+
+### 17.1 Rodada limpa
+
+`node_modules` e `dist` apagados, o banco de testes (`unificar_rh6d_teste`) e
+o do e2e (`unificar_rh6d_int`) recriados (`scripts/banco-local.php
+--recriar`), `pnpm install --frozen-lockfile --offline`, `typecheck`, `lint`,
+`test`, `e2e --workers=2` e `verificar:permkeys`, tudo por `pesado.sh`.
+Passaram `install`, `typecheck`, `lint`, `test` (shared 688, db 319,
+documentos 82, diagramas 12; API 3 458 passaram e 74 pulados — os testes de
+medição, que só rodam com a variável própria, entre eles os 6 desta etapa, e
+os que pedem o que esta máquina não tem, como nas etapas anteriores) e
+`verificar:permkeys` (8 módulos, 248 permissões, 4 painéis).
+
+No `e2e`, 506 passaram, 1 falhou e 41 não rodaram. A falha foi o diagrama do
+Planejamento (`planejamento.spec.ts:439`: depois do Ctrl+Z, a tela mostrava
+"Alterações não salvas" em vez de "Salvo (v2)"), a mesma da §32.1 de
+[`porte-rh.md`](porte-rh.md); repetido sozinho, passou 5 de 5. Os 41 são as
+faixas que o Playwright não começa depois de uma falha
+(`playwright.config.ts`); rodaram em seguida, à parte (`--no-deps`,
+`chromium-sozinho`, `modulo-desligado` e `exclusivos-marcados`): 41 de 41.
+Assim, todo teste do e2e passou em ao menos uma execução, e nenhum teste do
+RH falhou.
+
+### 17.2 Rotinas: nenhuma própria; a `rh-rotina` no banco do ambiente de testes
+
+A parte (d) não tem rotina: nenhuma das telas do PHP desta parte (`my`,
+`requests`, `rewards`, `dashboard`, `search`, `notifications`) tem cron, e o
+cron do RH (`R/module.php`, `'cron'`) só roda aniversários, vencimentos,
+vacinas e a limpeza, que não leem nem gravam `rh_requests`, `rh_rewards`,
+`rh_reward_redemptions` nem `rh_employee_scores`. O único ponto de contato é
+o passo 5 da limpeza do PHP (`FileCache::purgeExpired`), que apaga o cache
+vencido do painel em arquivo; no app o painel fica no Redis com validade de
+300 s (DR308) e expira sozinho, como já estava na parte (a) (RHA106). Nada a
+agendar: o agendador continua com a `unificar-tarefa@rh-rotina.timer` das
+partes (a) e (b), sem mudança (§16, "Rotina").
+
+Conferido também que a limpeza de órfãos não toca a pasta da parte (d): a do
+PHP varre só `documents/`, `certificates/` e `resumes/`
+(`RH_PASTAS_LIMPAS`, `R/cron/cleanup.php`), e a do app as mesmas três
+(`PASTAS_DE_ORFAOS`, `packages/shared/src/rh/rotina.ts`); a imagem do brinde
+(`rh_rewards.image_path`, na pasta pública `rewards/`) entra nas referências
+(`COLUNAS_DE_ARQUIVO_RH`), mas a pasta não é varrida, nos dois.
+
+Mesmo sem rotina própria, o diferencial da `rh-rotina` foi rodado de novo
+neste ramo, com o código da parte (d) (a anonimização e o painel mudaram
+arquivos comuns): `test/diferencial/rh-rotina-semeado.test.ts` (o da §17.2 e
+da §32.2 de [`porte-rh.md`](porte-rh.md)), no banco semeado pelo
+`scripts/ambiente-testes.php`, em duas cópias — PHP × Node com as mesmas
+linhas pelo id, as mesmas notificações e as mesmas mensagens da
+`mail_queue`, e o executor trocado no meio sem nada em dobro. **2 de 2
+passaram (15,5 s).**
+
+### 17.3 Roteiro dos testadores no ambiente de testes
+
+[`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md): os casos de
+`docs/roteiro-de-testes/rh.md` que são da Minha Área, das solicitações, dos
+brindes e do painel, reescritos para o app com os mesmos códigos — RH-01,
+RH-02, RH-25 (o passo da Minha Área), RH-30, RH-37 a RH-40, RH-42, RH-43,
+RH-49 (o cartão de quem não tem o painel) e RH-50 — e quatro casos novos da
+migração: RH-70 (o ciclo do brinde: cadastrar, lançar pontos, trocar,
+aprovar e entregar), RH-71 (brinde sem saldo desligado; o último do estoque
+some do catálogo quando reservado), RH-72 (a busca Ctrl+K sem CPF na janela e
+sem o termo no endereço) e RH-73 (quem não tem vínculo vê o aviso na Minha
+Área, sem laço). Os casos que mudam de propósito estão marcados com ◆.
+
+Executado passo a passo por `apps/web/e2e-ambiente/rh-parte-d.roteiro.ts`
+(configuração `playwright.ambiente.config.ts`, só por HTTP, sem ler o banco),
+contra o build na porta da etapa, no banco do ambiente de testes recém-zerado
+(`php scripts/ambiente-testes.php <banco> --recriar`):
+
+    AMBIENTE_URL=http://127.0.0.1:<porta> \
+      npx playwright test -c playwright.ambiente.config.ts rh-parte-d
+
+Resultado: **16 de 16 casos passaram** (55 s). O log da API terminou vazio
+(nível `warn`).
+
+Falhas das primeiras execuções, todas do roteiro automatizado (nenhuma do
+app): a aba dos pontos na ficha chama-se "Pontuação", não "Pontos"; o aviso
+do resgate é "Resgate aprovada." e "Resgate cancelada." (o texto do PHP,
+mantido); e o Ctrl+K do RH-72 era apertado antes de a tela do Dashboard
+terminar de carregar (o atalho é registrado pela tela). O texto do RH-73
+foi corrigido no roteiro: o PHP sem vínculo não entra em laço — leva ao
+Dashboard (quem tem `dashboard.view`) ou ao início com o aviso; o app mostra
+o aviso na própria Minha Área (XR307).
+
+### 17.4 Endereços antigos (tradutor)
+
+Os padrões da parte (d) (§3.3) estão em
+`apps/api/src/modulos/rh/enderecosAntigosParteD.ts` desde a etapa API e não
+mudaram: Minha Área com `tab=` (inclusive as abas da parte c), solicitações
+com `status` e `type`, brindes com `status`, criação e edição, o Dashboard,
+a busca (o termo `q` descartado) e as notificações (à tela geral do núcleo,
+sem marcar nada). Testes: `test/diferencial/rh-parte-d-tradutor.test.ts` e
+os casos da parte (d) em `test/diferencial/rh-tradutor.test.ts`, que rodaram
+na rodada limpa (§17.1); e, ponta a ponta, o RH-40 do roteiro: os avisos
+que o app grava com os endereços antigos do PHP
+(`index.php?m=rh&page=requests&status=pendente` para o RH,
+`index.php?m=rh&page=my#solicitacoes` para o funcionário) abrem, pelo sino,
+a lista das pendentes e a aba Solicitações da Minha Área.
+
+### 17.5 Colunas lidas e gravadas
+
+A §8 foi conferida contra o código no fim desta etapa e contra
+`deploy/vps/mariadb/webapp-privilegios.txt` (as linhas `drizzle` de
+`rh_requests`, `rh_rewards` e `rh_reward_redemptions`): nada mudou. A
+correção XRI301 não toca consulta nenhuma (só o cache do painel no processo).
+A prova continua nos testes que rodaram na rodada limpa: o
+`usuario-do-banco.test.ts` percorre as rotas da parte (d) com o usuário
+restrito do banco, o `privilegios-webapp.test.ts` confere cada coluna do
+Drizzle contra o arquivo e o `implantacao-rh-parte-d.test.ts` (§16.1) amarra
+as três linhas ao checkup e às recusas do ensaio.
+
+### 17.6 Medições
+
+`test/integracao/rh-medicoes-parte-d.test.ts` (só com `MEDIR_RH=1`), numa
+cópia do banco de testes apagada no fim, com dados fictícios: 10 000
+funcionários em 40 setores e 120 cargos (90% ativos), 20 000 vencimentos,
+66 060 registros de vacina, 6 000 compromissos em ±30 dias (294 hoje), 50 500
+solicitações ao RH (15 125 pendentes), 201 brindes, 30 300 resgates, 102 000
+lançamentos de pontos, 20 500 elogios e 3 000 notificações não lidas do RH.
+Um funcionário "pesado", vinculado a quem mede, tem 2 010 lançamentos, 502
+elogios, 505 solicitações, 303 resgates, 100 férias e 60 registros de vacina.
+App: `inject` no mesmo processo, tempo, consultas por pedido, pico de heap de
+um pedido e tamanho da resposta; PHP: `php -S` com os limites da produção
+(256 MB, 120 s), tempo e pico do próprio pedido.
+
+    MEDIR_RH=1 MEDIR_RH_SAIDA=<arquivo> DB_NAME=<banco de testes> \
+      [RH_PHP_PORTA=<porta>] [MEDIR_RH_PAINEIS_JUNTOS=40] \
+      npx vitest run test/integracao/rh-medicoes-parte-d.test.ts
+
+| Medição                                     | App (p50 / p95) | Consultas | Pico (heap) | Resposta | PHP (p50) | PHP pico | PHP resposta |
+| ------------------------------------------- | --------------- | --------- | ----------- | -------- | --------- | -------- | ------------ |
+| Painel frio (sem cache; 11 blocos)          | 606 / 683 ms    | 24        | 42 MB       | 30 KB    | 1 180 ms  | 117 MB   | 214 KB       |
+| Painel quente (do cache)                    | 4,5 / 7 ms      | 4         | 0,6 MB      | 30 KB    | 10 ms     | 1,3 MB   | 214 KB       |
+| Minha Área do pesado (5 abas, ~3 600 itens) | 48 / 69 ms      | 16        | 6,6 MB      | 462 KB   | 148 ms    | 3,4 MB   | 2,4 MB       |
+| Solicitações, todas (teto de 200 de 50 500) | 128 / 154 ms    | 3         | 1,2 MB      | 63 KB    | 141 ms    | 1,5 MB   | 346 KB       |
+| Solicitações, pendentes                     | 83 / 109 ms     | 3         | 1,2 MB      | 63 KB    | 104 ms    | 1,5 MB   | 346 KB       |
+| Solicitações, férias                        | 67 / 122 ms     | 3         | 1,2 MB      | 62 KB    | —         | —        | —            |
+| Brindes, gestão (teto de 300 resgates; 201) | 146 / 237 ms    | 4         | 1,5 MB      | 104 KB   | 187 ms    | 2,7 MB   | 939 KB       |
+| Brindes, pendentes                          | 80 / 149 ms     | 4         | 1,5 MB      | 104 KB   | —         | —        | —            |
+| Busca por nome (3 achados)                  | 76 / 89 ms      | 5         | 0,5 MB      | 0,5 KB   | 79 ms     | 0,5 MB   | 0,6 KB       |
+| Busca por CPF exato (1 achado)              | 71 / 80 ms      | 5         | 0,5 MB      | 0,2 KB   | 95 ms     | 0,5 MB   | 0,2 KB       |
+| Busca que casa com todos (15, 5 por grupo)  | 6 / 7 ms        | 5         | 0,5 MB      | 1,9 KB   | 4 ms      | 0,5 MB   | 2,3 KB       |
+| Busca que não casa com nenhum               | 55 / 79 ms      | 5         | 0,5 MB      | 0 KB     | 68 ms     | 0,5 MB   | 0 KB         |
+| Resgate, 30 seguidos do pesado              | 11 / 18 ms      | 21        | —           | —        | —         | —        | —            |
+
+A tabela traz a última das seis execuções, já com o `--max-old-space-size=512`
+da unit (`NODE_OPTIONS`). Os tempos variaram entre as execuções (máquina
+compartilhada com outras frentes): o painel frio do app de 520 a 730 ms e o do
+PHP de 940 a 1 210 ms; a Minha Área do app de 41 a 54 ms e a do PHP de 77 a
+171 ms; as listas e a busca, 20% a 30% para cima ou para baixo.
+
+- **Painel frio com pedidos ao mesmo tempo** (XRI301, §17.7), sob o
+  `--max-old-space-size=512` da unit (`NODE_OPTIONS` no teste):
+
+  | Pedidos juntos, cache vazio | Antes da correção                                          | Depois                                                        |
+  | --------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- |
+  | 20                          | 10,2 s, 486 consultas, heap +387 MB (sem teto: +555 MB)    | 0,9 s, 106 consultas, heap +45 MB                             |
+  | 40                          | o processo caiu: "JavaScript heap out of memory" (SIGABRT) | 0,7 s, 186 consultas, heap +44 MB (127 MB no pico, de 512 MB) |
+
+  Cada painel frio custa 24 consultas e cerca de 42 MB de heap, quase tudo
+  no bloco de vacinas (a avaliação de todos os ativos com todos os
+  registros, como o `Vaccine::alertCounts` do PHP, PDR310). Antes, cada
+  pedido que chegava com o cache vazio fazia esse cálculo de novo; agora o
+  primeiro calcula e os outros esperam o mesmo resultado. No PHP cada pedido
+  é um processo do FPM com o seu `memory_limit` (117 MB por painel frio, a
+  139 MB do limite): os pedidos juntos ocupam processos do pool, mas não
+  derrubam os outros pedidos.
+
+- **Minha Área sem teto** (como o PHP, decisão desta etapa): as listas da
+  Minha Área (histórico de pontos, elogios, férias, solicitações e resgates
+  do funcionário) vêm inteiras, como no PHP. Com 2 000 lançamentos e 500 de
+  cada lista no mesmo funcionário — muito acima do porte real — a resposta
+  teve 462 KB e o pedido 6,6 MB de heap, em cerca de 50 ms; o PHP montou
+  2,4 MB de HTML. Cresce em linha com o histórico de uma pessoa só; não pede teto.
+- **Consultas por pedido** são fixas em todas as telas, com milhares de
+  linhas: 3 nas solicitações, 4 nos brindes (os resgates por brinde em
+  subconsultas da mesma consulta), 5 na busca, 16 na Minha Área, 24 no
+  painel frio e 21 no resgate (a transação com as travas do funcionário e do
+  brinde, DR306) — nenhuma consulta por linha.
+- **Rajada de resgates**: 50 pessoas diferentes trocando o mesmo brinde de
+  estoque 20 ao mesmo tempo — 282 ms no total, 20 aceitos e 30 recusados com
+  409, 20 resgates pendentes no brinde e nenhum saldo negativo nos 10 000
+  funcionários (XR301), com 13,8 MB de heap.
+- As listas de solicitações e de brindes têm o teto do PHP (200 e 300) e
+  respondem no mesmo tempo que ele; as respostas do app com lista são de 5 a
+  9 vezes menores que as páginas do PHP (o painel, 30 KB contra 214 KB; a
+  Minha Área, 462 KB contra 2,4 MB).
+
+### 17.7 Achados e correções desta etapa
+
+- **XRI301 — painel frio recalculado por pedido.** `doCache`
+  (`apps/api/src/modulos/rh/painel.ts`) lia o Redis e, sem valor, calculava
+  e gravava; os pedidos que chegavam juntos com o cache vazio (de manhã, ou
+  logo depois de uma gravação que esquece o painel) calculavam cada um o
+  bloco de vacinas inteiro. Com 10 000 funcionários, 20 painéis frios ao
+  mesmo tempo levaram 10,2 s e 486 consultas, e 40 derrubaram o processo
+  (§17.6) — e no Node um processo atende todos os módulos. Agora o cálculo
+  em andamento fica num mapa do processo, por chave do cache
+  (`calculosDoPainel`, `apps/api/src/modulos/rh/comum.ts`, no bloco da
+  parte d): quem chega enquanto ele corre espera o mesmo resultado. Uma
+  gravação no meio (`esquecerPainel`) avança uma geração e solta os cálculos
+  em andamento: o cálculo velho não grava o cache nem é servido a quem chega
+  depois, e o próximo pedido calcula de novo (o mesmo que o PHP, que apaga o
+  arquivo do cache na gravação). Com Redis fora, cada processo continua
+  calculando, como antes. Teste: `test/integracao/rh-parte-d-painel-cache.test.ts`
+  (3 casos) — 10 pedidos frios juntos calculam o bloco de vacinas uma vez só
+  e recebem o mesmo valor; o mesmo para o valor comum; e uma gravação no
+  meio do cálculo faz o pedido seguinte calcular de novo, com o valor novo
+  no cache e não o velho. Com o código anterior os três falham ("expected
+  10 to be 1" nos dois primeiros; o valor velho no cache no terceiro).
+- **Roteiro (§17.3): nenhum defeito do app.** As falhas do roteiro
+  automatizado foram corrigidas nele, e o texto do RH-73 no
+  [`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md) passou a descrever o que
+  o PHP faz de fato.
+- **Teste de medições:** a primeira execução semeou resgates pendentes
+  maiores que os pontos de parte dos funcionários (246 saldos negativos de
+  saída, um artefato do semeio, não do resgate); o semeio passou a usar
+  resgates de 1 a 5 pontos e a rajada passou a conferir os saldos de todos.
+
+Nenhum defeito novo do PHP: o painel frio do PHP também recalcula por pedido
+(o `FileCache` não segura os pedidos que chegam juntos), mas cada pedido é um
+processo com o seu `memory_limit`, e o custo do bloco de vacinas para todo
+usuário já está no PDR310.
+
+### 17.8 Resultado final e estado dos requisitos
+
+- **Rodada limpa** (§17.1): `install`, `typecheck`, `lint`, `test` e
+  `verificar:permkeys` verdes. No `e2e`, uma falha fora do RH (o diagrama do
+  Planejamento, que passou sozinho) e as 41 faixas que ela impediu passaram
+  rodando à parte. Nenhum teste do RH falhou.
+- **Rotinas** (§17.2): a parte (d) não tem; o diferencial da `rh-rotina` no
+  banco semeado pelo `scripts/ambiente-testes.php` passou (2 de 2), com as
+  mesmas linhas, notificações e mensagens da fila que o cron do PHP e nada em
+  dobro com o executor trocado no meio.
+- **Roteiro** (§17.3): 16 de 16 casos no banco do ambiente de testes
+  recém-zerado, contra o build.
+- **Medições** (§17.6): com 10 000 funcionários, nenhuma tela faz consulta
+  por linha; as listas de solicitações e de brindes têm o teto do PHP; a
+  Minha Área vem inteira, como no PHP, e continua pequena com um histórico
+  muito acima do real. O app foi mais rápido no painel frio (cerca de metade
+  do tempo) e na Minha Área (um terço), e ficou próximo nas listas e na
+  busca; usou menos memória no painel, nas solicitações e nos brindes, e mais
+  na Minha Área (6,6 contra 3,4 MB, porque monta as cinco abas num JSON só),
+  com respostas de 5 a 9 vezes menores.
+- **Correção** (§17.7): a XRI301, com teste de regressão que falha no código
+  anterior; 40 painéis frios ao mesmo tempo, que derrubavam o processo sob o
+  teto de 512 MB, passaram a levar 0,7 s com 44 MB de heap.
+
+Estado dos requisitos: **RHD1–RHD58 implementados** como em §14 (servidor),
+§15 (web) e §16 (publicação), cobertos pelos testes de §14.1, §15.5 e §16.1,
+pelo roteiro (§17.3) e pelas medições (§17.6). Nesta etapa mudaram só o
+RHD38 e o RHD43 (o cache do painel e a sua invalidação, DR308): um cálculo
+por chave no processo com o cache vazio, e o cálculo que uma gravação tornou
+velho não vai ao cache nem é servido depois dela (XRI301); o valor, a
+validade de 300 s e as gravações que esquecem o painel são os mesmos. Os
+demais não mudaram. Os defeitos do PHP desta parte são os da §6
+(PDR301–PDR314), registrados sem correção no PHP (decisão de 24/12/2026).
+
+### 17.9 Pendências
+
+- **Junção com a parte (c)** (§12.2, §15.4): as abas Comunicados, Pesquisas
+  e Denúncias da Minha Área, os blocos da (c) no painel e o grupo de
+  candidatos da busca; na junção, o fim do
+  [`roteiro-rh.md`](roteiro-rh.md) ("Casos do roteiro do portal que ficam
+  para a parte (c)" — no ramo principal, "para as partes (c) e (d)") passa a
+  apontar para o [`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md), e o
+  roteiro da parte (d) ganha o link para o da parte (c).
+- Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309 (§13);
+  o DR308 (cache de 300 s) continua igual com a XRI301.
+- **Etapa 11**: `rewards/` passa ao Node no modo "sem PHP" (§16.4).
