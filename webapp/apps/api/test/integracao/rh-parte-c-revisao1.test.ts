@@ -6,10 +6,11 @@
  *  - canal: o bilhete não deixa marca nem prazo relativo no Redis e não
  *    renova a sessão (seg1-01); cota por conta com teto global que reserva o
  *    primeiro bilhete de cada conta (seg1-02, carga1-05); as datas da
- *    denúncia só com a hora cheia (seg1-03); abertura sem bilhete válido não
- *    toca o disco (seg1-07); o passo `canal` com marcador (carga1-03,
- *    carga1-07), conta mensagens (fid1-05) e procura o aviso pelo índice de
- *    user_id (carga1-04);
+ *    denúncia só com a hora cheia (seg1-03; a mensagem da comissão
+ *    conferida sozinha, antes da apuração, desde a correção das correções,
+ *    §20); abertura sem bilhete válido não toca o disco (seg1-07); o passo
+ *    `canal` com marcador (carga1-03, carga1-07), conta mensagens (fid1-05)
+ *    e procura o aviso pelo índice de user_id (carga1-04);
  *  - candidatura pública: vaga encerrada antes da duplicidade, que conta no
  *    teto (seg1-05); envios simultâneos (carga1-01); nome "0" (fid1-04);
  *  - pesquisas: texto "0" nas estatísticas (fid1-01); anonimização sem JOIN
@@ -96,6 +97,16 @@ function cpfFicticio(n: number): string {
 async function longeDaVirada(): Promise<void> {
   const resto = 3_600_000 - (Date.now() % 3_600_000);
   if (resto < 30_000) await new Promise((ok) => setTimeout(ok, resto + 1_000));
+}
+
+/**
+ * No primeiro segundo da hora, NOW() já termina em `:00:00` e um NOW() no
+ * lugar da hora cheia passaria despercebido: esperar esse segundo passar
+ * (pelo relógio do banco, que é quem grava).
+ */
+async function foraDoPrimeiroSegundo(): Promise<void> {
+  const [l] = await q(sql`SELECT DATE_FORMAT(NOW(), '%i:%s') AS ms`);
+  if (String(l!.ms) === '00:00') await new Promise((ok) => setTimeout(ok, 1_100));
 }
 
 async function limpar(): Promise<void> {
@@ -324,6 +335,73 @@ describe('canal (seg1-01, seg1-02, seg1-03, seg1-07)', () => {
     expect((await rh('funcA', 'POST', '/denuncias/bilhete', {}, ambTeto)).statusCode).toBe(429);
     expect((await rh('funcB', 'POST', '/denuncias/bilhete', {}, ambTeto)).statusCode).toBe(200);
     expect((await rh('funcB', 'POST', '/denuncias/bilhete', {}, ambTeto)).statusCode).toBe(429);
+  });
+
+  // Correção das correções (seg1-03): a mensagem da comissão grava
+  // responded_at e updated_at em duas escritas (gravarMensagem e, na denúncia
+  // `nova`, mensagemDaComissao), e a apuração do caso seguinte regrava os
+  // dois; por isso este caso confere a mensagem SOZINHA, antes de qualquer
+  // apuração. As datas são recuadas para uma hora cheia antiga antes de cada
+  // mensagem: o que se lê depois só pode ter vindo da escrita da mensagem.
+  it('seg1-03: a mensagem da comissão, sozinha, grava responded_at e updated_at na hora cheia (denúncia nova e já em apuração)', async () => {
+    await longeDaVirada();
+    await foraDoPrimeiroSegundo();
+    const recuar = (colunas: 'u' | 'ru') =>
+      db().execute(
+        colunas === 'u'
+          ? sql`UPDATE rh_complaints SET updated_at = DATE_FORMAT(NOW() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00')
+                 WHERE id = ${denuncia}`
+          : sql`UPDATE rh_complaints SET responded_at = DATE_FORMAT(NOW() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00'),
+                                         updated_at = DATE_FORMAT(NOW() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00')
+                 WHERE id = ${denuncia}`,
+      );
+    type Datas = { status: string; handled_by: number | null; r: string | null; u: string; hora: string };
+    const datas = async () => {
+      const [d] = (await q(sql`
+        SELECT status, handled_by,
+               DATE_FORMAT(responded_at, '%Y-%m-%d %H:%i:%s') AS r, DATE_FORMAT(updated_at, '%Y-%m-%d %H:%i:%s') AS u,
+               DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00') AS hora
+          FROM rh_complaints WHERE id = ${denuncia}`)) as Datas[];
+      return {
+        status: d!.status,
+        handledBy: d!.handled_by === null ? null : Number(d!.handled_by),
+        r: d!.r,
+        u: d!.u,
+        hora: d!.hora,
+      };
+    };
+    const comissaoEscreve = async (mensagem: string) => {
+      const m = await rh('comissao', 'POST', `/denuncias/${denuncia}/mensagens`, { mensagem });
+      expect(m.statusCode, m.body).toBe(200);
+    };
+
+    // (1) Denúncia `nova`, sem resposta: a mensagem passa a `em_apuracao`
+    // (mensagemDaComissao) e grava responded_at (gravarMensagem) e
+    // updated_at (as duas escritas) na hora cheia corrente.
+    const antes = await datas();
+    expect(antes.status).toBe('nova');
+    expect(antes.r).toBeNull();
+    await recuar('u');
+    await comissaoEscreve('Primeira mensagem fictícia da comissão.');
+    const depois1 = await datas();
+    expect(depois1.status).toBe('em_apuracao');
+    expect(depois1.handledBy).toBe(ids.comissao);
+    expect({ r: depois1.r, u: depois1.u }).toEqual({ r: depois1.hora, u: depois1.hora });
+    expect([depois1.r!.slice(-5), depois1.u.slice(-5)]).toEqual(['00:00', '00:00']);
+
+    // (2) Já em apuração: só gravarMensagem escreve (o UPDATE de
+    // mensagemDaComissao exige `nova`), e as duas colunas voltam à hora
+    // cheia corrente.
+    await recuar('ru');
+    const recuadas = await datas();
+    expect(recuadas.r).not.toBe(recuadas.hora);
+    expect(recuadas.u).not.toBe(recuadas.hora);
+    await comissaoEscreve('Segunda mensagem fictícia da comissão.');
+    const depois2 = await datas();
+    expect(depois2.status).toBe('em_apuracao');
+    expect(depois2.handledBy).toBe(ids.comissao);
+    expect({ r: depois2.r, u: depois2.u }).toEqual({ r: depois2.hora, u: depois2.hora });
+    expect([depois2.r!.slice(-5), depois2.u.slice(-5)]).toEqual(['00:00', '00:00']);
   });
 
   it('seg1-03: a apuração concluída deixa responded_at, closed_at e updated_at na hora cheia', async () => {

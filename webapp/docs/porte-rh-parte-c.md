@@ -2717,8 +2717,9 @@ build de antes e o de depois). Arquivos de teste novos:
   `CASE` lia a conclusão já trocada — o texto desta revisão dizia "o status";
   corrigido na revisão 2, fid2-02, que também registra a divergência, XR241,
   e o defeito do PHP, PDR230); o `CASE` foi para o começo. Teste:
-  revisao1 "seg1-03"; diferencial `rh-fluxos-parte-c.test.ts` (as datas do
-  app terminam em `:00:00`, XR206).
+  revisao1 "seg1-03" (a mensagem da comissão conferida sozinha desde a
+  correção das correções, §20); diferencial `rh-fluxos-parte-c.test.ts`
+  (as datas do app terminam em `:00:00`, XR206).
 - **seg1-04** (média) — O anexo é gravado numa área de espera
   (`storage/uploads/rh/complaints/.espera/`) e só a tarefa da hora o recria
   na pasta final (cópia nova, sem o `ctime`/`birthtime` do envio); o
@@ -3189,3 +3190,73 @@ destinatário. A lente de segurança não achou defeito novo do PHP.
   não escreve em `complaints/` e os arquivos do app ainda entram no log).
 - **Risco que fica (seg2-04)**: uma mensagem da fila que já estava saindo
   pelo SMTP no instante da anonimização ainda pode chegar.
+
+## 20. Revisão: correção das correções, 26/12/2026
+
+A verificação independente das correções das rodadas 1 e 2 achou um item:
+uma correção que funciona, mas cujo teste não pega a volta do defeito. Foi
+corrigido com teste novo, provado com o defeito reintroduzido (mutantes em
+`canal.ts`, um a um, com o arquivo restaurado depois).
+
+- **seg1-03** (média) — O teste da correção só olhava o caminho da apuração:
+  o caso "seg1-03: a apuração concluída…" posta uma mensagem da comissão e
+  depois salva uma apuração concluída, e o `UPDATE` de `salvarApuracao`
+  regrava `responded_at` e `updated_at` com a hora cheia, apagando o que a
+  mensagem tinha gravado. As duas escritas da mensagem —
+  `gravarMensagem` (`responded_at` e `updated_at`) e `mensagemDaComissao`
+  (`status` `em_apuracao` e `updated_at`, só na denúncia `nova`) — não eram
+  observadas sozinhas: com `NOW()` no lugar da hora cheia em qualquer uma
+  delas, os 70 testes dos cinco arquivos do canal continuavam verdes, e a
+  resposta da comissão voltava a gravar o segundo exato (contra a XR206: as
+  datas do canal só com a hora cheia). O código já estava certo; faltava o
+  teste.
+
+  Teste novo: revisao1 "seg1-03: a mensagem da comissão, sozinha, grava
+  responded_at e updated_at na hora cheia (denúncia nova e já em apuração)",
+  antes do caso da apuração e sem nenhuma apuração no meio:
+
+  1. na denúncia `nova`, com `updated_at` recuado para uma hora cheia de duas
+     horas antes, a mensagem da comissão deixa `status = 'em_apuracao'`, o
+     responsável, e `responded_at` e `updated_at` iguais à hora cheia
+     corrente do banco (terminando em `:00:00`);
+  2. já em apuração, com `responded_at` e `updated_at` recuados do mesmo
+     jeito, uma segunda mensagem os traz de volta à hora cheia corrente (só
+     `gravarMensagem` escreve: o `UPDATE` de `mensagemDaComissao` exige
+     `nova`).
+
+  O recuo garante que o que se lê depois veio da escrita da mensagem (e
+  pega também a escrita que some ou que deixa o `ON UPDATE` do banco gravar
+  o segundo exato). O caso espera o primeiro segundo da hora passar pelo
+  relógio do banco (`foraDoPrimeiroSegundo`), porque ali `NOW()` já termina
+  em `:00:00` e um mutante passaria por acaso.
+
+  Prova, cada mutante falhando no caso novo (filtro `seg1-03` do revisao1):
+
+  | Mutante | Em `canal.ts`                                                          | Falha em |
+  | ------- | ---------------------------------------------------------------------- | -------- |
+  | A       | `gravarMensagem`: `responded_at = NOW(), updated_at = NOW()`           | passo 1  |
+  | A1      | `gravarMensagem`: só `responded_at = NOW()`                            | passo 1  |
+  | A2      | `gravarMensagem`: só `updated_at = NOW()`                              | passo 2  |
+  | A3      | `gravarMensagem`: sem `updated_at` (o `ON UPDATE` grava o segundo)     | passo 2  |
+  | B       | `mensagemDaComissao`: `updated_at = NOW()`                             | passo 1  |
+  | B1      | `mensagemDaComissao`: sem `updated_at` (o `ON UPDATE` grava o segundo) | passo 1  |
+
+  Com os mutantes A e B, os cinco arquivos do canal (`rh-parte-c-revisao1`,
+  `rh-parte-c-revisao2-canal`, `rh-parte-c-canal`, `rh-parte-c-revisao2` e
+  `rh-parte-c`) dão "1 failed | 70 passed (71)"; com o código restaurado,
+  "71 passed (71)".
+
+Nenhuma divergência, decisão ou defeito do PHP novo nesta revisão; os
+requisitos afetados (RHC19, RHC20) continuam como na §19.8.
+
+Rodada completa (pela trava de comandos pesados, banco de teste recriado
+antes do `test` e do `e2e`): `typecheck`, `lint` e `verificar:permkeys`
+sem erro; `test` com 223 arquivos e 3436 testes passando na API (12
+arquivos e 69 testes pulados, como antes); `e2e` com 518 passando e 1
+falha, o `enfermagem-revisao1` "web1-02" (a importação termina antes de a
+tela mostrar "Gravando a importação…" com a máquina carregada; o mesmo da
+rodada 2), que passa sozinho (8 de 8); a falha impediu 41 testes das
+faixas seguintes, rodados depois em separado: `chromium-sozinho` 34 de 34,
+`exclusivos-marcados` 7 de 7, `modulo-desligado` sem teste fora dos
+exclusivos; `verificar.php` com os 7 alvos idênticos ao golden. O deploy
+não mudou (sem ensaio).
