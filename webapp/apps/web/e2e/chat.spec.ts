@@ -55,6 +55,45 @@ test.afterAll(async () => {
 const sino = (page: Page) => page.locator('[data-teste="sino"]');
 const listaDoSino = (page: Page) => page.locator('[data-teste="lista-do-sino"] .dropdown-item');
 
+/** Prende os requestAnimationFrame da página (a tela que ainda não desenhou o próximo quadro). */
+interface QuadrosPresos {
+  presos: Map<number, FrameRequestCallback>;
+  pedir: typeof requestAnimationFrame;
+  cancelar: typeof cancelAnimationFrame;
+}
+async function segurarQuadros(page: Page) {
+  await page.evaluate(() => {
+    const presos = new Map<number, FrameRequestCallback>();
+    const w = window as unknown as { __quadrosPresos?: QuadrosPresos };
+    w.__quadrosPresos = {
+      presos,
+      pedir: window.requestAnimationFrame.bind(window),
+      cancelar: window.cancelAnimationFrame.bind(window),
+    };
+    let seq = 1e9;
+    window.requestAnimationFrame = (cb) => {
+      presos.set(++seq, cb);
+      return seq;
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (!presos.delete(id)) w.__quadrosPresos?.cancelar(id);
+    };
+  });
+}
+/** Devolve os quadros e roda os que ficaram presos, na ordem em que foram pedidos. */
+async function soltarQuadros(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __quadrosPresos?: QuadrosPresos };
+    const q = w.__quadrosPresos;
+    if (!q) return;
+    window.requestAnimationFrame = q.pedir;
+    window.cancelAnimationFrame = q.cancelar;
+    delete w.__quadrosPresos;
+    const agora = performance.now();
+    for (const cb of q.presos.values()) cb(agora);
+  });
+}
+
 test('conversa entre duas pessoas: digitando, Enter e Shift+Enter, colar, HTML literal, link sem imagem, menção com autocompletar e o sino', async ({
   browser,
 }) => {
@@ -116,14 +155,18 @@ test('conversa entre duas pessoas: digitando, Enter e Shift+Enter, colar, HTML l
   const opcao = bia.page.getByRole('option', { name: /Ana Conversa/ });
   await expect(opcao).toBeVisible();
   await expect(caixa).toHaveAttribute('aria-expanded', 'true');
+  // Quem continua digitando logo depois de escolher, antes do próximo quadro
+  // da tela (aparelho lento), não embaralha a mensagem (rev6b-01): o cursor
+  // da escolha não pode depender de requestAnimationFrame. Os quadros ficam
+  // presos da escolha até o meio da digitação e só então rodam; com o cursor
+  // posto num quadro, a mensagem chegava como "oi @Ana.Conversa o bem?tud".
+  await segurarQuadros(bia.page);
   await opcao.click();
   await expect(caixa).toHaveValue('oi @Ana.Conversa ');
-  // A escolha devolve o cursor para depois da menção num requestAnimationFrame
-  // (Compositor, `escolher`): o que se digita antes desse quadro fica com o
-  // cursor puxado para trás ("oi @Ana.Conversa o bem?tud"). Espera o quadro —
-  // o callback registrado pela escolha roda antes deste.
-  await bia.page.evaluate(() => new Promise<void>((pronto) => requestAnimationFrame(() => pronto())));
-  await caixa.pressSequentially('tudo bem?');
+  await caixa.pressSequentially('tud');
+  await soltarQuadros(bia.page);
+  await caixa.pressSequentially('o bem?');
+  await expect(caixa).toHaveValue('oi @Ana.Conversa tudo bem?');
   await caixa.press('Enter');
   await expect(mensagem(bia.page, 'tudo bem?')).toBeVisible();
 
@@ -777,6 +820,8 @@ test('configuração do módulo: emoji personalizado (com o teto) no seletor e n
     await seletor.getByRole('textbox', { name: 'Buscar emoji' }).fill(emoji);
     await seletor.getByRole('button', { name: `:${emoji}:` }).click();
     await expect(compositor(moa.page)).toHaveValue(`:${emoji}: `);
+    // O seletor devolve o foco ao botão ao fechar; a caixa o retoma (rev6b-01).
+    await expect(compositor(moa.page)).toBeFocused();
     await compositor(moa.page).pressSequentially('combinado');
     await compositor(moa.page).press('Enter');
     const comEmoji = mensagem(moa.page, 'combinado');

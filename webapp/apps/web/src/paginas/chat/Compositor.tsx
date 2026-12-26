@@ -7,7 +7,7 @@
  * Esc fecha). Os ids escolhidos no autocompletar vão com a mensagem (XC1):
  * o servidor só os usa se o texto ainda tem o nome deles.
  */
-import { useEffect, useId, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Chat } from '@unificar/shared';
 import { api } from '../../api';
 import { ROTULO_DA_PRESENCA, tamanhoDoEscolhido } from './comum';
@@ -76,6 +76,31 @@ export function Compositor({
     ultimo: 0,
     timer: 0 as unknown as ReturnType<typeof setTimeout>,
   });
+  /**
+   * Onde pôr o cursor quando a caixa receber o texto novo da escolha da
+   * menção, do emoji ou da citação ('fim': depois do último caractere).
+   * Aplicado no commit do React (useLayoutEffect), antes de qualquer tecla
+   * seguinte: num requestAnimationFrame, o que se digitasse antes do quadro
+   * (aparelho lento) ficava com o cursor puxado para trás, e a mensagem saía
+   * embaralhada ("oi @Ana.Conversa o bem?tud"; rev6b-01, porte-chat.md §19.10).
+   */
+  const cursorPendente = useRef<number | 'fim' | null>(null);
+  useLayoutEffect(() => {
+    const pos = cursorPendente.current;
+    const t = caixa.current;
+    if (pos === null || !t) return;
+    cursorPendente.current = null;
+    const p = pos === 'fim' ? t.value.length : pos;
+    t.focus();
+    t.setSelectionRange(p, p);
+    // Quem fecha no mesmo gesto pode levar o foco depois deste commit (o
+    // seletor de emoji o devolve ao botão que o abriu): no próximo quadro o
+    // foco volta à caixa, sem mexer no cursor — o que já foi digitado nela
+    // fica onde está.
+    requestAnimationFrame(() => {
+      if (t.isConnected && document.activeElement !== t) t.focus();
+    });
+  });
 
   function crescer() {
     const t = caixa.current;
@@ -91,20 +116,12 @@ export function Compositor({
         const t = caixa.current;
         const ini = t?.selectionStart ?? texto.length;
         const fim = t?.selectionEnd ?? texto.length;
+        cursorPendente.current = ini + s.length;
         setTexto((v) => v.slice(0, ini) + s + v.slice(fim));
-        requestAnimationFrame(() => {
-          t?.focus();
-          t?.setSelectionRange(ini + s.length, ini + s.length);
-        });
       },
       citar(linha) {
+        cursorPendente.current = 'fim';
         setTexto((v) => `${linha}\n${v}`);
-        requestAnimationFrame(() => {
-          const t = caixa.current;
-          if (!t) return;
-          t.focus();
-          t.setSelectionRange(t.value.length, t.value.length);
-        });
       },
       focar() {
         caixa.current?.focus();
@@ -191,12 +208,9 @@ export function Compositor({
     const antes = texto.slice(0, cursor).replace(/@[\p{L}\p{N}_.-]{1,30}$/u, `@${s.token} `);
     const novo = antes + texto.slice(cursor);
     if (s.id !== null) escolhidas.current.set(s.token, s.id);
+    cursorPendente.current = antes.length;
     setTexto(novo);
     setSugestoes([]);
-    requestAnimationFrame(() => {
-      t?.focus();
-      t?.setSelectionRange(antes.length, antes.length);
-    });
   }
 
   async function mandar() {

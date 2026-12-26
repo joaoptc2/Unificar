@@ -1268,8 +1268,9 @@ existe na web; **não portado** = divergência registrada.
 - Serviços: `apps/api/src/nucleo/aparencia/` — `marca.ts` (leitura do
   portal e da sessão, nome, logos, entrada, início), `folhas.ts` (folhas,
   CSS livre, `tema-inicial.js`, `MarcaDaTela`), `gravacao.ts` (salvar com a
-  trava `unificar:aparencia` — pega numa conexão própria antes do BEGIN e
-  solta depois do COMMIT —, de/para, restaurar, importar, exportar),
+  trava `unificar:aparencia:<md5 do banco, 7>` (o banco no nome desde a
+  junção da etapa 6b, `Nucleo.SQL_NOME_DA_TRAVA`) — pega numa conexão própria
+  antes do BEGIN e solta depois do COMMIT —, de/para, restaurar, importar, exportar),
   `temas.ts`, `unidades.ts`, `imagens.ts`, `svg.ts` (XA3);
   `nucleo/uploads.ts` (XA4); `nucleo/marca.ts` ficou como fachada
   compatível.

@@ -4405,7 +4405,9 @@ Os demais requisitos da parte (b) continuam como na §32.8 e na §33.4.
   @Ana.Conversa bem?tudo"); no emoji personalizado, a imagem não carrega em
   5 s. O web2-06 do `chat-revisao2.spec.ts` falhou em duas das três vezes.
   Ficam registradas para a frente do chat; o diff desta correção não toca o
-  chat.
+  chat. (A causa da conversa foi achada na junção da etapa 6b: o cursor da
+  menção era posto num `requestAnimationFrame` do `Compositor.tsx`; corrigido
+  no app, [porte-chat.md §19.10](porte-chat.md#1910-junção-da-etapa-6b-o-cursor-depois-da-escolha-rev6b-01).)
 - `php tests/caracterizacao/verificar.php`: os 7 alvos idênticos ao golden
   (346 divergências aprovadas em `excecoes.json`).
 - `deploy/vps`: não mudou nesta correção. Por isso não houve ensaio.
@@ -4468,7 +4470,9 @@ não rodaram por dependência; repetidos, os 41 passaram (`chromium-sozinho`
 sozinho e o caso "conversa entre duas pessoas" do `chat.spec.ts` falhou de
 novo sozinho (a mensagem "tudo bem?" não aparece na tela da segunda pessoa
 em 5 s). O ramo não mexe no chat (telas, API e apoio do e2e do chat são os da
-base); fica para a frente da Comunicação. Todos os e2e do RH passaram
+base); fica para a frente da Comunicação (a causa, o cursor da menção num
+`requestAnimationFrame` do `Compositor.tsx`, foi corrigida no app na junção
+da etapa 6b: porte-chat.md §19.10). Todos os e2e do RH passaram
 (projeto `rh`, 38, e os do RH nos exclusivos). A máquina reiniciou às 04:17,
 depois do e2e e antes de os passos seguintes terem registro; por isso eles
 foram rodados de novo na mesma cópia (04:20 → 04:25), com o banco de teste

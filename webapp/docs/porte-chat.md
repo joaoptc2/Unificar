@@ -578,8 +578,9 @@ Cada uma tem teste; os diferenciais registram a divergência.
   membro só. O reenvio de uma mensagem que falhou leva os mesmos ids
   (web2-06).
 - **XC2 — Conversa direta nunca duplica (PDC3).** Procura e criação sob
-  `GET_LOCK('unificar:chat:direta:<menor>-<maior>')`, com nova procura
-  depois da trava, numa transação.
+  `GET_LOCK('unificar:chat:direta:<menor>-<maior>:<md5 do banco, 7>')` (o
+  banco no nome desde a junção da etapa 6b, `Nucleo.SQL_NOME_DA_TRAVA`), com
+  nova procura depois da trava, numa transação.
 - **XC3 — Conversa direta não se arquiva nem se deixa (PDC2, PDC4).**
   Arquivar e sair recusam conversa direta (422). Uma direta que já está
   arquivada no banco (o PHP deixava, PDC2) é ignorada: abrir a conversa com
@@ -2955,3 +2956,28 @@ O merge em `integra/10` acertou o que a §19.8 listava:
   quebra de linha; as diferenças, caso a caso), e o `chat-fluxos.test.ts`
   ganhou o passo "canal de nome longo", que falha com o `add()` sem o
   `caber()`. A U7 e a U8 não tocam o chat.
+
+### 19.10 Junção da etapa 6b: o cursor depois da escolha (rev6b-01)
+
+O "conversa entre duas pessoas" do `chat.spec.ts` caiu de vez em quando na
+rodada da junção da etapa 6b (no e2e do ensaio e em 2 de 3 rodadas
+isoladas): a mensagem chegava como "oi @Ana.Conversa o bem?tud". O defeito
+era do app, não do teste. Ao escolher a menção, inserir um emoji ou citar,
+o `Compositor.tsx` devolvia o cursor num `requestAnimationFrame`: o que se
+digitasse antes desse quadro ia para o fim do texto, e o quadro puxava o
+cursor de volta para depois da menção, de modo que o resto entrava no meio.
+Acontecia com o Playwright e acontece com uma pessoa num aparelho lento, em
+que o quadro demora mais que o intervalo entre as teclas, quando escolhe a
+menção pelo teclado e continua digitando.
+
+- **Correção:** o cursor é posto no commit do React (`useLayoutEffect`,
+  `cursorPendente`), antes de qualquer tecla seguinte. O quadro seguinte só
+  devolve o foco à caixa quando outro elemento o levou (o seletor de emoji o
+  devolve ao botão que o abriu, ao fechar), sem mexer no cursor. A primeira
+  saída da junção (o teste esperar um quadro antes de digitar) foi desfeita.
+- **Teste:** o "conversa entre duas pessoas" prende os quadros da página
+  (`segurarQuadros` e `soltarQuadros`) da escolha até o meio da digitação e
+  confere o texto da caixa. Com o cursor num quadro, a caixa fica com
+  "oi @Ana.Conversa o bem?tud" e o teste falha (provado no build de antes da
+  correção). O teste do emoji personalizado confere que a caixa retoma o
+  foco depois da escolha.
