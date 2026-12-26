@@ -55,7 +55,8 @@ Convenções (as de [`porte-rh.md`](porte-rh.md), com as faixas desta parte):
   LGPD, defeito do PHP corrigido no app, decisão do dono ou impossibilidade
   técnica, cada uma justificada e com o teste que a prova.
 - **PDR**_n_ (PDR201–PDR299) é um **defeito do PHP achado neste porte**
-  (§6), com a gravidade e a receita de reprodução. Por decisão do dono de
+  (§6), com a descrição, as linhas do PHP e, onde foram escritas, a
+  gravidade e a receita de reprodução. Por decisão do dono de
   24/12/2026 ([`migracao-total.md`](migracao-total.md#2-princípios), §2,
   itens 3 e 4), o PHP de produção não é corrigido, nem quando o defeito é
   urgente: o PDR fica no PHP até a virada e é corrigido **só no app**, com
@@ -1526,10 +1527,13 @@ abaixo fica no PHP até a virada (sem data de retorno ao PHP, decisão de
 23/12/2026, [`migracao-total.md`](migracao-total.md) §2.1) e o app já o
 corrige, com a divergência deliberada (XR) e o teste de regressão da §5;
 "Corrigido só no app (XRnnn)" quer dizer isso. Os que mudam regra de negócio
-ficam como estão nos dois lados e vão para o dono (§4). Cada item guarda a
-descrição, a receita de reprodução e a gravidade, que valem para o PHP em
-produção até a virada. Nenhum dos achados é urgente de segurança no sentido
-do PDR1 da parte (a). Os de **gravidade média** vão em destaque
+ficam como estão nos dois lados e vão para o dono (§4), e o app mantém de
+propósito o comportamento do PDR206 (RHC22). Cada item traz a descrição e as
+linhas do PHP, que valem para o PHP em produção até a virada. A receita de
+reprodução está escrita em PDR201 a PDR205, PDR207, PDR208, PDR214 e PDR228 a
+PDR233, e a gravidade em PDR201 a PDR207, PDR214, PDR228 e PDR230 a PDR233.
+Nenhum dos achados é urgente de segurança no sentido do PDR1 da parte (a).
+Os de **gravidade média** vão em destaque
 ([`migracao-total.md`](migracao-total.md) §2, item 3): **PDR201**, **PDR202**
 e **PDR204** (anonimato e LGPD do canal), **PDR214** (código de
 acompanhamento da candidatura), **PDR228** (oráculo de duplicidade na
@@ -2819,6 +2823,13 @@ build de antes e o de depois). Arquivos de teste novos:
   portal dá (texto da superfície sobre o texto do tema), não o branco fixo
   do `navbar-dark`. Teste: e2e `aparencia-rh-parte-c.spec.ts` (escuro e
   "seguir o aparelho" com o aparelho escuro, 1280 e 390 px). Antes: 1,24:1.
+  _Junção da etapa 6c (revisão da junção, rev6c-01):_ o mesmo teste mede
+  também o recibo que a tela mostra depois do envio, nos três modos (claro,
+  escuro e automático com o aparelho escuro). O cabeçalho "Denúncia
+  registrada" tinha o `.text-success` no mesmo elemento que o `bg-white`, e
+  a camada escura do portal (`portal.css`) pula quem tem classe `bg-*`: o
+  verde puro ficava a 3,44:1 sobre a superfície do cartão, no escuro e no
+  automático. O verde foi para um `<span>` dentro do cabeçalho.
 - **web1-02** (média) — Nas públicas: o corpo da página não leva mais o
   `.bg-light` do Bootstrap (no escuro, o `--bs-light` é o fundo do tema
   clareado 22%, e os links soltos na página ficavam sobre esse cinza médio;

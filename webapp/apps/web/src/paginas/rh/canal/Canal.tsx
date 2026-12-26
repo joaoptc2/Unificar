@@ -601,13 +601,14 @@ function Recibo({ recibo }: { recibo: RH.ReciboDenuncia }) {
     <div className="row justify-content-center">
       <div className="col-lg-7">
         <div className="card border-0 shadow-sm">
-          <div
-            ref={titulo}
-            tabIndex={-1}
-            className="card-header bg-white fw-semibold text-success"
-            role="status"
-          >
-            <i className="bi bi-check-circle me-1" aria-hidden="true" /> Denúncia registrada
+          {/* rev6c-01 (junção da etapa 6c): o verde fica num elemento sem
+              classe bg-*: a camada escura do .text-success (portal.css) pula
+              quem tem bg-* e, no mesmo elemento que o bg-white (a superfície
+              do cartão no escuro), o verde puro ficava a 3,44:1. */}
+          <div ref={titulo} tabIndex={-1} className="card-header bg-white fw-semibold" role="status">
+            <span className="text-success">
+              <i className="bi bi-check-circle me-1" aria-hidden="true" /> Denúncia registrada
+            </span>
           </div>
           <div className="card-body">
             <p>
