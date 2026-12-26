@@ -27,6 +27,16 @@
  * Manutenção, componentes/GradeDoMes.tsx), Férias, escala semanal, mensal e
  * impressa, painel de vacinas, solicitações, aba Vacinas da ficha e o
  * catálogo de vacinas na Administração —, também com a paleta conferida.
+ * Na da etapa 6c, as do RH (parte c) com o shell — comunicados, pesquisas,
+ * recrutamento, banco de talentos, onboarding, aniversariantes (com o cartaz
+ * A4 e a aba da Administração), as denúncias da comissão e o portal da
+ * funcionária (ler o comunicado, responder a pesquisa). As páginas sem shell
+ * da parte (c) — o canal de denúncias e as públicas do recrutamento, em 1280
+ * e 390 px — e os estados que a revisão da (c) mediu à parte (balão da
+ * comissão, "Encerrar", barra do cartaz) continuam nos specs próprios
+ * (aparencia-rh-parte-c*.spec.ts), que a junção estendeu aos três modos:
+ * movê-los para cá duplicaria a abertura das larguras e dos estados sem
+ * ganho de cobertura.
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -43,6 +53,7 @@ import { idDaCirurgia, PACIENTES } from './apoio/enfermagem';
 import { INDICADORES_SEMEADOS, idDoIndicador } from './apoio/indicadores';
 import { idDaOs, idDoEquipamento, MAN, TOKENS } from './apoio/manutencao';
 import { RH_E2E } from './apoio/rh';
+import { entrarC, idsRhC, type ContaC } from './apoio/rhParteC';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 
 test.describe.configure({ mode: 'serial' });
@@ -801,6 +812,204 @@ for (const { modo, aparelho, esquema } of MODOS) {
     } finally {
       await contexto.close();
       await banco.pool.query('DELETE FROM rh_vacations WHERE id = ?', [ferias]);
+    }
+  });
+}
+
+/**
+ * Dados da parte (c) gravados por um teste de contraste (um por modo) e
+ * apagados no fim dele: um comunicado, uma pesquisa ativa e um rascunho com
+ * perguntas de vários tipos, uma vaga com as etapas e uma candidata no banco
+ * de talentos, um modelo de onboarding com o checklist da funcionária do
+ * portal (um item feito) e uma denúncia nova. Nomes com "E2E c J6c" e
+ * e-mail @example.com; a denúncia tem protocolo no formato do canal.
+ */
+async function gravarParteC(sufixo: string) {
+  const inserir = async (sql: string, valores: unknown[]): Promise<number> => {
+    const [r] = (await banco.pool.query(sql, valores)) as unknown as [{ insertId: number }];
+    return Number(r.insertId);
+  };
+  const c = await idsRhC(banco.pool);
+  const comunicado = await inserir(
+    `INSERT INTO rh_announcements (title, summary, body, body_html, type, department_id, show_in_portal, send_email,
+       published_at, pinned)
+     VALUES (?, 'Resumo fictício.', 'Texto fictício do comunicado.', '<p>Texto <strong>fictício</strong> do comunicado.</p>',
+       'urgente', NULL, 1, 0, NOW(), 1)`,
+    [`E2E c J6c comunicado ${sufixo}`],
+  );
+  const pesquisa = async (situacao: 'ativa' | 'rascunho') => {
+    const id = await inserir(
+      `INSERT INTO rh_surveys (title, description, type, anonymous, department_id, show_in_portal, send_email,
+         status, starts_at, ends_at)
+       VALUES (?, 'Descrição fictícia.', 'clima', 0, NULL, 1, 0, ?, CURDATE() - INTERVAL 1 DAY, CURDATE() + INTERVAL 30 DAY)`,
+      [`E2E c J6c pesquisa ${situacao} ${sufixo}`, situacao],
+    );
+    for (const [ordem, [tipo, pergunta, opcoes]] of [
+      ['rating', 'Nota fictícia', null],
+      ['scale', 'Escala fictícia', '{"min":0,"max":10,"min_label":"Nada","max_label":"Muito"}'],
+      ['choice', 'Turno fictício', '{"options":["Manhã","Tarde"]}'],
+      ['multiple', 'Benefícios fictícios', '{"options":["Vale","Plano"]}'],
+      ['yes_no', 'Recomendaria?', null],
+      ['text', 'Comentário fictício', null],
+    ].entries()) {
+      await banco.pool.query(
+        `INSERT INTO rh_survey_questions (survey_id, question, type, options, required, help_text, sort_order)
+         VALUES (?, ?, ?, ?, ?, 'Ajuda fictícia.', ?)`,
+        [id, pergunta, tipo, opcoes, ordem === 0 ? 1 : 0, ordem + 1],
+      );
+    }
+    return id;
+  };
+  const ativa = await pesquisa('ativa');
+  const rascunho = await pesquisa('rascunho');
+  const vaga = await inserir(
+    `INSERT INTO rh_recruitment_jobs (title, description, requirements, department_id, status)
+     VALUES (?, 'Descrição fictícia da vaga.', 'Requisito fictício.', ?, 'aberta')`,
+    [`E2E c J6c vaga ${sufixo}`, c.departamentos.comunicacao],
+  );
+  let etapa = 0;
+  for (const [i, nome] of ['Triagem', 'Entrevista RH', 'Contratação'].entries()) {
+    const id = await inserir('INSERT INTO rh_recruitment_steps (job_id, name, step_order) VALUES (?, ?, ?)', [
+      vaga,
+      nome,
+      i + 1,
+    ]);
+    if (i === 0) etapa = id;
+  }
+  const candidata = await inserir(
+    `INSERT INTO rh_candidates (job_id, full_name, email, area, experience, current_step_id, status, in_talent_pool)
+     VALUES (?, 'Candidata Fictícia J6c', ?, 'Comunicação', 'Experiência fictícia.', ?, 'em_andamento', 1)`,
+    [vaga, `e2e.c.j6c.${sufixo}@example.com`, etapa],
+  );
+  const modelo = await inserir(
+    "INSERT INTO rh_onboarding_templates (name, type, department_id) VALUES (?, 'onboarding', ?)",
+    [`E2E c J6c modelo ${sufixo}`, c.departamentos.comunicacao],
+  );
+  for (const [i, titulo] of ['Entregar crachá fictício', 'Apresentar a equipe'].entries()) {
+    const item = await inserir(
+      `INSERT INTO rh_onboarding_template_items (template_id, title, description, responsible_role, sort_order)
+       VALUES (?, ?, 'Descrição fictícia.', 'RH', ?)`,
+      [modelo, titulo, i + 1],
+    );
+    await banco.pool.query(
+      `INSERT INTO rh_onboarding_progress (employee_id, template_id, item_id, completed, completed_at)
+       VALUES (?, ?, ?, ?, IF(? = 1, NOW(), NULL))`,
+      [c.funcionarios.func, modelo, item, i === 0 ? 1 : 0, i === 0 ? 1 : 0],
+    );
+  }
+  const protocolo = `DEN-2026-J6${sufixo
+    .toUpperCase()
+    .replace(/[^2-9A-HJ-NP-Z]/g, 'K')
+    .slice(-4)
+    .padStart(4, 'K')}`;
+  const denuncia = await inserir(
+    `INSERT INTO rh_complaints (protocol, key_hash, category, subject, body, status, created_at, updated_at)
+     VALUES (?, SHA2(?, 256), 'outro', 'Assunto fictício J6c', 'Relato fictício com mais de vinte caracteres.', 'nova',
+             DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'), DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'))`,
+    [protocolo, `chave fictícia ${sufixo}`],
+  );
+  return {
+    comunicado,
+    ativa,
+    rascunho,
+    vaga,
+    candidata,
+    modelo,
+    denuncia,
+    func: c.funcionarios.func,
+    apagar: async () => {
+      await banco.pool.query('DELETE FROM rh_complaints WHERE id = ?', [denuncia]);
+      await banco.pool.query('DELETE FROM rh_onboarding_templates WHERE id = ?', [modelo]);
+      await banco.pool.query('DELETE FROM rh_candidates WHERE id = ?', [candidata]);
+      await banco.pool.query('DELETE FROM rh_recruitment_jobs WHERE id = ?', [vaga]);
+      await banco.pool.query('DELETE FROM rh_surveys WHERE id IN (?, ?)', [ativa, rascunho]);
+      await banco.pool.query('DELETE FROM rh_announcements WHERE id = ?', [comunicado]);
+    },
+  };
+}
+
+async function abrirC(browser: Browser, aparelho: 'light' | 'dark', conta: ContaC) {
+  const contexto = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
+  const vigia = vigiar(contexto);
+  const page = await contexto.newPage();
+  await entrarC(page, conta);
+  return { contexto, vigia, page };
+}
+
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`RH (parte c) no tema ${modo} (aparelho ${aparelho}): comunicados, pesquisas, recrutamento, banco de talentos, onboarding, aniversariantes, cartaz, denúncias e o portal sem texto abaixo de 4,5:1`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const d = await gravarParteC(`${modo}${Date.now().toString(36)}`);
+    const falhas: string[] = [];
+    const medirTodas = async (page: Page, telas: readonly (readonly [string, string])[]) => {
+      for (const [caminho, espera] of telas) {
+        falhas.push(...(await medirTela(page, caminho, 'main', espera)));
+        expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+      }
+    };
+    try {
+      // As telas do RH (preset "rh"): o que a parte (c) põe no menu.
+      const rh = await abrir(browser, aparelho, 'rhCompleto');
+      try {
+        await medirTodas(rh.page, [
+          ['/app/rh/comunicados', 'main >> text=E2E c J6c comunicado'],
+          ['/app/rh/comunicados/novo', 'main form'],
+          [`/app/rh/comunicados/${d.comunicado}`, 'main >> text=E2E c J6c comunicado'],
+          [`/app/rh/comunicados/${d.comunicado}/editar`, 'main form'],
+          ['/app/rh/pesquisas', 'main >> text=E2E c J6c pesquisa rascunho'],
+          ['/app/rh/pesquisas/nova', 'main form'],
+          [`/app/rh/pesquisas/${d.rascunho}`, 'main >> text=E2E c J6c pesquisa rascunho'],
+          [`/app/rh/pesquisas/${d.rascunho}/editar`, 'main form'],
+          ['/app/rh/recrutamento', 'main >> text=E2E c J6c vaga'],
+          ['/app/rh/recrutamento/nova', 'main form'],
+          [`/app/rh/recrutamento/${d.vaga}/editar`, 'main form'],
+          ['/app/rh/banco-de-talentos', 'main table'],
+          [`/app/rh/banco-de-talentos/${d.candidata}`, 'main >> text=Candidata Fictícia J6c'],
+          ['/app/rh/onboarding', 'main >> text=E2E c J6c modelo'],
+          ['/app/rh/onboarding/modelos/novo', 'main form'],
+          [`/app/rh/onboarding/modelos/${d.modelo}`, 'main >> text=Entregar crachá fictício'],
+          ['/app/rh/onboarding/atribuir', 'main form'],
+          [`/app/rh/onboarding/funcionarios/${d.func}`, 'main [role="progressbar"]'],
+          ['/app/rh/aniversariantes', 'main h1'],
+          ['/app/admin/rh/aniversariantes', 'main form'],
+        ]);
+        // O cartaz A4 dos aniversariantes: página própria, fora do shell (a
+        // barra já é medida no aparencia-rh-parte-c-revisao2; aqui, o papel todo).
+        falhas.push(
+          ...(await medirTela(rh.page, '/app/rh/aniversariantes/cartaz', 'body', '.intra-toolbar')),
+        );
+        rh.vigia.conferir();
+      } finally {
+        await rh.contexto.close();
+      }
+      // A comissão de ética: a lista das denúncias e a apuração de uma nova.
+      const comissao = await abrirC(browser, aparelho, 'comissao');
+      try {
+        await medirTodas(comissao.page, [
+          ['/app/rh/denuncias', 'main table'],
+          [`/app/rh/denuncias/${d.denuncia}`, 'main >> text=Assunto fictício J6c'],
+        ]);
+        comissao.vigia.conferir();
+      } finally {
+        await comissao.contexto.close();
+      }
+      // O portal da funcionária: ler o comunicado e responder a pesquisa ativa.
+      const func = await abrirC(browser, aparelho, 'func');
+      try {
+        await medirTodas(func.page, [
+          [`/app/rh/comunicados/${d.comunicado}/ler`, 'main >> text=E2E c J6c comunicado'],
+          [`/app/rh/pesquisas/${d.ativa}/responder`, 'main form'],
+        ]);
+        func.vigia.conferir();
+      } finally {
+        await func.contexto.close();
+      }
+      expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    } finally {
+      await d.apagar();
     }
   });
 }

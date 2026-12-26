@@ -1228,16 +1228,23 @@ operações e as colunas do `UPDATE` daqui contra o arquivo de privilégios.
 | `rh_warnings`             | `id`, `file_path`, `employee_id`                               | INSERT; DELETE                                                                            | advertências (sem tela); a anonimização apaga                                   |
 | `rh_employee_vaccines`    | `file_path`, `employee_id`                                     | UPDATE(`file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`)     | parte (b), só a anonimização (DR10) e a referência dos órfãos (U3)              |
 | `rh_vaccine_requests`     | `employee_id`, `status`, `closed_at`                           | UPDATE(`message`, `employee_note`, `status`, `closed_at`)                                 | parte (b), só a anonimização (DR10)                                             |
-| `rh_requests`             | `employee_id`                                                  | UPDATE(`subject`, `body`, `response`)                                                     | parte (c), só a anonimização (DR10)                                             |
+| `rh_requests`             | `employee_id`                                                  | UPDATE(`subject`, `body`, `response`)                                                     | parte (d), só a anonimização (DR10)                                             |
 | `rh_public_submissions`   | `submitted_at`                                                 | DELETE                                                                                    | limpeza dos envios públicos com mais de 30 dias (RHA104)                        |
 | `rh_candidates`           | `resume_path`                                                  | —                                                                                         | referência dos órfãos (U3)                                                      |
 | `rh_announcements`        | `attachment_path`, `image_path`                                | —                                                                                         | referência dos órfãos (U3)                                                      |
 | `rh_rewards`              | `image_path`                                                   | —                                                                                         | referência dos órfãos (U3)                                                      |
 
-As tabelas das partes (b) e (c) entram no arquivo como `sql-opcional`
-(concedidas só se a tabela existir); as da parte (a), como `drizzle`. O canal
-de denúncias (`rh_complaint*`) fica fora da lista inteira. As notificações
-lidas do módulo (RHA102) saem pelo privilégio do núcleo em `notifications`.
+As tabelas da parte (a) entram no arquivo como `drizzle`. As das partes (b)
+e (c) entraram primeiro como `sql-opcional` (concedidas só se a tabela
+existir) e passaram a `drizzle`, cada uma no seu bloco, quando a parte foi
+portada (§26 e [`porte-rh-parte-c.md`](porte-rh-parte-c.md) §8); hoje só as
+da parte (d) que a anonimização e a limpeza já tocam (`rh_requests` e
+`rh_rewards`) seguem `sql-opcional`. O canal de denúncias (`rh_complaints` e
+`rh_complaint_messages`) ficou fora da lista inteira até a etapa Deploy da
+parte (c); desde então está nela, por coluna, num bloco próprio (só o que a
+comissão e as rotas sem rastro usam; `porte-rh-parte-c.md` §8 e §16). As
+notificações lidas do módulo (RHA102) saem pelo privilégio do núcleo em
+`notifications`.
 
 **Contas e permissões** (somadas ao que a etapa 3 já concedeu): criar conta =
 `INSERT users(name, username, email, password_hash, active, auth_source,
@@ -1274,7 +1281,7 @@ ordem e fica com a última linha de cada tabela). As cinco tabelas novas
 | `rh_vaccines`           | todas                                                                   | INSERT; UPDATE(`name`, `category`, `target`, `doses_total`, `schedule`, `next_dose_days`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `booster_months`, `validity_rule`, `serology`, `serology_required`, `applies_to_all`, `notes`, `active`, `sort_order`); DELETE | catálogo (RHB63)                                                                                     |
 | `rh_employee_vaccines`  | todas                                                                   | INSERT; UPDATE(`applied_at`, `dose_number`, `valid_until`, `verified`, `verified_by`, `alert_notified_at`, `expired_notified_at`, `file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`); DELETE                                                                        | registros (RHB56–RHB58), envio do funcionário (serviço), rotina (RHB65), anonimização                |
 | `rh_vaccine_requests`   | todas                                                                   | INSERT; UPDATE(`status`, `employee_vaccine_id`, `employee_note`, `responded_at`, `closed_by`, `closed_at`, `notified_at`, `message`)                                                                                                                                                            | solicitações (RHB59–RHB61), renovação automática (RHB65), anonimização                               |
-| `rh_requests`           | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject` | INSERT; UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`)                                                                                                                                                                                                         | pedido de férias (serviço) e decisão (RHB42, RHB43); anonimização; continua `sql-opcional` (parte c) |
+| `rh_requests`           | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject` | INSERT; UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`)                                                                                                                                                                                                         | pedido de férias (serviço) e decisão (RHB42, RHB43); anonimização; continua `sql-opcional` (parte d) |
 
 ## 9. Contratos Zod
 
@@ -1338,7 +1345,13 @@ ficam para a especificação dela.
 
 - **Rotina**: `rh-rotina` ganha os passos das partes antes da limpeza, na
   ordem do cron do PHP: aniversários (c) → vencimentos (b) → vacinas (b) →
-  limpeza (a). A rotina de vencimentos da parte (b) grava no registro **só
+  limpeza (a), com o passo `canal` (c) antes de todos (o aviso da comissão
+  pela hora cheia encerrada, que o PHP grava no próprio pedido e por isso
+  não tem par no cron; `porte-rh-parte-c.md` §3.6, XR203). Estado depois das
+  junções das etapas 6b e 6c: canal → aniversarios (c, em
+  `tarefasParteC.ts`) → vencimentos → vacinas (b) → limpeza (a), em
+  `tarefas.ts`; o executor PHP não roda `canal` nem `aniversarios` (o cron
+  do PHP avisa os aniversariantes pelo `check_birthdays.php`). A rotina de vencimentos da parte (b) grava no registro **só
   ids e contagens**, com teste sobre a saída: o cron do PHP
   (`R/cron/check_expirations.php:101`, `:125` e `:156`) escreve no log as
   linhas `[ALERTA]`, `[VENCIDO]` e `[CONSELHO]` com o nome do funcionário e
@@ -1478,7 +1491,10 @@ caminhos relativos a `webapp/apps/api/`; os testes rodam no `pnpm test`).
 Manutenção): o `nucleo-tradutor` e o `nucleo-sino-php` passam a esperar a
 ficha do funcionário (`/app/rh/funcionarios/<id>`) ou a entrada do módulo
 (`/app/rh`) para os links das rotinas do RH, e o canal de denúncias continua
-sem destino; os e2e do sino (`nucleo-notificacoes`, `nucleo-revisao1`,
+sem destino (depois: o vencimento e a aba Vacinas na etapa 6b, os
+aniversariantes e a tela da comissão na 6c, XR225; na junção da 6c a página
+"não portada" do `nucleo-tradutor` passou das pesquisas às solicitações, da
+parte d); os e2e do sino (`nucleo-notificacoes`, `nucleo-revisao1`,
 `nucleo-revisao2`) usam a Enfermagem como exemplo de módulo ainda não
 portado; o e2e do shell conta o cartão do RH no Início e no topo. Até a
 etapa Web, o cartão do RH, o menu e os links traduzidos abriam a página de
@@ -1590,8 +1606,11 @@ código faz. Método: os testes de integração e o diferencial da rotina foram
 rodados com a captura do SQL do driver; cada tabela/coluna/operação
 capturada virou GRANT e o percurso foi repetido com um usuário restrito só
 com a lista. Origem `drizzle` para as da parte (a); `sql-opcional` para as
-das partes (b)/(c) (concedidas só se a tabela existir). Nada do canal de
-denúncias (`rh_complaint*` fora da lista inteira). `users` e
+das partes (b)/(c) (concedidas só se a tabela existir) até cada parte ser
+portada, quando passaram a `drizzle` (hoje só `rh_requests` e `rh_rewards`,
+da parte d, seguem `sql-opcional`). Nada do canal de denúncias na etapa 6a
+(`rh_complaint*` fora da lista inteira); a etapa Deploy da parte (c) o pôs
+na lista, por coluna e num bloco próprio (`porte-rh-parte-c.md` §8). `users` e
 `permission_grants` não precisaram de coluna nova (§8, contas e
 permissões). O `usuario-do-banco.test.ts` percorre, com o usuário restrito,
 todas as rotas do RH (`test/apoio/rh-banco.ts`), a `rh-rotina` e as recusas
@@ -1623,7 +1642,8 @@ esperadas; o `privilegios-webapp` e o `implantacao` conferem a lista.
 `unificar-tarefa@rh-rotina.service.d/rh.conf` dá `After=unificar-backup.service`
 e só as três pastas de órfãos (`documents`, `certificates`, `resumes`) nas
 duas raízes (`webapp_rh_escrita ... rotina`), nunca `complaints/` nem as
-públicas. Falha de pasta (XR28): `PASTA_SEM_ACESSO` (pasta que existe e não
+públicas (desde a revisão 1 da parte c, seg1-04, também a `complaints/` da
+raiz privada, para o passo `canal`; nunca a da pública legada). Falha de pasta (XR28): `PASTA_SEM_ACESSO` (pasta que existe e não
 se lê — o caso de hoje, com as pastas do PHP) e `ORFAOS_NAO_APAGADOS`
 (EROFS sem o complemento, ou dono errado), depois de tratar as linhas do
 banco; a saída só leva contagens (`test/unidade/rh-limpeza-pastas.test.ts`).
@@ -3375,7 +3395,8 @@ e a referência dos órfãos da parte (a) já liam e gravavam por SQL à mão
 ("sql-opcional"), passam a "drizzle" com os mesmos privilégios — o
 provisionar passa a exigir as duas tabelas, como as outras `rh_*` do
 schema. Com isso, a frase da §8 sobre as partes (b) e (c) entrarem como
-`sql-opcional` passa a valer só para as da parte (c). A conferência da §8
+`sql-opcional` passa a valer só para as da parte (c) (e, desde a etapa 6c,
+só para as da parte d: `rh_requests` e `rh_rewards`). A conferência da §8
 contra o arquivo (`test/unidade/porte-rh-superficie.test.ts`) deixa de fora
 as tabelas com "-" (a parte a não as lê nem grava) e exige que sejam
 exatamente as `rh_*` de `TABELAS_FORA_DO_NODE`, cada uma com a sua linha na
@@ -3750,7 +3771,7 @@ colunas que nada lê: `created_at`/`updated_at` de `rh_expirations`,
 e DELETE seguem a §26; `rh_shift_templates` é só leitura e
 `rh_vaccine_requests` nunca é apagada. Sem visão nova
 (`webapp-visoes.sql` não muda). O `rh_requests` continua `sql-opcional`
-(é da parte c).
+(era da parte c; com a divisão da §12, é da parte d).
 
 Para o SELECT por coluna funcionar, a vacinação deixou de usar `SELECT *`
 (`src/modulos/rh/vacinas/servico.ts`: catálogo, uma vacina e os registros

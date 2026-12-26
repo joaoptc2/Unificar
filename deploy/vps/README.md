@@ -1785,7 +1785,7 @@ sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
 # fila-email   *:0/5            a fila de e-mail (até TAREFAS_FILA_LIMITE por rodada)
 # limpeza      *-*-* 04:20      os prazos da Administração > Limpeza, depois do backup
 # manutencao-rotina  *-*-* *:05:00  a rotina da Manutenção
-# rh-rotina    *-*-* *:05:00    a rotina do RH (vencimentos e vacinas da parte b, depois a limpeza da parte a)
+# rh-rotina    *-*-* *:05:00    a rotina do RH (canal e aniversários da parte c, vencimentos e vacinas da parte b, depois a limpeza da parte a)
 ```
 
 Saída: **0** ok ou nada a fazer (executor `php`, trava ocupada); **1** erro;
@@ -1810,11 +1810,11 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção: passos 0 a 4 da parte (b) (aviso de atraso, preventivas, calibrações, estoque, notificações lidas antigas) e o 5 da parte (a) (códigos em lote), na ordem do PHP; abaixo |
 | `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila: a mesma unit modelo, **sem complemento** (o `dist/tarefas.js` só abre o banco, pelo socket; nada de Redis, SMTP ou HTTP — quem fala com o SMTP é a `fila-email`) |
 | `unificar-tarefa@chat-retencao.timer` | 03:40 (+ até 5 min), `Persistent=true`: depois do backup, antes da limpeza |
-| `unificar-tarefa@rh-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina do RH, na ordem do `module.php`: `vencimentos` (parte b: o `check_expirations.php` — avisos de vencimento próximo e vencido, conselho de classe, notificações e e-mails pela fila), `vacinas` (parte b: o `check_vaccines.php` — avisos de vacina a vencer e vencida, pedido de renovação ao funcionário) e `limpeza` (parte a: o `cleanup.php` — notificações lidas, marcas de vencimento renovado, envios do formulário público, arquivos órfãos); abaixo |
+| `unificar-tarefa@rh-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina do RH: `canal` (parte c: os avisos da comissão de denúncias das horas cheias encerradas; sem par no cron do PHP), `aniversarios` (parte c: o `check_birthdays.php` — um aviso por dia com os aniversariantes) e, na ordem do `module.php`, `vencimentos` (parte b: o `check_expirations.php` — avisos de vencimento próximo e vencido, conselho de classe, notificações e e-mails pela fila), `vacinas` (parte b: o `check_vaccines.php` — avisos de vacina a vencer e vencida, pedido de renovação ao funcionário) e `limpeza` (parte a: o `cleanup.php` — notificações lidas, marcas de vencimento renovado, envios do formulário público, arquivos órfãos); abaixo |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
 | `unificar-tarefa@chat-retencao.service.d/anexos.conf` | `After=unificar-backup.service` e `ReadWritePaths=-<UPLOADS_DIR>/chat/attachments` — só a pasta dos anexos (abaixo) |
-| `unificar-tarefa@rh-rotina.service.d/rh.conf` | `After=unificar-backup.service` e as três pastas de órfãos (`documents`, `certificates`, `resumes`) nas duas raízes do RH, com `-` — nunca `complaints/` nem as públicas |
+| `unificar-tarefa@rh-rotina.service.d/rh.conf` | `After=unificar-backup.service` e as três pastas de órfãos (`documents`, `certificates`, `resumes`) nas duas raízes do RH, com `-`, mais a `complaints/` da raiz privada (o passo `canal` muda o anexo da área de espera para a pasta final; parte c, revisão 1, seg1-04) — nunca a `complaints/` da pública legada nem as públicas |
 | `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |
 
 **A caixa** é a da unit da API (`ProtectSystem=strict`, `ProtectHome`,
@@ -1828,7 +1828,8 @@ emojis nem os avatares). A limpeza só ganha as pastas de
 `LIMPEZA_LOGS_DIRS` e o `<BACKUP_DIR>/tmp` quando o `webapp.env` os define
 (no modo sem PHP; até lá ficam vazios e esses dois alvos são pulados).
 A `rh-rotina` só ganha as três pastas de órfãos do RH (`rh.conf`, do
-`STORAGE_DIR` e do `UPLOADS_DIR`); até o modo sem PHP elas são do PHP e a
+`STORAGE_DIR` e do `UPLOADS_DIR`) e, desde a parte (c), a `complaints/` da
+raiz privada (o passo `canal`); até o modo sem PHP elas são do PHP e a
 rotina sai com 1 sem apagar arquivo (as linhas do banco ela trata).
 `systemd-analyze security`: **2.7 OK** (a da API, 3.2).
 

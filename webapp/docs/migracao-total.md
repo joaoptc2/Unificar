@@ -261,10 +261,16 @@ backup externo tem cópias recentes e um ensaio de restauração.
      Os de gravidade média são os de anonimato do canal de denúncias
      (**PDR201**, o recibo guardado na sessão ao lado do `user_id`;
      **PDR202**, o IP em claro nas falhas do acompanhamento; **PDR204**, a
-     ordem das mensagens situando a resposta do denunciante), o **PDR228**
-     (a candidatura pública responde "já se candidatou" antes de conferir a
-     vaga: oráculo de e-mail) e o **PDR233** (o corpo do comunicado copiado
-     inteiro na fila de e-mail por destinatário, imagens coladas incluídas).
+     ordem das mensagens situando a resposta do denunciante), o **PDR214**
+     (o código de acompanhamento da candidatura mostrado cortado, inútil
+     para acompanhar ou excluir os dados; LGPD), o **PDR228** (a candidatura
+     pública responde "já se candidatou" antes de conferir a vaga: oráculo
+     de e-mail) e o **PDR233** (o corpo do comunicado copiado inteiro na
+     fila de e-mail por destinatário, imagens coladas incluídas). Por
+     decisão do dono de 24/12/2026, o PHP não é corrigido: cada um fica no
+     PHP até a virada, com a descrição, a receita de reprodução e a
+     gravidade guardadas em `porte-rh-parte-c.md` §6, e o app já o corrige
+     (o XR de cada um).
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).
@@ -2857,6 +2863,34 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     vacina pela fila (DR138); as vagas das leituras pesadas, com 503 e
     `Retry-After` quando lotadas (DR139); e o compromisso que passa da
     meia-noite com a caixa "termina no dia seguinte" (DR140).
+26. **RH parte (c): as decisões DR201 a DR221**
+    ([`porte-rh-parte-c.md`](porte-rh-parte-c.md#4-decisões-tomadas-por-padrão-a-confirmar-pelo-dono),
+    §4), tomadas por padrão nas etapas da parte (c) e já aplicadas no app
+    (menos a DR217, que é a decisão de 23/12/2026 sobre o valor inativo);
+    cada uma se troca sem refazer o resto. Em destaque:
+    **DR204** — o administrador global lê as denúncias, como no PHP
+    (paridade); a exceção do item 22 já está pronta e é só configuração:
+    `RH_CANAL_ADMIN_GLOBAL=nao` faz o canal da comissão, o anexo, o item do
+    menu e o aviso da hora cheia exigirem a chave `complaints.*` dada;
+    **DR215** — a política de privacidade com data fixa de atualização e o
+    texto do PHP, que promete guardar currículos por até 12 meses sem
+    nenhuma rotina que aplique isso (PDR219): rotina de retenção ou outro
+    texto; **DR218** — o backup leva as denúncias em claro: arquivo `0600`,
+    cópia fora do VPS sempre cifrada, retenção curta e a restauração de
+    ensaio pelo anonimizador (a guarda do backup é tarefa da etapa 11).
+    As outras: o bilhete de uso único para abrir a denúncia (DR201), o
+    recibo só na resposta (DR202), as falhas do acompanhamento por chave
+    derivada (DR203), o que a anonimização limpa (DR205), a troca anônima ↔
+    identificada com respostas (DR206), a pesquisa anônima no desenho da U4
+    (DR207), o comunicado para o hospital inteiro em lote (DR208), as
+    mensagens da comissão com a hora cheia (DR209), o código da candidatura
+    inteiro (DR210), o onboarding sem edição de modelo (DR211), a rotina de
+    aniversários (DR212), as páginas próprias do funcionário (DR213), o
+    e-mail do comunicado sem a capa (DR214), a auditoria do CSV do banco de
+    talentos (DR216), a tarefa da hora cheia do canal (DR219), o
+    recrutamento público fora do contexto sem rastro (DR220) e os arquivos
+    do app abertos pelas telas do canal, que ainda ficam no log (DR221, com
+    prazo: a etapa 11, antes de o canal ir para o app).
 
 > **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
 > (`porte-nucleo.md` §19.4): ~~no item 11, a fila a cada 5 min com as 3
@@ -2902,19 +2936,21 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 
 ### 11.2 Ritmos medidos
 
-| Medição                                                                                         | Linhas de PHP por hora de relógio |
-| ----------------------------------------------------------------------------------------------- | --------------------------------: |
-| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)            |                              ~464 |
-| ... com a verificação independente e a conferência final                                        |                              ~352 |
-| ... com as sondas de carga ao vivo                                                              |                              ~309 |
-| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)          |                              ~190 |
-| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)                |                              ~240 |
-| ... com a verificação independente e a correção das correções                                   |                              ~225 |
-| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)       |                              ~250 |
-| RH (etapa 6: partes (a) e (b) concluídas; (c) em andamento; (d) pendente), parte (a) no nível 1 |                              ~370 |
-| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)            |                              ~320 |
-| ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só)  |                              ~200 |
-| ... parte (b) com a verificação independente e a correção das correções                         |                              ~180 |
+| Medição                                                                                        | Linhas de PHP por hora de relógio |
+| ---------------------------------------------------------------------------------------------- | --------------------------------: |
+| Documentos parte 1 até o fechamento (duas rodadas de revisão, mesmo rigor do piloto)           |                              ~464 |
+| ... com a verificação independente e a conferência final                                       |                              ~352 |
+| ... com as sondas de carga ao vivo                                                             |                              ~309 |
+| Piloto da Intranet (duas rodadas e fechamento, com os custos únicos do motor e do PDF)         |                              ~190 |
+| Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)               |                              ~240 |
+| ... com a verificação independente e a correção das correções                                  |                              ~225 |
+| Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)      |                              ~250 |
+| RH (etapa 6: partes (a), (b) e (c) concluídas; (d) em andamento), parte (a) no nível 1         |                              ~370 |
+| ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
+| ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
+| ... parte (b) com a verificação independente e a correção das correções                        |                              ~180 |
+| ... parte (c) com duas rodadas de revisão, as correções e o fechamento (nível 1)               |                              ~250 |
+| ... parte (c) com a verificação independente e a correção das correções                        |                              ~230 |
 
 Entre os níveis da parte 1: 464 → 352 é ×1,32 em horas; 464 → 309 é ×1,50.
 O chat, posto no bloco A, andou no ritmo do bloco B (o tempo real, os avisos

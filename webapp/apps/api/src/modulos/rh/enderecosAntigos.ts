@@ -132,7 +132,7 @@ function painel(aba: string, acao: string, id: number | null = null) {
         ? { caminho: '/admin/rh/vacinas', consulta: [['editar', String(id)]] as const, exato: true }
         : { caminho: '/admin/rh/vacinas', exato: true };
     default:
-      // birthdays é da parte (c).
+      // birthdays (parte c) já saiu no painelDaParteC; o module.php não tem outras abas.
       return { caminho: '/admin/rh', exato: false };
   }
 }

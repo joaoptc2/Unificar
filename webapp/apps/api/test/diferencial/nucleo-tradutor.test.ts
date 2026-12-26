@@ -306,10 +306,13 @@ describe('os links gravados (NC16, NC60)', () => {
     ['index.php', '/app/'],
     ['', null],
     [null, null],
-    // RH partes (a) e (b) portadas: as férias têm tela própria (etapa 6b); uma
-    // página da parte (c), como as pesquisas, ainda cai na entrada do módulo.
+    // RH partes (a), (b) e (c) portadas: as férias têm tela própria (etapa 6b) e
+    // as pesquisas também (etapa 6c); uma página da parte (d), como as
+    // solicitações, ainda cai na entrada do módulo (junção da etapa 6c: antes
+    // daqui a página não portada era a das pesquisas).
     ['index.php?m=rh&page=vacations#ferias', '/app/rh/ferias'],
-    ['index.php?m=rh&page=surveys', '/app/rh'],
+    ['index.php?m=rh&page=surveys', '/app/rh/pesquisas'],
+    ['index.php?m=rh&page=requests', '/app/rh'],
   ];
   for (const [link, caminho] of casos) {
     it(String(link), () => expect(destinoDoLink(link, DO_LINK)?.caminho ?? null).toBe(caminho));

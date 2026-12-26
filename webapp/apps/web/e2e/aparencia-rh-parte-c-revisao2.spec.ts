@@ -13,7 +13,9 @@
  * A denúncia é gravada direto no banco (protocolo e SHA-256 da chave, como o
  * canal grava), com uma mensagem de cada lado. Muda a marca do banco do e2e
  * (theme_mode): roda no projeto `exclusivos` (o nome começa por "aparencia"),
- * guarda a marca antes e a devolve no fim.
+ * guarda a marca antes e a devolve no fim. Na junção da etapa 6c, o modo
+ * automático com o aparelho escuro entrou no laço (os três modos, como no
+ * aparencia-juncao.spec.ts).
  */
 import { createHash } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
@@ -82,10 +84,10 @@ test.afterAll(async () => {
   }
 });
 
-async function contexto(browser: Browser) {
+async function contexto(browser: Browser, aparelho: 'light' | 'dark') {
   return browser.newContext({
     viewport: { width: 1280, height: 900 },
-    colorScheme: 'light',
+    colorScheme: aparelho,
     deviceScaleFactor: 1,
   });
 }
@@ -95,7 +97,11 @@ async function falhasEm(page: Page, escopo: string, onde: string): Promise<strin
   return abaixoDoMinimo(await medirContraste(page, escopo)).map((m) => `${onde}: ${m.onde} ${m.razao}:1`);
 }
 
-for (const modo of ['claro', 'escuro'] as const) {
+for (const { modo, aparelho } of [
+  { modo: 'claro', aparelho: 'light' },
+  { modo: 'escuro', aparelho: 'light' },
+  { modo: 'auto', aparelho: 'dark' },
+] as const) {
   test(`web2-01/02/03: balão da comissão, "Encerrar" e barra do cartaz no tema ${modo}, nada abaixo de 4,5:1`, async ({
     browser,
   }) => {
@@ -104,7 +110,7 @@ for (const modo of ['claro', 'escuro'] as const) {
     const falhas: string[] = [];
 
     // web2-01, o acompanhamento já consultado, sem login.
-    const publico = await contexto(browser);
+    const publico = await contexto(browser, aparelho);
     const vigiaPublico = vigiar(publico);
     const p = await publico.newPage();
     await p.goto('/app/canal/acompanhar');
@@ -119,7 +125,7 @@ for (const modo of ['claro', 'escuro'] as const) {
     await publico.close();
 
     // web2-01, a apuração da comissão.
-    const comissao = await contexto(browser);
+    const comissao = await contexto(browser, aparelho);
     const vigiaComissao = vigiar(comissao);
     const c = await comissao.newPage();
     await entrarC(c, 'comissao');
@@ -131,7 +137,7 @@ for (const modo of ['claro', 'escuro'] as const) {
     await comissao.close();
 
     // web2-02 (resultados da pesquisa ativa) e web2-03 (barra do cartaz), com o RH completo.
-    const rh = await contexto(browser);
+    const rh = await contexto(browser, aparelho);
     const vigiaRh = vigiar(rh);
     const r = await rh.newPage();
     await entrar(r, 'rhCompleto');

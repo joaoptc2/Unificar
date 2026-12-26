@@ -11,8 +11,11 @@ impressão), treinamentos (catálogo), acesso dos funcionários ao portal
 (departamentos, cargos, acessos). A **parte (b)** (vacinas, vencimentos,
 férias, escalas e agenda) está na
 [seção própria](#parte-b-vacinas-vencimentos-férias-escalas-e-agenda), no fim.
-Comunicados, pesquisas, recrutamento, Minha Área, denúncias e o painel entram
-com a parte (c), no mesmo arquivo. A execução no
+Comunicados, pesquisas, recrutamento, denúncias, onboarding e aniversariantes
+são da parte (c), com roteiro próprio em
+[`roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md); a Minha Área, as
+solicitações e o painel ficaram para a parte (d) (a divisão está em
+[`porte-rh.md`, §12](porte-rh.md#12-encaixe-das-partes-b-e-c)). A execução no
 ambiente de testes está em
 [`porte-rh.md`, §17.3](porte-rh.md#173-roteiro-dos-testadores-no-ambiente-de-testes).
 
@@ -486,7 +489,8 @@ diferente do portal.
 - **A ficha na aba Vacinas:** **Funcionários** › nome › aba **Vacinas**. O
   formulário de registro abre no botão **Registrar dose / dispensa / sorologia
   / esquema anterior**; cada vacina tem o botão **Histórico de** _vacina_.
-- **Minha Área e Solicitações do RH** são da parte (c): o RH-29, o RH-30, o
+- **Minha Área e Solicitações do RH** são da parte (d) (eram da parte c antes
+  da divisão): o RH-29, o RH-30, o
   RH-42 e o RH-43 ficam com a tela das férias e a ficha, como dito em cada
   caso.
 
@@ -701,7 +705,7 @@ validado." e **Em dia**, válida por 1 ano a partir da data do comprovante.
 
 **Resultado esperado:** passo 1, "… solicitação(ões) enviada(s)."; passo 2, a
 lista **Solicitações de vacina** mostra as do Bruno com status "Aguardando o
-funcionário". (O passo da Minha Área do Bruno é da parte c.)
+funcionário". (O passo da Minha Área do Bruno é da parte d.)
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |
@@ -805,7 +809,7 @@ sucesso."; o passo 3, "Vencimento: Reciclagem de teste" na data.
 **Per. aquisitivo fim** 29/02/2028.
 
 > **◆ Diferente do roteiro do portal** — o portal mostra o período aquisitivo
-> na tela **Solicitações**, que no app chega com a parte (c); até lá, ele é
+> na tela **Solicitações**, que no app chega com a parte (d); até lá, ele é
 > conferido no formulário das férias.
 
 | OK  | Falhou | Observação |
@@ -823,7 +827,7 @@ Alves**; abra a **Agenda** em fevereiro de 2028.
 agenda mostra "Ferias: Gabriela Demo Alves" em 29/02/2028.
 
 > **◆ Diferente do roteiro do portal** — no portal a aprovação é feita em
-> **Solicitações** (parte c); a lista de **Férias** aprova as mesmas férias e
+> **Solicitações** (parte d); a lista de **Férias** aprova as mesmas férias e
 > grava o mesmo bloco na agenda.
 
 | OK  | Falhou | Observação |
@@ -1018,8 +1022,14 @@ teste").
 
 ---
 
-## Casos do roteiro do portal que ficam para a parte (c)
+## Casos do roteiro do portal que ficam para as partes (c) e (d)
 
 RH-01, RH-02 (painel), RH-35 a RH-44 (recrutamento, pesquisas, Minha Área,
 aniversariantes, comunicados), RH-48 (denúncias), RH-50, o passo da
 enfermagem do RH-49 e os passos da Minha Área do RH-25 e do RH-30.
+
+Desde a divisão da parte (c) (25/12/2026), os da parte (c) — RH-35, RH-36,
+RH-41, RH-44, RH-48, a parte do funcionário do RH-47 e os casos novos RH-60
+a RH-63 — estão em [`roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md); os que
+dependem da Minha Área, das solicitações ou do painel ficam para o roteiro
+da parte (d).

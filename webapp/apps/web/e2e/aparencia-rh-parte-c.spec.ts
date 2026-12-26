@@ -8,6 +8,9 @@
  * título "Canal de denúncias" a 1,24:1 (branco do navbar-dark sobre o fundo
  * claro que o .bg-dark ganha no escuro), o "Acompanhar Candidatura"
  * (btn-outline-light) e os links do conteúdo fora da camada de contraste.
+ * Na junção da etapa 6c (com o portal.css da 6b), o modo claro entrou no
+ * laço: as mesmas páginas passam nos três modos, como as telas com shell da
+ * parte (c) no aparencia-juncao.spec.ts.
  *
  * Muda a marca do banco do e2e (theme_mode): roda no projeto `exclusivos` (o
  * nome começa por "aparencia"), guarda a marca antes e a devolve no fim.
@@ -45,6 +48,7 @@ test.afterAll(async () => {
 });
 
 const MODOS = [
+  { modo: 'claro', aparelho: 'light' },
   { modo: 'escuro', aparelho: 'light' },
   { modo: 'auto', aparelho: 'dark' },
 ] as const;

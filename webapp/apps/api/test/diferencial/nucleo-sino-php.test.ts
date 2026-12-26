@@ -217,9 +217,9 @@ describe('o sino do app com as notificações que o PHP grava', () => {
     // As rotinas: Documentos abre a tela do documento; a Manutenção abre a OS (parte a), a
     // peça do estoque e a lista de calibrações na faixa do aviso (parte b, com o filtro do
     // equipamento quando o PHP o põe no link); o RH abre a ficha do funcionário (parte a,
-    // etapa 6a; a aba Vacinas pelo fragmento, parte b) e o vencimento (parte b, etapa 6b), e
-    // manda o que é da parte (c), como os aniversariantes, para a entrada do módulo
-    // (porte-rh.md XR22, §29).
+    // etapa 6a; a aba Vacinas pelo fragmento, parte b), o vencimento (parte b, etapa 6b) e
+    // os aniversariantes do mês (parte c, etapa 6c); o que ainda não tem tela (parte d) cai
+    // na entrada do módulo (porte-rh.md XR22, §29; porte-rh-parte-c.md §3.5).
     const destinosDoCron = itens.filter((i) => ['documentos', 'rh', 'manutencao'].includes(i.modulo));
     for (const i of destinosDoCron) {
       const link = gravadas.find((g) => Number(g.id) === i.id)!.link!;
@@ -244,11 +244,15 @@ describe('o sino do app com as notificações que o PHP grava', () => {
       } else if (link.startsWith('index.php?m=rh&')) {
         const ficha = /^index\.php\?m=rh&page=employees&action=show&id=(\d+)(?:#(\w*))?$/.exec(link);
         const vencimento = /^index\.php\?m=rh&page=expirations&action=edit&id=(\d+)$/.exec(link);
+        // check_birthdays.php: o mês sem zero à esquerda, (int)date('n')
+        const aniversariantes = /^index\.php\?m=rh&page=birthdays&month=(\d{1,2})$/.exec(link);
         const esperado = ficha
           ? `/app/rh/funcionarios/${ficha[1]}${ficha[2] === 'tabVacinas' ? '#vacinas' : ''}`
           : vencimento
             ? `/app/rh/vencimentos/${vencimento[1]}`
-            : '/app/rh';
+            : aniversariantes
+              ? `/app/rh/aniversariantes?mes=${aniversariantes[1]}`
+              : '/app/rh';
         expect(i.destino, link).toBe(esperado);
       }
     }

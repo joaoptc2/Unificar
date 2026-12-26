@@ -1521,12 +1521,19 @@ min(falhas, 6)))` só na falha; acima de `RH_CANAL_FALHAS_LIMITE` (30) a
 
 ## 6. Defeitos do PHP achados
 
-Pela decisão do dono de 24/12/2026, nenhum é corrigido no PHP: todos ficam
-no PHP até a virada e são corrigidos só no app (com a divergência e o teste
-da §5), menos os que mudam regra de negócio, que ficam como estão e vão para
-o dono. Nenhum dos achados é urgente de segurança no sentido do PDR1 da
-parte (a); os de anonimato do canal (PDR201, PDR202, PDR204) têm gravidade
-média e vão em destaque no relatório desta etapa.
+Pela decisão do dono de 24/12/2026, **o PHP não é corrigido**: cada defeito
+abaixo fica no PHP até a virada (sem data de retorno ao PHP, decisão de
+23/12/2026, [`migracao-total.md`](migracao-total.md) §2.1) e o app já o
+corrige, com a divergência deliberada (XR) e o teste de regressão da §5;
+"Corrigido só no app (XRnnn)" quer dizer isso. Os que mudam regra de negócio
+ficam como estão nos dois lados e vão para o dono (§4). Cada item guarda a
+descrição, a receita de reprodução e a gravidade, que valem para o PHP em
+produção até a virada. Nenhum dos achados é urgente de segurança no sentido
+do PDR1 da parte (a). Os de **gravidade média** vão em destaque
+([`migracao-total.md`](migracao-total.md) §2, item 3): **PDR201**, **PDR202**
+e **PDR204** (anonimato e LGPD do canal), **PDR214** (código de
+acompanhamento da candidatura), **PDR228** (oráculo de duplicidade na
+candidatura) e **PDR233** (corpo do comunicado copiado por destinatário).
 
 - **PDR201 — Recibo da denúncia guardado na sessão (anonimato, gravidade
   média).** `C/ComplaintController.php:181-183` grava protocolo e chave em
@@ -3389,7 +3396,14 @@ pesados:
   no mesmo servidor, segurava a trava. Com ela livre, os 3 arquivos
   (`usuario-do-banco`, `enfermagem-rotas` e `enfermagem-fluxos`) passaram
   (114 testes). Total da API: 225 arquivos e 3 442 testes passando (12
-  arquivos e 69 testes pulados, como antes).
+  arquivos e 69 testes pulados, como antes). _Junção da etapa 6c
+  (26/12/2026):_ a causa já estava resolvida no ramo principal desde a
+  junção da etapa 6b (commit 473e20f): a trava da importação da Enfermagem,
+  como as das migrações, do "Testar entrega", da Aparência e da conversa
+  direta do chat, passou ao nome do núcleo (`Nucleo.SQL_NOME_DA_TRAVA`, com o
+  banco no nome), e a rodada de outra frente no mesmo servidor não a segura
+  mais; os testes `travas-com-o-banco` (integração e guarda estática)
+  conferem. O registro acima fica como aconteceu neste ramo.
 - `e2e` (`--workers=2`): 514 passaram, 5 falharam e 41 não rodaram (as
   faixas depois da falha). Duas falhas eram a mesma trava (ENF-27 e o
   `enfermagem-revisao1` "web1-02"), uma era o ENF-02 com a máquina carregada
@@ -3406,6 +3420,10 @@ pesados:
   ramo (são iguais em todos os ramos da migração). Fica registrado para quem
   cuida do chat: a correção cabe no compositor (pôr o cursor no mesmo passo
   em que o texto muda) ou no teste (esperar o cursor antes de digitar).
+  _Junção da etapa 6c:_ corrigido no ramo principal na junção da etapa 6b
+  (commit 19f0c7d: o compositor põe o cursor num `useLayoutEffect` com
+  `cursorPendente`, e o `chat.spec.ts` segura e solta os quadros com
+  `segurarQuadros`/`soltarQuadros`); a junção manteve essas versões.
 - Diferenciais da parte (c) e do RH no PHP 8.4 (`rh-parte-c-funcoes`,
   `rh-parte-c-aniversarios`, `rh-fluxos-parte-c`, `rh-parte-c-revisao2`,
   `rh-parte-c-rotina-semeado`, `rh-tradutor`, `rh-rotina`,
