@@ -25,3 +25,11 @@ export * from './ferias';
 export * from './escalas';
 export * from './vacinas';
 export * from './mensagensParteB';
+// parte (d): início
+export * from './minhaArea';
+export * from './solicitacoes';
+export * from './brindes';
+export * from './painel';
+export * from './busca';
+export * from './mensagensParteD';
+// parte (d): fim

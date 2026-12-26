@@ -169,9 +169,19 @@ function privilegiosRh(): Map<string, Ops> {
   return r;
 }
 
-/** As linhas da tabela da §8: "Lê" vira SELECT; "Grava", as operações e o UPDATE(`a`, `b`). */
+/**
+ * As linhas da tabela da §8: "Lê" vira SELECT; "Grava", as operações e o
+ * UPDATE(`a`, `b`). A parte (d) tem documento próprio (porte-rh-parte-d.md,
+ * DR301): dele entram só as tabelas que a §8 do porte-rh.md não tem.
+ */
 function tabela8(): Map<string, Ops> {
-  const texto = readFileSync(ESPEC, 'utf8');
+  const r = linhasDa8(ESPEC);
+  for (const [t, o] of linhasDa8(join(RAIZ, 'webapp/docs/porte-rh-parte-d.md'))) if (!r.has(t)) r.set(t, o);
+  return r;
+}
+
+function linhasDa8(arquivo: string): Map<string, Ops> {
+  const texto = readFileSync(arquivo, 'utf8');
   const inicio = texto.indexOf('\n## 8. ');
   const fim = texto.indexOf('\n## 9. ', inicio);
   expect(inicio, 'a §8 da especificação sumiu').toBeGreaterThan(0);

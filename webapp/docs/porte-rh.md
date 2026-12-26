@@ -1367,6 +1367,7 @@ Nenhuma nova. CSV, bcrypt, Redis, envio e download vêm do núcleo.
   vincula pela ficha, com confirmação.
 - **Faixas**: RHB*/XR101–XR199/PDR101–PDR199/DR101–DR199 para (b) e
   RHC*/XR201–XR299/PDR201–PDR299/DR201–DR299 para (c).
+- **Parte (d)**: `docs/porte-rh-parte-d.md` (RHD*/XR301–XR399/PDR301–PDR399/DR301–DR399).
 
 ## 13. Pendências e riscos
 

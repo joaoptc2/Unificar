@@ -8,3 +8,4 @@ export * from './enfermagem';
 export * from './chat';
 export * from './rh';
 export * from './rh-parte-b';
+export * from './rh-parte-d';

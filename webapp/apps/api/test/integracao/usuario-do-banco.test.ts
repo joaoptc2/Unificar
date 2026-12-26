@@ -493,8 +493,11 @@ describe('a lista de privilégios do Node', () => {
     // o canal de denúncias fica fora da lista inteira (parte c, revisão própria)
     for (const t of lista.map((l) => l.tabela)) expect(t).not.toMatch(/complaint/);
     // as tabelas da parte (c) que a parte (a) toca: só SQL à mão, opcionais
-    for (const t of ['rh_requests', 'rh_public_submissions', 'rh_candidates', 'rh_announcements', 'rh_rewards'])
+    for (const t of ['rh_public_submissions', 'rh_candidates', 'rh_announcements'])
       expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('sql-opcional'); // prettier-ignore
+    // solicitações e brindes entraram no schema com a especificação da parte (d) (DR301)
+    for (const t of ['rh_requests', 'rh_rewards', 'rh_reward_redemptions'])
+      expect(lista.find((l) => l.tabela === t)?.origem, t).toBe('drizzle'); // prettier-ignore
     // as duas de vacina entraram no schema com a especificação da parte (b):
     // "drizzle"; o que a anonimização estendida e os órfãos pedem continua lá
     for (const c of ['file_path', 'file_original_name', 'batch', 'manufacturer', 'notes', 'reason'])
@@ -549,8 +552,8 @@ describe('a lista de privilégios do Node', () => {
       expect(daLista.get(t)!.SELECT, `${t} SELECT created_at`).toContain('created_at'); // prettier-ignore
     // a chave do catálogo nasce na criação e não muda (DR126)
     expect(daLista.get('rh_vaccines')!.UPDATE).not.toContain('key');
-    // o pedido de férias e a decisão; rh_requests continua da parte (c), opcional
-    expect(lista.find((l) => l.tabela === 'rh_requests')?.origem).toBe('sql-opcional');
+    // o pedido de férias e a decisão; rh_requests declarada no Drizzle pela parte (d) (DR301)
+    expect(lista.find((l) => l.tabela === 'rh_requests')?.origem).toBe('drizzle');
     expect(daLista.get('rh_requests')!.DELETE).toBeUndefined();
     // a rotina reserva as marcas de aviso (XR104)
     for (const c of ['notified_at', 'notified_expired_at'])
