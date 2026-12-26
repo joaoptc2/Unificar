@@ -42,6 +42,9 @@ import { RH } from '@unificar/shared';
 import { apagarArquivoRh } from './arquivos';
 import { linhas } from './comum';
 import { travarFuncionario } from './funcionarios';
+// parte (d): início
+import { LIMPADORES_PARTE_D } from './anonimizacaoParteD';
+// parte (d): fim
 
 /** Colunas de rh_employees que a anonimização apaga ou substitui (Lgpd::CAMPOS_ANONIMIZADOS + o nascimento, XR9). */
 export const CAMPOS_ANONIMIZADOS = [
@@ -465,6 +468,9 @@ export async function anonimizarFuncionario(
     await limparConselho(t, funcionarioId, emp.council_number ?? '');
     const arquivos: string[] = emp.photo ? [emp.photo] : [];
     for (const limpar of LIMPADORES) arquivos.push(...(await limpar(t, pessoa)));
+    // parte (d): início — os resgates de brinde (RHD47, DR316)
+    for (const limpar of LIMPADORES_PARTE_D) arquivos.push(...(await limpar(t, pessoa)));
+    // parte (d): fim
 
     // A conta vinculada (não administradora): desativada e anonimizada, sem
     // nada que identifique a pessoa nem credencial que volte a valer (XR30).

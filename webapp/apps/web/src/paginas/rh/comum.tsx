@@ -101,10 +101,18 @@ export function SemPermissao() {
  * primeiro item do menu. O painel é da parte (c): até lá, o primeiro item do
  * menu que a pessoa alcança; sem item, "sem permissão".
  */
+// parte (d): início — o menu do servidor já traz Minha Área, Dashboard, Solicitações e
+// Brindes (etapa 6d, API), mas as telas deles são da etapa Web; até lá a entrada pula esses
+// itens. A etapa Web troca isto pelo destinoDaEntradaRh (DR304, porte-rh-parte-d.md §12.1).
+const SEM_TELA_NA_WEB = new Set(['/rh/minha-area', '/rh/painel', '/rh/solicitacoes', '/rh/brindes']);
+// parte (d): fim
+
 export function EntradaDoRh() {
   const { modulo } = useRh();
   const navegar = useNavigate();
-  const destino = modulo?.menu.flatMap((s) => s.itens).find((i) => i.rota.startsWith('/rh/'))?.rota;
+  const destino = modulo?.menu
+    .flatMap((s) => s.itens)
+    .find((i) => i.rota.startsWith('/rh/') && !SEM_TELA_NA_WEB.has(i.rota))?.rota;
   useEffect(() => {
     if (destino) void navegar(destino, { replace: true });
   }, [destino, navegar]);

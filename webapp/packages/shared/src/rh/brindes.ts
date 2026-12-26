@@ -5,6 +5,7 @@
  * respostas com tetos (XR306, XR318).
  */
 import { z } from 'zod';
+import { stringRh } from './comum';
 
 /** ENUM `rh_reward_redemptions.status`, na ordem da coluna. */
 export const STATUS_RESGATE = ['pendente', 'aprovada', 'entregue', 'rejeitada', 'cancelada'] as const;
@@ -73,14 +74,16 @@ const MSG_NOME_CUSTO = 'Informe o nome e o custo em pontos (maior que zero).';
 export const BrindeEntrada = z.strictObject({
   nome: z
     .string()
-    .trim()
-    .min(1, { error: MSG_NOME_CUSTO })
+    .max(TETOS_BRINDES.nome * 4 + 64)
+    .transform(stringRh)
+    .refine((s) => s !== '', { error: MSG_NOME_CUSTO })
     .refine(cabe(TETOS_BRINDES.nome), { error: tetoMsg(TETOS_BRINDES.nome) }),
   custo: z.coerce
     .number({ error: MSG_NOME_CUSTO })
     .int({ error: MSG_NOME_CUSTO })
     .min(1, { error: MSG_NOME_CUSTO }),
-  descricao: z.string().trim().default(''),
+  /** Sanitize::post('description') ?: null; o teto é o da coluna TEXT (65 535 bytes, na rota). */
+  descricao: z.string().max(65_535).transform(stringRh).default(''),
   /** Vazio = ilimitado (NULL); negativo vira 0 (`max(0, …)`). */
   estoque: z.preprocess(
     (v) => (v === undefined || v === null || (typeof v === 'string' && v.trim() === '') ? null : v),
@@ -99,7 +102,8 @@ export const RespostaResgateEntrada = z.strictObject({
   acao: z.enum(ACOES_RESGATE),
   resposta: z
     .string()
-    .trim()
+    .max(TETOS_BRINDES.resposta * 4 + 64)
+    .transform(stringRh)
     .refine(cabe(TETOS_BRINDES.resposta), { error: tetoMsg(TETOS_BRINDES.resposta) })
     .default(''),
 });
@@ -108,8 +112,9 @@ export type RespostaResgateEntrada = z.infer<typeof RespostaResgateEntrada>;
 /** O resgate não recebe campos (XR318: sem `notes`). */
 export const ResgateEntrada = z.strictObject({});
 
+/** Filtro de status dos resgates (`Sanitize::get('status')`): fora da lista, nenhuma linha (como o PHP). */
 export const FiltroResgates = z.object({
-  status: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.enum(STATUS_RESGATE).optional()),
+  status: z.string().max(64).optional().default('').transform(stringRh),
 });
 
 /** Item do catálogo do portal (Reward::catalog). */
@@ -124,6 +129,7 @@ export const LinhaCatalogo = z.strictObject({
 });
 export type LinhaCatalogo = z.infer<typeof LinhaCatalogo>;
 
+/** Resgate na tela de gestão (RewardRedemption::listAll; V/rewards/index.php). */
 export const LinhaResgate = z.strictObject({
   id: z.number().int(),
   brindeId: z.number().int(),
@@ -133,7 +139,59 @@ export const LinhaResgate = z.strictObject({
   resposta: z.string().nullable(),
   observacao: z.string().nullable(),
   criadoEm: z.string(),
-  funcionario: z.strictObject({ id: z.number().int(), nome: z.string() }).nullable(),
+  funcionario: z.strictObject({ id: z.number().int(), nome: z.string() }),
   respondidoPor: z.string().nullable(),
+  respondidoEm: z.string().nullable(),
 });
 export type LinhaResgate = z.infer<typeof LinhaResgate>;
+
+/** Resgate na aba Brindes da Minha Área (RewardRedemption::forEmployee; V/my/index.php:337-411). */
+export const LinhaResgatePortal = z.strictObject({
+  id: z.number().int(),
+  brinde: z.string(),
+  pontos: z.number().int(),
+  status: z.enum(STATUS_RESGATE),
+  resposta: z.string().nullable(),
+  criadoEm: z.string(),
+});
+export type LinhaResgatePortal = z.infer<typeof LinhaResgatePortal>;
+
+/** Brinde no catálogo da gestão (Reward::listAll): descrição já cortada como a tela (mb_strimwidth 90). */
+export const LinhaBrindeGestao = z.strictObject({
+  id: z.number().int(),
+  nome: z.string(),
+  descricao: z.string().nullable(),
+  custo: z.number().int(),
+  estoque: z.number().int().nullable(),
+  resgatados: z.number().int(),
+  pendentes: z.number().int(),
+  ativo: z.boolean(),
+  temImagem: z.boolean(),
+});
+export type LinhaBrindeGestao = z.infer<typeof LinhaBrindeGestao>;
+
+/** A tela de gestão (C/RewardController.php:20-34). */
+export const GestaoBrindesResposta = z.strictObject({
+  resgates: z.array(LinhaResgate),
+  brindes: z.array(LinhaBrindeGestao),
+  pode: z.strictObject({
+    responder: z.boolean(),
+    criar: z.boolean(),
+    editar: z.boolean(),
+    excluir: z.boolean(),
+    minhaArea: z.boolean(),
+  }),
+});
+export type GestaoBrindesResposta = z.infer<typeof GestaoBrindesResposta>;
+
+/** O brinde no formulário de edição (V/rewards/form.php). */
+export const BrindeParaEditar = z.strictObject({
+  id: z.number().int(),
+  nome: z.string(),
+  descricao: z.string().nullable(),
+  custo: z.number().int(),
+  estoque: z.number().int().nullable(),
+  ativo: z.boolean(),
+  temImagem: z.boolean(),
+});
+export type BrindeParaEditar = z.infer<typeof BrindeParaEditar>;

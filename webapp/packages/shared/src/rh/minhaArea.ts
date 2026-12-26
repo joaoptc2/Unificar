@@ -5,6 +5,9 @@
  * (RHD13) e o selo de prazo por dias de calendário (XR312).
  */
 import { z } from 'zod';
+import { LinhaCatalogo, LinhaResgatePortal } from './brindes';
+import { LinhaSolicitacaoPortal } from './solicitacoes';
+import { AvaliacaoVacina } from './vacinas';
 
 /** Parte do porte que implementa a aba (as da c entram na junção, §12). */
 export type ParteDoRh = 'c' | 'd';
@@ -113,6 +116,7 @@ export const AbaVisivel = z.strictObject({
   icone: z.string(),
   selo: z.number().int().nonnegative().nullable(),
 });
+export type AbaVisivelMinhaArea = z.infer<typeof AbaVisivel>;
 
 /** Histórico de pontos (Data, Pontos, Categoria, Motivo). */
 export const LinhaPonto = z.strictObject({
@@ -130,10 +134,11 @@ export const LinhaElogio = z.strictObject({
   data: z.string(),
 });
 
-/** Próximas pendências: vencimentos do funcionário de hoje a +60 dias. */
+/** Próximas pendências: vencimentos do funcionário de hoje a +60 dias (com o tipo, `str_replace('_', ' ')` na tela). */
 export const LinhaPendencia = z.strictObject({
   id: z.number().int(),
   titulo: z.string(),
+  tipo: z.string(),
   vencimento: z.string(),
   dias: z.number().int(),
 });
@@ -143,3 +148,97 @@ export const PontosMinhaArea = z.strictObject({
   reservado: z.number().int(),
   disponivel: z.number().int(),
 });
+export type SaldoPontos = z.infer<typeof PontosMinhaArea>;
+
+/** Minhas férias (Vacation::forEmployee; V/my/index.php:149-180). */
+export const LinhaFeriasPortal = z.strictObject({
+  id: z.number().int(),
+  inicio: z.string().nullable(),
+  fim: z.string().nullable(),
+  dias: z.number().int(),
+  vendidos: z.number().int(),
+  aquisitivoInicio: z.string(),
+  aquisitivoFim: z.string(),
+  status: z.string(),
+  /** "por X em dd/mm/aaaa HH:MM" só quando aprovada ou rejeitada (e com quem decidiu). */
+  decididoPor: z.string().nullable(),
+  decididoEm: z.string().nullable(),
+});
+export type LinhaFeriasPortal = z.infer<typeof LinhaFeriasPortal>;
+
+/** A situação de uma vacina no portal (V/my/_vacinas.php): a da tela mais o esquema e a sorologia marcada. */
+export const AvaliacaoVacinaPortal = AvaliacaoVacina.extend({
+  esquema: z.string().nullable(),
+  sorologiaPendenteMarcada: z.boolean(),
+});
+export type AvaliacaoVacinaPortal = z.infer<typeof AvaliacaoVacinaPortal>;
+
+/** O pedido de comprovante do RH (VaccineRequest::forEmployee, só `aberta` e `enviada` na tela). */
+export const PedidoVacinaPortal = z.strictObject({
+  id: z.number().int(),
+  vacinaId: z.number().int(),
+  vacina: z.string(),
+  tipo: z.string(),
+  prazo: z.string().nullable(),
+  mensagem: z.string().nullable(),
+  status: z.enum(['aberta', 'enviada']),
+});
+export type PedidoVacinaPortal = z.infer<typeof PedidoVacinaPortal>;
+
+/** Os dados de cada aba registrada pela parte (d) (DR302); as da parte (c) entram na junção (§12). */
+export const DadosAbaInicio = z.strictObject({
+  pontos: PontosMinhaArea,
+  historico: z.array(LinhaPonto),
+  elogios: z.array(LinhaElogio),
+  proximasPendencias: z.array(LinhaPendencia),
+  /**
+   * O cartão "Pendências" (comunicados não lidos + pesquisas abertas): da
+   * parte (c). Nulo até a junção, que o preenche com as contagens dela.
+   */
+  pendenciasDoPortal: z
+    .strictObject({ comunicados: z.number().int(), pesquisas: z.number().int() })
+    .nullable(),
+});
+export const DadosAbaFerias = z.strictObject({
+  lista: z.array(LinhaFeriasPortal),
+});
+export const DadosAbaSolicitacoes = z.strictObject({
+  lista: z.array(LinhaSolicitacaoPortal),
+  /** requests.create: o formulário "Nova solicitação". */
+  podeCriar: z.boolean(),
+});
+export const DadosAbaBrindes = z.strictObject({
+  pontos: PontosMinhaArea,
+  resgates: z.array(LinhaResgatePortal),
+  catalogo: z.array(LinhaCatalogo),
+});
+export const DadosAbaVacinas = z.strictObject({
+  /** As que a lista mostra (sem as que não se aplicam a todos e não têm registro). */
+  situacao: z.array(AvaliacaoVacinaPortal),
+  pedidos: z.array(PedidoVacinaPortal),
+  /** O select do envio: todas as avaliadas, na ordem do catálogo. */
+  opcoes: z.array(z.strictObject({ id: z.number().int(), nome: z.string() })),
+  /** A primeira vacina com pedido em aberto (vem marcada no select). */
+  selecionada: z.number().int().nullable(),
+});
+
+export const DadosDasAbas = z.strictObject({
+  inicio: DadosAbaInicio.optional(),
+  ferias: DadosAbaFerias.optional(),
+  solicitacoes: DadosAbaSolicitacoes.optional(),
+  brindes: DadosAbaBrindes.optional(),
+  vacinas: DadosAbaVacinas.optional(),
+  // parte (c): comunicados, pesquisas e denuncias entram aqui na junção (§12 de docs/porte-rh-parte-d.md).
+});
+export type DadosDasAbas = z.infer<typeof DadosDasAbas>;
+
+/** A resposta de GET /api/rh/minha-area (uma ida ao servidor, como o PHP). */
+export const MinhaAreaResposta = z.strictObject({
+  vinculo: VinculoMinhaArea,
+  cabecalho: CabecalhoMinhaArea.nullable(),
+  abas: z.array(AbaVisivel),
+  dados: DadosDasAbas,
+  /** Hoje em São Paulo (o `min` do início das férias e o `max` da aplicação da vacina). */
+  hoje: z.string(),
+});
+export type MinhaAreaResposta = z.infer<typeof MinhaAreaResposta>;

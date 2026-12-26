@@ -30,6 +30,7 @@ import { configDeTeste } from '../apoio/ambiente';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const ESPEC = join(RAIZ, 'webapp/docs/porte-rh.md');
+const ESPEC_PARTE_D = join(RAIZ, 'webapp/docs/porte-rh-parte-d.md');
 
 interface Linha {
   metodo: string;
@@ -39,9 +40,17 @@ interface Linha {
   atualiza: boolean;
 }
 
-/** As linhas da tabela da §3.1 (do título até a §3.2). */
+/**
+ * As linhas da tabela da §3.1 (do título até a §3.2) do porte-rh.md e, a
+ * partir da parte (d), as da §3.1 do documento dela (porte-rh-parte-d.md,
+ * DR301): as rotas desta parte moram lá.
+ */
 function tabela31(): Linha[] {
-  const texto = readFileSync(ESPEC, 'utf8');
+  return [...linhasDa31(ESPEC), ...linhasDa31(ESPEC_PARTE_D)];
+}
+
+function linhasDa31(arquivo: string): Linha[] {
+  const texto = readFileSync(arquivo, 'utf8');
   const inicio = texto.indexOf('\n### 3.1 ');
   const fim = texto.indexOf('\n### 3.2 ', inicio);
   expect(inicio, 'a §3.1 da especificação sumiu').toBeGreaterThan(0);
@@ -169,14 +178,20 @@ function privilegiosRh(): Map<string, Ops> {
   return r;
 }
 
+/** As tabelas que a parte (d) declarou no Drizzle (DR301): a linha da §8 dela é a que vale. */
+const TABELAS_DA_PARTE_D = ['rh_requests', 'rh_rewards', 'rh_reward_redemptions'];
+
 /**
  * As linhas da tabela da §8: "Lê" vira SELECT; "Grava", as operações e o
  * UPDATE(`a`, `b`). A parte (d) tem documento próprio (porte-rh-parte-d.md,
- * DR301): dele entram só as tabelas que a §8 do porte-rh.md não tem.
+ * DR301): dele entram as tabelas que a §8 do porte-rh.md não tem e as três
+ * tabelas da parte (d), cuja linha completa (as colunas da API dela) vale
+ * por cima das linhas antigas do porte-rh.md (a anonimização e a referência
+ * dos órfãos da parte a, o pedido de férias da parte b).
  */
 function tabela8(): Map<string, Ops> {
   const r = linhasDa8(ESPEC);
-  for (const [t, o] of linhasDa8(join(RAIZ, 'webapp/docs/porte-rh-parte-d.md'))) if (!r.has(t)) r.set(t, o);
+  for (const [t, o] of linhasDa8(ESPEC_PARTE_D)) if (!r.has(t) || TABELAS_DA_PARTE_D.includes(t)) r.set(t, o);
   return r;
 }
 

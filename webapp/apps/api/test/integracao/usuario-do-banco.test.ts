@@ -110,6 +110,9 @@ import { PNG_1PX, limparManutencao, pastasDeTeste } from '../apoio/manutencao';
 import { definirSettings } from '../apoio/nucleo';
 import { limparPercursoRh, percorrerRh } from '../apoio/rh-banco';
 import { limparPercursoRhB, percorrerRhParteB } from '../apoio/rh-parte-b-banco';
+// parte (d): início
+import { limparPercursoRhD, percorrerRhParteD } from '../apoio/rh-parte-d-banco';
+// parte (d): fim
 import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
@@ -509,8 +512,29 @@ describe('a lista de privilégios do Node', () => {
     // a rotina só LÊ as colunas de arquivo dessas tabelas (referência dos órfãos, U3)
     expect(daLista.get('rh_candidates')).toEqual({ SELECT: ['resume_path'] });
     expect(daLista.get('rh_announcements')).toEqual({ SELECT: ['attachment_path', 'image_path'] });
-    expect(daLista.get('rh_rewards')).toEqual({ SELECT: ['image_path'] });
+    // parte (d): início — o catálogo dos brindes é gravado pela API da parte (d) (RHD31, RHD32, RHD35)
+    expect(daLista.get('rh_rewards')!.SELECT).toContain('image_path');
+    expect(daLista.get('rh_rewards')!.UPDATE).not.toContain('created_by');
+    // parte (d): fim
   });
+
+  // parte (d): início
+  it('RH (parte d, §8): solicitações e resgates sem reescrever autor, funcionário nem custo; resgate não se apaga', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const sol = daLista.get('rh_requests')!;
+    for (const c of ['employee_id', 'type', 'vacation_id', 'requested_by', 'created_at'])
+      expect(sol.UPDATE, `rh_requests.${c}`).not.toContain(c);
+    expect(sol.DELETE).toBeUndefined();
+    const res = daLista.get('rh_reward_redemptions')!;
+    for (const c of ['reward_id', 'employee_id', 'points_spent', 'created_at'])
+      expect(res.UPDATE, `rh_reward_redemptions.${c}`).not.toContain(c);
+    expect(res.DELETE).toBeUndefined();
+    // o brinde sem resgates é apagado (RHD32); o autor do cadastro não se reescreve
+    expect(daLista.get('rh_rewards')!.DELETE).toBeDefined();
+    for (const c of ['name', 'points_cost', 'stock', 'active', 'image_path'])
+      expect(daLista.get('rh_rewards')!.UPDATE, `rh_rewards.${c}`).toContain(c);
+  });
+  // parte (d): fim
 
   it('RH (parte b, §26): sem reescrever id, autor nem data de criação; histórico de renovação só acrescenta; modelos de turno só leitura', () => {
     const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
@@ -1963,6 +1987,64 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       if (estavaAtivo === false) await definirModuloAtivo(db, 'rh', false);
     }
   });
+
+  // parte (d): início
+  it('RH (parte d) com esse usuário: Minha Área, solicitações, brindes (resgate com trava), painel e busca', async () => {
+    const db = raiz.deps.banco.db;
+    const PRD = `${P}rhd_`;
+    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'rh'`)) as unknown as [
+      { active: number }[],
+    ];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'rh', true);
+    try {
+      await limparPercursoRhD(db, PRD);
+      const hash = await gerarHashSenha('Senha@Forte1');
+      const usuarioId = await criarUsuario(db, {
+        username: `${PRD}adm`,
+        hash,
+        admin: true,
+        email: `${PRD}adm@example.com`,
+      });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${PRD}adm`, 'Senha@Forte1')).sessao as Sessao;
+      const f = await percorrerRhParteD({
+        app: restrito.app,
+        raiz: db,
+        sessao,
+        usuarioId,
+        prefixo: PRD,
+        cpf: 86,
+      });
+      // O que o percurso gravou com esse usuário: o resgate cancelado devolveu o ponto e o estoque.
+      const [r] = (await db.execute(
+        sql`SELECT status, score_id, response FROM rh_reward_redemptions WHERE id = ${f.resgate}`,
+      )) as unknown as [{ status: string; score_id: number | null; response: string | null }[]];
+      expect(r[0]).toEqual({ status: 'cancelada', score_id: null, response: 'Sem retirada' });
+      const [b] = (await db.execute(
+        sql`SELECT stock, active FROM rh_rewards WHERE id = ${f.brinde}`,
+      )) as unknown as [{ stock: number; active: number }[]];
+      expect(b[0]).toEqual({ stock: 2, active: 0 });
+      const [s] = (await db.execute(
+        sql`SELECT status, responded_by FROM rh_requests WHERE id = ${f.solicitacao}`,
+      )) as unknown as [{ status: string; responded_by: number }[]];
+      expect(s[0]).toEqual({ status: 'aprovada', responded_by: usuarioId });
+      // O que fica de fora da lista é recusado: apagar resgate, reescrever o funcionário da solicitação.
+      await expect(
+        conexao.query('DELETE FROM rh_reward_redemptions WHERE id = ?', [f.resgate]),
+      ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+      await expect(
+        conexao.query('UPDATE rh_requests SET employee_id = employee_id WHERE id = ?', [f.solicitacao]),
+      ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+    } finally {
+      await limparPercursoRhD(db, PRD);
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'rh' AND user_id IN (SELECT id FROM users WHERE username = ${`${PRD}adm`})`,
+      );
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'rh', false);
+    }
+  });
+  // parte (d): fim
 
   it('carga1-04: Planejamento com esse usuário — planos, itens, quadros, cartões, colunas, diagramas, versões e modelos', async () => {
     const db = raiz.deps.banco.db;

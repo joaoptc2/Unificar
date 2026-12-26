@@ -30,6 +30,7 @@ corrigido no app e mantido no PHP até a virada.
 11. Dependências
 12. Encaixe com as partes (a), (b) e (c)
 13. Pendências
+14. Estado no servidor (etapa 6d — API)
 
 ## 1. Escopo e fontes lidas
 
@@ -440,25 +441,25 @@ subtitle, url}]}], query}`.
 Todas autenticadas; as de gravação com o CSRF do núcleo. `perm` é a chave da
 rota (a porta da página do RHD2 já está somada).
 
-| Rota                                   | Permissão                                                            | Requisitos          |
-| -------------------------------------- | -------------------------------------------------------------------- | ------------------- |
-| `GET /minha-area`                      | `my.view`                                                            | RHD7-RHD20, DR302   |
-| `GET /minha-area/foto`                 | `my.view` (a própria foto; 404 sem foto)                             | RHD8, DR312         |
-| `POST /minha-area/ferias`              | `my.view` (serviço `pedirFerias`)                                    | RHD15, RHB42        |
-| `POST /minha-area/vacinas/comprovante` | `my.view` (multipart; serviço `enviarComprovanteDeVacina`)           | RHD19, RHB62        |
-| `GET /solicitacoes`                    | `requests.view` (sem `requests.respond`, só as próprias)             | RHD23, RHD24        |
-| `POST /solicitacoes`                   | `requests.create`                                                    | RHD26, RHD27        |
-| `POST /solicitacoes/:id/resposta`      | `requests.respond`                                                   | RHD28, XR304        |
-| `GET /brindes`                         | `rewards.view` e uma de `rewards.respond`/`create`/`edit`            | RHD29, RHD30        |
-| `GET /brindes/:id`                     | `rewards.edit`                                                       | RHD31               |
-| `POST /brindes`                        | `rewards.create` (multipart)                                         | RHD31               |
-| `PUT /brindes/:id`                     | `rewards.edit` (multipart)                                           | RHD31               |
-| `DELETE /brindes/:id`                  | `rewards.delete`                                                     | RHD32, XR318        |
-| `GET /brindes/:id/imagem`              | `rewards.view`                                                       | RHD37, DR311        |
-| `POST /brindes/:id/resgate`            | `rewards.view`                                                       | RHD34, DR306        |
-| `POST /brindes/resgates/:id/resposta`  | `rewards.respond`                                                    | RHD35, DR307        |
-| `GET /painel`                          | `dashboard.view`                                                     | RHD38-RHD43, DR303  |
-| `POST /busca`                          | autenticado; cada grupo com a sua chave (sem nenhuma, grupos vazios) | RHD44, RHD45, DR309 |
+| Rota                                   | Permissão                                                                                                  | Requisitos          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
+| `GET /minha-area`                      | `my.view`                                                                                                  | RHD7-RHD20, DR302   |
+| `GET /minha-area/foto`                 | `my.view` (a própria foto; 404 sem foto)                                                                   | RHD8, DR312         |
+| `POST /minha-area/ferias`              | `my.view` (serviço `pedirFerias`)                                                                          | RHD15, RHB42        |
+| `POST /minha-area/vacinas/comprovante` | `my.view` (multipart; serviço `enviarComprovanteDeVacina`)                                                 | RHD19, RHB62        |
+| `GET /solicitacoes`                    | `requests.view` (sem `requests.respond`, só as próprias)                                                   | RHD23, RHD24        |
+| `POST /solicitacoes`                   | `requests.create`                                                                                          | RHD26, RHD27        |
+| `POST /solicitacoes/:id/resposta`      | `requests.respond`                                                                                         | RHD28, XR304        |
+| `GET /brindes`                         | `rewards.view` (e, na ação, uma de `rewards.respond`, `rewards.create` ou `rewards.edit`; sem elas, 403)   | RHD29, RHD30        |
+| `GET /brindes/:id`                     | `rewards.edit`                                                                                             | RHD31               |
+| `POST /brindes`                        | `rewards.create` (multipart)                                                                               | RHD31               |
+| `PUT /brindes/:id`                     | `rewards.edit` (multipart)                                                                                 | RHD31               |
+| `DELETE /brindes/:id`                  | `rewards.delete`                                                                                           | RHD32, XR317        |
+| `GET /brindes/:id/imagem`              | `rewards.view`                                                                                             | RHD37, DR311        |
+| `POST /brindes/:id/resgate`            | `rewards.view`                                                                                             | RHD34, DR306        |
+| `POST /brindes/resgates/:id/resposta`  | `rewards.respond`                                                                                          | RHD35, DR307        |
+| `GET /painel`                          | `dashboard.view`                                                                                           | RHD38-RHD43, DR303  |
+| `POST /busca`                          | `employees.view` ou `expirations.view` ou `schedules.view` (cada grupo com a sua; sem nenhuma, 403, XR322) | RHD44, RHD45, DR309 |
 
 Não há rota de notificações do RH (DR310). Não há tarefa agendada nem
 comando novo.
@@ -536,51 +537,59 @@ o hash; o tradutor converte o `tab=` da consulta.
 
 ## 5. Divergências deliberadas
 
-| XR    | Divergência                                                                                                                                                            | Justificativa                                                     | Teste que prova                                                                    |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| XR301 | Resgate com trava (DR306): saldo disponível e estoque disponível nunca ficam negativos; nenhum resgate além do possível.                                               | PDR301.                                                           | `rh-parte-d-corrida` (N = 10 pedidos simultâneos; mesma conta e contas diferentes) |
-| XR302 | Aprovar sem estoque dá 409 com "Brinde sem estoque — não é possível aprovar." e nada é gravado; a baixa confere as linhas afetadas.                                    | PDR303, PDR304.                                                   | `rh-parte-d-corrida` (duas aprovações de resgates diferentes, estoque 1)           |
-| XR303 | Duas respostas ao mesmo resgate: só a primeira vale; a segunda dá 409.                                                                                                 | PDR302.                                                           | `rh-parte-d-corrida` (duas aprovações simultâneas do mesmo resgate)                |
-| XR304 | Solicitação `aprovada` ou `rejeitada` não é respondida de novo (409 "Esta solicitação já foi respondida."); `em_analise` só vai a aprovada ou rejeitada.               | PDR305.                                                           | `rh-parte-d-integracao` (responder duas vezes; com férias ligadas)                 |
-| XR305 | Tipo de solicitação, status da resposta e ação do resgate fora da lista dão 422, em vez de virar `outro`/`em_analise`.                                                 | A tela nunca manda outro valor; o PHP mudava o pedido sem avisar. | `rh-parte-d-integracao`                                                            |
-| XR306 | Tetos com 422 e o campo, em vez de corte silencioso: assunto 200, texto 4000, resposta da solicitação 2000, resposta do resgate 1000, nome do brinde 150 (caracteres). | PDR306.                                                           | `rh-parte-d-integracao` (no teto passa; um acima, 422 e nada gravado)              |
-| XR307 | Sem vínculo, a Minha Área mostra o aviso e não redireciona (DR305).                                                                                                    | Decisão do dono; elimina laço.                                    | `rh-parte-d-integracao` (matriz) e e2e                                             |
-| XR308 | Minha Área no shell do app (DR318); mensagens escapadas pelo React.                                                                                                    | PDR308.                                                           | e2e (mensagem com `<b>` aparece como texto)                                        |
-| XR309 | Busca por POST, sem CPF, e-mail, telefone ou nascimento no JSON; CPF só como critério exato de 11 dígitos; e-mail não é critério (DR309).                              | PDR307 (dado pessoal no JSON e no log de acesso).                 | `rh-parte-d-integracao` (JSON sem as chaves e sem os valores; log sem o termo)     |
-| XR310 | Termo da busca de 2 a 100 caracteres; acima, 422.                                                                                                                      | O PHP não tem teto.                                               | `rh-parte-d-integracao`                                                            |
-| XR311 | Painel calcula as contagens de vacinas só para quem tem `vaccines.view` (bloco `proprio`, cache próprio) e não calcula `expByType`.                                    | PDR310.                                                           | `rh-parte-d-integracao` (sem a chave, o bloco não vem nem é calculado)             |
-| XR312 | Selos "Vencido"/"Em Nd" por dias de calendário em São Paulo (regra do DR101), não por `DateTime` com horas.                                                            | PDR309.                                                           | `rh-parte-d.test.ts` (função pura) e diferencial com a borda                       |
-| XR313 | Links do painel ao funcionário, aos vencimentos e à agenda só aparecem para quem tem a permissão do destino.                                                           | O PHP mostrava links que davam "sem permissão".                   | e2e (perfil visualizador)                                                          |
-| XR314 | `page=notifications&action=read&id=` vai à tela geral do núcleo sem marcar nem seguir o link (um GET do tradutor não muda estado); a marcação é a do sino/feed.        | O núcleo cobre a tela (DR310).                                    | `rh-tradutor`                                                                      |
-| XR315 | Imagem do brinde só JPEG/PNG de verdade e servida por rota autenticada (DR311).                                                                                        | Como XR21/XR26 da parte (a).                                      | `rh-parte-d-integracao` (PNG com extensão `.jpg` falso recusado; GIF recusado)     |
-| XR316 | chart.js empacotado, sem CDN.                                                                                                                                          | `docs/migracao-total.md` §3.2 (RH14: "Chart.js empacotar").       | e2e com a CSP do app                                                               |
-| XR317 | Excluir brinde inexistente dá 404 (o PHP não fazia nada e não avisava).                                                                                                | Erro visível.                                                     | `rh-parte-d-integracao`                                                            |
-| XR318 | O resgate não recebe `notes` (o formulário do portal não tem o campo; o PHP aceitava até 500 de um POST forjado).                                                      | Nada a gravar que a tela não mostra.                              | `rh-parte-d-integracao` (campo extra recusado pelo contrato)                       |
-| XR319 | `GET /minha-area/foto` e a imagem do brinde respondem com `Cache-Control: private, no-store`.                                                                          | Imagem de pessoa fora de cache compartilhado.                     | `rh-parte-d-integracao`                                                            |
+| XR    | Divergência                                                                                                                                                                                                   | Justificativa                                                                                                                                                                        | Teste que prova                                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| XR301 | Resgate com trava (DR306): saldo disponível e estoque disponível nunca ficam negativos; nenhum resgate além do possível.                                                                                      | PDR301.                                                                                                                                                                              | `rh-parte-d-corrida` (N = 10 pedidos simultâneos; mesma conta e contas diferentes) |
+| XR302 | Aprovar sem estoque dá 409 com "Brinde sem estoque — não é possível aprovar." e nada é gravado; a baixa confere as linhas afetadas.                                                                           | PDR303, PDR304.                                                                                                                                                                      | `rh-parte-d-corrida` (duas aprovações de resgates diferentes, estoque 1)           |
+| XR303 | Duas respostas ao mesmo resgate: só a primeira vale; a segunda dá 409.                                                                                                                                        | PDR302.                                                                                                                                                                              | `rh-parte-d-corrida` (duas aprovações simultâneas do mesmo resgate)                |
+| XR304 | Solicitação `aprovada` ou `rejeitada` não é respondida de novo (409 "Esta solicitação já foi respondida."); `em_analise` só vai a aprovada ou rejeitada.                                                      | PDR305.                                                                                                                                                                              | `rh-parte-d-integracao` (responder duas vezes; com férias ligadas)                 |
+| XR305 | Tipo de solicitação, status da resposta e ação do resgate fora da lista dão 422, em vez de virar `outro`/`em_analise`.                                                                                        | A tela nunca manda outro valor; o PHP mudava o pedido sem avisar.                                                                                                                    | `rh-parte-d-integracao`                                                            |
+| XR306 | Tetos com 422 e o campo, em vez de corte silencioso: assunto 200, texto 4000, resposta da solicitação 2000, resposta do resgate 1000, nome do brinde 150 (caracteres).                                        | PDR306.                                                                                                                                                                              | `rh-parte-d-integracao` (no teto passa; um acima, 422 e nada gravado)              |
+| XR307 | Sem vínculo, a Minha Área mostra o aviso e não redireciona (DR305).                                                                                                                                           | Decisão do dono; elimina laço.                                                                                                                                                       | `rh-parte-d-integracao` (matriz) e e2e                                             |
+| XR308 | Minha Área no shell do app (DR318); mensagens escapadas pelo React.                                                                                                                                           | PDR308.                                                                                                                                                                              | e2e (mensagem com `<b>` aparece como texto)                                        |
+| XR309 | Busca por POST, sem CPF, e-mail, telefone ou nascimento no JSON; CPF só como critério exato de 11 dígitos; e-mail não é critério (DR309).                                                                     | PDR307 (dado pessoal no JSON e no log de acesso).                                                                                                                                    | `rh-parte-d-integracao` (JSON sem as chaves e sem os valores; log sem o termo)     |
+| XR310 | Termo da busca de 2 a 100 caracteres; acima, 422.                                                                                                                                                             | O PHP não tem teto.                                                                                                                                                                  | `rh-parte-d-integracao`                                                            |
+| XR311 | Painel calcula as contagens de vacinas só para quem tem `vaccines.view` (bloco `proprio`, cache próprio) e não calcula `expByType`.                                                                           | PDR310.                                                                                                                                                                              | `rh-parte-d-integracao` (sem a chave, o bloco não vem nem é calculado)             |
+| XR312 | Selos "Vencido"/"Em Nd" por dias de calendário em São Paulo (regra do DR101), não por `DateTime` com horas.                                                                                                   | PDR309.                                                                                                                                                                              | `rh-parte-d.test.ts` (função pura) e diferencial com a borda                       |
+| XR313 | Links do painel ao funcionário, aos vencimentos e à agenda só aparecem para quem tem a permissão do destino.                                                                                                  | O PHP mostrava links que davam "sem permissão".                                                                                                                                      | e2e (perfil visualizador)                                                          |
+| XR314 | `page=notifications&action=read&id=` vai à tela geral do núcleo sem marcar nem seguir o link (um GET do tradutor não muda estado); a marcação é a do sino/feed.                                               | O núcleo cobre a tela (DR310).                                                                                                                                                       | `rh-tradutor`                                                                      |
+| XR315 | Imagem do brinde só JPEG/PNG de verdade e servida por rota autenticada (DR311).                                                                                                                               | Como XR21/XR26 da parte (a).                                                                                                                                                         | `rh-parte-d-integracao` (PNG com extensão `.jpg` falso recusado; GIF recusado)     |
+| XR316 | chart.js empacotado, sem CDN.                                                                                                                                                                                 | `docs/migracao-total.md` §3.2 (RH14: "Chart.js empacotar").                                                                                                                          | e2e com a CSP do app                                                               |
+| XR317 | Excluir brinde inexistente dá 404 (o PHP não fazia nada e não avisava).                                                                                                                                       | Erro visível.                                                                                                                                                                        | `rh-parte-d-integracao`                                                            |
+| XR318 | O resgate não recebe `notes` (o formulário do portal não tem o campo; o PHP aceitava até 500 de um POST forjado).                                                                                             | Nada a gravar que a tela não mostra.                                                                                                                                                 | `rh-parte-d-integracao` (campo extra recusado pelo contrato)                       |
+| XR319 | `GET /minha-area/foto` e a imagem do brinde respondem com `Cache-Control: no-store` (o do escopo da API).                                                                                                     | Imagem de pessoa fora de cache compartilhado.                                                                                                                                        | `rh-parte-d-integracao`                                                            |
+| XR320 | Comprovante de vacina enviado pela Minha Área por quem não tem vínculo: 422 com "Seu usuário não está vinculado a um funcionário." e o arquivo enviado é descartado.                                          | O PHP voltava à Minha Área sem mensagem.                                                                                                                                             | `rh-parte-d` (Minha Área sem vínculo: 422, mensagem e pasta sem arquivo novo)      |
+| XR321 | Custo acima de 4 294 967 295 (`points_cost INT UNSIGNED`) ou estoque acima de 2 147 483 647 (`stock INT`): 422 e nada gravado.                                                                                | O PHP não confere o teto da coluna; o valor chega ao banco como veio.                                                                                                                | `rh-parte-d` (formulário do brinde)                                                |
+| XR322 | Busca sem nenhuma chave de grupo (`employees.view`, `expirations.view`, `schedules.view`; na junção, `recruitment.view` e `talent_pool.view`): 403.                                                           | O PHP respondia grupos vazios a qualquer pessoa logada; no app a rota exige uma das chaves (negado por padrão).                                                                      | `rh-parte-d` (busca: sem chave, 403)                                               |
+| XR323 | No grupo Agenda, a descrição conta como critério sem o trecho do CID que o PHP grava no retorno do atestado (" — CID …"); o título continua critério inteiro.                                                 | PDR313; a agenda do app não mostra o CID (XR29 da parte a).                                                                                                                          | `rh-parte-d` (buscar pelo código do CID não acha o compromisso)                    |
+| XR324 | Nas listas do painel, os empates têm ordem fixa: próximos vencimentos pela data e depois pelo id; compromissos de hoje pela hora e depois pelo id; setores e tipos de contrato pelo total e depois pelo nome. | O PHP ordena só pela data, pela hora ou pelo total e deixa a ordem dos empates ao banco, que pode variar de uma consulta para outra (no limite de 10 vencimentos, até quais entram). | `rh-parte-d-fluxos` (painel: mesma ordem principal e mesmos itens empatados)       |
 
 ## 6. Defeitos do PHP
 
 Decisão de 24/12/2026: ficam no PHP até a virada; corrigidos no app.
 
-| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                                                                                      | Reprodução                                                                                                                                                                                                                                                             | Correção no app                                     |
-| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| PDR301 | alta      | Resgate sem transação nem trava (`C/RewardController.php:118-155`): o saldo e o estoque disponível são lidos e conferidos antes do `INSERT`, sem trava; pedidos simultâneos passam todos.                                                                                                                    | Funcionário com 100 pontos; brinde de 100 pontos com estoque 1; disparar 5 POSTs `rewards&action=redeem` ao mesmo tempo com a mesma sessão: ficam 2 ou mais resgates `pendente`; a Minha Área mostra saldo disponível negativo e o estoque reservado passa do estoque. | XR301                                               |
-| PDR302 | média     | Resposta ao resgate sem trava (`:157-205`): o status é lido fora da transação; duas aprovações do mesmo resgate (duas abas, clique duplo) passam a transição.                                                                                                                                                | Resgate `pendente`; enviar duas vezes ao mesmo tempo `rewards&action=respond` com `decision=aprovar`: dois pontos negativos em `rh_employee_scores` e o estoque baixa duas vezes; o resgate guarda só um `score_id`.                                                   | XR303                                               |
-| PDR303 | média     | Baixa do estoque sem conferir linhas afetadas (`:176-188`): o estoque é conferido sem trava; duas aprovações de resgates diferentes com estoque 1 passam, o segundo `UPDATE … WHERE stock > 0` não baixa nada e o ponto é lançado assim mesmo.                                                               | Brinde com estoque 1 e dois resgates `pendente` (de funcionários diferentes, criados antes da corrida do PDR301); aprovar os dois ao mesmo tempo: os dois ficam `aprovada`, estoque 0, dois pontos lançados.                                                           | XR302                                               |
-| PDR304 | baixa     | A mensagem "Brinde sem estoque — não é possível aprovar." nunca aparece: a exceção cai no `catch` que mostra "Não foi possível concluir a operação. Tente novamente." (`:180`, `:199-203`).                                                                                                                  | Brinde com estoque 0 e um resgate `pendente` antigo; aprovar: aparece a mensagem genérica.                                                                                                                                                                             | XR302                                               |
-| PDR305 | média     | Resposta à solicitação não confere o status atual (`C/RequestController.php:43-60`): uma solicitação já aprovada pode ser respondida de novo; com férias ligadas, `Vacation::decide` decide as férias outra vez (aprovada → rejeitada apaga o bloco da agenda) e o funcionário recebe avisos contraditórios. | Solicitação de férias aprovada; enviar `requests&action=respond` com `status=rejeitada` e o mesmo `id` (POST forjado ou aba antiga): férias e solicitação passam a `rejeitada`, o bloco some da agenda.                                                                | XR304                                               |
-| PDR306 | baixa     | Cortes silenciosos (`mb_substr`): assunto 200, texto 4000, resposta 2000 (`C/RequestController.php:48`, `:88`, `:92`), resposta do resgate 1000, nome do brinde 150, observação 500 (`C/RewardController.php:97`, `:142`, `:162`).                                                                           | Mandar uma resposta de 2500 caracteres: grava 2000 sem avisar.                                                                                                                                                                                                         | XR306                                               |
-| PDR307 | média     | Busca global (`C/SearchController.php:35-58`) devolve CPF formatado e e-mail de cada funcionário no JSON e recebe o termo por GET (`q` na URL: nome ou CPF digitado vai ao log de acesso do servidor); aceita fragmento de 3 dígitos do CPF como critério.                                                   | Com `employees.view`, abrir `index.php?m=rh&page=search&action=q&q=Mar`: o JSON traz `subtitle` com CPF e e-mail; o log de acesso do Nginx guarda `q=Mar`.                                                                                                             | XR309                                               |
-| PDR308 | baixa     | Mensagens da Minha Área impressas sem escape em `V/my/_top.php` (`<?= $flashSuccess ?>`, `<?= $flashError ?>`); hoje nenhuma leva texto do usuário, mas qualquer mensagem futura com dado digitado vira XSS.                                                                                                 | Ler `V/my/_top.php`; pôr em sessão uma mensagem com `<b>x</b>`: aparece em negrito.                                                                                                                                                                                    | XR308                                               |
-| PDR309 | baixa     | Selo de prazo com `DateTime` com horas (`V/my/index.php:130`, `V/dashboard/index.php`): vencimento amanhã visto depois da meia-noite mostra "Em 0d"; como o PDR101.                                                                                                                                          | Vencimento em D+1; abrir a Minha Área às 10h de D: "Em 0d".                                                                                                                                                                                                            | XR312                                               |
-| PDR310 | baixa     | Painel calcula `Vaccine::alertCounts` (pesado) para todo usuário com `dashboard.view`, mesmo sem `vaccines.view`, e `expByType`, que não é exibido (`C/DashboardController.php:30-75`).                                                                                                                      | Medir o tempo do painel sem cache com e sem vacinas cadastradas, usuário sem `vaccines.view`.                                                                                                                                                                          | XR311                                               |
-| PDR311 | baixa     | Excluir brinde com resgates grava auditoria `delete` embora só desative (`C/RewardController.php:84-90`).                                                                                                                                                                                                    | Brinde com um resgate; excluir: auditoria `delete`, linha continua (inativa).                                                                                                                                                                                          | auditoria `update` com `{active: 0}` no app (DR320) |
-| PDR312 | baixa     | Imagem antiga do brinde apagada antes do `UPDATE` (`C/RewardController.php:106-112`): se a gravação falhar, o brinde aponta para um arquivo que não existe (como o PDR6).                                                                                                                                    | Forçar erro no `UPDATE` (coluna travada) depois de enviar imagem nova: a antiga some e o registro a mantém.                                                                                                                                                            | apagar só depois do `COMMIT` (como XR19)            |
+| PDR    | Gravidade | Defeito                                                                                                                                                                                                                                                                                                                                                                                 | Reprodução                                                                                                                                                                                                                                                                                                      | Correção no app                                     |
+| ------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| PDR301 | alta      | Resgate sem transação nem trava (`C/RewardController.php:118-155`): o saldo e o estoque disponível são lidos e conferidos antes do `INSERT`, sem trava; pedidos simultâneos passam todos.                                                                                                                                                                                               | Funcionário com 100 pontos; brinde de 100 pontos com estoque 1; disparar 5 POSTs `rewards&action=redeem` ao mesmo tempo com a mesma sessão: ficam 2 ou mais resgates `pendente`; a Minha Área mostra saldo disponível negativo e o estoque reservado passa do estoque.                                          | XR301                                               |
+| PDR302 | média     | Resposta ao resgate sem trava (`:157-205`): o status é lido fora da transação; duas aprovações do mesmo resgate (duas abas, clique duplo) passam a transição.                                                                                                                                                                                                                           | Resgate `pendente`; enviar duas vezes ao mesmo tempo `rewards&action=respond` com `decision=aprovar`: dois pontos negativos em `rh_employee_scores` e o estoque baixa duas vezes; o resgate guarda só um `score_id`.                                                                                            | XR303                                               |
+| PDR303 | média     | Baixa do estoque sem conferir linhas afetadas (`:176-188`): o estoque é conferido sem trava; duas aprovações de resgates diferentes com estoque 1 passam, o segundo `UPDATE … WHERE stock > 0` não baixa nada e o ponto é lançado assim mesmo.                                                                                                                                          | Brinde com estoque 1 e dois resgates `pendente` (de funcionários diferentes, criados antes da corrida do PDR301); aprovar os dois ao mesmo tempo: os dois ficam `aprovada`, estoque 0, dois pontos lançados.                                                                                                    | XR302                                               |
+| PDR304 | baixa     | A mensagem "Brinde sem estoque — não é possível aprovar." nunca aparece: a exceção cai no `catch` que mostra "Não foi possível concluir a operação. Tente novamente." (`:180`, `:199-203`).                                                                                                                                                                                             | Brinde com estoque 0 e um resgate `pendente` antigo; aprovar: aparece a mensagem genérica.                                                                                                                                                                                                                      | XR302                                               |
+| PDR305 | média     | Resposta à solicitação não confere o status atual (`C/RequestController.php:43-60`): uma solicitação já aprovada pode ser respondida de novo; com férias ligadas, `Vacation::decide` decide as férias outra vez (aprovada → rejeitada apaga o bloco da agenda) e o funcionário recebe avisos contraditórios.                                                                            | Solicitação de férias aprovada; enviar `requests&action=respond` com `status=rejeitada` e o mesmo `id` (POST forjado ou aba antiga): férias e solicitação passam a `rejeitada`, o bloco some da agenda.                                                                                                         | XR304                                               |
+| PDR306 | baixa     | Cortes silenciosos (`mb_substr`): assunto 200, texto 4000, resposta 2000 (`C/RequestController.php:48`, `:88`, `:92`), resposta do resgate 1000, nome do brinde 150, observação 500 (`C/RewardController.php:97`, `:142`, `:162`).                                                                                                                                                      | Mandar uma resposta de 2500 caracteres: grava 2000 sem avisar.                                                                                                                                                                                                                                                  | XR306                                               |
+| PDR307 | média     | Busca global (`C/SearchController.php:35-58`) devolve CPF formatado e e-mail de cada funcionário no JSON e recebe o termo por GET (`q` na URL: nome ou CPF digitado vai ao log de acesso do servidor); aceita fragmento de 3 dígitos do CPF como critério.                                                                                                                              | Com `employees.view`, abrir `index.php?m=rh&page=search&action=q&q=Mar`: o JSON traz `subtitle` com CPF e e-mail; o log de acesso do Nginx guarda `q=Mar`.                                                                                                                                                      | XR309                                               |
+| PDR308 | baixa     | Mensagens da Minha Área impressas sem escape em `V/my/_top.php` (`<?= $flashSuccess ?>`, `<?= $flashError ?>`); hoje nenhuma leva texto do usuário, mas qualquer mensagem futura com dado digitado vira XSS.                                                                                                                                                                            | Ler `V/my/_top.php`; pôr em sessão uma mensagem com `<b>x</b>`: aparece em negrito.                                                                                                                                                                                                                             | XR308                                               |
+| PDR309 | baixa     | Selo de prazo com `DateTime` com horas (`V/my/index.php:130`, `V/dashboard/index.php`): vencimento amanhã visto depois da meia-noite mostra "Em 0d"; como o PDR101.                                                                                                                                                                                                                     | Vencimento em D+1; abrir a Minha Área às 10h de D: "Em 0d".                                                                                                                                                                                                                                                     | XR312                                               |
+| PDR310 | baixa     | Painel calcula `Vaccine::alertCounts` (pesado) para todo usuário com `dashboard.view`, mesmo sem `vaccines.view`, e `expByType`, que não é exibido (`C/DashboardController.php:30-75`).                                                                                                                                                                                                 | Medir o tempo do painel sem cache com e sem vacinas cadastradas, usuário sem `vaccines.view`.                                                                                                                                                                                                                   | XR311                                               |
+| PDR311 | baixa     | Excluir brinde com resgates grava auditoria `delete` embora só desative (`C/RewardController.php:84-90`).                                                                                                                                                                                                                                                                               | Brinde com um resgate; excluir: auditoria `delete`, linha continua (inativa).                                                                                                                                                                                                                                   | auditoria `update` com `{active: 0}` no app (DR320) |
+| PDR312 | baixa     | Imagem antiga do brinde apagada antes do `UPDATE` (`C/RewardController.php:106-112`): se a gravação falhar, o brinde aponta para um arquivo que não existe (como o PDR6).                                                                                                                                                                                                               | Forçar erro no `UPDATE` (coluna travada) depois de enviar imagem nova: a antiga some e o registro a mantém.                                                                                                                                                                                                     | apagar só depois do `COMMIT` (como XR19)            |
+| PDR313 | média     | A busca global acha compromissos da agenda pelo CID (`C/SearchController.php:86`, `s.description LIKE ?`): o retorno do atestado grava " — CID …" na descrição (`C/CertificateController.php:123`), e quem tem `schedules.view` lista, pelo código, as pessoas com um diagnóstico (dado de saúde; agrava o PDR12 da parte a).                                                           | Registrar um atestado fictício com CID Z99.9 (Atestados); com `schedules.view`, abrir `index.php?m=rh&page=search&action=q&q=Z99`: o grupo Agenda traz "Retorno de afastamento" com o nome do funcionário.                                                                                                      |
+| PDR314 | média     | A anonimização do PHP (`H/Lgpd.php`, `anonymizeEmployee`) não toca `notifications` nem `rh_reward_redemptions`: ficam o nome da pessoa nos avisos aos responsáveis ("{nome} abriu uma solicitação.", "{nome} solicitou o brinde …"), o assunto e a resposta nos avisos da conta vinculada e a observação e a resposta dos resgates (LGPD: dado de RH depois do pedido de anonimização). | Funcionário fictício com conta: abrir uma solicitação e resgatar um brinde pelo portal; anonimizar o funcionário (Funcionários → Anonimizar); `SELECT message FROM notifications WHERE module = 'rh' AND message LIKE '%<nome>%'` devolve as duas linhas, e `rh_reward_redemptions.notes`/`response` continuam. |
 
-| DR    | Decisão                                                                                                                                             | Por quê                 |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| DR320 | Excluir brinde com resgates grava auditoria `update` `rewards` id com `{active: 0}` (U2: só nome de campo e valor da flag); sem resgates, `delete`. | PDR311.                 |
-| DR321 | Na edição do brinde, a imagem antiga só é apagada depois do `COMMIT`; falha na gravação apaga a imagem nova.                                        | PDR312; padrão do XR19. |
+| DR    | Decisão                                                                                                                                                                                                                                                                                                                                      | Por quê                                                       |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| DR320 | Excluir brinde com resgates grava auditoria `update` `rewards` id com `{active: 0}` (U2: só nome de campo e valor da flag); sem resgates, `delete`.                                                                                                                                                                                          | PDR311.                                                       |
+| DR321 | Na edição do brinde, a imagem antiga só é apagada depois do `COMMIT`; falha na gravação apaga a imagem nova.                                                                                                                                                                                                                                 | PDR312; padrão do XR19.                                       |
+| DR322 | Na anonimização, saem (DELETE) os avisos do RH que levam o nome da pessoa ("{nome} abriu uma solicitação.", "{nome} solicitou o brinde …") e os da conta vinculada com os links da Minha Área (solicitações, brindes, férias), que repetem o assunto e a resposta; o usuário do banco do app só apaga notificações (UPDATE só em `read_at`). | PDR314; mesmo caminho dos avisos de aniversário da parte (c). |
 
 ## 7. Plano de testes
 
@@ -596,7 +605,7 @@ Decisão de 24/12/2026: ficam no PHP até a virada; corrigidos no app.
 - `ItemBusca` recusa `cpf`, `email`, `telefone`, `nascimento` (objeto estrito).
 - Ordem canônica das abas e dos blocos, e a separação por parte.
 
-### 7.2 Diferenciais contra o PHP (`apps/api/test/rh-parte-d-diferencial.test.ts`)
+### 7.2 Diferenciais contra o PHP (`apps/api/test/diferencial/rh-parte-d-fluxos.test.ts`, harness `diferencial/php/rh-parte-d.php`)
 
 No mesmo banco, PHP em 127.0.0.1:93xx e app, dados fictícios:
 
@@ -615,7 +624,7 @@ No mesmo banco, PHP em 127.0.0.1:93xx e app, dados fictícios:
   divergências esperadas listadas (subtítulo, critérios de CPF parcial e
   e-mail).
 
-### 7.3 Integração (`apps/api/test/rh-parte-d-integracao.test.ts`)
+### 7.3 Integração (`apps/api/test/integracao/rh-parte-d.test.ts`)
 
 - Matriz de permissões de cada rota do §3.1 (401, 403, 200) e CSRF.
 - Entrada e vínculo: as combinações do DR304/DR305 sem laço; sem vínculo, 200
@@ -630,7 +639,7 @@ No mesmo banco, PHP em 127.0.0.1:93xx e app, dados fictícios:
   chaves só com o prefixo do teste; o valor não contém CPF, e-mail nem
   nascimento dos funcionários semeados.
 - Busca: JSON sem CPF/e-mail (chaves e valores); o termo não aparece no log
-  do servidor; grupos por permissão; sem nenhuma, grupos vazios.
+  do servidor; grupos por permissão; sem nenhuma, 403 (XR322).
 - Imagens: tipos aceitos e recusados, `Cache-Control`, a imagem antiga
   apagada só depois do `COMMIT`.
 - Anonimização: o teste de atacante semeia solicitações e resgates com
@@ -639,7 +648,7 @@ No mesmo banco, PHP em 127.0.0.1:93xx e app, dados fictícios:
 - Logs: nenhuma linha de log da parte (d) com nome, assunto, texto, resposta
   ou CPF (captura do logger no teste).
 
-### 7.4 Corrida (`apps/api/test/rh-parte-d-corrida.test.ts`)
+### 7.4 Corrida (`apps/api/test/integracao/rh-parte-d-corrida.test.ts`)
 
 - N = 10 resgates simultâneos do mesmo funcionário (saldo para 1): exatamente
   1 grava; disponível ≥ 0.
@@ -649,10 +658,11 @@ No mesmo banco, PHP em 127.0.0.1:93xx e app, dados fictícios:
   estoque 0, um ponto.
 - Duas respostas simultâneas à mesma solicitação: 1 vale, 1 dá 409.
 
-### 7.5 Tradutor (`apps/api/test/rh-tradutor.test.ts`, casos novos)
+### 7.5 Tradutor (`apps/api/test/diferencial/rh-tradutor.test.ts`, casos novos, e `diferencial/rh-parte-d-tradutor.test.ts`)
 
 Cada linha do §3.3, inclusive valores inválidos de `tab`, `status`, `type`,
-`id` e a garantia de que `q` nunca chega ao destino.
+`id` e a garantia de que `q` nunca chega ao destino. O que foi feito em cada
+item do §7 está no §14.1.
 
 ### 7.6 e2e (`apps/web/e2e/rh-parte-d.spec.ts`)
 
@@ -674,23 +684,23 @@ etapa de integração.
 
 ## 8. Colunas lidas e gravadas
 
-| Tabela                    | Lê                                                                                                                                                                                  | Grava                                                                                                                                                                              |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rh_requests`             | `id, employee_id, type, vacation_id, subject, body, requested_by, status, response, responded_by, responded_at, created_at`                                                         | INSERT `employee_id, type, vacation_id, subject, body, requested_by, status`; UPDATE `status, response, responded_by, responded_at`; anonimização UPDATE `subject, body, response` |
-| `rh_rewards`              | `id, name, description, points_cost, stock, image_path, active, created_at`                                                                                                         | INSERT `name, description, points_cost, stock, image_path, active, created_by`; UPDATE `name, description, points_cost, stock, image_path, active`; UPDATE `stock`; DELETE         |
-| `rh_reward_redemptions`   | `id, reward_id, employee_id, points_spent, status, notes, response, score_id, responded_by, responded_at, created_at`                                                               | INSERT `reward_id, employee_id, points_spent, status`; UPDATE `status, response, score_id, responded_by, responded_at`; anonimização UPDATE `notes, response`                      |
-| `rh_employee_scores`      | `id, employee_id, points, category, reason, created_at` (`SUM(points)` e o histórico)                                                                                               | INSERT `employee_id, points, reason, category, created_by`; DELETE (devolução)                                                                                                     |
-| `rh_employee_compliments` | as colunas que `EmployeeCompliment::listFor` mostra (de quem, texto, data)                                                                                                          | —                                                                                                                                                                                  |
-| `rh_employees`            | `id, full_name, cpf` (só o critério exato da busca), `job_position_id, department_id, admission_date, contract_type, status, photo, birth_date` (bloco de aniversariantes, parte c) | — (só `SELECT … FOR UPDATE` do `id` no resgate)                                                                                                                                    |
-| `rh_departments`          | `id, name`                                                                                                                                                                          | —                                                                                                                                                                                  |
-| `rh_job_positions`        | `id, title`                                                                                                                                                                         | —                                                                                                                                                                                  |
-| `rh_user_profile`         | `user_id, employee_id`                                                                                                                                                              | —                                                                                                                                                                                  |
-| `rh_vacations`            | as da parte (b) (lista da Minha Área e linha das férias na solicitação)                                                                                                             | pelo serviço da parte (b)                                                                                                                                                          |
-| `rh_expirations`          | `id, employee_id, title, expiry_date, status` (próximas pendências, painel, busca)                                                                                                  | —                                                                                                                                                                                  |
-| `rh_schedules`            | `id, employee_id, title, description, event_date, start_time` (hoje, busca)                                                                                                         | —                                                                                                                                                                                  |
-| `rh_vaccine_requests`     | `status` (contagem `enviada`) e as da aba Vacinas (parte b)                                                                                                                         | pelo serviço da parte (b)                                                                                                                                                          |
-| `notifications`           | `user_id, module, is_read` (contagem do painel)                                                                                                                                     | pelo `notificar()` do núcleo                                                                                                                                                       |
-| `users`                   | `id, name` (quem respondeu)                                                                                                                                                         | —                                                                                                                                                                                  |
+| Tabela                    | Lê                                                                                                                                                                                  | Grava                                                                                                                                                                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rh_requests`             | `id, employee_id, type, vacation_id, subject, body, requested_by, status, response, responded_by, responded_at, created_at`                                                         | INSERT (`employee_id, type, vacation_id, subject, body, requested_by, status`); UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`) — a resposta e a decisão (status, resposta, quem, quando) e a anonimização (assunto, texto, resposta) |
+| `rh_rewards`              | `id, name, description, points_cost, stock, image_path, active`                                                                                                                     | INSERT (`name, description, points_cost, stock, active, image_path, created_by`); UPDATE(`name`, `description`, `points_cost`, `stock`, `active`, `image_path`) — a edição, a baixa e a devolução do estoque, a desativação; DELETE (sem resgates)                    |
+| `rh_reward_redemptions`   | `id, reward_id, employee_id, points_spent, status, notes, response, score_id, responded_by, responded_at, created_at`                                                               | INSERT (`reward_id, employee_id, points_spent, status`); UPDATE(`status`, `notes`, `response`, `score_id`, `responded_by`, `responded_at`) — a resposta e a anonimização (`notes`, `response`)                                                                        |
+| `rh_employee_scores`      | `id, employee_id, points, category, reason, created_at` (`SUM(points)` e o histórico)                                                                                               | INSERT `employee_id, points, reason, category, created_by`; DELETE (devolução)                                                                                                                                                                                        |
+| `rh_employee_compliments` | as colunas que `EmployeeCompliment::listFor` mostra (de quem, texto, data)                                                                                                          | —                                                                                                                                                                                                                                                                     |
+| `rh_employees`            | `id, full_name, cpf` (só o critério exato da busca), `job_position_id, department_id, admission_date, contract_type, status, photo, birth_date` (bloco de aniversariantes, parte c) | — (só `SELECT … FOR UPDATE` do `id` no resgate)                                                                                                                                                                                                                       |
+| `rh_departments`          | `id, name`                                                                                                                                                                          | —                                                                                                                                                                                                                                                                     |
+| `rh_job_positions`        | `id, title`                                                                                                                                                                         | —                                                                                                                                                                                                                                                                     |
+| `rh_user_profile`         | `user_id, employee_id`                                                                                                                                                              | —                                                                                                                                                                                                                                                                     |
+| `rh_vacations`            | as da parte (b) (lista da Minha Área e linha das férias na solicitação)                                                                                                             | pelo serviço da parte (b)                                                                                                                                                                                                                                             |
+| `rh_expirations`          | `id, employee_id, title, expiry_date, status` (próximas pendências, painel, busca)                                                                                                  | —                                                                                                                                                                                                                                                                     |
+| `rh_schedules`            | `id, employee_id, title, description, event_date, event_time` (hoje, busca)                                                                                                         | —                                                                                                                                                                                                                                                                     |
+| `rh_vaccine_requests`     | `status` (contagem `enviada`) e as da aba Vacinas (parte b)                                                                                                                         | pelo serviço da parte (b)                                                                                                                                                                                                                                             |
+| `notifications`           | `user_id, module, read_at` (contagem do painel)                                                                                                                                     | pelo `notificar()` do núcleo                                                                                                                                                                                                                                          |
+| `users`                   | `id, name` (quem respondeu)                                                                                                                                                         | —                                                                                                                                                                                                                                                                     |
 
 Os privilégios por coluna (`deploy/vps/mariadb/webapp-privilegios.txt`): as
 linhas de `rh_requests` e `rh_rewards` passam de `sql-opcional` a `drizzle`
@@ -747,10 +757,13 @@ serviço de arquivos já existem.
 
 ### 12.1 Com (a) e (b) (neste ramo)
 
-- `EntradaDoRh` (web, parte a) passa a usar `destinoDaEntradaRh` (DR304).
+- `EntradaDoRh` (web, parte a) passa a usar `destinoDaEntradaRh` (DR304) —
+  na etapa Web; a função pura está pronta em `@unificar/shared`.
 - `esquecerPainel` apaga também `rh:painel:vacinas:{dia}`; as três gravações
-  de vacina da parte (b) (`C/VaccineController.php:161`, `:194`, `:210`)
-  chamam `esquecerPainel`.
+  de vacina da parte (b) (`C/VaccineController.php:161`, `:194`, `:210`) já
+  chamavam `esquecerPainel` (`vacinas/rotas.ts`), e a ficha e os funcionários
+  da parte (a) também; com a chave nova no `esquecerPainel`, todas apagam os
+  dois blocos (etapa API, §14).
 - `pedirFerias` recebe `avisarResponsaveis` do arquivo da parte (d) (DR301).
 - A rota `POST /solicitacoes/:id/resposta` chama `decidirFerias` (dentro da
   transação que trava a solicitação) depois de `tetoTexto('Resposta', …)`.
@@ -765,7 +778,12 @@ da (c) expõe as listas do portal em `GET /comunicados` (para `my.view` sem
 gestão, `tipo: 'portal'`) e `GET /pesquisas` (`{portal: […]}`), mais
 `GET /comunicados/:id/portal` e `GET /pesquisas/:id/portal` — não em
 `/comunicados/portal` e `/pesquisas/portal`, como o documento da (c) diz; a
-junção usa o que o código tiver.
+junção usa o que o código tiver. Na etapa API desta parte, o código da
+(c) expõe, para os blocos do painel, `vagasAbertas(db)` (`recrutamento.ts`,
+a lista inteira: a contagem é o tamanho), `aniversariantesDoMes(db, mês,
+departamento)` (`aniversariantes.ts`) e `contarDenunciasEmAberto(db)`
+(`canal.ts`); não há função exportada para "candidatos por status" — a
+junção a escreve em `recrutamento.ts` ou faz a contagem no bloco.
 
 | Item da (c)                                           | Onde entra                                                    | O que a junção acrescenta                                                                                      | Teste da junção                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -788,5 +806,154 @@ blocos delimitados `// parte (c): início … fim`.
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309
   (marcados "padrão a confirmar pelo dono"; cada um é uma função ou uma
   constante).
-- Privilégios por coluna (§8) na etapa de implantação.
+- Privilégios por coluna (§8): feitos na etapa API (§14) e conferidos com o
+  usuário restrito; a etapa de implantação confere o smoke-test e o README
+  do `deploy/vps` com as rotas novas (a regra de 10 MB do Nginx já as tem).
 - Roteiro RH-xx reescrito na etapa de integração.
+- As pendências da etapa API estão no §14.4.
+
+## 14. Estado no servidor (etapa 6d — API)
+
+Etapa API da parte (d), 26/12/2026. **Todos os requisitos RHD1–RHD58 estão
+feitos no servidor**; o que é só de tela fica para a etapa Web: a moldura e o
+layout da Minha Área no shell (RHD8, RHD21; DR318), os gráficos e o modal
+Ctrl+K (RHD41, RHD44) e o desenho dos textos (RHD24, RHD30, RHD42) — a API
+entrega os dados, as mensagens do PHP e os links já filtrados por permissão.
+As abas, os blocos e o grupo da parte (c) (RHD20, RHD52–RHD54) têm o lugar
+no registro e entram na junção (§12.2). A tabela diz onde cada grupo mora e
+qual teste o prova (caminhos relativos a `webapp/apps/api/`; todos rodam no
+`pnpm test`).
+
+| Requisitos  | Assunto                                              | Código (`src/modulos/rh/`)                                                                   | Teste que prova                                                                                                                                                                                                                                                                                                                              |
+| ----------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RHD1–RHD6   | chaves, portas, entrada, perfis, menu, endereços     | `modulo.ts`, `rotasParteD.ts`, `enderecosAntigosParteD.ts`; `RH.destinoDaEntradaRh` (shared) | `integracao/rh-parte-d.test.ts` (matriz das 19 rotas, e `GET /brindes` só com `rewards.view` = 403; CSRF), `diferencial/rh-tradutor.test.ts` (menu × PHP com as chaves da parte d), `diferencial/rh-parte-d-tradutor.test.ts` (cada endereço do RHD6; 4 000 sorteados dentro do domínio)                                                     |
+| RHD7–RHD21  | Minha Área (vínculo, cabeçalho, abas, saldo, listas) | `minhaArea.ts`                                                                               | `rh-parte-d` (sem vínculo: 200, aviso e nenhuma aba; abas na ordem; cabeçalho sem CPF, e-mail nem nascimento; saldo; pendências de 60 dias; férias pedidas; XR320), `diferencial/rh-parte-d-fluxos.test.ts` (`GET /minha-area` × `MyController::index`, nas duas contas)                                                                     |
+| RHD22–RHD28 | solicitações                                         | `solicitacoes.ts`                                                                            | `rh-parte-d-fluxos` (criar e responder × PHP: linha, auditoria e avisos; férias pedidas no portal e decididas em Solicitações, XR110; lista com os filtros × `RequestController::index`), `rh-parte-d` (tetos, XR304, XR305), `integracao/rh-parte-d-corrida.test.ts`                                                                        |
+| RHD29–RHD37 | brindes                                              | `brindes.ts`                                                                                 | `rh-parte-d-fluxos` (cadastro, edição, exclusão com e sem resgates, resgate, aprovação e cancelamento × PHP; saldo e estoque × o harness), `rh-parte-d` (imagem, XR315, XR317–XR319, XR321, DR320, DR321), `rh-parte-d-corrida` (7 cenários)                                                                                                 |
+| RHD38–RHD43 | painel                                               | `painel.ts`; `comum.ts` (`chaveDoBlocoDoPainel`, `esquecerPainel`)                           | `rh-parte-d-fluxos` (cada bloco × as funções do modelo do PHP; empates, XR324), `rh-parte-d` (blocos por chave, XR311, cache e invalidação, valor do cache sem CPF, e-mail nem nascimento)                                                                                                                                                   |
+| RHD44–RHD45 | busca                                                | `busca.ts`                                                                                   | `rh-parte-d-fluxos` (mesmos grupos, títulos e destinos × `SearchController`; XR309), `rh-parte-d` (XR309, XR310, XR322, XR323; log sem o termo)                                                                                                                                                                                              |
+| RHD46       | notificações                                         | sem rota (DR310); avisos pelo `notificar()`                                                  | `rh-parte-d-tradutor` (XR314), `rh-parte-d` (títulos cortados em 190 com "…", nada na `mail_queue`)                                                                                                                                                                                                                                          |
+| RHD47–RHD48 | anonimização e arquivos                              | `anonimizacaoParteD.ts` (DR316, DR322), `arquivos.ts`                                        | `rh-parte-d` (atacante: nenhuma marca em `rh_requests`, `rh_reward_redemptions` nem `notifications`)                                                                                                                                                                                                                                         |
+| RHD49–RHD58 | encaixe                                              | —                                                                                            | RHD49: `packages/shared/test/rh-parte-d.test.ts` (tabela do DR304) e `rh-parte-d` (sem vínculo, sem redirecionar); RHD50: `rh-parte-d-tradutor`; RHD51: `rh-tradutor`; RHD52–RHD54: registros nos contratos; RHD55: `rh-parte-d` (logs); RHD56: não se aplica (DR319); RHD57: `schema-confere`; RHD58: `integracao/usuario-do-banco.test.ts` |
+
+Privilégios por coluna (§8): `deploy/vps/mariadb/webapp-privilegios.txt` dá
+às três tabelas as colunas da API (lista e resposta das solicitações;
+cadastro, edição, baixa e devolução do estoque e exclusão dos brindes;
+resgate, resposta e anonimização dos resgates). O `usuario-do-banco.test.ts`
+roda o percurso inteiro desta parte com o usuário restrito
+(`apoio/rh-parte-d-banco.ts`: Minha Área com o pedido de férias,
+solicitações com a decisão das férias, brindes com imagem, resgate com
+trava, aprovação, cancelamento, as duas exclusões, painel e busca) e confere
+as negações (`DELETE rh_reward_redemptions`, `UPDATE rh_requests.employee_id`).
+A regra de 10 MB do Nginx (`deploy/vps/nginx/unificar-app.conf`) ganhou
+`POST /brindes`, `PUT /brindes/<id>` e `POST /minha-area/vacinas/comprovante`
+(a varredura do `implantacao.test.ts` reprovava sem elas).
+
+### 14.1 Testes desta etapa
+
+**Novos** (`test/`):
+
+- `integracao/rh-parte-d.test.ts` — matriz de permissões de cada rota,
+  CSRF, tetos (XR306, XR321), 404/409/422, campo extra (XR318), Minha Área
+  com e sem vínculo (XR307, XR320), solicitações e brindes de ponta a ponta,
+  imagens (XR315, XR319), painel (blocos por chave, XR311, cache e
+  `esquecerPainel`), busca (XR309, XR310, XR322, XR323 — o oráculo do CID),
+  atacante da anonimização (DR316, DR322) e logs sem nome, CPF, e-mail,
+  assunto ou termo;
+- `integracao/rh-parte-d-corrida.test.ts` — N = 10 pedidos simultâneos:
+  10 resgates do mesmo funcionário com saldo para 3 (3 gravam, 7 dão 409);
+  10 funcionários e estoque 3 (3 gravam); aprovar 3 com 7 resgatando ao
+  mesmo tempo; aprovação dupla do mesmo resgate (1 vale); estoque baixado à
+  mão com dois pendentes (1 aprova, 1 dá "Brinde sem estoque"); ações
+  misturadas no mesmo resgate; três respostas à mesma solicitação (1 vale,
+  um aviso). Depois de cada cenário: saldo ≥ 0, estoque ≥ 0, estoque −
+  pendentes ≥ 0 e `score_id` coerente com o status. Com a trava tirada
+  (`lerFuncionario`/`lerBrinde` sem `FOR UPDATE`), 6 dos 7 reprovam;
+- `diferencial/rh-parte-d-fluxos.test.ts` com o harness
+  `diferencial/php/rh-parte-d.php` — PHP vivo × app no mesmo banco: cada
+  gravação comparada linha a linha (solicitações, brindes, resgates,
+  pontos, estoque, `audit_log`, `notifications`) e as leituras nos dois
+  sentidos (Minha Área, lista de solicitações, gestão de brindes, painel,
+  busca). As divergências entram como asserções explícitas: XR305 (tipo
+  fora da lista), XR110 (o app cria o bloco de férias na agenda; o PHP, pela
+  tela Solicitações, não), DR320 (auditoria `update` em vez de `delete`) e
+  XR309 (CPF parcial e e-mail);
+- `diferencial/rh-parte-d-tradutor.test.ts` — cada endereço antigo da parte
+  (d), os links gravados nos avisos, o termo da busca nunca na URL e 4 000
+  entradas sorteadas sempre dentro do domínio;
+- `apoio/rh-parte-d-banco.ts` — o percurso das rotas usado pelo
+  `usuario-do-banco.test.ts`.
+
+**Ajustados à parte (d)**: `diferencial/rh-tradutor.test.ts` (o Dashboard
+ganhou tela; menu com os itens da parte d), `unidade/porte-rh-superficie.test.ts`
+(a §3.1), `integracao/usuario-do-banco.test.ts` (a lista de privilégios e o
+percurso com o usuário restrito) e `unidade/implantacao.test.ts` (a regra de
+10 MB do Nginx cobre `POST /brindes`, `PUT /brindes/<id>` e
+`POST /minha-area/vacinas/comprovante`; a imagem do brinde vai para
+`rewards/`, subpasta pública do RH que o `permissoes.sh` já cria).
+
+O diferencial não envia imagem de brinde pelo PHP: o `Upload` do PHP grava
+os arquivos públicos do RH dentro do repositório (`uploads/rh/…`); a imagem
+fica provada só no app (`rh-parte-d`). Os casos que dependem do dia (próximas
+pendências, painel) só comparam quando o `CURDATE()` do banco é o dia de São
+Paulo.
+
+**Rodada completa** (pela trava de comandos pesados, banco de teste recriado
+antes do `test` e do `e2e`): `typecheck` e `lint` sem erro; `test` com 222
+arquivos e 3440 testes passando na API (12 arquivos e 68 testes pulados, como
+antes) — o único vermelho da rodada, o "comandos do operador" do
+`implantacao.test.ts`, veio do `TMPDIR` apontado para uma pasta que o usuário
+`daemon` do teste não atravessa ("Permission denied" no `node` de mentira);
+sem o `TMPDIR`, o arquivo passa inteiro (96 de 96). `e2e` com 491 passando e
+1 falha, o `enfermagem-revisao1` "web1-02", a mesma das rodadas da parte (c):
+a trava `GET_LOCK('unificar:enfermagem:importacao')` estava presa numa
+conexão ociosa da API do próprio e2e (no `information_schema.PROCESSLIST`, a
+dona da trava era uma conexão do banco do e2e em `Sleep` havia mais de 10
+minutos), e a importação do teste recebeu 409 "Já há uma importação em
+andamento". O teste anterior que importa é o ENF-27 (`enfermagem-fluxos`),
+que cancela um envio no meio. Sozinho, o arquivo passa (8 de 8); os 41 testes
+das faixas seguintes, que a falha impediu, rodaram depois em separado:
+`chromium-sozinho` 34 de 34, `exclusivos-marcados` 7 de 7, `modulo-desligado`
+sem teste fora dos exclusivos. Nada desta etapa toca a Enfermagem.
+
+### 14.2 O que esta etapa acertou na especificação
+
+- A §7 apontava arquivos de teste que não existem; os títulos agora levam
+  os caminhos reais.
+- A §7.3 dizia "sem nenhuma chave, grupos vazios" para a busca; o app
+  responde 403 (XR322), como toda rota sem a chave.
+- XR319: o cabeçalho é o `no-store` do escopo da API (não
+  "`private, no-store`").
+- §12.1: as gravações de vacina da parte (b) já chamavam `esquecerPainel`;
+  só a chave nova do bloco de vacinas entrou.
+- §12.2: as funções que a (c) expõe para o painel (nomes e assinaturas).
+- Privilégios (§8 e RHD58): feitos nesta etapa, não na de implantação.
+- Nginx: as três rotas da parte (d) que leem arquivo entraram na regra de
+  10 MB do `location` do RH (`deploy/vps/nginx/unificar-app.conf`); sem
+  isso, a imagem do brinde e o comprovante parariam no 413 de 1 MB antes de
+  chegar ao Node.
+
+### 14.3 Decisões, divergências e defeitos novos
+
+DR322 (§6, tabela das decisões); XR320–XR324 (§5); PDR313 e PDR314 (§6). O
+PDR314 é de LGPD no PHP em produção: depois da anonimização, o nome da
+pessoa continua nos avisos do RH (e a observação e a resposta dos resgates
+continuam); o app apaga esses avisos e limpa os resgates na mesma
+transação.
+
+### 14.4 Pendências desta etapa
+
+- Telas (etapa Web): a Minha Área com as abas, Solicitações, Brindes,
+  Painel com os gráficos (chart.js empacotado) e a busca Ctrl+K;
+  `EntradaDoRh` com `destinoDaEntradaRh`. Até lá, o menu do servidor já traz
+  Minha Área, Dashboard, Solicitações e Brindes, e a `EntradaDoRh` da web
+  pula esses quatro itens (`SEM_TELA_NA_WEB`, em
+  `apps/web/src/paginas/rh/comum.tsx`, num bloco `parte (d)`): sem isso,
+  `/app/rh` abria `/app/rh/painel`, que ainda não tem tela (o e2e
+  `rh-funcionarios` pegou). A etapa Web tira o conjunto.
+- Junção com a parte (c) (§12.2): abas Comunicados, Pesquisas e Denúncias,
+  blocos de vagas, candidatos, aniversariantes e denúncias, grupo
+  "Candidatos" da busca, e o carregador do cartão "Pendências".
+- Implantação: o smoke-test e o README do `deploy/vps` com as rotas novas
+  (a regra de 10 MB do Nginx já as tem).
+- Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309.

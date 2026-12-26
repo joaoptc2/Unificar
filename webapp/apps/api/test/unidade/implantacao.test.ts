@@ -72,6 +72,9 @@ import { PERFIL_CHAT } from '../../src/nucleo/arquivos';
 import { MENSAGENS_ENVIO_RH, SUBPASTAS_RH, TETO_PEDIDO_RH } from '../../src/modulos/rh/arquivos';
 import { rh } from '../../src/modulos/rh/modulo';
 import { SUBPASTA_VACINAS } from '../../src/modulos/rh/vacinas/rotas';
+// parte (d): início
+import { SUBPASTA_BRINDES } from '../../src/modulos/rh/brindes';
+// parte (d): fim
 import { SUBPASTA_DENUNCIAS, SUBPASTAS_PUBLICAS_RH } from '../../src/nucleo/arquivos/raizes';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
 import { TETO_PEDIDO_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
@@ -650,14 +653,18 @@ describe('Nginx × API do RH (partes a e b, etapas 6a e 6b)', () => {
       .filter((r) => re.test(r.url.replace(/:[a-zA-Z]+/g, '123')))
       .map((r) => `${r.metodo} ${r.url}`)
       .sort();
+    // parte (d): a imagem do brinde (POST e PUT /brindes) e o comprovante de vacina da Minha Área
     expect(com10).toEqual([
+      'POST /app/api/rh/brindes',
       'POST /app/api/rh/funcionarios',
       'POST /app/api/rh/funcionarios/:id/advertencias',
       'POST /app/api/rh/funcionarios/:id/atestados',
       'POST /app/api/rh/funcionarios/:id/documentos',
       'POST /app/api/rh/funcionarios/:id/treinamentos',
+      'POST /app/api/rh/minha-area/vacinas/comprovante',
       'POST /app/api/rh/vacinas/registros',
       'POST /app/api/rh/vencimentos',
+      'PUT /app/api/rh/brindes/:id',
       'PUT /app/api/rh/funcionarios/:id',
       'PUT /app/api/rh/vencimentos/:id',
     ]);
@@ -665,13 +672,16 @@ describe('Nginx × API do RH (partes a e b, etapas 6a e 6b)', () => {
     for (const r of rotas)
       expect(r.bodyLimit ?? 1024 * 1024, `${String(r.method)} ${r.url}`).toBeLessThanOrEqual(1024 * 1024);
     // e as subpastas que essas rotas gravam são as do permissoes.sh / webapp_rh_escrita
-    // (a parte b grava o anexo do vencimento em documents/ e o comprovante em vaccines/)
-    expect([...Object.values(SUBPASTAS_RH), SUBPASTA_VACINAS].sort()).toEqual([
+    // (a parte b grava o anexo do vencimento em documents/ e o comprovante em vaccines/;
+    // a parte d, a imagem do brinde em rewards/, pública como no PHP)
+    expect([...Object.values(SUBPASTAS_RH), SUBPASTA_VACINAS, SUBPASTA_BRINDES].sort()).toEqual([
       'certificates',
       'documents',
       'employees',
+      'rewards',
       'vaccines',
     ]);
+    expect(SUBPASTAS_PUBLICAS_RH).toContain(SUBPASTA_BRINDES);
   });
 
   it('etapa 6b: toda rota do RH que lê arquivo (varredura do código) cai na regra de 10 MB, e só elas', async () => {

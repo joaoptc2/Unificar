@@ -21,7 +21,8 @@ const t = (q: string) => traduzirEnderecoAntigo(q, OPCOES);
 describe('endereços antigos do RH (parte a)', () => {
   const casos: [string, string | null, boolean?][] = [
     ['m=rh', '/app/rh', true],
-    ['m=rh&page=dashboard', '/app/rh', false],
+    // Parte (d): o Dashboard ganhou tela (antes caía na entrada, não exato).
+    ['m=rh&page=dashboard', '/app/rh/painel', true],
     // Parte (b): as férias ganharam tela (antes caía na entrada, não exato).
     ['m=rh&page=vacations', '/app/rh/ferias', true],
     ['m=rh&page=employees', '/app/rh/funcionarios', true],
@@ -220,7 +221,7 @@ describe('endereços antigos do RH (parte b, docs/porte-rh.md §21.3)', () => {
   });
 });
 
-describe('menu do RH × module.php (itens das partes a e b)', () => {
+describe('menu do RH × module.php (itens das partes a, b e d)', () => {
   const DA_PARTE_A = new Set([
     'employees',
     'trainings',
@@ -229,6 +230,12 @@ describe('menu do RH × module.php (itens das partes a e b)', () => {
     'shifts',
     'schedules',
     'vaccines',
+    // parte (d): início
+    'my',
+    'dashboard',
+    'requests',
+    'rewards',
+    // parte (d): fim
   ]);
   const conjuntos: Record<string, string[]> = {
     nenhuma: [],
@@ -239,6 +246,12 @@ describe('menu do RH × module.php (itens das partes a e b)', () => {
     'só escalas': ['shifts.view'],
     'só agenda': ['schedules.view'],
     'só vacinas': ['vaccines.view'],
+    // parte (d): início
+    'só Minha Área': ['my.view'],
+    'só painel': ['dashboard.view'],
+    'só solicitações': ['requests.view'],
+    'só brindes': ['rewards.view'],
+    // parte (d): fim
     ...Object.fromEntries(
       Object.entries(presetsDoModulo('rh')).map(([k, p]) => [`preset ${k}`, expandir('rh', p.chaves)]),
     ),

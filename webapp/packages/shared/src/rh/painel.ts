@@ -84,3 +84,57 @@ export const LinhaCompromissoHoje = z.strictObject({
   titulo: z.string(),
   funcionario: z.string().nullable(),
 });
+
+/** Uma barra/fatia dos gráficos por departamento e por contrato (o rótulo como o banco guarda). */
+export const ContagemRotulada = z.strictObject({ rotulo: z.string().nullable(), total: z.number().int() });
+
+/** Um ponto do gráfico de vencimentos (Core\Datas::meses: começa no dia 1, rótulo "Jan/26"). */
+export const VencimentosDoMes = z.strictObject({
+  mes: z.string(),
+  rotulo: z.string(),
+  total: z.number().int(),
+});
+
+/** Vaccine::alertCounts (o cartão "Vacinas dos funcionários", só com vaccines.view). */
+export const ContagemVacinasPainel = z.strictObject({
+  vencida: z.number().int(),
+  vencendo: z.number().int(),
+  pendente: z.number().int(),
+  funcionarios: z.number().int(),
+});
+
+/**
+ * Os blocos que o usuário pode ver, pelo id do registro (DR303). Os da parte
+ * (c) — vagas_abertas, candidatos_por_status, aniversariantes e
+ * denuncias_abertas — entram neste objeto na junção (§12 de
+ * docs/porte-rh-parte-d.md), com o carregador e o teste deles.
+ */
+export const BlocosDoPainel = z.strictObject({
+  contagem_por_status: ResumoPorStatus.optional(),
+  vencidos: z.number().int().optional(),
+  vacinas: ContagemVacinasPainel.optional(),
+  validacoes_vacina: z.number().int().optional(),
+  por_departamento: z.array(ContagemRotulada).optional(),
+  por_contrato: z.array(ContagemRotulada).optional(),
+  vencimentos_por_mes: z.array(VencimentosDoMes).optional(),
+  proximos_vencimentos: z.array(LinhaProximoVencimento).optional(),
+  compromissos_hoje: z.array(LinhaCompromissoHoje).optional(),
+  admissoes_30_dias: z.number().int().optional(),
+  notificacoes_nao_lidas: z.number().int().optional(),
+});
+export type BlocosDoPainel = z.infer<typeof BlocosDoPainel>;
+
+/** A resposta de GET /api/rh/painel. */
+export const PainelResposta = z.strictObject({
+  /** Data e hora do cabeçalho (São Paulo, 'AAAA-MM-DD HH:MM'). */
+  agora: z.string(),
+  blocos: BlocosDoPainel,
+  /** XR313: os links da tela só para quem tem a chave do destino. */
+  links: z.strictObject({
+    funcionarios: z.boolean(),
+    vencimentos: z.boolean(),
+    agenda: z.boolean(),
+    vacinas: z.boolean(),
+  }),
+});
+export type PainelResposta = z.infer<typeof PainelResposta>;

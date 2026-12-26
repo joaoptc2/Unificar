@@ -442,16 +442,20 @@ rh_warnings               SELECT(id,file_path,employee_id),INSERT(employee_id,ty
 #  - parte (b): o pedido de férias do funcionário (serviço; a tela é da
 #    parte c) grava a solicitação ligada às férias, e a decisão das férias
 #    fecha as solicitações pendentes dela (RHB39, RHB42, RHB43).
-# Parte (d) (docs/porte-rh-parte-d.md, DR301): rh_requests, rh_rewards e
-# rh_reward_redemptions entraram no schema Drizzle ("drizzle"). Os resgates
-# já vêm com as colunas do §8 de lá (resgate, resposta e a anonimização,
-# DR316); as colunas novas das outras duas entram com a construção.
-rh_requests               SELECT(id,employee_id,vacation_id,status,requested_by,subject),INSERT(employee_id,type,vacation_id,subject,body,requested_by,status),UPDATE(subject,body,response,status,responded_by,responded_at) drizzle
+# Parte (d) (docs/porte-rh-parte-d.md §8, DR301): rh_requests, rh_rewards e
+# rh_reward_redemptions entraram no schema Drizzle ("drizzle"), com as
+# colunas da API da parte (d): a lista e a resposta das solicitações (tipo,
+# texto, resposta, quem e quando), o catálogo dos brindes (cadastro, edição,
+# baixa e devolução do estoque, exclusão sem resgates), o resgate, a
+# resposta e a anonimização (DR316). O SELECT ... FOR UPDATE do resgate e da
+# resposta trava linhas onde há UPDATE (rh_employees, rh_rewards,
+# rh_reward_redemptions, rh_requests).
+rh_requests               SELECT(id,employee_id,type,vacation_id,subject,body,requested_by,status,response,responded_by,responded_at,created_at),INSERT(employee_id,type,vacation_id,subject,body,requested_by,status),UPDATE(subject,body,response,status,responded_by,responded_at) drizzle
 rh_public_submissions     SELECT(submitted_at),DELETE sql-opcional
 rh_candidates             SELECT(resume_path) sql-opcional
 rh_announcements          SELECT(attachment_path,image_path) sql-opcional
 rh_reward_redemptions     SELECT(id,reward_id,employee_id,points_spent,status,notes,response,score_id,responded_by,responded_at,created_at),INSERT(reward_id,employee_id,points_spent,status),UPDATE(status,notes,response,score_id,responded_by,responded_at) drizzle
-rh_rewards                SELECT(image_path) drizzle
+rh_rewards                SELECT(id,name,description,points_cost,stock,image_path,active),INSERT(name,description,points_cost,stock,active,image_path,created_by),UPDATE(name,description,points_cost,stock,active,image_path),DELETE drizzle
 
 # ---- RH (parte b, webapp/docs/porte-rh.md §19 a §28 e §31) ----------------
 # Vencimentos, férias, escalas e vacinação (§26; etapa 6b, API). Conferido

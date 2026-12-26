@@ -176,10 +176,18 @@ export function chavePainel(dia = hoje()): string {
   return `${PREFIXO_REDIS_RH}painel:global:${dia}`;
 }
 
+// parte (d): início — o bloco de vacinas do painel tem cache próprio (DR308, docs/porte-rh-parte-d.md)
+/** A chave do bloco do painel com cache próprio (só quem tem a chave do bloco o lê). */
+export function chaveDoBlocoDoPainel(bloco: string, dia = hoje()): string {
+  return `${PREFIXO_REDIS_RH}painel:${bloco}:${dia}`;
+}
+// parte (d): fim
+
 /** Cadastro, edição, atestado e anonimização invalidam o painel do dia. Falha do Redis não derruba a gravação. */
 export async function esquecerPainel(redis: Redis, req?: FastifyRequest): Promise<void> {
   try {
-    await redis.del(chavePainel());
+    // parte (d): o bloco de vacinas (cache próprio) sai junto com o comum (DR308).
+    await redis.del(chavePainel(), chaveDoBlocoDoPainel('vacinas'));
   } catch (e) {
     req?.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel não invalidado');
   }
