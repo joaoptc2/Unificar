@@ -502,10 +502,14 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
         ? calcularDatas(vacina, doseParaDatas(vacina, dose, previo), aplicada ?? '')[0]
         : null;
       if (d.valid_until) validade = d.valid_until;
-      await db.execute(sql`
+      const validou = await db.execute(sql`
         UPDATE rh_employee_vaccines SET applied_at = ${aplicada}, dose_number = ${dose}, valid_until = ${validade},
                verified = 1, verified_by = ${ctx.usuario.id}
          WHERE id = ${r.id}`);
+      // Conferência final (XR134): recusado ou excluído entre a leitura e o
+      // UPDATE, nada foi validado — 404, sem auditar nem fechar solicitação. O
+      // PHP respondia "Comprovante validado." sobre a linha apagada (PDR132).
+      if (afetadas(validou) !== 1) return naoEncontrado(reply, B.vacinaRegistroNaoEncontrado);
       await ctx.auditar('verify', 'employee_vaccines', Number(r.id), null);
       await fecharSolicitacoesResolvidas(
         db,

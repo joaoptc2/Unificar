@@ -24,8 +24,10 @@
  *  - `page=vacations[&status=&p=|action=create|edit&id=]`;
  *  - `page=shifts[&department=&week=]`, `action=monthly|monthly_print
  *    [&mes=&department=]`;
- *  - `page=vaccines[&status=&vaccine_id=&department_id=]` e
- *    `action=requests[&status=]`;
+ *  - `page=vaccines[&status=&vaccine_id=&department_id=]`,
+ *    `action=requests[&status=]` e `action=catalog[&id=]` (a rota GET do
+ *    catálogo no roteador do PHP, C/VaccineController.php:359-369: vai para a
+ *    mesma aba `vaccines` da Administração);
  *  - `page=employees&action=show&id=N#tabVacinas` (o link dos avisos de
  *    vacina) → a ficha com o fragmento `vacinas` (a aba da tela);
  *  - `page=files&action=get&type=expiration|vaccine&id=`;
@@ -219,6 +221,9 @@ function escalas(q: ConsultaAntiga, acao: string) {
 }
 
 function vacinas(q: ConsultaAntiga, acao: string) {
+  // index.php?m=rh&page=vaccines&action=catalog[&id=N]: o PHP desenha o
+  // catálogo também fora da Administração (conferência final da parte b).
+  if (acao === 'catalog') return painel('vaccines', acao, idPositivo(q, 'id'));
   if (acao === 'requests') {
     return {
       caminho: '/rh/vacinas/solicitacoes',

@@ -1381,8 +1381,10 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   saídas de `excecoes.json` do V10; V3 e V6 entram
   só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
   Portado na etapa 6b (25/12/2026, `porte-rh.md` §29): o golden e as 11
-  saídas V10 conferem; V3 e V6 ficam, por ora, em
-  `apps/api/test/diferencial/rh-vacinas-divergencias.ts`.
+  saídas V10 conferem; V3 e V6 ficam em
+  `apps/api/test/diferencial/rh-vacinas-divergencias.ts` (saída do PHP e do
+  app lado a lado) e entram no `excecoes.json` com a etapa 11, quando os
+  diferenciais forem congelados em gabaritos (`migracao-total.md` §7.4).
 - Indicadores (Documentos): portados (servidor em 22/12/2026 e telas em
   23/12/2026, `docs/porte-documentos-parte2.md` §13 e §14) com o avaliador
   corrigido abaixo em `packages/shared/src/documentos/formula.ts`, o mesmo

@@ -186,6 +186,10 @@ describe('endereços antigos do RH (parte b, docs/porte-rh.md §21.3)', () => {
       true,
     ],
     ['m=rh&page=vaccines&action=requests&status=aberta', '/app/rh/vacinas/solicitacoes?status=aberta', true],
+    // A rota GET do catálogo no roteador do PHP (C/VaccineController.php:359-369).
+    ['m=rh&page=vaccines&action=catalog', '/app/admin/rh/vacinas', true],
+    ['m=rh&page=vaccines&action=catalog&id=4', '/app/admin/rh/vacinas?editar=4', true],
+    ['m=rh&page=vaccines&action=catalog&id=0', '/app/admin/rh/vacinas', true],
     ['m=rh&page=files&action=get&type=expiration&id=5', '/app/api/rh/arquivos/expiration/5', true],
     ['m=rh&page=files&action=get&type=vaccine&id=5', '/app/api/rh/arquivos/vaccine/5', true],
   ];
