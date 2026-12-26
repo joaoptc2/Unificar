@@ -435,6 +435,24 @@ async function semearBordas(b: Banco): Promise<void> {
               ${aviso ? sql`NOW()` : sql`NULL`}, ${vencido ? sql`NOW()` : sql`NULL`}, NULL)`);
   }
 
+  // Conselho regional (revisão 1, fid1-01; DR104): o vencimento `conselho_regional`
+  // da mesma data só cobre o aviso do conselho se já avisou ou se alert_days ≥ 30.
+  // Diego: conselho em 20 dias e vencimento igual com alert_days 10 (fora da janela
+  // dele, nunca avisado) → o app avisa do conselho, com o link do vencimento.
+  // João: conselho em 25 dias e vencimento igual com alert_days 30 → o aviso
+  // genérico do vencimento cobre (sai nesta rodada, nos dois lados).
+  for (const [emp, dias, alerta] of [
+    [diego!.id, 20, 10],
+    [joao!.id, 25, 30],
+  ] as const) {
+    await b.db.execute(sql`UPDATE rh_employees
+        SET regional_council = 'COREN', council_number = ${`${P}${emp}`},
+            council_expiry = DATE_ADD(CURDATE(), INTERVAL ${dias} DAY)
+      WHERE id = ${emp}`);
+    await b.db.execute(sql`INSERT INTO rh_expirations (employee_id, type, title, expiry_date, alert_days)
+      VALUES (${emp}, 'conselho_regional', ${`${P}conselho ${emp}`}, DATE_ADD(CURDATE(), INTERVAL ${dias} DAY), ${alerta})`);
+  }
+
   // Referências de arquivo em três colunas diferentes (a U3: todas valem para todas as pastas).
   for (let i = 0; i < PASTAS.length; i++) referenciados.push(nomeUpload());
   await b.db.execute(sql`INSERT INTO rh_employee_documents (employee_id, doc_type, title, file_path)
@@ -621,12 +639,14 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
     expect(novasNode.filter(daParteC)).toEqual([]);
     //    Conselho (XR103): um por destinatário × funcionário; o PHP pula todos
     //    os funcionários do dia depois do primeiro (PDR103), o app não; o que o
-    //    vencimento `conselho_regional` da mesma data já avisa fica de fora.
+    //    vencimento `conselho_regional` da mesma data já avisa fica de fora — só
+    //    quando ele já avisou ou tem alert_days ≥ 30 (DR104, revisão 1 fid1-01).
     const cobertos = (
       await linhas<{ n: string }>(
         node,
         `SELECT e.full_name AS n FROM rh_employees e JOIN rh_expirations x ON x.employee_id = e.id
-          WHERE x.type = 'conselho_regional' AND x.expiry_date = e.council_expiry`,
+          WHERE x.type = 'conselho_regional' AND x.expiry_date = e.council_expiry
+            AND (x.notified_at IS NOT NULL OR x.alert_days >= ${RH.DIAS_AVISO_CONSELHO})`,
       )
     ).map((l) => l.n);
     const chave = (n: Aviso) => `${Number(n.u)}|${n.me}`;
@@ -637,6 +657,19 @@ describe('rotina do RH no banco do ambiente de testes: PHP × Node', () => {
         cobertos.some((c) => n.me.startsWith(`${c} — `)),
         n.me,
       ).toBe(false);
+    // fid1-01: o de alert_days 10 (Diego) avisa, com o link do vencimento; o de 30 (João) não.
+    const [diegoC] = await linhas<{ n: string; x: number }>(
+      node,
+      `SELECT e.full_name AS n, x.id AS x FROM rh_employees e JOIN rh_expirations x ON x.employee_id = e.id
+        WHERE e.full_name = 'Diego Modelo Costa' AND x.type = 'conselho_regional'`,
+    );
+    const avisosDiego = conselhoNode.filter((n) => n.me.startsWith(`${diegoC!.n} — `));
+    expect(avisosDiego.length).toBeGreaterThan(0);
+    for (const n of avisosDiego)
+      expect(n.li).toBe(`index.php?m=rh&page=expirations&action=edit&id=${diegoC!.x}`);
+    expect(conselhoNode.filter((n) => n.me.startsWith('João Protótipo Dias — '))).toEqual([]);
+    expect(cobertos).toContain('João Protótipo Dias');
+    expect(cobertos).not.toContain('Diego Modelo Costa');
     const doNode = new Set(conselhoNode.map(chave));
     for (const n of novasPhp.filter(doConselho)) {
       if (cobertos.some((c) => n.me.startsWith(`${c} — `))) continue;

@@ -395,6 +395,11 @@ export function FormularioVencimento() {
   async function gravar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (ocupado) return;
+    // Revisão 1, web1-07 (PDR125/XR127): a emissão não pode ser depois do vencimento (o servidor confere de novo).
+    if (!RH.ordemDoVencimentoValida(campos.issue_date, campos.expiry_date)) {
+      setErro(B.vencimentoEmissaoDepois);
+      return;
+    }
     const f = arquivo.current?.files?.[0];
     if (arquivoGrande(f)) {
       setErro(RH.MENSAGENS_RH.falhaNoEnvio('Arquivo muito grande. Máximo: 5MB.'));

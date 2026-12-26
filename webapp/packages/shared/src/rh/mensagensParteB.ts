@@ -118,8 +118,11 @@ export const MENSAGENS_RH_B = {
   escalaTrocaSituacao: 'Esta escala não pode mais ser trocada.',
   /** app (XR111): o colega já tem escala no horário. */
   escalaTrocaConflito: 'Conflito: o colega já tem escala neste horário.',
-  /** app (XR112): horários no formato HH:MM e diferentes entre si. */
-  escalaHorarioInvalido: 'Informe início e fim válidos (HH:MM), diferentes entre si.',
+  /**
+   * app (XR112): horários no formato HH:MM. Início igual ao fim é o plantão
+   * de 24 horas, como o PHP grava (revisão 1, fid1-02).
+   */
+  escalaHorarioInvalido: 'Informe início e fim válidos (HH:MM).',
   /** app (DR115): o funcionário tem de ser ativo e do setor da semana. */
   escalaFuncionarioForaDoSetor: 'Escolha um funcionário ativo deste setor.',
 
@@ -214,6 +217,16 @@ export const MENSAGENS_RH_B = {
   agendaHoraInvalida: 'Informe a hora no formato HH:MM.',
   /** Cancelar solicitação de vacina inexistente: o 404 do app, com o texto que o PHP já usa nas solicitações do portal. */
   vacinaSolicitacaoNaoEncontrada: 'Solicitação não encontrada.',
+  /** app (XR122): recusar só o comprovante ainda não validado (o PHP apagava qualquer registro, PDR123). */
+  vacinaRecusaSoPendente: 'Só comprovante pendente pode ser recusado.',
+  /** app (XR124): "Pedir a todos" já em andamento (uma execução por vez). */
+  vacinaLoteEmAndamento: 'Já há um pedido a todos em andamento. Aguarde e confira as solicitações.',
+  /** app (XR126): painel de vacinas ou escala mensal sem setor com todas as vagas ocupadas. */
+  leiturasLotadas: 'Muitas consultas pesadas ao mesmo tempo. Tente de novo em instantes.',
+  /** app (XR127): emissão depois do vencimento. */
+  vencimentoEmissaoDepois: 'A data de emissão não pode ser depois do vencimento.',
+  /** app (XR127): compromisso que termina antes (ou na hora) de começar. */
+  agendaFimAntesDoInicio: 'O horário de fim tem de ser depois do início.',
 } as const;
 
 /** Chaves cujos textos não existem no PHP (divergências XR da parte b). */
@@ -230,6 +243,11 @@ export const CHAVES_SO_DO_APP_PARTE_B = [
   'falhaGravacao',
   'escalaSetorInvalido',
   'agendaHoraInvalida',
+  'vacinaRecusaSoPendente',
+  'vacinaLoteEmAndamento',
+  'leiturasLotadas',
+  'vencimentoEmissaoDepois',
+  'agendaFimAntesDoInicio',
 ] as const satisfies readonly (keyof typeof MENSAGENS_RH_B)[];
 
 /** Rótulos das listas de dias do catálogo (C/VaccineController.php:189-190), usados na mensagem acima. */

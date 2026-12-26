@@ -6,10 +6,13 @@
  * o cancelamento e o catálogo (aba `vaccines` da Administração, em /config).
  *
  * Dado de saúde: o resultado da sorologia, o motivo da dispensa e o tipo do
- * registro só saem para quem tem vaccines.view e nunca vão para a auditoria
- * (XR115, DR122; o PHP gravava o tipo, PDR119). Divergências: salvar vacina
- * inexistente do catálogo dá 404 (XR118); cancelar ou excluir inexistente dá
- * 404 (XR117).
+ * registro só saem na aba Vacinas da ficha, para quem tem employees.view E
+ * vaccines.view — a mesma porta da ficha do PHP (EmployeeController::show,
+ * revisão 1, seg1-01) — e nunca vão para a auditoria (XR115, DR122; o PHP
+ * gravava o tipo, PDR119). Divergências: salvar vacina inexistente do
+ * catálogo dá 404 (XR118); cancelar ou excluir inexistente dá 404 (XR117);
+ * recusar só comprovante pendente (XR122); "Pedir a todos" uma execução por
+ * vez, contando só as solicitações novas (XR124); painel com vagas (XR126).
  */
 import multipart from '@fastify/multipart';
 import { sql } from 'drizzle-orm';
@@ -26,7 +29,19 @@ import {
   veioArquivo,
   type ResultadoEnvio,
 } from '../arquivos';
-import { esquecerPainel, falhou, hoje, idInserido, linhas, naoEncontrado, recusar, sucesso } from '../comum';
+import {
+  RecusaNaTransacao,
+  afetadas,
+  esquecerPainel,
+  falhou,
+  hoje,
+  idInserido,
+  linhas,
+  naoEncontrado,
+  recusar,
+  sucesso,
+} from '../comum';
+import { leituraPesadaRh } from '../leiturasPesadas';
 import { ParamId, leitorDeFormulario, lerFuncionario } from '../parteB';
 import {
   avaliarFuncionario,
@@ -138,72 +153,76 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/vacinas',
     { config: { perm: 'rh:vaccines.view' }, schema: { querystring: RH.FiltroPainelVacinas } },
-    async (req) => {
-      const f = req.query;
-      const dia = hoje();
-      const emps = linhas<{ id: number; full_name: string; department_name: string | null }>(
-        await db.execute(sql`
+    // carga1-02 (revisão 1, XR126): o painel lê todos os ativos e registros;
+    // sem limite de simultâneos, ~25 painéis com 9 000 ativos esgotavam o heap
+    // e derrubavam o processo de todos os módulos.
+    async (req, reply) => leituraPesadaRh(reply, () => painelDeVacinas(req.query)),
+  );
+
+  async function painelDeVacinas(f: z.infer<typeof RH.FiltroPainelVacinas>) {
+    const dia = hoje();
+    const emps = linhas<{ id: number; full_name: string; department_name: string | null }>(
+      await db.execute(sql`
           SELECT e.id, e.full_name, d.name AS department_name
             FROM rh_employees e LEFT JOIN rh_departments d ON d.id = e.department_id
            WHERE e.status = 'ativo'${f.departamento ? sql` AND e.department_id = ${f.departamento}` : sql``}
            ORDER BY e.full_name, e.id`),
-      );
-      const ativo = await catalogo(db);
-      const inteiro = await catalogo(db, false);
-      const regs = await registrosDeVarios(
-        db,
-        emps.map((e) => Number(e.id)),
-      );
-      const colunas = ativo.filter((v) => Number(v.applies_to_all) === 1);
-      const totais = Object.fromEntries(RH.SITUACOES_VACINA.map((s) => [s, 0])) as Record<
-        RH.SituacaoVacina,
-        number
-      >;
-      const linhasPainel: z.infer<typeof RH.LinhaPainelVacinas>[] = [];
-      for (const e of emps) {
-        const id = Number(e.id);
-        const ev = avaliarFuncionario(ativo, inteiro, regs.get(id) ?? new Map(), dia);
-        const resumo = resumir(ev);
-        for (const s of RH.SITUACOES_VACINA) totais[s] += resumo[s];
-        const daVacina = f.vacina ? ev.find(([vid]) => vid === f.vacina) : undefined;
-        if (daVacina) {
-          if (f.status !== '' && daVacina[1].status !== f.status) continue;
-        } else if (f.status !== '' && resumo[f.status] === 0) continue;
-        const porId = new Map(ev);
-        linhasPainel.push({
-          funcionarioId: id,
-          funcionario: e.full_name,
-          departamento: e.department_name,
-          celulas: colunas.map((v) => {
-            const a = porId.get(Number(v.id))!;
-            return {
-              situacao: a.status,
-              doses: a.doses,
-              dosesTotal: a.doses_total,
-              validade: a.valid_until && /^\d{4}-\d{2}-\d{2}$/.test(a.valid_until) ? a.valid_until : null,
-              naoVerificados: a.unverified,
-            };
-          }),
-          outras: ev.filter(([, a]) => Number(a.vaccine.applies_to_all) !== 1 && a.status !== 'nao_aplica')
-            .length,
-        });
-      }
-      const [pv] = linhas<{ n: number }>(
-        await db.execute(sql`SELECT COUNT(*) AS n FROM rh_vaccine_requests WHERE status = 'enviada'`),
-      );
-      const deptos = linhas<{ id: number; name: string }>(
-        await db.execute(sql`SELECT id, name FROM rh_departments WHERE active = 1 ORDER BY name, id`),
-      );
-      return {
-        colunas: colunas.map((v) => ({ id: Number(v.id), nome: v.name })),
-        linhas: linhasPainel,
-        totais,
-        paraValidar: Number(pv?.n ?? 0),
-        vacinas: ativo.map((v) => ({ id: Number(v.id), rotulo: v.name, inativo: false })),
-        departamentos: deptos.map((d) => ({ id: Number(d.id), rotulo: d.name, inativo: false })),
-      } satisfies RH.PainelVacinasResposta;
-    },
-  );
+    );
+    const ativo = await catalogo(db);
+    const inteiro = await catalogo(db, false);
+    const regs = await registrosDeVarios(
+      db,
+      emps.map((e) => Number(e.id)),
+    );
+    const colunas = ativo.filter((v) => Number(v.applies_to_all) === 1);
+    const totais = Object.fromEntries(RH.SITUACOES_VACINA.map((s) => [s, 0])) as Record<
+      RH.SituacaoVacina,
+      number
+    >;
+    const linhasPainel: z.infer<typeof RH.LinhaPainelVacinas>[] = [];
+    for (const e of emps) {
+      const id = Number(e.id);
+      const ev = avaliarFuncionario(ativo, inteiro, regs.get(id) ?? new Map(), dia);
+      const resumo = resumir(ev);
+      for (const s of RH.SITUACOES_VACINA) totais[s] += resumo[s];
+      const daVacina = f.vacina ? ev.find(([vid]) => vid === f.vacina) : undefined;
+      if (daVacina) {
+        if (f.status !== '' && daVacina[1].status !== f.status) continue;
+      } else if (f.status !== '' && resumo[f.status] === 0) continue;
+      const porId = new Map(ev);
+      linhasPainel.push({
+        funcionarioId: id,
+        funcionario: e.full_name,
+        departamento: e.department_name,
+        celulas: colunas.map((v) => {
+          const a = porId.get(Number(v.id))!;
+          return {
+            situacao: a.status,
+            doses: a.doses,
+            dosesTotal: a.doses_total,
+            validade: a.valid_until && /^\d{4}-\d{2}-\d{2}$/.test(a.valid_until) ? a.valid_until : null,
+            naoVerificados: a.unverified,
+          };
+        }),
+        outras: ev.filter(([, a]) => Number(a.vaccine.applies_to_all) !== 1 && a.status !== 'nao_aplica')
+          .length,
+      });
+    }
+    const [pv] = linhas<{ n: number }>(
+      await db.execute(sql`SELECT COUNT(*) AS n FROM rh_vaccine_requests WHERE status = 'enviada'`),
+    );
+    const deptos = linhas<{ id: number; name: string }>(
+      await db.execute(sql`SELECT id, name FROM rh_departments WHERE active = 1 ORDER BY name, id`),
+    );
+    return {
+      colunas: colunas.map((v) => ({ id: Number(v.id), nome: v.name })),
+      linhas: linhasPainel,
+      totais,
+      paraValidar: Number(pv?.n ?? 0),
+      vacinas: ativo.map((v) => ({ id: Number(v.id), rotulo: v.name, inativo: false })),
+      departamentos: deptos.map((d) => ({ id: Number(d.id), rotulo: d.name, inativo: false })),
+    } satisfies RH.PainelVacinasResposta;
+  }
 
   // ---------------------------------------------------------------- solicitações (RHB54)
   app.get(
@@ -253,9 +272,13 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
   );
 
   // ---------------------------------------------------------------- aba Vacinas da ficha (RHB64)
+  // seg1-01 (revisão 1): a porta da ficha do PHP (employees.view, :259) mais a
+  // da aba (vaccines.view, :321-322). Só com vaccines.view, a sorologia, o
+  // motivo da dispensa e as observações não saem (o painel e as solicitações
+  // do PHP, abertos só com vaccines.view, não mostram esses campos).
   app.get(
     '/funcionarios/:id/vacinas',
-    { config: { perm: 'rh:vaccines.view' }, schema: { params: ParamId } },
+    { config: { perm: { todas: ['rh:employees.view', 'rh:vaccines.view'] } }, schema: { params: ParamId } },
     async (req, reply) => {
       const f = await lerFuncionario(db, req.params.id);
       if (!f) return naoEncontrado(reply, M.funcionarioNaoEncontrado);
@@ -430,22 +453,43 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
         applied_at: string | null;
         dose_number: number | null;
         file_path: string | null;
+        verified: number;
       }>(
         await db.execute(sql`
-          SELECT id, employee_id, vaccine_id, applied_at, dose_number, file_path
+          SELECT id, employee_id, vaccine_id, applied_at, dose_number, file_path, verified
             FROM rh_employee_vaccines WHERE id = ${req.params.id} LIMIT 1`),
       );
       if (!r) return naoEncontrado(reply, B.vacinaRegistroNaoEncontrado);
       const ctx = autenticado(req);
       const d = req.body;
       if (d.reject) {
-        await db.transaction(async (tx) => {
-          const t = tx as unknown as Db;
-          await t.execute(sql`DELETE FROM rh_employee_vaccines WHERE id = ${r.id}`);
-          await t.execute(
-            sql`UPDATE rh_vaccine_requests SET status = 'aberta', employee_vaccine_id = NULL WHERE employee_vaccine_id = ${r.id}`,
-          );
-        });
+        // seg1-02 (revisão 1, XR122): recusar apaga só o comprovante ainda não
+        // validado. O PHP apagava qualquer registro com vaccines.edit (PDR123):
+        // dose, dispensa ou sorologia validada sumia sem vaccines.delete. A
+        // conferência vai de novo no DELETE, para a validação concorrente.
+        if (Number(r.verified) !== 0) return recusar(reply, B.vacinaRecusaSoPendente, 409);
+        // Revisão 1 (XR131): a solicitação volta a "aberta" ANTES do DELETE. A
+        // FK fk_rh_vr_ev é ON DELETE SET NULL: o PHP apagava primeiro e o
+        // UPDATE por employee_vaccine_id não achava mais nada — a solicitação
+        // ficava "enviada", sem comprovante, apesar do aviso (PDR130).
+        const apagou = await db
+          .transaction(async (tx) => {
+            const t = tx as unknown as Db;
+            await t.execute(
+              sql`UPDATE rh_vaccine_requests SET status = 'aberta', employee_vaccine_id = NULL WHERE employee_vaccine_id = ${r.id}`,
+            );
+            const res = await t.execute(
+              sql`DELETE FROM rh_employee_vaccines WHERE id = ${r.id} AND verified = 0`,
+            );
+            // Validado entre a leitura e aqui: desfaz o UPDATE.
+            if (afetadas(res) !== 1) throw new RecusaNaTransacao(409, B.vacinaRecusaSoPendente);
+            return true;
+          })
+          .catch((e: unknown) => {
+            if (e instanceof RecusaNaTransacao) return false;
+            throw e;
+          });
+        if (!apagou) return recusar(reply, B.vacinaRecusaSoPendente, 409);
         if (r.file_path) await apagarArquivoRh(config, r.file_path);
         await ctx.auditar('reject', 'employee_vaccines', Number(r.id), null);
         return sucesso(B.vacinaComprovanteDevolvido);
@@ -523,39 +567,63 @@ export const rotasDasVacinas: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/vacinas/solicitacoes/lote',
     { config: { perm: 'rh:vaccines.edit' }, schema: { body: RH.SolicitarTodasVacinasEntrada } },
-    async (req) => {
+    async (req, reply) => {
       const d = req.body;
       const ctx = autenticado(req);
-      const ids = d.employee_id
-        ? [d.employee_id]
-        : linhas<{ id: number }>(
-            await db.execute(sql`SELECT id FROM rh_employees WHERE status = 'ativo'`),
-          ).map((e) => Number(e.id));
-      const ativo = await catalogo(db);
-      const inteiro = await catalogo(db, false);
-      const regs = await registrosDeVarios(db, ids);
-      const dia = hoje();
-      let n = 0;
-      for (const eid of ids) {
-        for (const [vid, e] of avaliarFuncionario(ativo, inteiro, regs.get(eid) ?? new Map(), dia)) {
-          const venc = e.status === 'vencida' || e.status === 'vencendo';
-          const alvo = venc || (d.include_pending && (e.status === 'pendente' || e.status === 'incompleta'));
-          if (!alvo || (await solicitacaoEmAberto(db, eid, vid))) continue;
-          await abrirSolicitacao(db, {
-            funcionarioId: eid,
-            vacinaId: vid,
-            tipo: venc ? 'renovacao' : 'pendente',
-            por: ctx.usuario.id,
-            mensagem: null,
-            prazo: e.valid_until && /^\d{4}-\d{2}-\d{2}$/.test(e.valid_until) ? e.valid_until : null,
-          });
-          n++;
+      // carga1-01 (revisão 1, XR124): uma execução por vez no banco (outra aba,
+      // outra pessoa ou o novo clique depois do "tente de novo" recebe 409 em
+      // vez de disputar os mesmos pares). Cada solicitação ainda é atômica
+      // (abrirSolicitacao, XR123): a rotina e o pedido manual não duplicam.
+      const conexao = await req.server.deps.banco.pool.getConnection();
+      const nomeTrava = "CONCAT('unificar.rh_vacinas_lote.', MD5(DATABASE()))";
+      try {
+        const [l] = await conexao.query(`SELECT GET_LOCK(${nomeTrava}, 0) AS ok`);
+        if (Number((l as { ok: number | null }[])[0]?.ok) !== 1) {
+          return recusar(reply, B.vacinaLoteEmAndamento, 409);
         }
+        const ids = d.employee_id
+          ? [d.employee_id]
+          : linhas<{ id: number }>(
+              await db.execute(sql`SELECT id FROM rh_employees WHERE status = 'ativo'`),
+            ).map((e) => Number(e.id));
+        const ativo = await catalogo(db);
+        const inteiro = await catalogo(db, false);
+        const regs = await registrosDeVarios(db, ids);
+        const dia = hoje();
+        let n = 0;
+        try {
+          for (const eid of ids) {
+            for (const [vid, e] of avaliarFuncionario(ativo, inteiro, regs.get(eid) ?? new Map(), dia)) {
+              const venc = e.status === 'vencida' || e.status === 'vencendo';
+              const alvo =
+                venc || (d.include_pending && (e.status === 'pendente' || e.status === 'incompleta'));
+              if (!alvo || (await solicitacaoEmAberto(db, eid, vid))) continue;
+              const s = await abrirSolicitacao(db, {
+                funcionarioId: eid,
+                vacinaId: vid,
+                tipo: venc ? 'renovacao' : 'pendente',
+                por: ctx.usuario.id,
+                mensagem: null,
+                prazo: e.valid_until && /^\d{4}-\d{2}-\d{2}$/.test(e.valid_until) ? e.valid_until : null,
+              });
+              // Só as novas (o PHP contava também a aberta por outro no meio, `$n++`).
+              if (s.nova) n++;
+            }
+          }
+        } finally {
+          await ctx.auditar('request_all', 'vaccine_requests', null, {
+            new: { count: n, employee_id: d.employee_id },
+          });
+        }
+        return sucesso(B.vacinaSolicitacoesEnviadas(n), { quantas: n });
+      } finally {
+        try {
+          await conexao.query(`SELECT RELEASE_LOCK(${nomeTrava})`);
+        } catch {
+          // conexão perdida: o banco solta a trava junto com a conexão
+        }
+        conexao.release();
       }
-      await ctx.auditar('request_all', 'vaccine_requests', null, {
-        new: { count: n, employee_id: d.employee_id },
-      });
-      return sucesso(B.vacinaSolicitacoesEnviadas(n), { quantas: n });
     },
   );
 

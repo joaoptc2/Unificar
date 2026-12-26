@@ -120,6 +120,15 @@ export const CompromissoEntrada = z.object({
 });
 export type CompromissoEntrada = z.infer<typeof CompromissoEntrada>;
 
+/**
+ * Revisão 1, web1-07 (XR127; o PHP aceitava "15:00 – 09:00", PDR126): com as
+ * duas horas preenchidas, o fim tem de ser depois do início (o compromisso é
+ * de um dia só). Compara HH:MM.
+ */
+export function ordemDoCompromissoValida(inicio: string | null, fim: string | null): boolean {
+  return !inicio || !fim || fim.slice(0, 5) > inicio.slice(0, 5);
+}
+
 export const CompromissoParaEditar = z.object({
   id: IdRegistro,
   employee_id: IdRegistro.nullable(),

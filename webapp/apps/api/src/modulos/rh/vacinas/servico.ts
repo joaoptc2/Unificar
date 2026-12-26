@@ -208,6 +208,15 @@ export async function avisarFuncionarioDaSolicitacao(db: Db, id: number): Promis
 /**
  * VaccineRequest::request: cria a solicitação se não houver uma em aberto e
  * avisa o funcionário; devolve o id (novo ou o já existente) e se é nova.
+ *
+ * seg1-03 (revisão 1, XR123): a conferência e o INSERT ficam numa transação
+ * que trava a linha do funcionário (`SELECT … FOR UPDATE`): pedidos
+ * simultâneos para o mesmo funcionário (duplo clique, duas abas, dois
+ * usuários, "Pedir a todos" em paralelo, a rotina junto de um pedido manual)
+ * esperam a vez e veem a solicitação do primeiro — uma solicitação, um aviso,
+ * um e-mail. O PHP conferia e inseria sem trava (PDR124). O aviso sai depois
+ * do COMMIT, só para a nova; chamada dentro de outra transação (a rotina), a
+ * de cá vira um savepoint e a trava vai até o fim da de fora.
  */
 export async function abrirSolicitacao(
   db: Db,
@@ -220,14 +229,19 @@ export async function abrirSolicitacao(
     prazo: string | null;
   },
 ): Promise<{ id: number; nova: boolean; email: boolean }> {
-  const ja = await solicitacaoEmAberto(db, p.funcionarioId, p.vacinaId);
-  if (ja) return { id: ja.id, nova: false, email: false };
-  const r = await db.execute(sql`
-    INSERT INTO rh_vaccine_requests (employee_id, vaccine_id, kind, requested_by, due_date, message)
-    VALUES (${p.funcionarioId}, ${p.vacinaId}, ${p.tipo}, ${p.por}, ${p.prazo}, ${p.mensagem || null})`);
-  const id = idInserido(r);
-  const { email } = await avisarFuncionarioDaSolicitacao(db, id);
-  return { id, nova: true, email };
+  const r = await db.transaction(async (tx) => {
+    const t = tx as unknown as Db;
+    await t.execute(sql`SELECT id FROM rh_employees WHERE id = ${p.funcionarioId} FOR UPDATE`);
+    const ja = await solicitacaoEmAberto(t, p.funcionarioId, p.vacinaId);
+    if (ja) return { id: ja.id, nova: false };
+    const ins = await t.execute(sql`
+      INSERT INTO rh_vaccine_requests (employee_id, vaccine_id, kind, requested_by, due_date, message)
+      VALUES (${p.funcionarioId}, ${p.vacinaId}, ${p.tipo}, ${p.por}, ${p.prazo}, ${p.mensagem || null})`);
+    return { id: idInserido(ins), nova: true };
+  });
+  if (!r.nova) return { id: r.id, nova: false, email: false };
+  const { email } = await avisarFuncionarioDaSolicitacao(db, r.id);
+  return { id: r.id, nova: true, email };
 }
 
 /**

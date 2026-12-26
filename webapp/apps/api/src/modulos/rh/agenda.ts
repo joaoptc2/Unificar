@@ -80,6 +80,14 @@ function conferir(d: RH.CompromissoEntrada, corpo: unknown): string[] {
     d.event_time !== null && !RH.HORA_VALIDA.test(d.event_time) ? B.agendaHoraInvalida : null,
     d.end_time !== null && !RH.HORA_VALIDA.test(d.end_time) ? B.agendaHoraInvalida : null,
     RH.CorHex.safeParse(d.color).success ? null : M.valorInvalido('Cor'),
+    // web1-07 (revisão 1, XR127): fim depois do início, com as duas horas.
+    d.event_time !== null &&
+      d.end_time !== null &&
+      RH.HORA_VALIDA.test(d.event_time) &&
+      RH.HORA_VALIDA.test(d.end_time) &&
+      !RH.ordemDoCompromissoValida(d.event_time, d.end_time)
+      ? B.agendaFimAntesDoInicio
+      : null,
   );
 }
 

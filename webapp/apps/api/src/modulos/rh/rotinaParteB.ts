@@ -12,7 +12,8 @@
  * e-mail — duas rodadas ao mesmo tempo (ou a primeira do app depois do PHP,
  * na virada) não avisam de novo. Conselho regional: um aviso por destinatário
  * × funcionário × janela, sem repetir o que o vencimento `conselho_regional`
- * da mesma data já cobre (XR103/DR104); o aviso que o PHP gravou na janela
+ * da mesma data já cobre — já avisado ou com alert_days ≥ 30 (XR103/DR104,
+ * revisão 1 fid1-01); o aviso que o PHP gravou na janela
  * (com o link da ficha) também conta, para a virada não avisar em dobro. Títulos cortados como o PHP depois da
  * U6 (caberNoAviso: 189 + "…").
  *
@@ -228,14 +229,28 @@ export async function passoVencimentos(
   for (const c of conselhos) {
     const funcionario = Number(c.id);
     try {
-      const venc = linhas<{ id: number; expiry_date: string }>(
+      const venc = linhas<{
+        id: number;
+        expiry_date: string;
+        alert_days: number;
+        notified_at: string | null;
+      }>(
         await db.execute(sql`
-          SELECT id, expiry_date FROM rh_expirations
+          SELECT id, expiry_date, alert_days, notified_at FROM rh_expirations
            WHERE employee_id = ${funcionario} AND type = 'conselho_regional'
            ORDER BY (expiry_date = ${c.council_expiry}) DESC, expiry_date DESC, id DESC`),
       );
-      if (venc[0] && venc[0].expiry_date === c.council_expiry) {
-        // O vencimento `conselho_regional` da mesma data já avisa (RHB23), com o link para ele.
+      const mesmaData = venc[0] && venc[0].expiry_date === c.council_expiry ? venc[0] : null;
+      // fid1-01 (revisão 1, DR104): o vencimento `conselho_regional` da mesma
+      // data só cobre o aviso do conselho se já avisou (notified_at, inclusive
+      // nesta rodada) ou se a janela dele começa junto ou antes da do conselho
+      // (alert_days ≥ 30). Com alert_days menor e ainda sem aviso, ninguém
+      // seria avisado entre 30 dias e alert_days antes: o aviso do conselho
+      // sai, com o link do vencimento.
+      if (
+        mesmaData &&
+        (mesmaData.notified_at !== null || Number(mesmaData.alert_days) >= RH.DIAS_AVISO_CONSELHO)
+      ) {
         rel.conselhosCobertos++;
         continue;
       }

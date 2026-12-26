@@ -124,6 +124,7 @@ function conferirEntrada(d: RH.VencimentoEntrada): string[] {
     d.type === '' ? M.valorInvalido('Tipo') : null,
     teto('Título', d.title, 200),
     tetoTexto('Descrição', d.description),
+    RH.ordemDoVencimentoValida(d.issue_date, d.expiry_date) ? null : B.vencimentoEmissaoDepois,
   );
 }
 

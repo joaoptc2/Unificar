@@ -597,9 +597,12 @@ body.rh-print-corpo {
   display: block;
   font-weight: 700;
 }
+/* Revisão 1, web1-03: a cor do texto (não a "muted") — em 0,62rem as
+   iniciais precisam de 4,5:1, inclusive sobre o fundo do fim de semana do
+   tema escuro (a muted dava 4,33 no claro e 2,18 no escuro). */
 .rh-modulo .esc-dow {
   display: block;
-  color: var(--portal-text-muted, #6c757d);
+  color: inherit;
   font-size: 0.62rem;
 }
 .rh-modulo .esc-fds {
@@ -630,6 +633,11 @@ body.rh-print-corpo {
   margin: 10mm;
 }
 .rh-escala-impressa {
+  /* Revisão 1, web1-04 (XR130): o fundo do P (azul), do fim de semana e da
+     legenda sai na folha mesmo com "Gráficos de fundo" desligado no diálogo
+     de impressão — sem isto o P virava letra cinza-clara (2,3:1). */
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
   page: rh-escala;
   font-family: Arial, Helvetica, sans-serif;
   color: #1a1a1a;

@@ -64,21 +64,52 @@ function sem(linha: Linha | undefined, fora: string[]): Linha {
 }
 
 const ultimoAudit = async () => Number((await q(sql`SELECT COALESCE(MAX(id), 0) AS m FROM audit_log`))[0]!.m);
-async function auditoriaDesde(desde: number, ids: Record<string, number>) {
+type Marca = readonly [nome: string, id: number];
+/**
+ * A auditoria do gesto, com os ids trocados por nomes POR CHAVE (revisão 1,
+ * fid1-06): `alvo` só na coluna entity_id e cada entrada de `chaves` só no
+ * campo do JSON de mesmo nome (employee_id, vaccine_id). Antes se trocava
+ * qualquer número igual a um id no texto, na ordem do objeto — num banco
+ * recém-criado o id do vencimento (ou do registro de vacina) coincidia com o
+ * do funcionário e o diferencial falhava sem divergência real.
+ */
+async function auditoriaDesde(desde: number, alvo: Marca, chaves: Record<string, Marca> = {}) {
   const linhas = await q(
     sql`SELECT action, entity, CAST(entity_id AS CHAR) AS entity_id, CAST(details AS CHAR) AS details FROM audit_log WHERE id > ${desde} AND user_id = ${pessoa} ORDER BY id`,
   );
-  const troca = (t: string) => {
+  const detalhes = (t: string) => {
     let s = t;
-    for (const [nome, id] of Object.entries(ids)) s = s.replace(new RegExp(`\\b${id}\\b`, 'g'), `<${nome}>`);
+    for (const [chave, [nome, id]] of Object.entries(chaves)) {
+      s = s.replace(new RegExp(`("${chave}":"?)${id}(?![0-9])`, 'g'), `$1<${nome}>`);
+    }
     return s;
   };
   return linhas.map((l) => ({
     acao: l.action,
     entidade: l.entity,
-    alvo: troca(typeof l.entity_id === 'string' ? l.entity_id : ''),
-    detalhes: troca(typeof l.details === 'string' ? l.details : ''),
+    alvo: l.entity_id === String(alvo[1]) ? `<${alvo[0]}>` : l.entity_id,
+    detalhes: detalhes(typeof l.details === 'string' ? l.details : ''),
   }));
+}
+
+/**
+ * Revisão 1, fid1-06: põe os contadores de rh_employees, rh_expirations e
+ * rh_employee_vaccines no MESMO próximo id. Assim o funcionário 0 tem o id do
+ * primeiro vencimento e do primeiro registro de vacina (os dois gravados pelo
+ * PHP) em TODA execução — o caso de um banco recém-criado, que o normalizador
+ * antigo confundia, deixa de depender da ordem dos arquivos da suíte.
+ */
+async function alinharSequencias(): Promise<void> {
+  const tabelas = ['rh_employees', 'rh_expirations', 'rh_employee_vaccines'];
+  let proximo = 1;
+  for (const t of tabelas) {
+    const [l] = await q(sql`SELECT COALESCE(MAX(id), 0) + 1 AS p FROM ${sql.raw(t)}`);
+    const [a] = await q(
+      sql`SELECT AUTO_INCREMENT AS a FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ${t}`,
+    );
+    proximo = Math.max(proximo, Number(l!.p), Number(a?.a ?? 0));
+  }
+  for (const t of tabelas) await db().execute(sql.raw(`ALTER TABLE ${t} AUTO_INCREMENT = ${proximo}`));
 }
 
 async function limpar(): Promise<void> {
@@ -119,6 +150,7 @@ beforeAll(async () => {
   php = await ServidorPhp.iniciar(process.env.DB_NAME ?? 'unificar_webapp_test');
   await db().execute(sql`INSERT INTO rh_departments (name, active) VALUES (${`${P}Setor`}, 1)`);
   depto = Number((await q(sql`SELECT id FROM rh_departments WHERE name = ${`${P}Setor`}`))[0]!.id);
+  await alinharSequencias();
   for (let i = 0; i < 5; i++) {
     await db().execute(sql`
       INSERT INTO rh_employees (full_name, cpf, birth_date, gender, admission_date, department_id, status)
@@ -186,14 +218,16 @@ describe('vencimento', () => {
     await cliente.postar(`${PHP_RH}expirations&action=store`, campos(`${P}Venc PHP`, '2027-01-10'));
     const [vPhp] = await q(sql`SELECT * FROM rh_expirations WHERE title = ${`${P}Venc PHP`}`);
     const idPhp = Number(vPhp!.id);
-    const auditPhp = await auditoriaDesde(desde, { venc: idPhp });
+    // fid1-06: o id do vencimento do PHP é o do funcionário (alinharSequencias).
+    expect(idPhp).toBe(emp[0]);
+    const auditPhp = await auditoriaDesde(desde, ['venc', idPhp]);
     desde = await ultimoAudit();
     const rt = await appForm('POST', '/vencimentos', campos(`${P}Venc App`, '2027-01-10'));
     expect(rt.statusCode, rt.body).toBe(200);
     const idApp = idDe(rt);
     const [vApp] = await q(sql`SELECT * FROM rh_expirations WHERE id = ${idApp}`);
     expect(sem(vApp, ['title', 'created_by'])).toEqual(sem(vPhp, ['title', 'created_by']));
-    expect(await auditoriaDesde(desde, { venc: idApp })).toEqual(auditPhp);
+    expect(await auditoriaDesde(desde, ['venc', idApp])).toEqual(auditPhp);
     const evento = async (id: number) =>
       (await q(sql`SELECT * FROM rh_schedules WHERE expiration_id = ${id}`))[0];
     expect(sem(await evento(idApp), ['title', 'expiration_id', 'created_by'])).toEqual(
@@ -216,11 +250,13 @@ describe('vencimento', () => {
       id: String(idPhp),
       ...campos(`${P}Venc PHP`, '2028-01-10'),
     });
-    const auditPhpE = await auditoriaDesde(desde, { venc: idPhp, emp: emp[0]! });
+    const auditPhpE = await auditoriaDesde(desde, ['venc', idPhp], { employee_id: ['emp', emp[0]!] });
     desde = await ultimoAudit();
     const rtE = await appForm('PUT', `/vencimentos/${idApp}`, campos(`${P}Venc App`, '2028-01-10'));
     expect(rtE.statusCode, rtE.body).toBe(200);
-    expect(await auditoriaDesde(desde, { venc: idApp, emp: emp[0]! })).toEqual(auditPhpE);
+    expect(await auditoriaDesde(desde, ['venc', idApp], { employee_id: ['emp', emp[0]!] })).toEqual(
+      auditPhpE,
+    );
     const hist = async (id: number) =>
       (await q(sql`SELECT * FROM rh_expiration_history WHERE expiration_id = ${id}`)).map((l) =>
         sem(l, ['expiration_id']),
@@ -236,10 +272,10 @@ describe('vencimento', () => {
     // Exclusão: o evento sai junto.
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}expirations&action=delete`, { id: String(idPhp) });
-    const auditPhpD = await auditoriaDesde(desde, { venc: idPhp });
+    const auditPhpD = await auditoriaDesde(desde, ['venc', idPhp]);
     desde = await ultimoAudit();
     expect((await app('DELETE', `/vencimentos/${idApp}`)).statusCode).toBe(200);
-    expect(await auditoriaDesde(desde, { venc: idApp })).toEqual(auditPhpD);
+    expect(await auditoriaDesde(desde, ['venc', idApp])).toEqual(auditPhpD);
     for (const id of [idPhp, idApp]) {
       expect(await q(sql`SELECT id FROM rh_expirations WHERE id = ${id}`)).toEqual([]);
       expect(await q(sql`SELECT id FROM rh_schedules WHERE expiration_id = ${id}`)).toEqual([]);
@@ -263,14 +299,14 @@ describe('agenda', () => {
     await cliente.postar(`${PHP_RH}schedules&action=store`, campos(`${P}Comp PHP`));
     const [cPhp] = await q(sql`SELECT * FROM rh_schedules WHERE title = ${`${P}Comp PHP`}`);
     const idPhp = Number(cPhp!.id);
-    const auditPhp = await auditoriaDesde(desde, { c: idPhp });
+    const auditPhp = await auditoriaDesde(desde, ['c', idPhp]);
     desde = await ultimoAudit();
     const rt = await app('POST', '/agenda', campos(`${P}Comp App`));
     expect(rt.statusCode, rt.body).toBe(200);
     const idApp = idDe(rt);
     const [cApp] = await q(sql`SELECT * FROM rh_schedules WHERE id = ${idApp}`);
     expect(sem(cApp, ['title'])).toEqual(sem(cPhp, ['title']));
-    expect(await auditoriaDesde(desde, { c: idApp })).toEqual(auditPhp);
+    expect(await auditoriaDesde(desde, ['c', idApp])).toEqual(auditPhp);
 
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}schedules&action=update`, {
@@ -280,7 +316,7 @@ describe('agenda', () => {
       end_time: '',
       event_type: 'outro',
     });
-    const auditPhpE = await auditoriaDesde(desde, { c: idPhp });
+    const auditPhpE = await auditoriaDesde(desde, ['c', idPhp]);
     desde = await ultimoAudit();
     expect(
       (
@@ -292,17 +328,17 @@ describe('agenda', () => {
         })
       ).statusCode,
     ).toBe(200);
-    expect(await auditoriaDesde(desde, { c: idApp })).toEqual(auditPhpE);
+    expect(await auditoriaDesde(desde, ['c', idApp])).toEqual(auditPhpE);
     expect(sem((await q(sql`SELECT * FROM rh_schedules WHERE id = ${idApp}`))[0], ['title'])).toEqual(
       sem((await q(sql`SELECT * FROM rh_schedules WHERE id = ${idPhp}`))[0], ['title']),
     );
 
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}schedules&action=delete`, { id: String(idPhp) });
-    const auditPhpD = await auditoriaDesde(desde, { c: idPhp });
+    const auditPhpD = await auditoriaDesde(desde, ['c', idPhp]);
     desde = await ultimoAudit();
     expect((await app('DELETE', `/agenda/${idApp}`)).statusCode).toBe(200);
-    expect(await auditoriaDesde(desde, { c: idApp })).toEqual(auditPhpD);
+    expect(await auditoriaDesde(desde, ['c', idApp])).toEqual(auditPhpD);
   });
 });
 
@@ -323,14 +359,14 @@ describe('férias', () => {
     await cliente.postar(`${PHP_RH}vacations&action=store`, campos(emp[2]!));
     const [fPhp] = await q(sql`SELECT * FROM rh_vacations WHERE employee_id = ${emp[2]!}`);
     const idPhp = Number(fPhp!.id);
-    const auditPhp = await auditoriaDesde(desde, { f: idPhp, e: emp[2]! });
+    const auditPhp = await auditoriaDesde(desde, ['f', idPhp], { employee_id: ['e', emp[2]!] });
     desde = await ultimoAudit();
     const rt = await app('POST', '/ferias', campos(emp[3]!));
     expect(rt.statusCode, rt.body).toBe(200);
     const idApp = idDe(rt);
     const [fApp] = await q(sql`SELECT * FROM rh_vacations WHERE id = ${idApp}`);
     expect(sem(fApp, ['employee_id'])).toEqual(sem(fPhp, ['employee_id']));
-    expect(await auditoriaDesde(desde, { f: idApp, e: emp[3]! })).toEqual(auditPhp);
+    expect(await auditoriaDesde(desde, ['f', idApp], { employee_id: ['e', emp[3]!] })).toEqual(auditPhp);
     const bloco = async (id: number) =>
       await q(sql`SELECT * FROM rh_schedules WHERE title LIKE ${RH.likeDoBlocoDeFerias(id)}`);
     expect((await bloco(idApp)).map((l) => sem(l, ['title', 'employee_id']))).toEqual(
@@ -348,12 +384,12 @@ describe('férias', () => {
       decision: 'aprovar',
       response: '',
     });
-    const auditPhpA = await auditoriaDesde(desde, { f: idPhp });
+    const auditPhpA = await auditoriaDesde(desde, ['f', idPhp]);
     desde = await ultimoAudit();
     expect(
       (await app('POST', `/ferias/${idApp}/decisao`, { decision: 'aprovar', response: '' })).statusCode,
     ).toBe(200);
-    expect(await auditoriaDesde(desde, { f: idApp })).toEqual(auditPhpA);
+    expect(await auditoriaDesde(desde, ['f', idApp])).toEqual(auditPhpA);
     expect(
       sem((await q(sql`SELECT * FROM rh_vacations WHERE id = ${idApp}`))[0], ['employee_id', 'approved_at']),
     ).toEqual(
@@ -365,10 +401,10 @@ describe('férias', () => {
 
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}vacations&action=delete`, { id: String(idPhp) });
-    const auditPhpD = await auditoriaDesde(desde, { f: idPhp });
+    const auditPhpD = await auditoriaDesde(desde, ['f', idPhp]);
     desde = await ultimoAudit();
     expect((await app('DELETE', `/ferias/${idApp}`)).statusCode).toBe(200);
-    expect(await auditoriaDesde(desde, { f: idApp })).toEqual(auditPhpD);
+    expect(await auditoriaDesde(desde, ['f', idApp])).toEqual(auditPhpD);
     expect(await bloco(idApp)).toEqual([]);
     expect(await bloco(idPhp)).toEqual([]);
   });
@@ -390,7 +426,7 @@ describe('escalas', () => {
     await cliente.postar(`${PHP_RH}shifts&action=store`, campos(emp[2]!));
     const [ePhp] = await q(sql`SELECT * FROM rh_shifts WHERE employee_id = ${emp[2]!}`);
     const idPhp = Number(ePhp!.id);
-    const auditPhp = await auditoriaDesde(desde, { s: idPhp });
+    const auditPhp = await auditoriaDesde(desde, ['s', idPhp]);
     desde = await ultimoAudit();
     const rt = await app('POST', '/escalas', campos(emp[3]!));
     expect(rt.statusCode, rt.body).toBe(200);
@@ -398,7 +434,7 @@ describe('escalas', () => {
     expect(sem((await q(sql`SELECT * FROM rh_shifts WHERE id = ${idApp}`))[0], ['employee_id'])).toEqual(
       sem(ePhp, ['employee_id']),
     );
-    expect(await auditoriaDesde(desde, { s: idApp })).toEqual(auditPhp);
+    expect(await auditoriaDesde(desde, ['s', idApp])).toEqual(auditPhp);
 
     // A troca: o app aprova primeiro (o PHP não confere o conflito do colega).
     desde = await ultimoAudit();
@@ -406,21 +442,21 @@ describe('escalas', () => {
       shift_id: String(idPhp),
       swap_employee_id: String(emp[4]),
     });
-    const auditPhpT = await auditoriaDesde(desde, { s: idPhp });
+    const auditPhpT = await auditoriaDesde(desde, ['s', idPhp]);
     desde = await ultimoAudit();
     expect(
       (await app('POST', `/escalas/${idApp}/troca`, { swap_employee_id: String(emp[4]) })).statusCode,
     ).toBe(200);
-    expect(await auditoriaDesde(desde, { s: idApp })).toEqual(auditPhpT);
+    expect(await auditoriaDesde(desde, ['s', idApp])).toEqual(auditPhpT);
     expect(sem((await q(sql`SELECT * FROM rh_shifts WHERE id = ${idApp}`))[0], ['employee_id'])).toEqual(
       sem((await q(sql`SELECT * FROM rh_shifts WHERE id = ${idPhp}`))[0], ['employee_id']),
     );
     desde = await ultimoAudit();
     expect((await app('POST', `/escalas/${idApp}/troca/aprovar`)).statusCode).toBe(200);
-    const auditApp = await auditoriaDesde(desde, { s: idApp });
+    const auditApp = await auditoriaDesde(desde, ['s', idApp]);
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}shifts&action=approve_swap`, { shift_id: String(idPhp) });
-    expect(auditApp).toEqual(await auditoriaDesde(desde, { s: idPhp }));
+    expect(auditApp).toEqual(await auditoriaDesde(desde, ['s', idPhp]));
     expect(sem((await q(sql`SELECT * FROM rh_shifts WHERE id = ${idApp}`))[0], [])).toEqual(
       sem((await q(sql`SELECT * FROM rh_shifts WHERE id = ${idPhp}`))[0], []),
     );
@@ -450,7 +486,7 @@ describe('vacinação', () => {
     await cliente.postar(`${PHP_ADMIN_VAC}catalog_save`, catalogo(`${P}Vacina Ácida PHP`));
     const [vPhp] = await q(sql`SELECT * FROM rh_vaccines WHERE name = ${`${P}Vacina Ácida PHP`}`);
     const vacPhp = Number(vPhp!.id);
-    const auditPhp = await auditoriaDesde(desde, { v: vacPhp });
+    const auditPhp = await auditoriaDesde(desde, ['v', vacPhp]);
     desde = await ultimoAudit();
     const rt = await app('POST', '/config/vacinas', catalogo(`${P}Vacina Ácida App`));
     expect(rt.statusCode, rt.body).toBe(200);
@@ -459,7 +495,7 @@ describe('vacinação', () => {
     expect(sem(vApp, ['name', 'key'])).toEqual(sem(vPhp, ['name', 'key']));
     expect(vPhp!.key).toBe(chaveDaVacina(`${P}Vacina Ácida PHP`));
     expect(vApp!.key).toBe(chaveDaVacina(`${P}Vacina Ácida App`));
-    expect(await auditoriaDesde(desde, { v: vacApp })).toEqual(auditPhp);
+    expect(await auditoriaDesde(desde, ['v', vacApp])).toEqual(auditPhp);
 
     // Registro de dose: a validade calculada igual; a auditoria sem o `kind` (XR115).
     const registro = (vac: number) => ({
@@ -476,14 +512,21 @@ describe('vacinação', () => {
     await cliente.postar(`${PHP_RH}vaccines&action=store_record`, registro(vacPhp));
     const [rPhp] = await q(sql`SELECT * FROM rh_employee_vaccines WHERE vaccine_id = ${vacPhp}`);
     const regPhp = Number(rPhp!.id);
-    const auditPhpR = await auditoriaDesde(desde, { r: regPhp, v: vacPhp, e: emp[0]! });
+    expect(regPhp).toBe(emp[0]); // fid1-06: o mesmo id do funcionário 0
+    const auditPhpR = await auditoriaDesde(desde, ['r', regPhp], {
+      vaccine_id: ['v', vacPhp],
+      employee_id: ['e', emp[0]!],
+    });
     desde = await ultimoAudit();
     const rr = await appForm('POST', '/vacinas/registros', registro(vacApp));
     expect(rr.statusCode, rr.body).toBe(200);
     const regApp = idDe(rr);
     const [rApp] = await q(sql`SELECT * FROM rh_employee_vaccines WHERE id = ${regApp}`);
     expect(sem(rApp, ['vaccine_id'])).toEqual(sem(rPhp, ['vaccine_id']));
-    const auditAppR = await auditoriaDesde(desde, { r: regApp, v: vacApp, e: emp[0]! });
+    const auditAppR = await auditoriaDesde(desde, ['r', regApp], {
+      vaccine_id: ['v', vacApp],
+      employee_id: ['e', emp[0]!],
+    });
     expect(auditAppR.map((a) => ({ ...a, detalhes: '' }))).toEqual(
       auditPhpR.map((a) => ({ ...a, detalhes: '' })),
     );
@@ -502,14 +545,14 @@ describe('vacinação', () => {
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}vaccines&action=request`, solicitacao(vacPhp));
     const [sPhp] = await q(sql`SELECT * FROM rh_vaccine_requests WHERE vaccine_id = ${vacPhp}`);
-    const auditPhpS = await auditoriaDesde(desde, { s: Number(sPhp!.id) });
+    const auditPhpS = await auditoriaDesde(desde, ['s', Number(sPhp!.id)]);
     desde = await ultimoAudit();
     const rs = await app('POST', '/vacinas/solicitacoes', solicitacao(vacApp));
     expect(rs.statusCode, rs.body).toBe(200);
     const [sApp] = await q(sql`SELECT * FROM rh_vaccine_requests WHERE id = ${idDe(rs)}`);
     expect(sem(sApp, ['vaccine_id', 'notified_at'])).toEqual(sem(sPhp, ['vaccine_id', 'notified_at']));
     expect(sApp!.notified_at === null).toBe(sPhp!.notified_at === null);
-    expect(await auditoriaDesde(desde, { s: Number(sApp!.id) })).toEqual(auditPhpS);
+    expect(await auditoriaDesde(desde, ['s', Number(sApp!.id)])).toEqual(auditPhpS);
     const avisos = await q(
       sql`SELECT user_id, type, title, message, link FROM notifications WHERE title LIKE ${`%${P}Vacina Ácida%`} ORDER BY id`,
     );
@@ -538,10 +581,10 @@ describe('vacinação', () => {
     // Cancelar e excluir o registro.
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}vaccines&action=cancel_request`, { id: String(sPhp!.id) });
-    const auditPhpC = await auditoriaDesde(desde, { s: Number(sPhp!.id) });
+    const auditPhpC = await auditoriaDesde(desde, ['s', Number(sPhp!.id)]);
     desde = await ultimoAudit();
     expect((await app('POST', `/vacinas/solicitacoes/${Number(sApp!.id)}/cancelar`)).statusCode).toBe(200);
-    expect(await auditoriaDesde(desde, { s: Number(sApp!.id) })).toEqual(auditPhpC);
+    expect(await auditoriaDesde(desde, ['s', Number(sApp!.id)])).toEqual(auditPhpC);
     expect(
       sem((await q(sql`SELECT * FROM rh_vaccine_requests WHERE id = ${Number(sApp!.id)}`))[0], [
         'vaccine_id',
@@ -557,9 +600,70 @@ describe('vacinação', () => {
     );
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}vaccines&action=delete_record`, { id: String(regPhp) });
-    const auditPhpX = await auditoriaDesde(desde, { r: regPhp });
+    const auditPhpX = await auditoriaDesde(desde, ['r', regPhp]);
     desde = await ultimoAudit();
     expect((await app('DELETE', `/vacinas/registros/${regApp}`)).statusCode).toBe(200);
-    expect(await auditoriaDesde(desde, { r: regApp })).toEqual(auditPhpX);
+    expect(await auditoriaDesde(desde, ['r', regApp])).toEqual(auditPhpX);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Revisão 1 (porte-rh.md, "Revisão, rodada 1"): o CSV dos vencimentos em
+// bytes (fid1-03, XR128) e a busca literal da lista (fid1-04, XR129), nos dois
+// lados, sobre os mesmos vencimentos (longe dos dias de borda da situação).
+describe('revisão 1: CSV dos vencimentos e busca da lista, PHP × app', () => {
+  const titulos = ['-Exame anual', '=1+1', '@Revisao', '+55 contato', 'Normal', '100% revisado'].map(
+    (t) => `${t} ${P}csv`,
+  );
+  const perigosos = titulos.slice(0, 4);
+
+  beforeAll(async () => {
+    for (const t of titulos) {
+      await db().execute(sql`
+        INSERT INTO rh_expirations (employee_id, type, title, issue_date, expiry_date, alert_days, created_by)
+        VALUES (${emp[1]!}, 'outro', ${t}, '2025-01-10', '2030-01-15', 30, ${pessoa})`);
+    }
+  });
+
+  it('fid1-03: o CSV sai byte a byte igual ao do PHP, menos o apóstrofo nas células que começam com - = @ + (XR128)', async () => {
+    const php = await cliente.baixar(`${PHP_RH}expirations&action=export`);
+    expect(php.status).toBe(200);
+    const textoPhp = php.bytes.toString('utf8');
+    const rApp = await app('GET', '/vencimentos/exportar');
+    expect(rApp.statusCode).toBe(200);
+    const textoApp = rApp.rawPayload.toString('utf8');
+    // O PHP grava o valor cru (Export::csv); o app neutraliza a fórmula como no CSV de funcionários (XR11).
+    for (const t of perigosos) {
+      expect(textoPhp).toContain(`;"${t}";`);
+      expect(textoApp).toContain(`;"'${t}";`);
+    }
+    let esperado = textoPhp;
+    for (const t of perigosos) esperado = esperado.replace(`;"${t}";`, `;"'${t}";`);
+    expect(Buffer.from(textoApp, 'utf8').equals(Buffer.from(esperado, 'utf8'))).toBe(true);
+    // a linha comum e o cabeçalho (com o BOM) idênticos
+    const linha = (texto: string, titulo: string) =>
+      texto.split('\n').find((l) => l.includes(`;"${titulo}";`));
+    expect(linha(textoApp, titulos[4]!)).toBe(linha(textoPhp, titulos[4]!));
+    expect(textoApp.split('\n')[0]).toBe(textoPhp.split('\n')[0]);
+  });
+
+  it("fid1-04: a busca com '%' é literal no app (só o título com %) e casa tudo no PHP (XR129)", async () => {
+    const totalPhp = async (busca: string) => {
+      const corpo = (await cliente.get(`${PHP_RH}expirations&search=${encodeURIComponent(busca)}`)).corpo;
+      return Number(/(\d+) vencimento\(s\)/.exec(corpo)?.[1] ?? 0);
+    };
+    const totalApp = async (busca: string) =>
+      (
+        await app('GET', `/vencimentos?busca=${encodeURIComponent(busca)}`)
+      ).json<RH.ListaVencimentosResposta>().paginacao.total;
+    const todos = await totalPhp('');
+    expect(todos).toBeGreaterThanOrEqual(titulos.length);
+    expect(await totalApp('')).toBe(todos);
+    // um texto comum: o mesmo nos dois lados
+    expect(await totalPhp('Normal')).toBe(1);
+    expect(await totalApp('Normal')).toBe(1);
+    // '%': curinga no PHP (LIKE '%%%' casa tudo), literal no app
+    expect(await totalPhp('%')).toBe(todos);
+    expect(await totalApp('%')).toBe(1);
   });
 });

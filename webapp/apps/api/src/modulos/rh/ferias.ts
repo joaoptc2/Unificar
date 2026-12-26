@@ -21,6 +21,7 @@ import { RH } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { somarMeses } from '../../nucleo/datas';
 import { notificar } from '../../nucleo/notificacoes';
+import { caberNoAviso } from '../manutencao/avisos';
 import {
   RecusaNaTransacao,
   camposPreenchidos,
@@ -180,9 +181,10 @@ export async function decidirFerias(
       ? Number(pedido.requested_by)
       : await usuarioDoFuncionario(t, vac.employee_id);
     if (usuario) {
-      await notificar(t, {
-        destinatarios: [usuario],
-        modulo: 'rh',
+      // seg1-04 (revisão 1): com a resposta longa, a mensagem passa de 65 535
+      // bytes; o PHP a corta (Notifications::caber, U6: 65 532 bytes + "…") e
+      // o app faz o mesmo, em vez de o notificar() recusar e a decisão virar 500.
+      const aviso = caberNoAviso({
         tipo: status === 'aprovada' ? 'success' : 'warning',
         titulo: B.avisoFeriasDecididasTitulo(status),
         // Sanitize::formatDate: sem data, "-" (o texto do contrato espera as datas ISO).
@@ -190,6 +192,14 @@ export async function decidirFerias(
           `Sua solicitação de férias (${formatarDataPhp(vac.start_date)} a ${formatarDataPhp(vac.end_date)}) foi ${status}.` +
           (resposta !== '' ? ` ${resposta}` : ''),
         link: 'index.php?m=rh&page=my#ferias',
+      });
+      await notificar(t, {
+        destinatarios: [usuario],
+        modulo: 'rh',
+        tipo: aviso.tipo,
+        titulo: aviso.titulo,
+        mensagem: aviso.mensagem,
+        link: aviso.link,
       });
     }
     if (status === 'aprovada') await sincronizarBlocoDeFerias(t, idFerias, vac, por);
@@ -477,6 +487,11 @@ export const rotasDasFerias: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const ctx = autenticado(req);
       const { decision: status, response } = req.body;
+      // seg1-04 (revisão 1, XR125): a resposta vai para rh_requests.response
+      // (TEXT, 65 535 bytes); acima disso, 422 com o campo, e nada muda (o PHP
+      // dava 500 deixando as férias aprovadas sem a solicitação, PDR129).
+      const longa = tetoTexto('Resposta', response);
+      if (longa) return recusar(reply, longa, 422, ['response']);
       const vac = await decidirFerias(db, req.params.id, status, ctx.usuario.id, response);
       if (!vac) return naoEncontrado(reply, B.feriasNaoEncontradas);
       await ctx.auditar('approve', 'vacations', vac.id, { new: { status } });

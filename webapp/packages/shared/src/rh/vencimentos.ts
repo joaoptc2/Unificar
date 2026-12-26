@@ -171,6 +171,15 @@ export const VencimentoEntrada = z.object({
 });
 export type VencimentoEntrada = z.infer<typeof VencimentoEntrada>;
 
+/**
+ * Revisão 1, web1-07 (XR127; o PHP aceitava, PDR125): a emissão, quando
+ * informada, não pode ser depois do vencimento. Datas AAAA-MM-DD comparadas
+ * como texto (a mesma ordem do calendário).
+ */
+export function ordemDoVencimentoValida(emissao: string | null, vencimento: string | null): boolean {
+  return !emissao || !vencimento || emissao <= vencimento;
+}
+
 /** Linha do "Histórico de Renovações" (V/expirations/form.php:100-122). */
 export const RenovacaoDoVencimento = z.object({
   quando: DataHoraBanco,

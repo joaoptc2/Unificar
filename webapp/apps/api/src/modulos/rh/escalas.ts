@@ -8,7 +8,8 @@
  * `pedirTrocaDeEscala`.
  *
  * Divergências: conflito com o plantão que vira o dia e horários/tipo
- * validados (XR112, PDR113/PDR114); troca só da própria escala (ou com
+ * validados, início igual ao fim sendo o plantão de 24 h (XR112,
+ * PDR113/PDR114); troca só da própria escala (ou com
  * shifts.edit), colega ativo e sem conflito na aprovação (XR111, DR110,
  * PDR111/PDR112); remover inexistente dá 404 (XR117); funcionário ativo do
  * setor (DR115); setor inativo só se já for o da escala (DR114, XR107);
@@ -30,6 +31,7 @@ import {
   responderRecusa,
   sucesso,
 } from './comum';
+import { leituraPesadaRh } from './leiturasPesadas';
 import { ParamId, erros, funcionarioDoUsuario, lerFuncionario, tetoTexto } from './parteB';
 import { pode } from './rotasFuncionarios';
 
@@ -379,7 +381,12 @@ export const rotasDasEscalas: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/escalas/mensal',
     { config: { perm: 'rh:shifts.view' }, schema: { querystring: RH.FiltroEscalaMensal } },
-    async (req) => escalaMensal(db, req.query.mes, req.query.departamento),
+    // carga1-02 (revisão 1, XR126): sem setor, a escala lê todos os ativos e
+    // afastados com os plantões do mês: entra nas vagas das leituras pesadas.
+    async (req, reply) =>
+      req.query.departamento
+        ? escalaMensal(db, req.query.mes, req.query.departamento)
+        : leituraPesadaRh(reply, () => escalaMensal(db, req.query.mes, 0)),
   );
 
   // ---------------------------------------------------------------- adicionar (RHB45; XR112, DR115)
@@ -393,10 +400,11 @@ export const rotasDasEscalas: FastifyPluginAsyncZod = async (app) => {
       const d = req.body;
       if (!(d.employee_id > 0) || !d.shift_date || d.start_time === '' || d.end_time === '')
         return recusar(reply, B.escalaObrigatorios);
+      // fid1-02 (revisão 1): início igual ao fim é o plantão de 24 horas
+      // (07:00–07:00, o "Plantonista 24h" do catálogo semeado), que o PHP
+      // grava e intervaloDaEscala lê como 24 h; só horário inválido é recusado.
       const ruins = erros(
-        !RH.horaDeEscalaValida(d.start_time) ||
-          !RH.horaDeEscalaValida(d.end_time) ||
-          hhmm(d.start_time) === hhmm(d.end_time)
+        !RH.horaDeEscalaValida(d.start_time) || !RH.horaDeEscalaValida(d.end_time)
           ? B.escalaHorarioInvalido
           : null,
         (RH.TIPOS_ESCALA as readonly string[]).includes(d.type) ? null : M.valorInvalido('Tipo'),

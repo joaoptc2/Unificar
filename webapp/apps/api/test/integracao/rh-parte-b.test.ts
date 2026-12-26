@@ -262,7 +262,8 @@ const ROTAS: [Metodo, string, string[], boolean?][] = [
   ['POST', `/escalas/${NADA}/troca/aprovar`, ['shifts.view', 'shifts.edit']],
   ['GET', '/vacinas', ['vaccines.view']],
   ['GET', '/vacinas/solicitacoes', ['vaccines.view']],
-  ['GET', `/funcionarios/${NADA}/vacinas`, ['vaccines.view']],
+  // seg1-01 (revisão 1): a porta da ficha (employees.view) mais a da aba (vaccines.view).
+  ['GET', `/funcionarios/${NADA}/vacinas`, ['employees.view', 'vaccines.view']],
   ['POST', '/vacinas/registros', ['vaccines.edit'], true],
   ['POST', `/vacinas/registros/${NADA}/validacao`, ['vaccines.edit']],
   ['DELETE', `/vacinas/registros/${NADA}`, ['vaccines.delete']],

@@ -377,6 +377,15 @@ export function FormularioCompromisso() {
   async function gravar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (ocupado) return;
+    // Revisão 1, web1-07 (PDR126/XR127): com as duas horas, o fim depois do início (o servidor confere de novo).
+    if (
+      campos.event_time &&
+      campos.end_time &&
+      !RH.ordemDoCompromissoValida(campos.event_time, campos.end_time)
+    ) {
+      setErro(B.agendaFimAntesDoInicio);
+      return;
+    }
     setOcupado(true);
     setErro(null);
     try {

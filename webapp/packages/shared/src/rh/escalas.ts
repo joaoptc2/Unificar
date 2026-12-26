@@ -100,8 +100,8 @@ const diaAbsoluto = (data: string) =>
 
 /**
  * Intervalo absoluto (em minutos) de uma escala; fim antes do início vira o
- * dia seguinte (plantão noturno, XR112). Início igual ao fim é recusado
- * antes (o PHP aceitava, PDR114).
+ * dia seguinte (plantão noturno, XR112), e início igual ao fim é o plantão
+ * de 24 horas (07:00–07:00, como o PHP grava; revisão 1, fid1-02).
  */
 export function intervaloDaEscala(data: string, inicio: string, fim: string): [number, number] {
   const base = diaAbsoluto(data) * 1440;

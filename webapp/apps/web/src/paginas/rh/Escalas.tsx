@@ -40,17 +40,32 @@ import {
 } from './comum';
 import { B, mesCorrente, OpcoesRh, useAcaoRh } from './comumParteB';
 
-/** Texto escuro ou claro sobre a cor do modelo (luminância relativa da WCAG). */
-export function textoSobre(cor: string): string {
+/** Luminância relativa da WCAG de uma cor #rrggbb (null se não for desse formato). */
+function luminancia(cor: string): number | null {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(cor);
-  if (!m) return '#fff';
+  if (!m) return null;
   const canal = (h: string) => {
     const c = Number.parseInt(h, 16) / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   };
-  const l = 0.2126 * canal(m[1]!) + 0.7152 * canal(m[2]!) + 0.0722 * canal(m[3]!);
-  // Contraste com o branco (1.05 / (l + 0.05)) contra o do preto ((l + 0.05) / 0.05).
-  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? '#fff' : '#212529';
+  return 0.2126 * canal(m[1]!) + 0.7152 * canal(m[2]!) + 0.0722 * canal(m[3]!);
+}
+
+const TEXTO_ESCURO = '#212529';
+const L_ESCURO = luminancia(TEXTO_ESCURO)!;
+
+/**
+ * Texto claro ou escuro sobre a cor do modelo: o que der mais contraste
+ * contra as DUAS cores que de fato são pintadas (#fff e #212529). Revisão 1,
+ * web1-01: a conta antiga comparava com o preto puro e pintava #212529 —
+ * no azul #0d6efd do modelo padrão dava 3,43:1 (o branco dá 4,50:1).
+ */
+export function textoSobre(cor: string): string {
+  const l = luminancia(cor);
+  if (l === null) return '#fff';
+  const contraBranco = 1.05 / (l + 0.05);
+  const contraEscuro = (Math.max(l, L_ESCURO) + 0.05) / (Math.min(l, L_ESCURO) + 0.05);
+  return contraBranco >= contraEscuro ? '#fff' : TEXTO_ESCURO;
 }
 
 /** Selo da situação (V/shifts/index.php:77). */
@@ -540,7 +555,7 @@ export function EscalaMensal() {
                 <i className="bi bi-funnel me-1" aria-hidden="true" />
                 Ver
               </button>
-              <a className="btn btn-outline-dark btn-sm" target="_blank" rel="noopener" href={impressao}>
+              <a className="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" href={impressao}>
                 <i className="bi bi-printer me-1" aria-hidden="true" />
                 Imprimir
               </a>
@@ -551,22 +566,13 @@ export function EscalaMensal() {
 
       <div className="d-flex flex-wrap gap-3 small mb-2">
         <span>
-          <span className="esc-key esc-P" aria-hidden="true">
-            P
-          </span>{' '}
-          Plantão
+          <span className="esc-key esc-P">P</span> Plantão
         </span>
         <span>
-          <span className="esc-key esc-F" aria-hidden="true">
-            F
-          </span>{' '}
-          Férias
+          <span className="esc-key esc-F">F</span> Férias
         </span>
         <span>
-          <span className="esc-key esc-A" aria-hidden="true">
-            A
-          </span>{' '}
-          Afastado
+          <span className="esc-key esc-A">A</span> Afastado
         </span>
         <span>
           <span className="esc-key esc-O" aria-hidden="true">

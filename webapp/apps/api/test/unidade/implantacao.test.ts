@@ -731,7 +731,16 @@ describe('Nginx × API do RH (partes a e b, etapas 6a e 6b)', () => {
     const criarTodos = aninhados.find((m) => m[1]!.trim() === '= /app/api/rh/config/acessos/criar-todos');
     expect(criarTodos?.[2]).toMatch(/proxy_read_timeout 300s;/);
     expect(criarTodos?.[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
-    expect(conf.match(/proxy_read_timeout 300s;/g)).toHaveLength(2);
+    // e o "Pedir a todos" das vacinas (revisão 1 carga1-01, XR124: ~90 s com 9 000 ativos)
+    const lote = aninhados.find((m) => m[1]!.trim() === '= /app/api/rh/vacinas/solicitacoes/lote');
+    expect(lote?.[2]).toMatch(/proxy_read_timeout 300s;/);
+    expect(lote?.[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    expect(conf.match(/proxy_read_timeout 300s;/g)).toHaveLength(3);
+    expect(
+      (await rotasDoModulo())
+        .filter((r) => r.url === '/app/api/rh/vacinas/solicitacoes/lote')
+        .map((r) => String(r.method)),
+    ).toEqual(['POST']);
     expect(
       (await rotasDoModulo())
         .filter((r) => r.url === '/app/api/rh/config/acessos/criar-todos')
