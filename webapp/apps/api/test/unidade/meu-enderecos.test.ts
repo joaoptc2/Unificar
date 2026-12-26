@@ -1,27 +1,30 @@
 /**
  * Endereços antigos do Meu espaço no tradutor do núcleo
- * (docs/porte-meu-espaco.md §3.4, MS14, DMS13): com o módulo SEM telas (a
- * etapa da API), nenhum destino; com as telas (a cópia sem `semTelas`, como
- * a etapa Web deixará), cada endereço do roteador do PHP vai à tela certa —
- * e nenhum, nem os sorteados com barras, esquemas e caracteres de controle,
- * sai do domínio ou do BASE_PATH. A Administração › Assistente
- * (m=admin&a=assistente) segue a mesma regra.
+ * (docs/porte-meu-espaco.md §3.4, MS14, DMS13): com as telas (etapa Web, o
+ * módulo registrado sem `semTelas`), cada endereço do roteador do PHP vai à
+ * tela certa — e nenhum, nem os sorteados com barras, esquemas e caracteres
+ * de controle, sai do domínio ou do BASE_PATH. A Administração › Assistente
+ * (m=admin&a=assistente) segue a mesma regra. A marca `semTelas` do núcleo
+ * continua valendo (a cópia marcada não tem destino nenhum).
  */
 import { describe, expect, it } from 'vitest';
 import { MODULOS } from '../../src/modulos';
 import { destinoDoLink, traduzirEnderecoAntigo } from '../../src/nucleo/tradutor';
 import { escolher, sorteador } from '../apoio/nucleo';
 
-const SEM_TELAS = { basePath: '/app', modulos: MODULOS };
-const COM_TELAS = {
+const SEM_TELAS = {
   basePath: '/app',
-  modulos: MODULOS.map((m) => (m.slug === 'meu' ? { ...m, semTelas: false } : m)),
+  modulos: MODULOS.map((m) => (m.slug === 'meu' ? { ...m, semTelas: true } : m)),
 };
+const COM_TELAS = { basePath: '/app', modulos: MODULOS };
 const traduzir = (q: string) => traduzirEnderecoAntigo(q, COM_TELAS);
 
-describe('Meu espaço na etapa da API (semTelas)', () => {
-  it('nenhum endereço do Meu espaço nem a Administração › Assistente tem destino', () => {
-    expect(MODULOS.find((m) => m.slug === 'meu')?.semTelas).toBe(true);
+describe('Meu espaço: o módulo tem telas no app (núcleo: semTelas desligado)', () => {
+  it('registrado sem semTelas', () => {
+    expect(MODULOS.find((m) => m.slug === 'meu')?.semTelas).toBeFalsy();
+  });
+
+  it('a cópia marcada semTelas: nenhum endereço do Meu espaço nem a Administração › Assistente tem destino', () => {
     for (const q of ['m=meu', 'm=meu&page=agenda', 'm=meu&page=email', 'm=admin&a=assistente']) {
       expect(traduzirEnderecoAntigo(q, SEM_TELAS), q).toBeNull();
     }

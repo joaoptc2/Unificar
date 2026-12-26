@@ -23,6 +23,8 @@ export const HojeTarefa = z.object({
 export const HojeNota = z.object({
   id: IdRegistro,
   titulo: z.string().nullable(),
+  /** A cor do cartão (hoje.php:138, `background` da nota); etapa Web. */
+  cor: z.string().nullable(),
   /** Os 90 primeiros caracteres do texto sem tags, aparado (hoje.php:146). */
   trecho: z.string(),
   fixada: z.boolean(),

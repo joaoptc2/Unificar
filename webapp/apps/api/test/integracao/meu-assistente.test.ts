@@ -825,8 +825,9 @@ describe('menu e logs', () => {
     await definirSettings(db, { 'ia.ativo': '0', 'meu.email.ativo': '0' });
     fica = await filtroDoMenuDoMeu({ db, config });
     expect([fica('assistente'), fica('email'), fica('agenda')]).toEqual([false, false, true]);
-    // Com telas (a etapa Web tira o semTelas), o /me já filtra.
-    const comTelas = { ...criarModuloMeu(), semTelas: false };
+    // O módulo com as telas (etapa Web, sem semTelas): o /me já filtra.
+    const comTelas = criarModuloMeu();
+    expect(comTelas.semTelas).toBeFalsy();
     const menu = await modulosDoUsuario({
       db,
       permissoes: new Permissoes(db),

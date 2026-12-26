@@ -4,9 +4,8 @@
  * e-mail pessoal e o Assistente — tudo pessoal (MS3).
  *
  * Menu na ordem do module.php (MS5), com as rotas das telas do app (§3.2).
- * `semTelas`: na etapa da API o módulo fica fora do topo, do menu e do
- * Início, e o tradutor não leva os endereços antigos a telas que ainda não
- * existem; a etapa das telas tira a marca (§12.2).
+ * Com as telas (etapa Web), o módulo entra no topo, no menu e no Início, e o
+ * tradutor leva os endereços antigos às telas (§3.4, §12.2).
  *
  * `criarModuloMeu(opcoes)` é o que os testes usam para trocar o relógio, a
  * rede da caixa e o cliente do Assistente; `meu` é o módulo de produção.
@@ -55,7 +54,6 @@ export function criarModuloMeu(opcoes: OpcoesMeu = {}): ModuloDefinido {
     rotas: rotasDoMeu({ ...opcoes, relogio }),
     jobs: [tarefaDeLembretes(relogio.agora)],
     enderecosAntigos: enderecosAntigosDoMeu,
-    semTelas: true,
   });
 }
 

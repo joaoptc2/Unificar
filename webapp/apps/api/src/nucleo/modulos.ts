@@ -283,15 +283,21 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
     if (!def || def.semTelas || !m.ativo || efetivas.size === 0) continue;
 
     let nome = m.nome;
+    // Meu espaço e Assistente (etapa 8): o menu lateral fica com o nome do módulo.
+    let nomeNoMenu: string | undefined;
     const porPessoa = NOME_POR_PESSOA[m.slug];
     if (porPessoa && !m.rotuloProprio) {
       const n = trimPhp(porPessoa(ctx.usuario.nome));
-      if (n !== '') nome = n;
+      if (n !== '') {
+        nomeNoMenu = m.nome;
+        nome = n;
+      }
     }
 
     modulos.push({
       slug: m.slug,
       nome,
+      ...(nomeNoMenu === undefined ? {} : { nomeNoMenu }),
       icone: m.icone,
       descricao: m.descricao,
       noTopo: m.noTopo,

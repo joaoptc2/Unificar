@@ -130,6 +130,9 @@ import {
   ROTAS_RH_PARTE_C,
 } from './paginas/rh/rotasParteC';
 // parte (c): fim
+// Meu espaço e Assistente (etapa 8): início
+import { ROTA_ADMIN_ASSISTENTE, ROTA_MEU } from './paginas/meu/rotas';
+// Meu espaço e Assistente (etapa 8): fim
 import { BuscaManutencao } from './paginas/manutencao/Busca';
 import { Calendario } from './paginas/manutencao/Calendario';
 import { Calibracao, ExecutarCalibracao } from './paginas/manutencao/Calibracao';
@@ -353,6 +356,9 @@ const roteador = createBrowserRouter(
                     { path: 'checkup', element: <Checkup /> },
                     { path: 'backup', element: <Backup /> },
                     rotasDoEmail,
+                    // Meu espaço e Assistente (etapa 8): início — Administração › Assistente (IA).
+                    ROTA_ADMIN_ASSISTENTE,
+                    // Meu espaço e Assistente (etapa 8): fim
                   ],
                 },
                 {
@@ -646,6 +652,9 @@ const roteador = createBrowserRouter(
                     },
                   ],
                 },
+                // Meu espaço e Assistente (etapa 8): início — docs/porte-meu-espaco.md §3.2.
+                ROTA_MEU,
+                // Meu espaço e Assistente (etapa 8): fim
                 { path: 'admin/layouts', element: <ListaLayouts /> },
                 { path: 'admin/layouts/novo', element: <FormularioLayout /> },
                 { path: 'admin/layouts/:id', element: <FormularioLayout /> },

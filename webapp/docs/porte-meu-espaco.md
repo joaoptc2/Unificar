@@ -48,6 +48,7 @@ copiar (§12.4).
 11. [Dependências](#11-dependências)
 12. [Encaixe e pendências](#12-encaixe-e-pendências)
 13. [Estado na etapa API (servidor), 26/12/2026](#13-estado-na-etapa-api-servidor-26122026)
+14. [Estado na etapa Web (telas), 26/12/2026](#14-estado-na-etapa-web-telas-26122026)
 
 ## 1. Escopo, fontes e o que já mudou no PHP
 
@@ -897,29 +898,30 @@ técnicas desta etapa.
 
 ## 5. Divergências deliberadas
 
-| Id    | O que muda                                                                                                                                                    | Motivo                                                                   | Teste que prova                                                          |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| XMS1  | Contraparte inativa aparece com "(inativo)"; pedir a inativo e formulário de dono inativo continuam recusados                                                 | decisão de 23/12                                                         | integração `meu-solicitacoes` (inativo gravado aceito, novo recusado)    |
-| XMS2  | Auditoria de abrir/responder e-mail sem endereço, host ou destinatário (só ids e ok)                                                                          | LGPD (PDMS1)                                                             | integração `meu-email` lê `audit_log` e procura o endereço               |
-| XMS3  | Dia e prazo só AAAA-MM-DD de calendário real; hora só HH:MM; data da resposta idem                                                                            | defeito corrigido (PDMS13) e impossibilidade técnica (o `strtotime`)     | `shared/test/meu.test.ts` e diferencial do evento (datas válidas iguais) |
-| XMS4  | Texto acima de 65 535 bytes, número fora do INT e construtor acima de 200 perguntas → 422 com aviso                                                           | defeito corrigido (PDMS14: erro do banco)                                | integração (422 e nada gravado)                                          |
-| XMS5  | Resposta só nas transições válidas; tarefa e pedido gravados numa transação                                                                                   | integridade (PDMS4, PDMS5; MEU2)                                         | integração com POST forjado e corrida de dois "aceitar"                  |
-| XMS6  | Trava das perguntas conferida dentro da transação com a linha do formulário travada                                                                           | perda de dado (PDMS6)                                                    | integração de corrida: salvar perguntas × enviar formulário              |
-| XMS7  | HTML do e-mail sem imagens remotas (aviso "imagens bloqueadas")                                                                                               | privacidade (PDMS8)                                                      | integração com mensagem de corpus e e2e (nenhuma requisição externa)     |
-| XMS8  | 'nenhuma' não conecta; conexão no IP conferido; só portas da lista                                                                                            | segurança (PDMS2, PDMS3; DMS3)                                           | integração com resolvedor falso (troca de DNS) e servidor IMAP falso     |
-| XMS9  | Prévia assinada: sai exatamente o texto mostrado (o PHP recalculava o resumo e não mostrava a intenção)                                                       | transparência (PDMS10; MEU4)                                             | integração: pedido muda entre prévia e envio, o enviado é o da prévia    |
-| XMS10 | Corte de 24 000 caracteres antes da prévia, com aviso                                                                                                         | transparência (PDMS10)                                                   | integração com 24 001 caracteres                                         |
-| XMS11 | `ia_uso.erro` só com a categoria fixa (sem a mensagem da API); nada do texto no log do Node                                                                   | N9, LGPD (PDMS11)                                                        | integração com servidor falso devolvendo 400 com texto; captura do log   |
-| XMS12 | Lista de modelos e preços da configuração; fora da lista → primeiro da lista; sem lista → indisponível                                                        | regra do projeto (nenhum identificador versionado)                       | integração com lista fictícia; varredura do repositório no Integrar      |
-| XMS13 | Teto mensal reservado antes de sair (atômico)                                                                                                                 | defeito corrigido (PDMS9)                                                | corrida: 20 chamadas simultâneas com saldo para 3                        |
-| XMS14 | Senha da caixa cifrada na sessão do Redis, morre com a sessão                                                                                                 | segurança (DMS4)                                                         | integração: lê o hash da sessão e não acha a senha; logout apaga         |
-| XMS15 | Lembrete da agenda dispara (aviso no sino)                                                                                                                    | defeito corrigido (PDMS7; DMS1)                                          | integração da tarefa `meu-lembretes` (§7.2)                              |
-| XMS16 | Hoje: "agora" compara data e hora completas; "tarefas com prazo vencido" conta todas as abertas                                                               | defeito corrigido (PDMS15)                                               | integração `meu-hoje` com plantão e 9 vencidas                           |
-| XMS17 | Editar/excluir id de outra pessoa ou inexistente → 404 (o PHP ignorava em silêncio)                                                                           | API precisa de resposta                                                  | matriz de dois usuários (§7.3)                                           |
-| XMS18 | Chamada à API de IA com o `anthropic-version` e o cabeçalho da chave do SDK (`Authorization: Bearer`), não os do PHP (`2023-06-01`, `x-api-key`); corpo igual | impossibilidade técnica (o SDK oficial fixa os dois; DMS7)               | integração: o servidor falso confere método, caminho, cabeçalhos e corpo |
-| XMS19 | O link do aviso (pedido, resposta, formulário, lembrete) é gravado relativo, `index.php?m=meu&…`, sem o host                                                  | o tradutor do sino lê o relativo; o host do PHP não existe no app (NC16) | diferencial `meu-fluxos` (o link do PHP sem o host é igual ao do app)    |
-| XMS20 | Quebra de linha e NUL no título do aviso viram espaço                                                                                                         | o título do aviso é uma linha (o sino corta e mostra numa linha)         | integração `meu-organizacao` (título com quebra)                         |
-| XMS21 | Cabeçalho de e-mail com bytes de 8 bits crus (UTF-8 sem `=?…?=`, RFC 6532) é lido como UTF-8; o PHP descarta esses bytes ("Vírgula" vira "Vrgula")            | defeito corrigido (PDMS19)                                               | diferencial `meu-funcoes` (corpus MIME, mensagem 3)                      |
+| Id    | O que muda                                                                                                                                                                                                 | Motivo                                                                   | Teste que prova                                                          |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| XMS1  | Contraparte inativa aparece com "(inativo)"; pedir a inativo e formulário de dono inativo continuam recusados                                                                                              | decisão de 23/12                                                         | integração `meu-solicitacoes` (inativo gravado aceito, novo recusado)    |
+| XMS2  | Auditoria de abrir/responder e-mail sem endereço, host ou destinatário (só ids e ok)                                                                                                                       | LGPD (PDMS1)                                                             | integração `meu-email` lê `audit_log` e procura o endereço               |
+| XMS3  | Dia e prazo só AAAA-MM-DD de calendário real; hora só HH:MM; data da resposta idem                                                                                                                         | defeito corrigido (PDMS13) e impossibilidade técnica (o `strtotime`)     | `shared/test/meu.test.ts` e diferencial do evento (datas válidas iguais) |
+| XMS4  | Texto acima de 65 535 bytes, número fora do INT e construtor acima de 200 perguntas → 422 com aviso                                                                                                        | defeito corrigido (PDMS14: erro do banco)                                | integração (422 e nada gravado)                                          |
+| XMS5  | Resposta só nas transições válidas; tarefa e pedido gravados numa transação                                                                                                                                | integridade (PDMS4, PDMS5; MEU2)                                         | integração com POST forjado e corrida de dois "aceitar"                  |
+| XMS6  | Trava das perguntas conferida dentro da transação com a linha do formulário travada                                                                                                                        | perda de dado (PDMS6)                                                    | integração de corrida: salvar perguntas × enviar formulário              |
+| XMS7  | HTML do e-mail sem imagens remotas (aviso "imagens bloqueadas")                                                                                                                                            | privacidade (PDMS8)                                                      | integração com mensagem de corpus e e2e (nenhuma requisição externa)     |
+| XMS8  | 'nenhuma' não conecta; conexão no IP conferido; só portas da lista                                                                                                                                         | segurança (PDMS2, PDMS3; DMS3)                                           | integração com resolvedor falso (troca de DNS) e servidor IMAP falso     |
+| XMS9  | Prévia assinada: sai exatamente o texto mostrado (o PHP recalculava o resumo e não mostrava a intenção)                                                                                                    | transparência (PDMS10; MEU4)                                             | integração: pedido muda entre prévia e envio, o enviado é o da prévia    |
+| XMS10 | Corte de 24 000 caracteres antes da prévia, com aviso                                                                                                                                                      | transparência (PDMS10)                                                   | integração com 24 001 caracteres                                         |
+| XMS11 | `ia_uso.erro` só com a categoria fixa (sem a mensagem da API); nada do texto no log do Node                                                                                                                | N9, LGPD (PDMS11)                                                        | integração com servidor falso devolvendo 400 com texto; captura do log   |
+| XMS12 | Lista de modelos e preços da configuração; fora da lista → primeiro da lista; sem lista → indisponível                                                                                                     | regra do projeto (nenhum identificador versionado)                       | integração com lista fictícia; varredura do repositório no Integrar      |
+| XMS13 | Teto mensal reservado antes de sair (atômico)                                                                                                                                                              | defeito corrigido (PDMS9)                                                | corrida: 20 chamadas simultâneas com saldo para 3                        |
+| XMS14 | Senha da caixa cifrada na sessão do Redis, morre com a sessão                                                                                                                                              | segurança (DMS4)                                                         | integração: lê o hash da sessão e não acha a senha; logout apaga         |
+| XMS15 | Lembrete da agenda dispara (aviso no sino)                                                                                                                                                                 | defeito corrigido (PDMS7; DMS1)                                          | integração da tarefa `meu-lembretes` (§7.2)                              |
+| XMS16 | Hoje: "agora" compara data e hora completas; "tarefas com prazo vencido" conta todas as abertas                                                                                                            | defeito corrigido (PDMS15)                                               | integração `meu-hoje` com plantão e 9 vencidas                           |
+| XMS17 | Editar/excluir id de outra pessoa ou inexistente → 404 (o PHP ignorava em silêncio)                                                                                                                        | API precisa de resposta                                                  | matriz de dois usuários (§7.3)                                           |
+| XMS18 | Chamada à API de IA com o `anthropic-version` e o cabeçalho da chave do SDK (`Authorization: Bearer`), não os do PHP (`2023-06-01`, `x-api-key`); corpo igual                                              | impossibilidade técnica (o SDK oficial fixa os dois; DMS7)               | integração: o servidor falso confere método, caminho, cabeçalhos e corpo |
+| XMS19 | O link do aviso (pedido, resposta, formulário, lembrete) é gravado relativo, `index.php?m=meu&…`, sem o host                                                                                               | o tradutor do sino lê o relativo; o host do PHP não existe no app (NC16) | diferencial `meu-fluxos` (o link do PHP sem o host é igual ao do app)    |
+| XMS20 | Quebra de linha e NUL no título do aviso viram espaço                                                                                                                                                      | o título do aviso é uma linha (o sino corta e mostra numa linha)         | integração `meu-organizacao` (título com quebra)                         |
+| XMS21 | Cabeçalho de e-mail com bytes de 8 bits crus (UTF-8 sem `=?…?=`, RFC 6532) é lido como UTF-8; o PHP descarta esses bytes ("Vírgula" vira "Vrgula")                                                         | defeito corrigido (PDMS19)                                               | diferencial `meu-funcoes` (corpus MIME, mensagem 3)                      |
+| XMS22 | Construtor e preenchimento dos formulários com o visual do componente das pesquisas do RH (cartões numerados, interruptor de obrigatória, escolha em lista de opções, Sim/Não em botões, nota em estrelas) | DMS9 (reaproveitar, não reescrever)                                      | e2e `meu-pedidos` (montar com cinco tipos, preencher, receber)           |
 
 ## 6. Defeitos do PHP achados
 
@@ -1198,9 +1200,10 @@ smtp_seg='nenhuma'`).
 ## 13. Estado na etapa API (servidor), 26/12/2026
 
 A etapa API entregou o **servidor** de todos os requisitos (MS1–MS140); as
-telas são da etapa Web (o módulo segue com `semTelas`: fora do topo, do
+telas são da etapa Web (o módulo seguia com `semTelas`: fora do topo, do
 menu e do Início, e o tradutor sem destino para os endereços antigos — os
-testes que usam `meu` como "não portado" continuam valendo até lá, §12.2).
+testes que usavam `meu` como "não portado" valeram até a etapa Web, que tirou
+a marca e trocou esses testes, §12.2 e §14).
 Cada MS abaixo está feito no servidor (rota, serviço, rotina ou encaixe),
 com o teste que o prova.
 
@@ -1290,3 +1293,79 @@ confirmar pelo dono**):
   confere o host com o DNS de verdade, que o ambiente de testes não tem; a
   integração `meu-email` cobre a gravação do app com o resolvedor falso) e o
   roteiro MEU-01..MEU-19.
+
+## 14. Estado na etapa Web (telas), 26/12/2026
+
+A etapa Web entregou as **telas** de todos os requisitos com tela, comparadas
+com o PHP rodando no mesmo banco (capturas lado a lado em 1280 px e 390 px):
+mesma estrutura, textos, classes e fluxo; o módulo saiu do `semTelas` (topo,
+menu e Início com o primeiro nome, MS1) e o tradutor leva os endereços
+antigos às telas (MS14, MS15). Cada linha abaixo está **feita na web**.
+
+| Requisitos  | Tela (`apps/web/src/…`)                                                                                                        | E2E (`apps/web/e2e/…`)                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| MS1–MS9     | `paginas/meu/rotas.tsx` (rotas sob demanda), `paginas/meu/comum.tsx` (porta do módulo, 403/404), `menus.ts` (ativo por página) | `meu-espaco` (topo, Início, menu na ordem do module.php, página desconhecida, permissões por negação)     |
+| MS10–MS13   | `paginas/meu/Hoje.tsx`                                                                                                         | `meu-espaco` (avisos, cartões, cor da nota, "Ver" pelo teclado, voltar)                                   |
+| MS14–MS16   | o tradutor (servidor) e o sino do núcleo                                                                                       | `meu-pedidos` (o aviso da solicitação no sino de quem recebe)                                             |
+| MS17–MS19   | nada pessoal no navegador (`no-store`, nada no `localStorage`); "(inativo)" vindo do servidor                                  | `meu-espaco` (localStorage), `meu-pedidos` (contraparte inativa: gravado aceito, novo recusado)           |
+| MS20–MS35   | `paginas/meu/Agenda.tsx` (mês, semana, ano, o "+" do dia, formulário, excluir com confirmação)                                 | `meu-espaco` (criar pelo "+", plantão que passa da meia-noite, três vistas, reabrir, excluir)             |
+| MS36–MS45   | `paginas/meu/Notas.tsx` (cor da paleta, fixar, arquivar, restaurar; o corpo com quebras e sanitizado)                          | `meu-espaco` (colar com Ctrl+V, "&" sem `&amp;` ao reabrir, fixar, arquivar, restaurar, excluir)          |
+| MS46–MS53   | `paginas/meu/Tarefas.tsx`                                                                                                      | `meu-espaco` (Enter cria, selo de prazo, concluir, reabrir, editar, excluir)                              |
+| MS54–MS70   | `paginas/meu/Solicitacoes.tsx` (abas, busca de pessoa, detalhe com responder e cancelar)                                       | `meu-pedidos` (duas pessoas: enviar, sino, aceitar → tarefa, "Aceita" do outro lado)                      |
+| MS71–MS84   | `paginas/meu/Formularios.tsx` sobre `componentes/perguntas/Perguntas.tsx` generalizado (DMS9)                                  | `meu-pedidos` (cinco tipos, obrigatória, preencher, respostas no pedido, congelado, o próprio formulário) |
+| MS85–MS110  | `paginas/meu/Email.tsx` (configuração, abrir com a senha, caixa, mensagem, responder, trancar)                                 | `meu-assistente` (endereço interno recusado pelo servidor; abrir, ler e responder com a caixa simulada)   |
+| MS111–MS132 | `paginas/meu/Assistente.tsx` (funções, prévia, marcas, confirmação, saldo, resposta)                                           | `meu-assistente` (menu segue a configuração, prévia de verdade, marcas, confirmação, resposta, resumir)   |
+| MS133–MS140 | `paginas/admin/assistente/Assistente.tsx`, item "Assistente (IA)" entre "E-mail" e "Auditoria" (AD26/AD27)                     | `meu-assistente` (posição no menu, só o admin global, chave nunca devolvida, modelos, teste da conexão)   |
+
+Telas comuns a 390 px sem rolagem de lado, sem erro de console nem recusa de
+CSP (o fundo da nota e a cor do compromisso pela prop `style` do React, que
+a CSP aceita), e o service worker nunca guarda `/api` (`meu-espaco`,
+"celular").
+
+**Pacote principal (DMS12).** As telas do Meu espaço, a porta do módulo e a
+folha `estilos/meu.css` ficam no pedaço `telas` (≈ 74 KB) e a da
+administração num pedaço à parte (≈ 12 KB). O `index-*.js` foi de
+**2 058 872 bytes** (antes, com o mesmo build) para **2 062 254 bytes**
+(depois): 3 382 bytes a mais (as rotas, o menu e a generalização do
+componente de perguntas), 34 898 bytes abaixo do teto de 2 097 152 do
+pré-cache — espaço para a parte (d) do RH.
+
+**Testes do §12.2 trocados.** `MODULO_AUDITORIA_E2E` e os avisos "sem
+destino" do sino passaram ao módulo fictício `teste_nao_portado`
+(`e2e/apoio/nucleo.ts`, `MODULO_FICTICIO_E2E`; na auditoria, o onchange do
+filtro usa `admin` e o fictício entra pelo endereço); `shell.spec.ts` abre o
+Hoje em `/app/meu` e o "não encontrado" vai ao fictício; `acesso.test.ts`
+usa o módulo real (nome por pessoa e menu); `nucleo-sino-php` espera o pedido
+no app; `nucleo-tradutor` espera `/app/admin/assistente`;
+`meu-enderecos` e `meu-assistente` (menu) usam o módulo registrado, e a
+marca `semTelas` do núcleo segue provada numa cópia marcada. A conta
+`semModulo` do e2e (o Início vazio, AP28) ganhou a negação de todas as chaves
+do Meu espaço (o módulo é de todos).
+
+**Decisões da etapa Web:**
+
+- O nome do módulo no menu lateral é o do módulo ("Meu espaço"), não o da
+  pessoa: o `/me` leva `nomeNoMenu` quando o nome é por pessoa, como o
+  `$manifest['name']` do `core/views/layout.php:171-178` (o topo e o Início
+  continuam com o primeiro nome).
+- O Hoje recebe a cor de cada nota (`cor` em `HojeNota`), que o PHP usava no
+  fundo do cartão (`hoje.php:138`); o fundo vale para qualquer cor `#rrggbb`
+  gravada, também as de fora da paleta que linhas antigas têm.
+- A camada de contraste dos links do app não pinta o número do dia, o "+",
+  os compromissos, o "+N mais" nem o cartão da nota (no PHP ficam na cor do
+  texto): `estilos/meu.css` com a especificidade para valer.
+- No e2e, a chamada à API de IA e a leitura da caixa de e-mail são
+  respondidas no navegador (`page.route`): o destino da API de IA é fixo no
+  servidor e o IMAP de teste é local, que a trava de SSRF recusa — os
+  servidores falsos ficam nos testes de integração.
+
+**Pendências para as próximas etapas:**
+
+- Deploy: as do §13 (privilégios das tabelas do §8 e de `ia_uso`, firewall,
+  timer `meu-lembretes`).
+- Integrar: as do §13 (diferencial da conta de e-mail, roteiro MEU-01..19
+  reescrito para o app).
+- Fora do módulo: o e2e `chat-revisao2.spec.ts` (web2-06, o "Reenviar" com
+  homônimos) falha igual no commit da etapa API, antes destas telas (rodado
+  numa cópia daquele commit): a menção escolhida não é gravada. Fica para a
+  frente da Comunicação.

@@ -191,6 +191,7 @@ export async function hoje(
     notas = (await notasDaPessoa(db, eu.id, false, L.notasNoHoje)).map((n) => ({
       id: n.id,
       titulo: n.titulo,
+      cor: n.cor,
       trecho: Array.from(trimPhp(semTagsPhp(n.conteudo ?? '')))
         .slice(0, L.caracteresTrechoNota)
         .join(''),

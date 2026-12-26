@@ -265,7 +265,8 @@ export function Shell() {
 
   const secoes: SecaoLateral[] = naAdministracao ? menuDaAdministracao(me) : (modulo?.menu ?? []);
   const temLateral = secoes.length > 0;
-  const tituloLateral = modulo?.nome ?? 'Administração';
+  // Meu espaço (etapa 8): o nome do módulo, não o da pessoa (layout.php:171-178).
+  const tituloLateral = modulo?.nomeNoMenu ?? modulo?.nome ?? 'Administração';
   // O painel de um módulo na Administração mostra a marca do módulo no topo do
   // menu (no PHP o painel define MODULE_SLUG; paginas/admin/paineis.tsx).
   const slugDoPainel = naAdministracao ? (/^\/admin\/([a-z0-9_-]+)/.exec(local.pathname)?.[1] ?? '') : '';
@@ -464,7 +465,9 @@ export function Shell() {
                 {marcaLateral && (
                   <div className="portal-sidebar-brand d-none d-lg-flex">
                     <i className={`bi ${marcaLateral.icone} me-2`} aria-hidden="true" />
-                    <span>{marcaLateral.nome}</span>
+                    <span>
+                      {('nomeNoMenu' in marcaLateral && marcaLateral.nomeNoMenu) || marcaLateral.nome}
+                    </span>
                   </div>
                 )}
                 {tela.modoMenu === 'recolhivel' && (

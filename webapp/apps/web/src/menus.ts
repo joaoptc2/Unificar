@@ -6,9 +6,9 @@
  *   geral (todos que entram na Administração) e, só para o admin global e
  *   nesta ordem, Usuários, Grupos de permissões, Módulos, Configurações,
  *   Aparência (docs/porte-aparencia.md AP32), Atualizações de banco, Backup,
- *   E-mail e Auditoria. "Assistente (IA)" (entre E-mail e Auditoria) entra
- *   na mesma posição com a etapa 8; o Checkup fica no item de Atualizações
- *   de banco (chave 'migrations', como o PHP).
+ *   E-mail, Assistente (IA) (etapa 8, entre E-mail e Auditoria, como no
+ *   admin.php) e Auditoria; o Checkup fica no item de Atualizações de banco
+ *   (chave 'migrations', como o PHP).
  *   Depois, "Padronização" (Layouts de documentos, do núcleo) e
  *   "Configuração dos módulos" com os painéis que a pessoa alcança e que já
  *   têm tela no app (paginas/admin/paineis.tsx).
@@ -50,6 +50,9 @@ const ITENS_DO_ADMIN: readonly ItemLateral[] = [
   },
   { rotulo: 'Backup', rota: '/admin/backup', icone: 'bi-hdd-stack', chave: 'backup' },
   { rotulo: 'E-mail', rota: '/admin/email', icone: 'bi-envelope-at', chave: 'mail' },
+  // Meu espaço e Assistente (etapa 8): início — docs/porte-meu-espaco.md MS133.
+  { rotulo: 'Assistente (IA)', rota: '/admin/assistente', icone: 'bi-stars', chave: 'assistente' },
+  // Meu espaço e Assistente (etapa 8): fim
   { rotulo: 'Auditoria', rota: '/admin/auditoria', icone: 'bi-journal-text', chave: 'audit' },
 ];
 
@@ -112,6 +115,9 @@ const CHAVES_DA_ADMINISTRACAO: readonly [RegExp, string][] = [
   [/^\/admin\/(atualizacoes|checkup)(\/|$)/, 'migrations'],
   [/^\/admin\/backup(\/|$)/, 'backup'],
   [/^\/admin\/email(\/|$)/, 'mail'],
+  // Meu espaço e Assistente (etapa 8): início
+  [/^\/admin\/assistente(\/|$)/, 'assistente'],
+  // Meu espaço e Assistente (etapa 8): fim
   [/^\/admin\/layouts(\/|$)/, 'layouts'],
 ];
 
@@ -121,6 +127,26 @@ export function chaveAtiva(caminho: string): string | null {
   // O painel de um módulo ('mod-' + slug, como o PHP).
   const painel = /^\/admin\/([a-z0-9_-]+)(\/|$)/.exec(caminho);
   if (painel) return `mod-${painel[1]}`;
+  // Meu espaço e Assistente (etapa 8): início — o 'active' de cada página
+  // (hoje, agenda, tarefas, notas, solicitacoes, formularios, email,
+  // assistente); preencher um formulário de outra pessoa marca "Formulários".
+  const meu = /^\/meu(?:\/([a-z]+))?(\/|$)/.exec(caminho);
+  if (meu) {
+    const pagina = meu[1] ?? 'hoje';
+    return [
+      'hoje',
+      'agenda',
+      'tarefas',
+      'notas',
+      'solicitacoes',
+      'formularios',
+      'email',
+      'assistente',
+    ].includes(pagina)
+      ? pagina
+      : '';
+  }
+  // Meu espaço e Assistente (etapa 8): fim
   if (/^\/intranet\/editor\/?$/.test(caminho)) return 'editor';
   if (/^\/intranet\/(documentos|editor)(\/|$)/.test(caminho)) return 'documents';
   // Manutenção (o $currentPage de cada página do PHP, MA6): a busca por código

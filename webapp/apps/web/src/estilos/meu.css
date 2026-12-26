@@ -1,0 +1,220 @@
+/*
+ * Meu espaço (docs/porte-meu-espaco.md): o <style> de modules/meu/pages/agenda.php
+ * e os estilos em linha das outras páginas, num arquivo (a CSP do app só
+ * aceita estilos de 'self'). As cores dos compromissos chegam pela
+ * propriedade --meu-cor (CSSOM, que a CSP não barra); as cores fixas do PHP
+ * viraram variáveis do Bootstrap para o tema escuro ficar legível.
+ */
+
+/* Faixa colorida do compromisso (Hoje e semana). */
+.meu-faixa {
+  width: 4px;
+  align-self: stretch;
+  background: var(--meu-cor, var(--portal-primary, #0d6efd));
+}
+.meu-detalhe,
+.meu-trecho {
+  font-size: 0.78rem;
+}
+
+/* Vista mensal */
+.agenda-mes {
+  table-layout: fixed;
+  min-width: 560px;
+}
+.agenda-mes th {
+  background: var(--bs-tertiary-bg, #f6f7f9);
+  color: var(--bs-secondary-color, #6c757d);
+  font-weight: 600;
+}
+.agenda-mes abbr {
+  text-decoration: none;
+}
+.agenda-cel {
+  height: 92px;
+  vertical-align: top;
+  padding: 0.25rem 0.3rem !important;
+  overflow: hidden;
+}
+.agenda-cel.agenda-fora {
+  background: var(--bs-tertiary-bg, #f6f7f9);
+}
+.agenda-cel.agenda-fds {
+  /* #fafbfc do PHP no tema claro; acompanha o tema escuro. */
+  background: color-mix(in srgb, var(--bs-body-bg, #fff) 60%, var(--bs-tertiary-bg, #f6f7f9));
+}
+.agenda-cel.agenda-hoje {
+  outline: 2px solid var(--portal-primary, #0d6efd);
+  outline-offset: -2px;
+}
+.agenda-dianum {
+  font-size: 0.82rem;
+  color: inherit;
+}
+.agenda-fora .agenda-dianum {
+  color: var(--bs-secondary-color, #6c757d);
+}
+.agenda-add {
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.8rem;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.agenda-cel:hover .agenda-add,
+.agenda-add:focus-visible {
+  opacity: 1;
+}
+/* Em toque não há hover persistente: o "+" fica visível (como no PHP). */
+@media (hover: none) {
+  .agenda-add {
+    opacity: 0.6;
+  }
+}
+.agenda-chip {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  padding: 0 0.3rem;
+  margin-top: 2px;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--meu-cor, #0d6efd) 16%, transparent);
+  color: var(--bs-body-color);
+  border-left: 3px solid var(--meu-cor, #0d6efd);
+}
+.agenda-chip .agenda-hora {
+  font-weight: 600;
+  opacity: 0.75;
+}
+.agenda-mais {
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.7rem;
+}
+
+/* Vista anual (mini-mês) */
+.agenda-mini {
+  border-collapse: collapse;
+  font-size: 0.68rem;
+}
+.agenda-mini th,
+.agenda-mini td {
+  text-align: center;
+  padding: 1px 0;
+  width: 14.28%;
+  color: var(--bs-body-color);
+}
+.agenda-mini th {
+  color: var(--bs-secondary-color, #6c757d);
+  font-weight: 600;
+}
+.agenda-mini abbr {
+  text-decoration: none;
+}
+.agenda-mini .agenda-mini-fora {
+  opacity: 0.35;
+}
+.agenda-mini-ev {
+  display: inline-block;
+  min-width: 1.15rem;
+  border-radius: 50%;
+  background: var(--portal-primary, #0d6efd);
+  color: #fff !important;
+  font-weight: 700;
+}
+.agenda-mini-hoje {
+  outline: 1px solid var(--portal-primary, #0d6efd);
+  border-radius: 50%;
+}
+
+/* Notas: o corpo com as quebras de linha (pre-wrap) e a cor da paleta. */
+.meu-nota-corpo {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.meu-nota-cartao[data-cor='#fff8c5'],
+.meu-amostra-cor[data-cor='#fff8c5'] {
+  background: #fff8c5;
+}
+.meu-nota-cartao[data-cor='#dcffe4'],
+.meu-amostra-cor[data-cor='#dcffe4'] {
+  background: #dcffe4;
+}
+.meu-nota-cartao[data-cor='#dbeafe'],
+.meu-amostra-cor[data-cor='#dbeafe'] {
+  background: #dbeafe;
+}
+.meu-nota-cartao[data-cor='#fae8ff'],
+.meu-amostra-cor[data-cor='#fae8ff'] {
+  background: #fae8ff;
+}
+.meu-nota-cartao[data-cor='#ffe4e6'],
+.meu-amostra-cor[data-cor='#ffe4e6'] {
+  background: #ffe4e6;
+}
+/* Fundo claro da paleta: o texto escuro mesmo no tema escuro. */
+.meu-nota-cartao[data-cor]:not([data-cor='']) {
+  --bs-body-color: #212529;
+  --bs-secondary-color: rgba(33, 37, 41, 0.75);
+  color: #212529;
+}
+.meu-nota-cartao[data-cor]:not([data-cor='']) .text-muted {
+  color: rgba(33, 37, 41, 0.75) !important;
+}
+.meu-amostra-cor {
+  width: 20px;
+  height: 20px;
+  vertical-align: -4px;
+  background: var(--portal-surface, var(--bs-body-bg));
+}
+
+/* E-mail: o corpo da mensagem não estoura a coluna. */
+.meu-email-corpo {
+  overflow-wrap: anywhere;
+}
+.meu-email-corpo img,
+.meu-email-corpo table {
+  max-width: 100%;
+}
+.meu-email-texto,
+.meu-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.meu-previa {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.meu-lista-pessoas {
+  max-width: 100%;
+}
+.meu-busca-pessoa {
+  max-width: 420px;
+}
+.meu-uso {
+  height: 22px;
+}
+
+/*
+ * A camada de contraste dos links do app (.portal-main a:not(...), mais
+ * específica que uma classe só) pintaria de cor de link o que o PHP deixa na
+ * cor do texto: o número do dia, o "+", os compromissos, o "+N mais" e o
+ * cartão da nota no Hoje. Os mesmos valores de cima, com a especificidade
+ * para valer.
+ */
+.portal-main .meu-modulo a.agenda-dianum {
+  color: inherit;
+}
+.portal-main .meu-modulo .agenda-fora a.agenda-dianum {
+  color: var(--bs-secondary-color, #6c757d);
+}
+.portal-main .meu-modulo a.agenda-add,
+.portal-main .meu-modulo a.agenda-mais {
+  color: var(--bs-secondary-color, #6c757d);
+}
+.portal-main .meu-modulo a.agenda-chip {
+  color: var(--bs-body-color);
+}
+.portal-main .meu-modulo a.meu-nota-cartao {
+  color: var(--bs-body-color);
+}

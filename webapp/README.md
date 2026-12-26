@@ -311,6 +311,28 @@ layout do cartaz). Só os da faixa `rh`:
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh e2e/rh-parte-c-
 ```
 
+O Meu espaço e o Assistente (`docs/porte-meu-espaco.md`, §14) estão na faixa
+`chromium`, em três arquivos: `meu-espaco.spec.ts` (o módulo no topo com o
+primeiro nome, o Hoje, a agenda nas três vistas com o "+" do dia e o plantão
+que passa da meia-noite, as notas com texto colado, as tarefas criadas com
+Enter, as permissões por negação e o celular com o service worker),
+`meu-pedidos.spec.ts` (solicitação e formulário entre duas pessoas, cada uma
+no seu navegador, e a contraparte inativa) e `meu-assistente.spec.ts` (a
+Administração › Assistente (IA), o menu que segue a configuração, a prévia
+com as marcas e a confirmação, e a caixa de e-mail). Nada sai da máquina: a
+chamada à API de IA e a leitura da caixa de e-mail são respondidas no
+navegador (`page.route`), e o servidor de verdade só recusa o endereço
+interno da caixa — os servidores falsos de IA e de IMAP/SMTP ficam nos testes
+de integração (`meu-assistente.test.ts`, `meu-email.test.ts`). As contas
+`e2e_meu_*` e as negações do Meu espaço (o módulo é de todos; tirar uma página
+é negar a chave, campo `negacoes` de `e2e/apoio/contas.ts`) são criadas pelo
+`e2e/preparar.ts`; o `e2e/apoio/meu.ts` apaga o que é dessas contas e volta o
+Assistente e a caixa de e-mail à configuração de fábrica. Só eles:
+
+```bash
+pnpm build && pnpm --filter @unificar/web exec playwright test --project=chromium e2e/meu-
+```
+
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
 `DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
 `E2E_API_DB_PASSWORD`), só a API passa a usar essa conta, lendo as contas
@@ -871,7 +893,14 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   menções, presença e "digitando" (`src/paginas/chat`, visual em
   `src/estilos/chat.css`), explorar, criar, editar e configurar canais,
   conversa direta, busca e a configuração na Administração
-  (`src/paginas/admin/chat`: categorias, emojis e mensagens). O topo, o
+  (`src/paginas/admin/chat`: categorias, emojis e mensagens); e as do Meu
+  espaço (`docs/porte-meu-espaco.md`, §14), num pedaço próprio do
+  JavaScript: Hoje, agenda (mês, semana e ano), tarefas, notas, solicitações,
+  formulários (o construtor e o preenchimento reaproveitam
+  `src/componentes/perguntas/Perguntas.tsx` das pesquisas do RH), caixa de
+  e-mail pessoal e Assistente em `src/paginas/meu` (visual em
+  `src/estilos/meu.css`), e a Administração › Assistente (IA) em
+  `src/paginas/admin/assistente`. O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app (os itens da parte 2 do menu —
   Dashboard, Indicadores, Planos de Ação — voltaram com as telas dela). E2e em
