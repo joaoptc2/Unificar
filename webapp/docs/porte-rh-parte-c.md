@@ -2440,7 +2440,9 @@ virada (§13).
   "Gravando a importação…" não apareceu em 5 s com a tabela travada), e os 41
   casos dos projetos que dependem do `chromium` não rodaram. O caso da
   Enfermagem passa sozinho (8/8 do arquivo) e de novo na segunda rodada; nada
-  desta etapa toca a Enfermagem.
+  desta etapa toca a Enfermagem. (Nota da junção da etapa 6c: a causa — a
+  trava da importação presa por outra conexão do banco — foi resolvida na
+  junção da etapa 6b, commit 473e20f; ver §21.3. O registro fica.)
 - **Segunda rodada, depois das correções:** tudo verde. Resultado: §17.9.
 
 ### 17.2 Rotina no agendador: diferencial no banco do ambiente de testes
@@ -2461,7 +2463,11 @@ denunciante em horas cheias diferentes (a hora corrente e uma fora da janela de
   na **mesma hora cheia** da denúncia ou da resposta — menos o da denúncia da
   hora corrente, que o Node só grava quando a hora acaba (XR203). Nada mais
   muda nas tabelas desta parte nem na fila de e-mail (nenhum dos dois passos
-  manda e-mail); a saída e o registro do Node só com contagens.
+  manda e-mail); a saída e o registro do Node só com contagens. (Junção da
+  etapa 6c: a mesma tarefa roda também os passos da parte (b), e o de
+  vencimentos enfileira os alertas que o PHP manda pelo `mail()` (XR102). O
+  diferencial deixa esses alertas fora do retrato da fila e os confere à parte,
+  com os mesmos assuntos dos dois lados.)
 - **Executor trocado no meio** (§8.5 do plano): com `cron.executor = php`, a
   tarefa não faz nada e o portal atual avisa (no pedido e no cron); trocado
   para `node`, a tarefa não repete nenhum aviso e não põe nada na fila. Foi

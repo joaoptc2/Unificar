@@ -22,6 +22,10 @@
  *    da hora corrente, que o Node só grava quando a hora acaba (XR203);
  *  - nada mais muda nas tabelas desta parte nem na fila de e-mail (nenhum dos
  *    dois passos manda e-mail); a saída e o registro do Node só com contagens.
+ *    Junção da etapa 6c: a tarefa do Node roda também os passos da parte (b);
+ *    o de vencimentos enfileira os alertas que o PHP manda pelo mail() (XR102).
+ *    Esses ficam fora do retrato da fila e são conferidos à parte, com os
+ *    mesmos assuntos dos dois lados; nenhum outro e-mail vai à fila.
  *
  * O executor trocado no meio (§8.5 do plano, numa terceira cópia): com o
  * executor PHP a tarefa não faz nada; o portal atual avisa (no pedido e no
@@ -310,12 +314,18 @@ const maiorId = async (b: Banco, tabela: string) =>
   Number((await linhas<{ m: number }>(b, `SELECT COALESCE(MAX(id), 0) AS m FROM \`${tabela}\``))[0]!.m);
 const contar = async (b: Banco, consulta: string) => Number((await linhas<{ n: number }>(b, consulta))[0]!.n);
 
-/** Retrato das tabelas desta parte e da fila (por id): nada muda nelas na rotina. */
+/**
+ * Retrato das tabelas desta parte e da fila (por id): nada muda nelas na rotina.
+ * Da fila ficam de fora os alertas de vencimento da parte (b) (ref_type
+ * 'expiration'), que a tarefa do Node enfileira desde a junção da etapa 6c.
+ */
 async function retratoDaParteC(b: Banco): Promise<string> {
   const partes: string[] = [];
-  for (const t of [...TABELAS_RH_PARTE_C.filter((x) => x !== 'rh_public_submissions'), 'mail_queue']) {
+  for (const t of TABELAS_RH_PARTE_C.filter((x) => x !== 'rh_public_submissions')) {
     partes.push(`${t}:${JSON.stringify(await linhas(b, `SELECT * FROM \`${t}\` ORDER BY 1`))}`);
   }
+  const fila = await linhas(b, "SELECT * FROM mail_queue WHERE NOT (ref_type <=> 'expiration') ORDER BY 1");
+  partes.push(`mail_queue:${JSON.stringify(fila)}`);
   return partes.join('\n');
 }
 
@@ -485,7 +495,15 @@ describe('passos canal e aniversarios no banco do ambiente de testes: PHP × Nod
     expect(await retratoDaParteC(php)).toBe(parteCPhp);
     expect(await retratoDaParteC(node)).toBe(parteCNode);
     // Os e-mails do PHP são só os da parte (b) (vencimentos), pelo mail(); nenhum da parte (c).
-    for (const assunto of esvaziarCaixa()) expect(assunto).toMatch(/^Alerta de Vencimento — /);
+    // Os do Node, os mesmos alertas, pela fila (junção da etapa 6c: o passo `vencimentos`
+    // roda na mesma tarefa; XR102).
+    const assuntosPhp = esvaziarCaixa();
+    for (const assunto of assuntosPhp) expect(assunto).toMatch(/^Alerta de Vencimento — /);
+    const vencNode = await linhas<{ s: string }>(
+      node,
+      "SELECT subject AS s FROM mail_queue WHERE ref_type = 'expiration' ORDER BY id",
+    );
+    expect(vencNode.map((l) => l.s).sort()).toEqual(assuntosPhp);
 
     // Saída e registro do Node só com contagens (o PHP escreve os nomes: PDR224).
     expect(saidaPhp).toContain(`[ANIVERSARIO] ${P}Aniversariante Um`);
