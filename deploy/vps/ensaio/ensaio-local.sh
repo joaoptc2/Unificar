@@ -1932,6 +1932,12 @@ SQL
     # "canal" no começo da rotina a conta e avisa a comissão uma vez só. A
     # hora vai no fuso da sessão do Node e do PHP (-03:00, packages/db
     # conexao.ts; db.timezone do PHP), não no do servidor do ensaio.
+    # Junção da etapa 6c: as rodadas da parte (b) acima (5b) já rodaram a
+    # rh-rotina com o executor do Node, e o passo "canal" gravou o marcador
+    # da última hora tratada (a anterior); sem apagá-lo, a denúncia fictícia
+    # cairia numa hora já tratada. Sem marcador, a primeira rodada volta às
+    # últimas 72 horas, como na etapa 6c sozinha.
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key = 'tarefas.rh-rotina.canal_ate_hora'"
     local den
     den=$(mariadb -N -B "$DB" -e "SET time_zone = '-03:00'; INSERT INTO rh_complaints (protocol, key_hash, category, subject, body, status, created_at, updated_at)
         VALUES (CONCAT('ENS-', LPAD(FLOOR(RAND() * 1e9), 9, '0')), REPEAT('0', 64), 'outro', 'Ensaio', 'Ensaio', 'nova',
