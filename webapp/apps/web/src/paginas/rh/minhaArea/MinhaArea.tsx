@@ -12,8 +12,12 @@
  * - Abas: a do `#hash` (o link gravado nas notificações, `#solicitacoes`) ou
  *   a do `?aba=`; trocar de aba reescreve o hash sem recarregar (replaceState
  *   do script da página) e as setas andam entre as abas (padrão de abas ARIA).
+ * - A aba já aberta continua montada (escondida) quando se troca de aba, como
+ *   os painéis do PHP, que ficam todos na página: o texto digitado num
+ *   formulário não se perde ao olhar outra aba (revisão 1, web1-02). Só se
+ *   monta a aba na primeira visita (cada aba tem só o que a GET já trouxe).
  */
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { RH } from '@unificar/shared';
@@ -98,6 +102,7 @@ export function MinhaArea() {
   const navegar = useNavigate();
   const [params] = useSearchParams();
   const lista = useRef<HTMLDivElement>(null);
+  const [visitadas, setVisitadas] = useState<readonly string[]>([]);
   const permitido = pode('my.view');
   const consulta = useQuery({
     queryKey: CHAVE_D.minhaArea,
@@ -125,7 +130,9 @@ export function MinhaArea() {
   const abas = r.abas.filter((a) => ABAS_DA_WEB[a.id as RH.IdAbaMinhaArea]);
   const pedida = RH.abaInicialValida(local.hash.replace(/^#/, '') || params.get('aba'));
   const atual = abas.find((a) => a.id === pedida)?.id ?? abas[0]?.id ?? 'inicio';
-  const Conteudo = ABAS_DA_WEB[atual as RH.IdAbaMinhaArea];
+  // A aba aberta entra nas montadas e não sai mais (web1-02).
+  if (!visitadas.includes(atual)) setVisitadas([...visitadas, atual]);
+  const montada = (id: string) => id === atual || visitadas.includes(id);
 
   const irPara = (id: string, foco = false) => {
     void navegar({ pathname: local.pathname, search: local.search, hash: `#${id}` }, { replace: true });
@@ -159,7 +166,7 @@ export function MinhaArea() {
               href={`#${a.id}`}
               role="tab"
               aria-selected={ativa}
-              aria-controls="painel-minha-area"
+              aria-controls={montada(a.id) ? `painel-${a.id}` : undefined}
               tabIndex={ativa ? 0 : -1}
               className={ativa ? 'active' : undefined}
               onClick={(e) => {
@@ -180,9 +187,27 @@ export function MinhaArea() {
           );
         })}
       </div>
-      <section id="painel-minha-area" role="tabpanel" aria-labelledby={`aba-${atual}`} tabIndex={-1}>
-        {Conteudo && <Conteudo dados={r.dados} hoje={r.hoje} irPara={(id) => irPara(id)} pode={pode} />}
-      </section>
+      <div id="painel-minha-area">
+        {abas
+          .filter((a) => montada(a.id))
+          .map((a) => {
+            const Conteudo = ABAS_DA_WEB[a.id as RH.IdAbaMinhaArea];
+            return (
+              <section
+                key={a.id}
+                id={`painel-${a.id}`}
+                role="tabpanel"
+                aria-labelledby={`aba-${a.id}`}
+                tabIndex={-1}
+                hidden={a.id !== atual}
+              >
+                {Conteudo && (
+                  <Conteudo dados={r.dados} hoje={r.hoje} irPara={(id) => irPara(id)} pode={pode} />
+                )}
+              </section>
+            );
+          })}
+      </div>
       <div className="text-center text-muted small mt-4">
         Precisa alterar sua senha? Acesse <Link to="/perfil/seguranca">Senha e Segurança</Link>.
       </div>

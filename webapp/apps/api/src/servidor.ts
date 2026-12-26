@@ -31,6 +31,7 @@ import { contextoEstatico } from './contextos/estatico';
 import { contextoPublico } from './contextos/publico';
 import { contextoSemRastro } from './contextos/semRastro';
 import { CargaDeDocumentos, opcoesDaCarga } from './nucleo/documentos/carga';
+import { cacheDaRespostaDaApi } from './nucleo/cacheDaApi';
 import { fontesDeImagem } from './nucleo/documentos/pagina';
 import { MotorPdf, opcoesDoMotorPdf } from './nucleo/documentos/pdf/motor';
 import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
@@ -182,7 +183,8 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
       // mas req.url continua cru — a comparação por texto deixava essa
       // resposta (com o token CSRF) sair sem no-store.
       api.addHook('onSend', async function semCacheNaApi(_req, reply, payload) {
-        reply.header('cache-control', 'no-store');
+        // A única exceção é marcada pela própria rota (cacheProprioNaApi: arquivo sem dado pessoal).
+        reply.header('cache-control', cacheDaRespostaDaApi(reply));
         return payload;
       });
       // API desconhecida: 404 em JSON, com no-store. É uma rota curinga, e

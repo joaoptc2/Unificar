@@ -10,11 +10,17 @@
  * - setas e Enter andam pelos resultados (combobox ARIA), Esc fecha e o
  *   foco volta para onde estava; o termo aparece destacado com <mark>,
  *   montado como texto (nunca HTML);
+ * - a janela vai num portal no <body> e o resto da página fica inerte
+ *   enquanto ela está aberta: o Tab não sai dela, nem com resultados na
+ *   tela, e o Esc fecha de onde estiver o foco (revisão 1, web1-01);
+ * - uma região role="status" sempre montada anuncia o estado ao leitor de
+ *   tela: o mínimo, "Buscando…", "N resultados" ou o vazio (web1-05);
  * - os itens só trazem título, subtítulo e destino (nunca CPF, e-mail,
  *   telefone ou nascimento — a API nem os manda).
  */
 import '../../../estilos/rh-parte-d.css';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router';
 import { RH } from '@unificar/shared';
 import { api, ErroDaApi } from '../../../api';
@@ -39,6 +45,7 @@ export function JanelaDeBusca({ fechar }: { fechar: () => void }) {
   const id = useId();
   const campo = useRef<HTMLInputElement>(null);
   const caixa = useRef<HTMLDivElement>(null);
+  const janela = useRef<HTMLDivElement>(null);
   const anterior = useRef<Element | null>(null);
   const ultimo = useRef('');
   const controle = useRef<AbortController | null>(null);
@@ -48,14 +55,38 @@ export function JanelaDeBusca({ fechar }: { fechar: () => void }) {
 
   useEffect(() => {
     anterior.current = document.activeElement;
+    // O resto da página fica inerte (fora do Tab e do leitor de tela) enquanto a
+    // janela, num portal fora da raiz, está aberta (web1-01).
+    const raiz = document.getElementById('raiz');
+    const jaInerte = raiz?.inert ?? false;
+    if (raiz) raiz.inert = true;
     campo.current?.focus();
     document.body.classList.add('modal-open');
+    // O foco que escapar (um clique no fundo, uma extensão) volta ao campo.
+    const prender = (e: FocusEvent) => {
+      if (e.target instanceof Node && janela.current && !janela.current.contains(e.target))
+        campo.current?.focus();
+    };
+    document.addEventListener('focusin', prender);
     return () => {
+      document.removeEventListener('focusin', prender);
       controle.current?.abort();
       document.body.classList.remove('modal-open');
+      if (raiz) raiz.inert = jaInerte;
       if (anterior.current instanceof HTMLElement) anterior.current.focus();
     };
   }, []);
+
+  // O Esc fecha de onde estiver o foco, não só de dentro da janela (web1-01).
+  useEffect(() => {
+    const tecla = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      fechar();
+    };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [fechar]);
 
   useEffect(() => {
     const q = termo.trim();
@@ -103,14 +134,12 @@ export function JanelaDeBusca({ fechar }: { fechar: () => void }) {
   }
 
   function teclas(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      fechar();
-      return;
-    }
     if (e.key === 'Tab') {
-      // O foco fica dentro da janela (o campo e os resultados).
-      const focaveis = [...(caixa.current?.querySelectorAll<HTMLElement>('input, a[href], button') ?? [])];
+      // O foco fica dentro da janela. Os resultados têm tabIndex -1 (anda-se
+      // por eles com as setas): contá-los aqui deixava o Tab sair (web1-01).
+      const focaveis = [
+        ...(caixa.current?.querySelectorAll<HTMLElement>('input, a[href], button') ?? []),
+      ].filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled);
       const p = focaveis[0];
       const u = focaveis[focaveis.length - 1];
       if (p && u && e.shiftKey && document.activeElement === p) {
@@ -141,9 +170,25 @@ export function JanelaDeBusca({ fechar }: { fechar: () => void }) {
   }, [ativo, id]);
 
   const termoMarcado = estado.tipo === 'resultado' ? estado.dados.termo : '';
+  // O que a região de status diz (e mostra, fora a contagem dos resultados, que
+  // fica só para o leitor de tela: a lista já está na tela).
+  const anuncio =
+    estado.tipo === 'minimo'
+      ? BUSCA.minimo
+      : estado.tipo === 'buscando'
+        ? BUSCA.buscando
+        : estado.tipo === 'resultado'
+          ? itens.length === 0
+            ? BUSCA.nada
+            : itens.length === 1
+              ? '1 resultado'
+              : `${itens.length} resultados`
+          : '';
+  const statusVisivel = estado.tipo !== 'erro' && !(estado.tipo === 'resultado' && itens.length > 0);
   let indice = -1;
-  return (
-    <>
+  // Portal no <body>, dentro de um .rh-modulo para as classes da parte (d).
+  return createPortal(
+    <div className="rh-modulo" ref={janela}>
       <div
         className="modal d-block rh-busca"
         tabIndex={-1}
@@ -181,25 +226,19 @@ export function JanelaDeBusca({ fechar }: { fechar: () => void }) {
               </div>
             </div>
             <div className="modal-body p-0 rh-busca-corpo">
-              {estado.tipo === 'minimo' && (
-                <div className="p-3 text-muted small text-center" role="status">
-                  {BUSCA.minimo}
-                </div>
-              )}
-              {estado.tipo === 'buscando' && (
-                <div className="p-3 text-muted small text-center" role="status">
-                  <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />{' '}
-                  {BUSCA.buscando}
-                </div>
-              )}
+              {/* Sempre montada, para o leitor de tela ouvir cada mudança (web1-05). */}
+              <div
+                className={statusVisivel ? 'p-3 text-muted small text-center' : 'visually-hidden'}
+                role="status"
+              >
+                {estado.tipo === 'buscando' && (
+                  <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                )}
+                {anuncio}
+              </div>
               {estado.tipo === 'erro' && (
                 <div className="p-3 text-danger small text-center" role="alert">
                   {estado.texto}
-                </div>
-              )}
-              {estado.tipo === 'resultado' && itens.length === 0 && (
-                <div className="p-3 text-muted small text-center" role="status">
-                  {BUSCA.nada}
                 </div>
               )}
               <div
@@ -257,6 +296,7 @@ export function JanelaDeBusca({ fechar }: { fechar: () => void }) {
         </div>
       </div>
       <div className="modal-backdrop fade show" />
-    </>
+    </div>,
+    document.body,
   );
 }

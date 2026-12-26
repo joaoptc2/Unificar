@@ -31,10 +31,15 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RH } from '@unificar/shared';
 import { pastaDoRh } from '../../src/modulos/rh/arquivos';
+import {
+  NA_FILA_LEITURA_PESADA_RH,
+  VAGAS_LEITURA_PESADA_RH,
+  comVagaDeLeituraPesadaRh,
+} from '../../src/modulos/rh/leiturasPesadas';
 import { chaveDoBlocoDoPainel, chavePainel, esquecerPainel, hoje } from '../../src/modulos/rh/comum';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
-import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { multipart, PNG_1PX } from '../apoio/intranet';
 import { cpfFicticioRh } from '../apoio/rh-banco';
@@ -102,6 +107,9 @@ async function limpar(): Promise<void> {
     );
     await db().execute(sql`DELETE FROM rh_reward_redemptions WHERE employee_id IN (${lista})`);
     for (const t of [
+      'rh_vaccine_requests',
+      'rh_employee_vaccines',
+      'rh_employee_records',
       'rh_requests',
       'rh_employee_scores',
       'rh_employee_compliments',
@@ -151,6 +159,11 @@ const PERFIS: Record<string, readonly string[]> = {
   visual: ['dashboard.view'],
   soVenc: ['expirations.view'],
   soVer: ['rewards.view'],
+  // seg1-01 (revisão 1): só a chave da ação, sem a porta da página rewards.view.
+  soEditar: ['rewards.edit'],
+  soCadastrar: ['rewards.create'],
+  soExcluir: ['rewards.delete'],
+  soResponder: ['rewards.respond'],
 };
 
 /** [método, caminho, chaves (todas), multipart?] — as rotas da §3.1 com ids que não existem. */
@@ -163,13 +176,13 @@ const ROTAS: [string, string, string[], boolean?][] = [
   ['POST', '/solicitacoes', ['requests.create']],
   ['POST', `/solicitacoes/${NADA}/resposta`, ['requests.respond']],
   ['GET', '/brindes', ['rewards.view', 'rewards.respond']],
-  ['GET', `/brindes/${NADA}`, ['rewards.edit']],
-  ['POST', '/brindes', ['rewards.create'], true],
-  ['PUT', `/brindes/${NADA}`, ['rewards.edit'], true],
-  ['DELETE', `/brindes/${NADA}`, ['rewards.delete']],
+  ['GET', `/brindes/${NADA}`, ['rewards.view', 'rewards.edit']],
+  ['POST', '/brindes', ['rewards.view', 'rewards.create'], true],
+  ['PUT', `/brindes/${NADA}`, ['rewards.view', 'rewards.edit'], true],
+  ['DELETE', `/brindes/${NADA}`, ['rewards.view', 'rewards.delete']],
   ['GET', `/brindes/${NADA}/imagem`, ['rewards.view']],
   ['POST', `/brindes/${NADA}/resgate`, ['rewards.view']],
-  ['POST', `/brindes/resgates/${NADA}/resposta`, ['rewards.respond']],
+  ['POST', `/brindes/resgates/${NADA}/resposta`, ['rewards.view', 'rewards.respond']],
   ['GET', '/painel', ['dashboard.view']],
   ['POST', '/busca', ['employees.view']],
   ['POST', '/busca', ['expirations.view']],
@@ -300,6 +313,42 @@ describe('matriz de permissões da parte (d)', () => {
   it('GET /brindes: só rewards.view (o funcionário) é 403 — usa a Minha Área; respond sem view é 403', async () => {
     expect((await chamar('soVer', 'GET', '/brindes')).statusCode).toBe(403);
     expect((await chamar('m_rewards.view+rewards.respond', 'GET', '/brindes')).statusCode).toBe(200);
+  });
+
+  it('seg1-01: as ações dos brindes exigem a porta rewards.view (só a chave da ação é 403, como o PHP)', async () => {
+    const acoes: [string, string, string, boolean?][] = [
+      ['soEditar', 'GET', `/brindes/${NADA}`],
+      ['soEditar', 'PUT', `/brindes/${NADA}`, true],
+      ['soCadastrar', 'POST', '/brindes', true],
+      ['soExcluir', 'DELETE', `/brindes/${NADA}`],
+      ['soResponder', 'POST', `/brindes/resgates/${NADA}/resposta`],
+    ];
+    for (const [quem, metodo, url, mp] of acoes) {
+      const r = mp
+        ? await enviar(quem, metodo as 'POST' | 'PUT', url, { nome: `${P}Nunca`, custo: '1' })
+        : await chamar(quem, metodo, url, metodo === 'GET' || metodo === 'DELETE' ? undefined : {});
+      expect(r.statusCode, `${quem} ${metodo} ${url}: ${r.body.slice(0, 120)}`).toBe(403);
+    }
+    expect(await q(sql`SELECT id FROM rh_rewards WHERE name = ${`${P}Nunca`}`)).toEqual([]);
+  });
+
+  it('seg1-01: rewards.view negado na conta, com rewards.respond pelo grupo, é 403 também na resposta', async () => {
+    const login = `${P}negado`;
+    const id = await criarUsuario(db(), {
+      username: login,
+      hash: await gerarHashSenha(SENHA),
+      nome: 'Pessoa negado',
+      email: `${login}@example.com`,
+    });
+    const grupo = await criarGrupo(db(), `${P}grupo_brindes`);
+    await adicionarAoGrupo(db(), grupo, id);
+    await conceder(db(), 'group', grupo, 'rh', ['rewards.view', 'rewards.respond']);
+    await conceder(db(), 'user', id, 'rh', ['rewards.view'], false);
+    await limparTentativas(amb.deps);
+    sessoes.set('negado', (await entrar(amb.app, login, SENHA)).sessao!);
+    expect((await chamar('negado', 'GET', '/brindes')).statusCode).toBe(403);
+    const r = await chamar('negado', 'POST', `/brindes/resgates/${NADA}/resposta`, { acao: 'rejeitar' });
+    expect(r.statusCode, r.body.slice(0, 120)).toBe(403);
   });
 
   it('cada rota da §3.1 está na matriz', () => {
@@ -650,7 +699,7 @@ describe('brindes', () => {
     expect(arquivosDe('rewards')).toEqual([]);
   });
 
-  it('cadastrar com imagem na subpasta pública; estoque negativo vira 0; a imagem sai com no-store', async () => {
+  it('cadastrar com imagem na subpasta pública; estoque negativo vira 0; a imagem sai com validadores (carga1-02)', async () => {
     const r = await enviar(
       'rh',
       'POST',
@@ -679,7 +728,35 @@ describe('brindes', () => {
     const img = await chamar('func', 'GET', `/brindes/${caneca}/imagem`);
     expect(img.statusCode).toBe(200);
     expect(img.headers['content-type']).toBe('image/png');
-    expect(img.headers['cache-control']).toBe('no-store');
+    // carga1-02: imagem do catálogo (sem dado pessoal) revalida com ETag/Last-Modified; 304 sem corpo.
+    expect(img.headers['cache-control']).toBe('private, no-cache');
+    const etag = String(img.headers['etag']);
+    expect(etag).toMatch(/^"[0-9a-f]+-[0-9a-f]+"$/);
+    expect(img.headers['last-modified']).toBeTruthy();
+    const deNovo = await amb.app.inject({
+      method: 'GET',
+      url: `${RHAPI}/brindes/${caneca}/imagem`,
+      ...comSessao(sessoes.get('func')!, { 'if-none-match': etag }),
+    });
+    expect(deNovo.statusCode).toBe(304);
+    expect(deNovo.rawPayload.length).toBe(0);
+    expect(deNovo.headers['cache-control']).toBe('private, no-cache');
+    const porData = await amb.app.inject({
+      method: 'GET',
+      url: `${RHAPI}/brindes/${caneca}/imagem`,
+      ...comSessao(sessoes.get('func')!, { 'if-modified-since': String(img.headers['last-modified']) }),
+    });
+    expect(porData.statusCode).toBe(304);
+    const outra = await amb.app.inject({
+      method: 'GET',
+      url: `${RHAPI}/brindes/${caneca}/imagem`,
+      ...comSessao(sessoes.get('func')!, { 'if-none-match': '"0-0"' }),
+    });
+    expect(outra.statusCode).toBe(200);
+    expect(outra.rawPayload.length).toBe(PNG_1PX.length);
+    // O resto da API continua no-store (a foto da pessoa e as listas).
+    expect((await chamar('func', 'GET', '/minha-area/foto')).headers['cache-control']).toBe('no-store');
+    expect((await chamar('rh', 'GET', '/brindes')).headers['cache-control']).toBe('no-store');
     const r2 = await enviar('rh', 'POST', '/brindes', {
       nome: `${P}Camisa`,
       custo: '100',
@@ -952,6 +1029,24 @@ describe('painel', () => {
     await esquecerPainel(redis());
   });
 
+  it('carga1-01: com as vagas das leituras pesadas lotadas, o painel com vacinas responde 503 e Retry-After', async () => {
+    await esquecerPainel(amb.deps.redis);
+    let abrir!: () => void;
+    const segura = new Promise<void>((r) => (abrir = r));
+    const ocupantes = Array.from({ length: VAGAS_LEITURA_PESADA_RH + NA_FILA_LEITURA_PESADA_RH }, () =>
+      comVagaDeLeituraPesadaRh(() => segura),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    const r = await chamar('rh', 'GET', '/painel');
+    expect(r.statusCode, r.body.slice(0, 120)).toBe(503);
+    expect(r.headers['retry-after']).toBe('10');
+    // Sem vaccines.view o bloco nem é calculado: o painel sai normalmente.
+    expect((await chamar('visual', 'GET', '/painel')).statusCode).toBe(200);
+    abrir();
+    await Promise.all(ocupantes);
+    expect((await chamar('rh', 'GET', '/painel')).statusCode).toBe(200);
+  });
+
   it('o valor do cache só tem o que a tela mostra: nenhum CPF, e-mail ou nascimento', async () => {
     const dia = hoje();
     await db().execute(
@@ -1040,7 +1135,7 @@ describe('anonimização da parte (d)', () => {
       .execute(sql`INSERT INTO rh_reward_redemptions (reward_id, employee_id, points_spent, status, notes, response)
       VALUES (${Number(rw!.id)}, ${f}, 1, 'cancelada', 'Obs de Quintanilha', 'Resposta a Quintanilha')`);
     await db().execute(sql`INSERT INTO notifications (user_id, module, type, title, message, link) VALUES
-      (${usuarios.get('rh')!}, 'rh', 'info', 'Nova solicitação: x', ${`${P}Genoveva Quintanilha abriu uma solicitação.`}, ${RH.LINKS_AVISOS_RH_D.solicitacoesPendentes}),
+      (${usuarios.get('rh')!}, 'rh', 'info', 'Nova solicitação: Pedido de Genoveva Quintanilha', ${`${P}Genoveva Quintanilha abriu uma solicitação.`}, ${RH.LINKS_AVISOS_RH_D.solicitacoesPendentes}),
       (${usuarios.get('rh')!}, 'rh', 'info', 'Resgate de brinde: y', ${`${P}Genoveva Quintanilha solicitou o brinde "y" por 1 pontos.`}, ${RH.LINKS_AVISOS_RH_D.resgatesPendentes})`);
     const r = await chamar('admin', 'POST', `/funcionarios/${f}/anonimizar`, {});
     expect(r.statusCode, r.body).toBe(200);
@@ -1069,6 +1164,119 @@ describe('anonimização da parte (d)', () => {
   });
 });
 
+describe('anonimização: os avisos pela identidade, não pelo nome atual (revisão 1)', () => {
+  /** Uma conta do portal vinculada ao funcionário, com sessão aberta. */
+  async function contaVinculada(quem: string, emp: number): Promise<number> {
+    const login = `${P}${quem}`;
+    const id = await criarUsuario(db(), {
+      username: login,
+      hash: await gerarHashSenha(SENHA),
+      nome: `Pessoa ${quem}`,
+      email: `${login}@example.com`,
+    });
+    await conceder(db(), 'user', id, 'rh', ['my.view', 'requests.view', 'requests.create', 'rewards.view']);
+    await db().execute(
+      sql`INSERT INTO rh_user_profile (user_id, employee_id, department_id) VALUES (${id}, ${emp}, ${depto})`,
+    );
+    await limparTentativas(amb.deps);
+    sessoes.set(quem, (await entrar(amb.app, login, SENHA)).sessao!);
+    return id;
+  }
+  const comMarca = async (marca: string) =>
+    Number(
+      (
+        await q(
+          sql`SELECT COUNT(*) AS n FROM notifications WHERE title LIKE ${`%${marca}%`} OR message LIKE ${`%${marca}%`}`,
+        )
+      )[0]!.n,
+    );
+
+  it('seg1-02: o aviso do comprovante de vacina enviado pela Minha Área sai na anonimização', async () => {
+    const f = await funcionario('Rosalinda Teixeira', 66);
+    await contaVinculada('anonVac', f);
+    const [vac] = await q(sql`SELECT id FROM rh_vaccines WHERE active = 1 ORDER BY id LIMIT 1`);
+    const r = await enviar(
+      'anonVac',
+      'POST',
+      '/minha-area/vacinas/comprovante',
+      { vaccine_id: String(vac!.id), applied_at: '2026-01-10', notes: '' },
+      { file: { nome: 'comprovante.png', tipo: 'image/png', bytes: PNG_1PX } },
+    );
+    expect(r.statusCode, r.body).toBe(200);
+    const link = `index.php?m=rh&page=employees&action=show&id=${f}#tabVacinas`;
+    expect(
+      Number((await q(sql`SELECT COUNT(*) AS n FROM notifications WHERE link = ${link}`))[0]!.n),
+    ).toBeGreaterThan(0);
+    expect(await comMarca('Rosalinda')).toBeGreaterThan(0);
+    await db().execute(sql`UPDATE rh_employees SET status = 'desligado' WHERE id = ${f}`);
+    const a = await chamar('admin', 'POST', `/funcionarios/${f}/anonimizar`, {});
+    expect(a.statusCode, a.body).toBe(200);
+    expect(await comMarca('Rosalinda')).toBe(0);
+    expect(await comMarca('Teixeira')).toBe(0);
+    expect(Number((await q(sql`SELECT COUNT(*) AS n FROM notifications WHERE link = ${link}`))[0]!.n)).toBe(
+      0,
+    );
+  });
+
+  it('seg1-03: depois de trocar de nome (com o histórico), os avisos com o nome antigo e o assunto saem', async () => {
+    const f = await funcionario('Genesia Albuquerque', 67);
+    await contaVinculada('anonNome', f);
+    await db().execute(
+      sql`INSERT INTO rh_employee_scores (employee_id, points, reason, category) VALUES (${f}, 50, 'Motivo fictício', NULL)`,
+    );
+    await db().execute(
+      sql`INSERT INTO rh_rewards (name, points_cost, stock, active) VALUES (${`${P}Brinde V3`}, 10, NULL, 1)`,
+    );
+    const [rw] = await q(sql`SELECT id FROM rh_rewards WHERE name = ${`${P}Brinde V3`}`);
+    const s = await chamar('anonNome', 'POST', '/solicitacoes', { tipo: 'outro', assunto: `${P}Assunto V3` });
+    expect(s.statusCode, s.body).toBe(200);
+    const g = await chamar('anonNome', 'POST', `/brindes/${Number(rw!.id)}/resgate`, {});
+    expect(g.statusCode, g.body).toBe(200);
+    expect(await comMarca('Albuquerque')).toBeGreaterThan(0);
+    // A troca de nome como a edição grava (o histórico "Nome: A → B") e, de quebra, o brinde renomeado.
+    await db().execute(
+      sql`UPDATE rh_employees SET full_name = ${`${P}Genesia Casada`}, status = 'desligado' WHERE id = ${f}`,
+    );
+    await db()
+      .execute(sql`INSERT INTO rh_employee_records (employee_id, record_type, record_date, description)
+      VALUES (${f}, 'alteracao', CURDATE(), ${`Nome: ${P}Genesia Albuquerque → ${P}Genesia Casada`})`);
+    await db().execute(
+      sql`UPDATE rh_rewards SET name = ${`${P}Brinde V3 novo`} WHERE id = ${Number(rw!.id)}`,
+    );
+    const a = await chamar('admin', 'POST', `/funcionarios/${f}/anonimizar`, {});
+    expect(a.statusCode, a.body).toBe(200);
+    expect(await comMarca('Albuquerque')).toBe(0);
+    expect(await comMarca('Casada')).toBe(0);
+    expect(await comMarca('Assunto V3')).toBe(0);
+  });
+
+  it('seg1-04: anonimizar um homônimo não apaga os avisos da solicitação pendente do outro', async () => {
+    const desligado = await funcionario('Maria Homonima', 68, { status: 'desligado' });
+    const ativo = await funcionario('Maria Homonima', 69);
+    await contaVinculada('anonHomo', ativo);
+    await db().execute(sql`INSERT INTO rh_requests (employee_id, type, subject, status)
+      VALUES (${desligado}, 'outro', ${`${P}Pedido antigo da A`}, 'aprovada')`);
+    const s = await chamar('anonHomo', 'POST', '/solicitacoes', {
+      tipo: 'outro',
+      assunto: `${P}Pedido da Maria B`,
+    });
+    expect(s.statusCode, s.body).toBe(200);
+    const doB = async () =>
+      Number(
+        (
+          await q(
+            sql`SELECT COUNT(*) AS n FROM notifications WHERE title = ${RH.tituloNovaSolicitacao(`${P}Pedido da Maria B`)}`,
+          )
+        )[0]!.n,
+      );
+    const antes = await doB();
+    expect(antes).toBeGreaterThan(0);
+    const a = await chamar('admin', 'POST', `/funcionarios/${desligado}/anonimizar`, {});
+    expect(a.statusCode, a.body).toBe(200);
+    expect(await doB()).toBe(antes);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Logs
 // ---------------------------------------------------------------------------
@@ -1077,8 +1285,10 @@ describe('logs', () => {
   it('nenhum log com nome, CPF, e-mail, assunto, resposta ou termo de busca', () => {
     const texto = logs.join('\n');
     expect(texto.length).toBeGreaterThan(0);
-    for (const n of [61, 62, 63, 64, 65]) expect(texto).not.toContain(cpfFicticioRh(n));
-    expect(texto).not.toMatch(/Ficticia|Ficticio|Genoveva|Quintanilha|Resposta fictícia|Sem retirada/);
+    for (const n of [61, 62, 63, 64, 65, 66, 67, 68, 69]) expect(texto).not.toContain(cpfFicticioRh(n));
+    expect(texto).not.toMatch(
+      /Ficticia|Ficticio|Genoveva|Quintanilha|Rosalinda|Albuquerque|Casada|Homonima|Resposta fictícia|Sem retirada/,
+    );
     expect(texto).not.toMatch(/rh6dt_[a-z]+@example\.com/);
     expect(texto).not.toContain('da Bia');
     expect(texto).not.toContain('Z99.9');

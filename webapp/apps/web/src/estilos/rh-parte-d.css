@@ -5,7 +5,8 @@
    de V/layout/footer.php), com as cores trocadas pelas variáveis da
    paleta (--portal-*), para o tema escuro e as paletas da Aparência.
    Carrega com o pedaço da parte (d) (telasParteD.ts); as classes da
-   busca vão junto da janela, que importa este arquivo pelo mesmo pedaço.
+   busca vão junto da janela, que importa este arquivo pelo mesmo pedaço
+   (a janela vai num portal no <body>, dentro de um .rh-modulo próprio).
    ============================================================ */
 
 /* ---- Minha Área: o cartão de boas-vindas (.my-hero) ---- */
@@ -143,8 +144,11 @@
 .rh-modulo .rh-col-imagem {
   width: 64px;
 }
-.rh-modulo .rh-linha-inativa > td {
-  opacity: 0.6;
+/* O brinde inativo: o PHP apaga a linha inteira (opacity-50), o que deixava
+   o texto abaixo de 4,5:1 (revisão 1, web1-06). Aqui a linha fica com a cor
+   de sempre e ganha uma faixa à esquerda; o selo "Inativo" diz o resto. */
+.rh-modulo .rh-linha-inativa > td:first-child {
+  box-shadow: inset 4px 0 0 var(--portal-muted, #6c757d);
 }
 
 /* ---- Solicitações e resgates: a resposta na linha ---- */
@@ -209,9 +213,10 @@
 .rh-modulo .rh-busca-sub {
   color: var(--portal-muted, #6c757d);
 }
+/* Sem opacidade no subtítulo do item ativo: com 0,85 ficava em 3,23:1 no tema
+   escuro (revisão 1, web1-04). */
 .rh-modulo .rh-busca .search-item.active .rh-busca-sub {
   color: inherit;
-  opacity: 0.85;
 }
 .rh-modulo .rh-busca mark {
   padding: 0;
@@ -233,13 +238,15 @@
   }
 }
 
-/* O texto da aba ativa pela luminância do fundo de verdade, como a camada de
-   contraste do portal (portal.css, web2-03): no tema escuro a primária
-   clareada com o --portal-on-primary ficava em 3,92:1
-   (e2e/aparencia-rh-parte-d.spec.ts). Sem suporte à cor relativa, vale o
-   --portal-on-primary da regra acima. No fim da folha para vencer a regra. */
+/* O texto da aba ativa e do item ativo da busca pela luminância do fundo de
+   verdade, como a camada de contraste do portal (portal.css, web2-03): no
+   tema escuro a primária clareada com o --portal-on-primary ficava em 3,92:1
+   (e2e/aparencia-rh-parte-d.spec.ts; a busca, revisão 1, web1-04). Sem
+   suporte à cor relativa, vale o --portal-on-primary das regras acima. No fim
+   da folha para vencer as regras. */
 @supports (color: oklch(from red l c h)) {
-  .rh-modulo .my-tabs a.active {
+  .rh-modulo .my-tabs a.active,
+  .rh-modulo .rh-busca .search-item.active {
     color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
   }
 }

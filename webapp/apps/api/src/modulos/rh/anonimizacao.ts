@@ -467,10 +467,12 @@ export async function anonimizarFuncionario(
       WHERE id = ${funcionarioId}`);
     await limparConselho(t, funcionarioId, emp.council_number ?? '');
     const arquivos: string[] = emp.photo ? [emp.photo] : [];
-    for (const limpar of LIMPADORES) arquivos.push(...(await limpar(t, pessoa)));
-    // parte (d): início — os resgates de brinde (RHD47, DR316)
+    // parte (d): início — os resgates de brinde e os avisos (RHD47, DR316, DR322). Antes dos da
+    // parte (a): os avisos das solicitações são achados pelo assunto, que o limpador de
+    // rh_requests troca por "[anonimizado]", e os nomes antigos, pelo histórico (seg1-03).
     for (const limpar of LIMPADORES_PARTE_D) arquivos.push(...(await limpar(t, pessoa)));
     // parte (d): fim
+    for (const limpar of LIMPADORES) arquivos.push(...(await limpar(t, pessoa)));
 
     // A conta vinculada (não administradora): desativada e anonimizada, sem
     // nada que identifique a pessoa nem credencial que volte a valer (XR30).

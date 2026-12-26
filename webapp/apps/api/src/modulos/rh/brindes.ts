@@ -17,6 +17,7 @@
  *
  * Nada aqui loga nome, observação ou resposta: só ids.
  */
+import { stat } from 'node:fs/promises';
 import multipart from '@fastify/multipart';
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -24,6 +25,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Db } from '@unificar/db';
 import { Manutencao, RH } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
+import { cacheProprioNaApi } from '../../nucleo/cacheDaApi';
 import {
   PERFIL_RH,
   PedidoRecusado,
@@ -72,6 +74,34 @@ export const SUBPASTA_BRINDES = 'rewards';
 const OPCOES_IMAGEM = { extensoes: RH.EXTENSOES_IMAGEM_BRINDE, soImagens: true } as const;
 /** Isolamento das transações do resgate e da resposta: cada leitura vê o último gravado (DR306). */
 const ISOLAMENTO = { isolationLevel: 'read committed' } as const;
+/**
+ * seg1-01 (revisão 1): a página 'rewards' do PHP tem a porta rewards.view
+ * (R/index.php:113, core_require antes do despacho), cobrada antes da chave
+ * de cada ação. Sem ela, a conta com só rewards.respond (ou com rewards.view
+ * negado e a ação vinda de um grupo) aprovava resgates pela API.
+ */
+const PERM_EDITAR = { todas: ['rh:rewards.view', 'rh:rewards.edit'] } as const;
+const PERM_CADASTRAR = { todas: ['rh:rewards.view', 'rh:rewards.create'] } as const;
+const PERM_EXCLUIR = { todas: ['rh:rewards.view', 'rh:rewards.delete'] } as const;
+const PERM_RESPONDER = { todas: ['rh:rewards.view', 'rh:rewards.respond'] } as const;
+/**
+ * O pedido condicional ainda vale (RFC 9110 §13.1): If-None-Match manda quando
+ * veio; sem ele, If-Modified-Since igual ou depois da data do arquivo.
+ */
+export function aindaValido(
+  seNenhum: string | string[] | undefined,
+  seModificado: string | undefined,
+  etag: string,
+  modificado: Date,
+): boolean {
+  if (seNenhum !== undefined) {
+    const lista = (Array.isArray(seNenhum) ? seNenhum.join(',') : seNenhum).split(',').map((t) => t.trim());
+    return lista.some((t) => t === '*' || t.replace(/^W\//, '') === etag);
+  }
+  if (!seModificado) return false;
+  const desde = Date.parse(seModificado);
+  return Number.isFinite(desde) && modificado.getTime() <= desde;
+}
 /** Teto das colunas inteiras do brinde (points_cost INT UNSIGNED, stock INT): acima, 422 (XR321). */
 const MAX_CUSTO = 4_294_967_295;
 const MAX_ESTOQUE = 2_147_483_647;
@@ -350,7 +380,7 @@ export const rotasDosBrindes: FastifyPluginAsyncZod = async (app) => {
 
   app.get(
     '/brindes/:id',
-    { config: { perm: 'rh:rewards.edit' }, schema: { params: ParamId } },
+    { config: { perm: PERM_EDITAR }, schema: { params: ParamId } },
     async (req, reply) => {
       const b = await lerBrinde(db, req.params.id);
       if (!b) return naoEncontrado(reply, D.brindeNaoEncontrado);
@@ -367,7 +397,7 @@ export const rotasDosBrindes: FastifyPluginAsyncZod = async (app) => {
   );
 
   // ---------------------------------------------------------------- cadastrar (RHD31)
-  app.post('/brindes', { config: { perm: 'rh:rewards.create' } }, async (req, reply) => {
+  app.post('/brindes', { config: { perm: PERM_CADASTRAR } }, async (req, reply) => {
     const lido = await lerFormulario(req, reply);
     if ('resposta' in lido) return lido.resposta;
     const { dados: d, form } = lido;
@@ -395,7 +425,7 @@ export const rotasDosBrindes: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------- editar (RHD31; DR321)
   app.put(
     '/brindes/:id',
-    { config: { perm: 'rh:rewards.edit' }, schema: { params: ParamId } },
+    { config: { perm: PERM_EDITAR }, schema: { params: ParamId } },
     async (req, reply) => {
       const antigo = await lerBrinde(db, req.params.id);
       if (!antigo) {
@@ -434,7 +464,7 @@ export const rotasDosBrindes: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------- excluir (RHD32; XR317, DR320)
   app.delete(
     '/brindes/:id',
-    { config: { perm: 'rh:rewards.delete' }, schema: { params: ParamId } },
+    { config: { perm: PERM_EXCLUIR }, schema: { params: ParamId } },
     async (req, reply) => {
       const id = req.params.id;
       let r: { desativado: boolean; imagem: string | null };
@@ -483,6 +513,21 @@ export const rotasDosBrindes: FastifyPluginAsyncZod = async (app) => {
       // Só imagem de verdade sai (o PHP a servia pelo Nginx como estivesse no disco).
       if (mime !== 'image/png' && mime !== 'image/jpeg')
         return reply.code(404).type('text/plain; charset=utf-8').send(M.arquivoIndisponivel);
+      // carga1-02 (revisão 1, XR319 revisto): a imagem do catálogo não é dado pessoal. Sai com
+      // `private, no-cache` e os validadores do arquivo (tamanho e data); a segunda abertura
+      // revalida e recebe 304 sem corpo, em vez de baixar de novo até 5 MB (o PHP: expires 30d).
+      let info;
+      try {
+        info = await stat(real);
+      } catch {
+        return reply.code(404).type('text/plain; charset=utf-8').send(M.arquivoIndisponivel);
+      }
+      const etag = `"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+      const modificado = new Date(Math.floor(info.mtimeMs / 1000) * 1000);
+      cacheProprioNaApi(reply, 'private, no-cache');
+      reply.header('etag', etag).header('last-modified', modificado.toUTCString());
+      if (aindaValido(req.headers['if-none-match'], req.headers['if-modified-since'], etag, modificado))
+        return reply.code(304).send();
       return enviarArquivoDoDisco(reply, real, {
         nome: `brinde-${b.id}.${mime === 'image/png' ? 'png' : 'jpg'}`,
         mime,
@@ -546,7 +591,7 @@ export const rotasDosBrindes: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------- responder o resgate (RHD35; DR307)
   app.post(
     '/brindes/resgates/:id/resposta',
-    { config: { perm: 'rh:rewards.respond' }, schema: { params: ParamId } },
+    { config: { perm: PERM_RESPONDER }, schema: { params: ParamId } },
     async (req, reply) => {
       const c = coletar(reply, RH.RespostaResgateEntrada, req.body, ROTULOS_RESPOSTA);
       if ('resposta' in c) return c.resposta;

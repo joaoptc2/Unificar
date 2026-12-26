@@ -13,6 +13,7 @@ import { RH_E2E } from './apoio/rh';
 import { RH_D_E2E } from './apoio/rhParteD';
 import { chamarApi, entrar, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
 import { aviso, colarTexto, FOTO_FALSA, FOTO_PNG, linha } from './apoio/telasManutencao';
+import { contraste, fundoComposto } from './apoio/contraste';
 
 const F = RH_E2E.funcionarios;
 const B = RH_D_E2E.brindes;
@@ -109,6 +110,35 @@ test('Minha Área: abas pelo teclado e pelo #hash, voltar e reabrir', async ({ p
   // Voltar pelo navegador volta à página anterior com a aba que estava aberta.
   await page.goBack();
   await expect(aba(page, 'Brindes')).toHaveAttribute('aria-selected', 'true');
+  vigia.conferir();
+});
+
+test('Minha Área: o que foi digitado num formulário continua lá depois de olhar outra aba (revisão 1, web1-02)', async ({
+  page,
+}) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'rhFuncionaria');
+  await page.goto('/app/rh/minha-area#solicitacoes');
+  const form = page.getByRole('form', { name: 'Nova solicitação' });
+  await form.getByLabel('Assunto').fill('Rascunho que não pode sumir (e2e)');
+  await form.getByLabel('Detalhes').fill('Digitado antes de olhar outra aba (e2e).');
+  await aba(page, 'Início').click();
+  await expect(aba(page, 'Início')).toHaveAttribute('aria-selected', 'true');
+  await expect(form).toHaveCount(0);
+  await aba(page, 'Solicitações').click();
+  await expect(form.getByLabel('Assunto')).toHaveValue('Rascunho que não pode sumir (e2e)');
+  await expect(form.getByLabel('Detalhes')).toHaveValue('Digitado antes de olhar outra aba (e2e).');
+  // A aba de férias também guarda o que foi preenchido.
+  await aba(page, 'Férias').click();
+  const ferias = page.getByRole('form', { name: 'Solicitar férias' });
+  await ferias.getByLabel('Início das férias').fill('2031-08-04');
+  await aba(page, 'Vacinas').click();
+  await expect(ferias).toHaveCount(0);
+  await aba(page, 'Férias').click();
+  await expect(ferias.getByLabel('Início das férias')).toHaveValue('2031-08-04');
+  // Um painel por aba aberta, só o da aba atual à vista.
+  await expect(page.getByRole('tabpanel')).toHaveCount(1);
+  await expect(page.locator('#painel-minha-area > [role="tabpanel"]')).toHaveCount(4);
   vigia.conferir();
 });
 
@@ -217,6 +247,47 @@ test('Minha Área: nova solicitação digitada e colada; o RH aprova e ela vê a
   await expect(item).toContainText('Endereço atualizado (e2e).');
 });
 
+test('Solicitações: a resposta recusada porque outra aba já respondeu fica num aviso acima da lista, com o texto digitado (revisão 1, web1-03)', async ({
+  browser,
+}) => {
+  const func = await browser.newPage();
+  await entrar(func, 'rhFuncionaria');
+  const assunto = unico('Respondida em outra aba');
+  const criada = await chamarApi(func, 'POST', '/rh/solicitacoes', {
+    tipo: 'alteracao_cadastral',
+    assunto,
+    corpo: 'Para o teste das duas abas (e2e).',
+  });
+  expect(criada.status).toBeLessThan(300);
+  await func.close();
+
+  // O RH com a lista aberta em duas abas do mesmo navegador.
+  const contexto = await browser.newContext();
+  const vigia = vigiar(contexto);
+  const aba1 = await contexto.newPage();
+  await entrar(aba1, 'rhCompleto');
+  await aba1.goto('/app/rh/solicitacoes?status=pendente');
+  const aba2 = await contexto.newPage();
+  await aba2.goto('/app/rh/solicitacoes?status=pendente');
+  const linha1 = aba1.locator('tbody tr', { hasText: assunto });
+  await linha1.getByLabel(/Resposta/).fill('Texto que eu não quero perder (e2e).');
+  // A outra aba responde primeiro.
+  const linha2 = aba2.locator('tbody tr', { hasText: assunto });
+  await linha2.getByRole('button', { name: /^Aprovar/ }).click();
+  await expect(aviso(aba2, 'Solicitação aprovada.')).toBeVisible();
+  // A primeira aba tenta aprovar: 409; a linha sai da lista, o aviso e o texto ficam.
+  vigia.permitir(/409/);
+  await linha1.getByRole('button', { name: /^Aprovar/ }).click();
+  const alerta = aba1.getByRole('alert').filter({ hasText: 'Esta solicitação já foi respondida.' });
+  await expect(alerta).toBeVisible();
+  await expect(alerta).toContainText('Texto que eu não quero perder (e2e).');
+  await expect(linha1).toHaveCount(0);
+  await alerta.getByRole('button', { name: 'Fechar o aviso' }).click();
+  await expect(alerta).toHaveCount(0);
+  vigia.conferir();
+  await contexto.close();
+});
+
 test('Minha Área: pedir férias na aba e enviar comprovante de vacina (arquivo falso recusado)', async ({
   page,
 }) => {
@@ -263,7 +334,9 @@ test('Brindes: cadastrar com imagem, recusar imagem falsa, editar e excluir com 
   await expect(itemAtual(page)).toHaveText('Brindes');
   await page.getByRole('link', { name: /Novo brinde/ }).click();
   await expect(page).toHaveURL(/\/app\/rh\/brindes\/novo$/);
-  // O formulário marca "Brindes" no menu, como o PHP ('page' => 'rewards').
+  // O formulário marca "Brindes" no menu, como o PHP ('page' => 'rewards'). Só depois
+  // do título do formulário: antes dele a tela ainda pode ser a lista (revisão 1).
+  await expect(page.getByRole('heading', { name: 'Novo Brinde', level: 1 })).toBeVisible();
   await expect(itemAtual(page)).toHaveText('Brindes');
   const nome = unico('Garrafa');
   await page.getByLabel('Nome').fill(nome);
@@ -298,6 +371,7 @@ test('Brindes: cadastrar com imagem, recusar imagem falsa, editar e excluir com 
 
   await page.getByRole('link', { name: `Editar o brinde ${nome}` }).click();
   await expect(page.getByRole('heading', { name: 'Editar Brinde' })).toBeVisible();
+  await expect(itemAtual(page)).toHaveText('Brindes');
   await expect(page.getByLabel('Nome')).toHaveValue(nome);
   await expect(page.getByRole('img', { name: 'Imagem atual do brinde' })).toBeVisible();
   await page.getByLabel('Custo em pontos').fill('35');
@@ -372,6 +446,20 @@ test('Dashboard: cartões, gráficos sob a CSP e links só para quem tem a chave
   await expect(itemAtual(rh)).toHaveText('Dashboard');
   for (const r of ['Ativos', 'Afastados', 'Vencidos'])
     await expect(rh.getByText(r, { exact: true })).toBeVisible();
+  // O ícone do cartão "Ativos" se vê sobre o fundo claro (revisão 1, web1-07): com o
+  // "bg-primary bg-opacity-10" do PHP, o .bg-primary do portal (!important) pintava o
+  // quadrado da cor do ícone (1:1).
+  const icone = await rh
+    .locator('.stat-card')
+    .filter({ has: rh.getByText('Ativos', { exact: true }) })
+    .locator('.stat-icon i')
+    .evaluate((el) => {
+      const fundos: string[] = [];
+      for (let n: Element | null = el; n; n = n.parentElement)
+        fundos.push(getComputedStyle(n).backgroundColor);
+      return { cor: getComputedStyle(el).color, fundos };
+    });
+  expect(contraste(icone.cor, fundoComposto(icone.fundos)), 'ícone de Ativos').toBeGreaterThanOrEqual(3);
   await expect(rh.getByText('Vacinas dos funcionários')).toBeVisible();
   for (const g of [
     'Funcionários ativos por departamento',
@@ -422,6 +510,9 @@ test('busca global: Ctrl+K, setas e Enter, termo só no corpo do POST e nada de 
   const campo = janela.getByRole('combobox', { name: 'Buscar no RH' });
   await expect(campo).toBeFocused();
   await expect(janela.getByText('Digite ao menos 2 caracteres para buscar.')).toBeVisible();
+  // A região de status, sempre montada, diz o estado ao leitor de tela (revisão 1, web1-05).
+  const status = janela.getByRole('status');
+  await expect(status).toHaveText('Digite ao menos 2 caracteres para buscar.');
 
   const pedido = page.waitForRequest((r) => r.url().endsWith('/app/api/rh/busca') && r.method() === 'POST');
   await campo.pressSequentially('Exemplo');
@@ -431,15 +522,26 @@ test('busca global: Ctrl+K, setas e Enter, termo só no corpo do POST e nada de 
   const opcao = janela.getByRole('option', { name: new RegExp(F.ana.nome.replace(/[()]/g, '\\$&')) }).first();
   await expect(opcao).toBeVisible();
   await expect(opcao.locator('mark').first()).toHaveText('Exemplo');
+  const total = await janela.getByRole('option').count();
+  await expect(status).toHaveText(total === 1 ? '1 resultado' : `${total} resultados`);
+  // Com resultados na tela, Tab e Shift+Tab não saem da janela; a página atrás fica
+  // inerte e a janela vai num portal fora dela (revisão 1, web1-01).
+  for (const tecla of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(tecla);
+    await expect(campo).toBeFocused();
+  }
+  expect(await page.locator('#raiz').evaluate((el) => (el as HTMLElement).inert)).toBe(true);
+  await expect(page.locator('#raiz [role="dialog"]')).toHaveCount(0);
   // Nenhum CPF (com ou sem máscara) na janela.
   const texto = (await janela.textContent()) ?? '';
   expect(texto).not.toContain(F.ana.cpf);
   expect(texto).not.toContain(F.ana.cpf.replace(/\D/g, ''));
 
-  // Esc fecha e o foco volta para onde estava.
+  // Esc fecha e o foco volta para onde estava (e a página deixa de ser inerte).
   await page.keyboard.press('Escape');
   await expect(janela).toHaveCount(0);
   await expect(antes).toBeFocused();
+  expect(await page.locator('#raiz').evaluate((el) => (el as HTMLElement).inert)).toBe(false);
 
   // Reabre, setas e Enter levam à ficha.
   await page.keyboard.press('Control+k');

@@ -43,6 +43,18 @@ interface BlocoDaWeb {
   desenhar: (p: PropsDoBloco) => ReactNode | null;
 }
 
+/**
+ * O fundo claro do ícone do cartão. O "bg-primary bg-opacity-10" do PHP
+ * (V/dashboard/index.php:13) não funciona com a folha do portal: o
+ * .bg-primary de portal.css tem !important e vence o bg-opacity-10, e o
+ * ícone some no quadrado da cor cheia (PDR315). Para a primária vai o
+ * contorno de estilos/telas.css (.bg-primary-bg-opacity-10, o mesmo de
+ * Documentos > Indicador); as outras cores não têm a regra com !important.
+ */
+function fundoDoIcone(cor: string): string {
+  return cor === 'primary' ? 'bg-primary-bg-opacity-10' : `bg-${cor} bg-opacity-10`;
+}
+
 function Cartao({
   cor,
   icone,
@@ -58,7 +70,7 @@ function Cartao({
     <div className="col-6 col-md-3">
       <div className="card stat-card shadow-sm h-100">
         <div className="card-body d-flex align-items-center">
-          <div className={`stat-icon bg-${cor} bg-opacity-10 text-${cor} me-3`} aria-hidden="true">
+          <div className={`stat-icon ${fundoDoIcone(cor)} text-${cor} me-3`} aria-hidden="true">
             <i className={`bi ${icone}`} />
           </div>
           <div>

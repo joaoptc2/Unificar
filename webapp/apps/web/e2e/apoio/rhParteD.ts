@@ -17,7 +17,9 @@ import { RH_E2E } from './rh';
 type Pool = ReturnType<typeof abrirBanco>['pool'];
 
 export const RH_D_E2E = {
-  funcionaria: { nome: 'Helena Portal (e2e)', cpf: '000.000.010-82', nascimento: '1992-04-04' },
+  // CPF fora da faixa 000.000.010-00..029-99 que o rh-revisao1 (carga1-01) semeia aos
+  // milhares: o pnpm test depois do e2e no mesmo banco não colide com esta linha.
+  funcionaria: { nome: 'Helena Portal (e2e)', cpf: '000.000.041-89', nascimento: '1992-04-04' },
   pontos: [
     { pontos: 100, motivo: 'Destaque do mês (e2e)', categoria: 'destaque' },
     { pontos: 20, motivo: 'Pontualidade (e2e)', categoria: 'assiduidade' },

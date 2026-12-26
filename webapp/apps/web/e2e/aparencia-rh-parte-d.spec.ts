@@ -5,7 +5,11 @@
  * aparelho escuro, sem texto abaixo de 4,5:1 (3:1 no texto grande) — os
  * selos de status e de pontos, os números dos cartões e o cabeçalho com o
  * degradê (este fica de fora da conta: texto sobre imagem ou degradê não tem
- * um fundo só, a mesma regra do medirContraste).
+ * um fundo só, a mesma regra do medirContraste). A busca global (Ctrl+K)
+ * entra aberta, com resultados e o item ativo (revisão 1, web1-04), e o
+ * catálogo de brindes tem um brinde inativo, que antes saía com a linha
+ * apagada por opacidade (web1-06; o medirContraste agora compõe a
+ * opacidade dos ancestrais).
  *
  * Muda a marca do banco do e2e (theme_mode): roda no projeto `exclusivos` (o
  * nome começa por "aparencia"), guarda a marca antes e a devolve no fim.
@@ -47,6 +51,23 @@ async function medir(page: Page, caminho: string, espera: string): Promise<strin
   return abaixoDoMinimo(await medirContraste(page, 'main')).map((m) => `${caminho}: ${m.onde} ${m.razao}:1`);
 }
 
+/** A busca aberta com resultados: o item ativo, o subtítulo, o destaque e o rodapé (web1-04). */
+async function medirBusca(page: Page): Promise<string[]> {
+  await page.goto('/app/rh/painel');
+  await expect(page.locator('main .stat-card').first()).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const janela = page.getByRole('dialog', { name: 'Busca global do RH' });
+  await janela.getByRole('combobox', { name: 'Buscar no RH' }).fill('Exemplo');
+  await expect(janela.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  const medidas = await medirContraste(page, '.rh-busca .modal-content');
+  expect(
+    medidas.some((m) => m.onde.includes('rh-busca-sub')),
+    'o subtítulo entrou na medida',
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  return abaixoDoMinimo(medidas).map((m) => `busca: ${m.onde} ${m.razao}:1`);
+}
+
 for (const { modo, aparelho } of MODOS) {
   test(`parte (d) no tema ${modo} (aparelho ${aparelho}): nenhum texto abaixo do mínimo`, async ({
     browser,
@@ -75,6 +96,7 @@ for (const { modo, aparelho } of MODOS) {
     falhas.push(...(await medir(rh, '/app/rh/brindes', 'main tbody tr')));
     falhas.push(...(await medir(rh, '/app/rh/brindes/novo', 'main form')));
     falhas.push(...(await medir(rh, '/app/rh/painel', 'main .stat-card')));
+    falhas.push(...(await medirBusca(rh)));
     await ctxRh.close();
     vigiaRh.conferir();
 

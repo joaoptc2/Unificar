@@ -6,13 +6,16 @@
  *
  * Divergências: a solicitação já respondida não aceita outra resposta (409,
  * XR304) e os tetos dão a recusa com o campo em vez de cortar (XR306) —
- * a mensagem aparece junto da linha, com o que foi digitado.
+ * a mensagem aparece junto da linha, com o que foi digitado. O 409 (outra
+ * aba ou outra pessoa já respondeu) tira a linha da lista na recarga, então
+ * a recusa e o texto digitado vão para um aviso acima da lista, que fica até
+ * ser fechado (revisão 1, web1-03).
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RH } from '@unificar/shared';
-import { api } from '../../../api';
+import { api, ErroDaApi } from '../../../api';
 import { useTituloDaTela } from '../../../titulo';
 import {
   avisarRh,
@@ -29,7 +32,22 @@ import {
 import { CabecalhoRh } from '../comumParteB';
 import { CHAVE_D, D } from '../comumParteD';
 
-function Resposta({ s, aoResponder }: { s: RH.LinhaSolicitacao; aoResponder: () => Promise<void> }) {
+/** A resposta que não foi gravada porque a solicitação já tinha sido respondida (409). */
+interface RespostaPerdida {
+  nome: string;
+  mensagem: string;
+  texto: string;
+}
+
+function Resposta({
+  s,
+  aoResponder,
+  aoPerder,
+}: {
+  s: RH.LinhaSolicitacao;
+  aoResponder: () => Promise<void>;
+  aoPerder: (p: RespostaPerdida) => void;
+}) {
   const [texto, setTexto] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -50,7 +68,10 @@ function Resposta({ s, aoResponder }: { s: RH.LinhaSolicitacao; aoResponder: () 
       setTexto('');
       await aoResponder();
     } catch (falha) {
-      setErro(textoDoErro(falha));
+      // 409: a linha sai da lista na recarga e levaria junto a mensagem e o texto.
+      if (falha instanceof ErroDaApi && falha.status === 409)
+        aoPerder({ nome: s.funcionario.nome, mensagem: textoDoErro(falha), texto });
+      else setErro(textoDoErro(falha));
       await aoResponder();
     } finally {
       setOcupado(false);
@@ -123,6 +144,7 @@ export function Solicitacoes() {
   const tipoDaUrl = params.get('tipo') ?? '';
   const [status, setStatus] = useState(statusDaUrl);
   const [tipo, setTipo] = useState(tipoDaUrl);
+  const [perdida, setPerdida] = useState<RespostaPerdida | null>(null);
   useEffect(() => setStatus(statusDaUrl), [statusDaUrl]);
   useEffect(() => setTipo(tipoDaUrl), [tipoDaUrl]);
   const permitido = pode('requests.view');
@@ -216,6 +238,27 @@ export function Solicitacoes() {
           </div>
         </form>
       </div>
+      {perdida && (
+        <div className="alert alert-warning d-flex align-items-start gap-2" role="alert">
+          <div className="flex-grow-1 rh-texto-livre">
+            <div>
+              {perdida.mensagem} (solicitação de {perdida.nome})
+            </div>
+            {perdida.texto && (
+              <>
+                <div className="small mt-2">A resposta que você digitou não foi gravada:</div>
+                <div className="small fst-italic">{perdida.texto}</div>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn-close"
+            aria-label="Fechar o aviso"
+            onClick={() => setPerdida(null)}
+          />
+        </div>
+      )}
       <div className="card border-0 shadow-sm">
         <div className="card-body p-0">
           {lista.isPending ? (
@@ -305,7 +348,7 @@ export function Solicitacoes() {
                         <td className="small text-muted text-nowrap">{dataHoraBr(s.criadoEm)}</td>
                         <td className="text-end">
                           {dados.podeResponder && (s.status === 'pendente' || s.status === 'em_analise') && (
-                            <Resposta s={s} aoResponder={recarregar} />
+                            <Resposta s={s} aoResponder={recarregar} aoPerder={setPerdida} />
                           )}
                         </td>
                       </tr>

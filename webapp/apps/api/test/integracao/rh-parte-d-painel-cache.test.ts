@@ -13,7 +13,13 @@
 import type { FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chaveDoBlocoDoPainel, chavePainel, esquecerPainel, hoje } from '../../src/modulos/rh/comum';
-import { montarPainel, type ContextoDoPainel } from '../../src/modulos/rh/painel';
+import {
+  LeituraPesadaRhLotada,
+  NA_FILA_LEITURA_PESADA_RH,
+  VAGAS_LEITURA_PESADA_RH,
+  comVagaDeLeituraPesadaRh,
+} from '../../src/modulos/rh/leiturasPesadas';
+import { CARREGADORES_PAINEL, montarPainel, type ContextoDoPainel } from '../../src/modulos/rh/painel';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 
 let amb: AmbienteTeste;
@@ -85,7 +91,7 @@ describe('cache do painel do RH com pedidos ao mesmo tempo', () => {
     expect(JSON.parse((await amb.deps.redis.get(chavePainel())) ?? 'null')).toEqual({ admissoes_30_dias: 7 });
   });
 
-  it('a gravação no meio do cálculo: quem chega depois calcula de novo e o valor velho não vai ao cache', async () => {
+  it('a gravação no meio do cálculo: quem chega depois espera o velho acabar, recalcula, e o valor velho não vai ao cache', async () => {
     await esquecerPainel(amb.deps.redis);
     const velho = portao<void>();
     const novo = portao<void>();
@@ -103,12 +109,64 @@ describe('cache do painel do RH com pedidos ao mesmo tempo', () => {
     await esquecerPainel(amb.deps.redis);
     const depois = montarPainel(amb.deps.redis, contexto(), pode, req, registro);
     await new Promise((r) => setTimeout(r, 30));
-    novo.abrir();
-    expect((await depois).vacinas).toEqual({ vencida: 2, vencendo: 0, pendente: 0, funcionarios: 0 });
+    // carga1-01: nada de um segundo cálculo ao lado do velho.
+    expect(n).toBe(1);
     velho.abrir();
     expect((await antes).vacinas).toEqual({ vencida: 1, vencendo: 0, pendente: 0, funcionarios: 0 });
+    await new Promise((r) => setTimeout(r, 30));
     expect(n).toBe(2);
+    novo.abrir();
+    expect((await depois).vacinas).toEqual({ vencida: 2, vencendo: 0, pendente: 0, funcionarios: 0 });
     const guardado = JSON.parse((await amb.deps.redis.get(chaveDoBlocoDoPainel('vacinas'))) ?? 'null');
     expect(guardado).toEqual({ vencida: 2, vencendo: 0, pendente: 0, funcionarios: 0 });
+  });
+
+  it('carga1-01: gravações intercaladas com painéis contínuos nunca abrem dois cálculos da mesma chave', async () => {
+    await esquecerPainel(amb.deps.redis);
+    let correndo = 0;
+    let maximo = 0;
+    let calculos = 0;
+    const registro = {
+      vacinas: async () => {
+        calculos++;
+        correndo++;
+        maximo = Math.max(maximo, correndo);
+        await new Promise((r) => setTimeout(r, 40));
+        correndo--;
+        return { vencida: calculos, vencendo: 0, pendente: 0, funcionarios: 0 };
+      },
+    };
+    const pedidos: Promise<unknown>[] = [];
+    // 30 rodadas: um painel e uma gravação a cada 5 ms (o "agressivo" da medição, comprimido).
+    for (let i = 0; i < 30; i++) {
+      pedidos.push(montarPainel(amb.deps.redis, contexto(), pode, req, registro));
+      await esquecerPainel(amb.deps.redis);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await Promise.all(pedidos);
+    expect(maximo).toBe(1);
+    expect(calculos).toBeLessThan(30);
+  });
+
+  it('carga1-01: o bloco de vacinas entra nas vagas das leituras pesadas (lotadas, recusa sem calcular)', async () => {
+    await esquecerPainel(amb.deps.redis);
+    const segura = portao<void>();
+    const ocupantes = Array.from({ length: VAGAS_LEITURA_PESADA_RH + NA_FILA_LEITURA_PESADA_RH }, () =>
+      comVagaDeLeituraPesadaRh(() => segura.aberto),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    let calculou = false;
+    const espiao = { ...contexto() };
+    await expect(
+      CARREGADORES_PAINEL.vacinas(espiao).then((v) => {
+        calculou = true;
+        return v;
+      }),
+    ).rejects.toBeInstanceOf(LeituraPesadaRhLotada);
+    expect(calculou).toBe(false);
+    segura.abrir();
+    await Promise.all(ocupantes);
+    // Com vaga, calcula de novo normalmente.
+    await expect(CARREGADORES_PAINEL.vacinas(contexto())).resolves.toHaveProperty('vencida');
   });
 });

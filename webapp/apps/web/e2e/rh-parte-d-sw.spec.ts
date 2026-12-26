@@ -92,10 +92,15 @@ test('com o service worker no controle, os dados da Minha Área não entram no c
   expect(await corposComTexto(page, pessoais)).toEqual([]);
 
   // Os dados vieram da API (duas vezes: antes e depois de recarregar), e
-  // toda resposta dela é no-store (nem o cache HTTP do navegador guarda).
+  // toda resposta dela é no-store (nem o cache HTTP do navegador guarda) —
+  // menos a imagem do brinde (catálogo, sem dado de pessoa), que sai com
+  // `private, no-cache` e validadores (revisão 1, carga1-02; XR319).
   expect(
     daApi.filter((r) => new URL(r.url).pathname === '/app/api/rh/minha-area').length,
   ).toBeGreaterThanOrEqual(2);
-  expect(daApi.filter((r) => !r.cache.includes('no-store'))).toEqual([]);
+  const imagemDoBrinde = (r: { url: string }) =>
+    /^\/app\/api\/rh\/brindes\/\d+\/imagem$/.test(new URL(r.url).pathname);
+  expect(daApi.filter((r) => !imagemDoBrinde(r) && !r.cache.includes('no-store'))).toEqual([]);
+  expect(daApi.filter((r) => imagemDoBrinde(r) && r.cache !== 'private, no-cache')).toEqual([]);
   vigia.conferir();
 });

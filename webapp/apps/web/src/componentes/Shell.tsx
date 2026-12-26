@@ -493,21 +493,34 @@ export function Shell() {
                       <ul className="nav flex-column">
                         {s.itens.map((item) => (
                           <li className="nav-item" key={item.chave}>
-                            <NavLink
-                              to={item.rota}
-                              end={ativa !== null}
-                              // Tocar no item da página em que se está também fecha o menu do
-                              // celular (no PHP o link recarrega a página): sem isto, o caminho
-                              // não muda e o menu ficava aberto por cima da tela.
-                              onClick={() => setLateralAberta(false)}
-                              className={({ isActive }) =>
-                                `nav-link${(ativa !== null ? ativa === item.chave : isActive) ? ' active' : ''}`
-                              }
-                              aria-current={ativa === item.chave ? 'page' : undefined}
-                            >
-                              <i className={`bi ${item.icone}`} aria-hidden="true" />
-                              <span className="portal-sidebar-label">{item.rotulo}</span>
-                            </NavLink>
+                            {ativa !== null ? (
+                              // Com a chave do item ativo (a do 'active' do PHP), a marca e o
+                              // aria-current seguem só a chave: o NavLink só põe aria-current
+                              // quando o caminho bate, e numa subtela (o formulário de um
+                              // brinde, a edição de um equipamento) o item ficava com a cor
+                              // de ativo e sem aria-current (revisão 1 do RH parte d).
+                              <Link
+                                to={item.rota}
+                                // Tocar no item da página em que se está também fecha o menu do
+                                // celular (no PHP o link recarrega a página): sem isto, o caminho
+                                // não muda e o menu ficava aberto por cima da tela.
+                                onClick={() => setLateralAberta(false)}
+                                className={`nav-link${ativa === item.chave ? ' active' : ''}`}
+                                aria-current={ativa === item.chave ? 'page' : undefined}
+                              >
+                                <i className={`bi ${item.icone}`} aria-hidden="true" />
+                                <span className="portal-sidebar-label">{item.rotulo}</span>
+                              </Link>
+                            ) : (
+                              <NavLink
+                                to={item.rota}
+                                onClick={() => setLateralAberta(false)}
+                                className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                              >
+                                <i className={`bi ${item.icone}`} aria-hidden="true" />
+                                <span className="portal-sidebar-label">{item.rotulo}</span>
+                              </NavLink>
+                            )}
                           </li>
                         ))}
                       </ul>

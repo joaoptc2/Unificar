@@ -43,6 +43,7 @@ import {
   hoje,
   linhas,
 } from './comum';
+import { LeituraPesadaRhLotada, comVagaDeLeituraPesadaRh } from './leiturasPesadas';
 import { pode } from './rotasFuncionarios';
 import { contagemDeVacinasEmAlerta } from './vacinas/servico';
 import { resumoDeVencimentos } from './vencimentos';
@@ -91,9 +92,13 @@ export const CARREGADORES_PAINEL: Carregadores = {
   async vencidos({ db, dia }) {
     return (await resumoDeVencimentos(db, dia)).vencidos;
   },
-  /** Vaccine::alertCounts pelo serviço da parte (b) (DR125): cache próprio, só com vaccines.view (XR311). */
+  /**
+   * Vaccine::alertCounts pelo serviço da parte (b) (DR125): cache próprio, só com vaccines.view (XR311).
+   * carga1-01 (revisão 1, DR323): a leitura é a mesma do GET /vacinas (todos os ativos × todos os
+   * registros, na memória) e entra nas mesmas vagas do DR139/XR126; lotado, o painel responde 503.
+   */
   async vacinas({ db, dia }) {
-    return contagemDeVacinasEmAlerta(db, dia);
+    return comVagaDeLeituraPesadaRh(() => contagemDeVacinasEmAlerta(db, dia));
   },
   /** VaccineRequest::pendingValidationCount (por usuário: sempre fresco). */
   async validacoes_vacina({ db }) {
@@ -200,9 +205,12 @@ type Registro = Partial<Record<string, (c: ContextoDoPainel) => Promise<unknown>
 
 /**
  * Lê do cache ou calcula e guarda (300 s). Falha do Redis: calcula sem cache.
- * Com o cache vazio, um cálculo só por chave no processo (§17.7): quem chega
- * enquanto ele corre espera o mesmo resultado; o cálculo que uma gravação
- * tornou velho (esquecerPainel no meio) não grava o cache.
+ * Com o cache vazio, no máximo um cálculo por chave no processo (§17.7,
+ * carga1-01): quem chega enquanto ele corre espera o mesmo resultado; se uma
+ * gravação o tornou velho (esquecerPainel no meio), ele não grava o cache e
+ * quem chega depois espera ele acabar — o primeiro a voltar começa o
+ * recálculo, os outros esperam esse. Nunca dois cálculos da mesma chave ao
+ * mesmo tempo, por mais gravações que haja.
  */
 async function doCache<T>(
   redis: Redis,
@@ -216,24 +224,34 @@ async function doCache<T>(
   } catch (e) {
     req.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel indisponível');
   }
-  const geracao = geracaoAtualDoPainel();
-  const andando = calculosDoPainel.get(chave);
-  if (andando && andando.geracao === geracao) return (await andando.valor) as T;
-  const valor = (async () => {
-    const r = await calcular();
-    if (geracaoAtualDoPainel() !== geracao) return r;
-    try {
-      await redis.set(chave, JSON.stringify(r), 'EX', SEGUNDOS_CACHE_PAINEL);
-    } catch (e) {
-      req.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel não gravado');
+  for (;;) {
+    const geracao = geracaoAtualDoPainel();
+    const andando = calculosDoPainel.get(chave);
+    if (andando) {
+      if (andando.geracao === geracao) return (await andando.valor) as T;
+      // Velho: o resultado não serve, mas ele segue sendo o único da chave. O registro
+      // sai antes de a promessa terminar (finally abaixo), então a volta nunca o reencontra.
+      await andando.valor.catch(() => undefined);
+      continue;
     }
-    return r;
-  })();
-  calculosDoPainel.set(chave, { geracao, valor });
-  try {
-    return await valor;
-  } finally {
-    if (calculosDoPainel.get(chave)?.valor === valor) calculosDoPainel.delete(chave);
+    const registro = { geracao } as { geracao: number; valor: Promise<unknown> };
+    calculosDoPainel.set(chave, registro);
+    registro.valor = (async () => {
+      try {
+        await Promise.resolve(); // o cálculo começa depois do registro
+        const r = await calcular();
+        if (geracaoAtualDoPainel() !== geracao) return r;
+        try {
+          await redis.set(chave, JSON.stringify(r), 'EX', SEGUNDOS_CACHE_PAINEL);
+        } catch (e) {
+          req.log.warn({ tipo: (e as Error).name }, 'rh: cache do painel não gravado');
+        }
+        return r;
+      } finally {
+        if (calculosDoPainel.get(chave) === registro) calculosDoPainel.delete(chave);
+      }
+    })();
+    return (await registro.valor) as T;
   }
 }
 
@@ -283,7 +301,7 @@ export const rotasDoPainel: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
 
   // ---------------------------------------------------------------- painel (RHD38-RHD42)
-  app.get('/painel', { config: { perm: 'rh:dashboard.view' } }, async (req) => {
+  app.get('/painel', { config: { perm: 'rh:dashboard.view' } }, async (req, reply) => {
     const ctx = autenticado(req);
     const memo = new Map<string, Promise<boolean>>();
     const podeChave = (chave: string) => {
@@ -292,7 +310,15 @@ export const rotasDoPainel: FastifyPluginAsyncZod = async (app) => {
       return p;
     };
     const dia = hoje();
-    const blocos = await montarPainel(redis, { db, dia, usuarioId: ctx.usuario.id }, podeChave, req);
+    let blocos: RH.BlocosDoPainel;
+    try {
+      blocos = await montarPainel(redis, { db, dia, usuarioId: ctx.usuario.id }, podeChave, req);
+    } catch (e) {
+      if (!(e instanceof LeituraPesadaRhLotada)) throw e;
+      // carga1-01: as vagas das leituras pesadas lotadas, como o GET /vacinas (XR126).
+      reply.header('retry-after', '10');
+      return reply.code(503).send({ erro: 'ocupado', mensagem: RH.MENSAGENS_RH_B.leiturasLotadas });
+    }
     return {
       agora: agoraSaoPaulo().slice(0, 16),
       blocos,

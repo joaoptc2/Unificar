@@ -14,6 +14,13 @@
  * cor feita com `color-mix(in srgb, …)`, `color(srgb r g b)` (canais de 0 a
  * 1): os dois formatos são lidos — ler o segundo como o primeiro daria um
  * quase preto e um contraste falso (vc-web-01).
+ *
+ * A opacidade dos ancestrais entra na conta (RH parte d, revisão 1,
+ * web1-06): um `opacity: 0.6` na linha mistura o texto e o fundo dela com o
+ * que está atrás, e a medida sem isso dava a razão da cor cheia (passava um
+ * texto que se vê em menos de 4,5:1). Cada nível pinta o fundo sobre o de
+ * trás; um nível com opacidade < 1 mistura o que pintou por dentro com o de
+ * trás nessa proporção (é o que o navegador faz com o grupo da opacidade).
  */
 import type { Page } from '@playwright/test';
 
@@ -40,6 +47,21 @@ export async function medirContraste(page: Page, escopo: string): Promise<Medida
       const d = ctx.getImageData(0, 0, 1, 1).data;
       return [d[0]!, d[1]!, d[2]!];
     };
+    const rgba = (cor: string): [number, number, number, number] => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = 'rgba(0,0,0,0)';
+      ctx.fillStyle = cor;
+      ctx.fillRect(0, 0, 1, 1);
+      const d = ctx.getImageData(0, 0, 1, 1).data;
+      return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+    };
+    type Rgb = [number, number, number];
+    const sobre = (cor: string, base: Rgb): Rgb => {
+      const [r, g, b, a] = rgba(cor);
+      return [r, g, b].map((v, i) => Math.round(v * a + base[i]! * (1 - a))) as Rgb;
+    };
+    const misturar = (base: Rgb, dentro: Rgb, o: number): Rgb =>
+      base.map((v, i) => Math.round(v * (1 - o) + dentro[i]! * o)) as Rgb;
     const opaca = (cor: string): boolean => {
       ctx.clearRect(0, 0, 1, 1);
       ctx.fillStyle = 'rgba(0,0,0,0)';
@@ -88,8 +110,22 @@ export async function medirContraste(page: Page, escopo: string): Promise<Medida
       }
       if (comImagem) continue;
       const cs = getComputedStyle(el);
-      const fundo = compor(camadas);
-      const frente = compor([...camadas, cs.color]);
+      // Do <html> até o elemento: o fundo e a opacidade de cada nível.
+      const niveis: { bg: string; o: number }[] = [];
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const c = getComputedStyle(e);
+        niveis.unshift({ bg: c.backgroundColor, o: Number(c.opacity) });
+      }
+      const pintar = (k: number, base: Rgb, texto: string | null): Rgb => {
+        if (k === niveis.length) return texto ? sobre(texto, base) : base;
+        const n = niveis[k]!;
+        const dentro = pintar(k + 1, sobre(n.bg, base), texto);
+        return n.o >= 1 ? dentro : misturar(base, dentro, n.o);
+      };
+      const comOpacidade = niveis.some((n) => n.o < 1);
+      // Sem opacidade nos ancestrais, a conta de sempre (as camadas até o primeiro fundo opaco).
+      const fundo = comOpacidade ? pintar(0, [255, 255, 255], null) : compor(camadas);
+      const frente = comOpacidade ? pintar(0, [255, 255, 255], cs.color) : compor([...camadas, cs.color]);
       const a = lum(fundo);
       const b = lum(frente);
       const tamanho = parseFloat(cs.fontSize);
