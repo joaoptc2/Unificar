@@ -18,7 +18,10 @@
  *    seg1-04); `anexo.<ext>` é o nome guardado;
  *  - a consulta e a resposta levam protocolo e chave no CORPO (XR205); as
  *    falhas contam por um HMAC do endereço que o Nginx entrega num cabeçalho
- *    próprio, descartado na hora (DR203, XR204).
+ *    próprio, descartado na hora (DR203, XR204), com o sal só na memória
+ *    (revisão 2, seg2-03);
+ *  - a abertura não faz pedido nenhum ao Redis: o gasto do bilhete fica na
+ *    memória do processo (revisão 2, seg2-01).
  * Nenhuma ação daqui audita, loga ou notifica: o aviso da comissão é da
  * tarefa da hora cheia (XR203).
  */
@@ -225,7 +228,8 @@ export const rotasDoCanalSemRastro: FastifyPluginAsyncZod = async (app) => {
     const pastaEspera = destino ? join(destino.pasta, PASTA_ESPERA_DO_CANAL) : null;
     let form: FormularioDaAbertura;
     try {
-      form = await lerAbertura(req, pastaEspera, aceitos, (b) => gastarBilhete(redis, config, b));
+      // seg2-01: o gasto fica na memória do processo — o envio não toca o Redis.
+      form = await lerAbertura(req, pastaEspera, aceitos, async (b) => gastarBilhete(config, b));
     } catch (e) {
       if (e instanceof PedidoRecusado)
         return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });

@@ -2452,9 +2452,11 @@ não grava nelas (o envio de anexo, capa e currículo pelo app falha de
 propósito no VPS de testes, como na parte a).
 
 **Restauração**: nada do canal a apagar no Redis: o bilhete não é gravado
-(revisão 1, seg1-01) e os conjuntos de bilhetes gastos (`rh:canal:gastos:*`)
-vencem sozinhos no fim do balde de 15 min; o reinício do app troca a chave
-que assina os bilhetes.
+(revisão 1, seg1-01), os bilhetes gastos e o sal do HMAC do endereço ficam
+só na memória do processo (revisão 2, seg2-01 e seg2-03) e o contador de
+falhas da consulta (`rh:canal:falhas:*`, o único do canal no Redis) vence
+sozinho em 15 min; o reinício do app troca a chave que assina os bilhetes e
+o sal (os bilhetes não gastos deixam de valer e a tela pede outro).
 
 **Revisão 1 da etapa 6c (o que mudou na publicação)**:
 
@@ -2479,6 +2481,41 @@ que assina os bilhetes.
 - **Prévia do cartaz de aniversariantes**: uma por pessoa no Redis
   (`rh:cartaz:previa:<conta>`), até 256 KiB e 5 min; com `noeviction`, o
   pior caso é uma prévia por conta com a permissão do cartaz.
+
+**Revisão 2 da etapa 6c (o que mudou na publicação)**:
+
+- **Redis** (`redis/unificar.conf`): `OBJECT` e `MONITOR` desligados
+  (`rename-command ... ""`). O app não usa nenhum dos dois; com eles, quem
+  tem a senha lia ao vivo o `OBJECT IDLETIME` de cada chave (o segundo do
+  último acesso a uma sessão ou a um contador do canal) e cada comando com
+  os argumentos. O envio da denúncia já não toca o Redis (os bilhetes
+  gastos ficam na memória do processo), então isto é defesa em
+  profundidade. O ensaio (`validar_redis`) confere que os dois respondem
+  "unknown command".
+- **Nginx**: as rotas da comissão do canal (`/app/api/rh/denuncias`: lista,
+  apuração e mensagens) saem do access log e do error log, como o deploy do
+  PHP faz com as telas da comissão; o Node fora do ar nelas responde pelo
+  `@unificar_comissao_fora` (o mesmo 503, sem log). A linha
+  "POST .../denuncias/3/mensagens" com o horário punha a resposta do
+  denunciante entre duas mensagens da comissão; o Node também não loga
+  essas rotas, e o id das mensagens passou a ser sorteado por denúncia. O
+  ensaio (`testar_canal_rh_parte_c`) pede a lista e uma mensagem sem sessão
+  válida (401/403) e com o Node parado (503) e confere que nada disso
+  chegou ao access log nem ao error log.
+- **Privilégios** (`mariadb/webapp-privilegios.txt`): o INSERT de
+  `rh_complaint_messages` ganhou a coluna `id` (o id sorteado); a visão nova
+  `unificar_webapp_fila_anonimizada` (`mariadb/webapp-visoes.sql`, SELECT e
+  DELETE) deixa a anonimização apagar da fila de e-mail as mensagens
+  endereçadas à pessoa, depois de marcá-las `failed`/`ANONIMIZADO` (o Node
+  continua sem DELETE direto em `mail_queue`; a anonimização usa a visão
+  quando `DB_CONFIGURACOES_PELA_VISAO=1`, como a limpeza). As duas entram
+  pelo passo do banco do `provisionar.sh` (visões antes dos GRANT), como as
+  outras linhas do arquivo.
+- **Despacho dos comunicados e pesquisas**: a fila de e-mail entra em
+  lotes de 200 linhas, fora de transação, com o corpo sem imagens embutidas
+  e com teto de 24 KiB por linha (acima disso, o aviso de que o texto está
+  no portal); a leitura do comunicado não espera mais o despacho. Nada a
+  configurar.
 
 **Risco que fica (DR221, para a etapa 11)**: as telas do canal saem dos
 logs, mas os arquivos que elas carregam não — `/app/assets/...`, as folhas

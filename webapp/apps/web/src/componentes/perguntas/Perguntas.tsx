@@ -407,7 +407,7 @@ export function FormularioDeRespostas({
             }
             aria-invalid={erro || undefined}
           >
-            <legend className="form-label fw-semibold d-block fs-6">
+            <legend className="form-label fw-semibold d-block fs-6" id={`${id}-titulo`}>
               <span className="text-muted me-1">{n + 1}.</span>
               {q.pergunta}
               {q.obrigatoria && (
@@ -426,7 +426,16 @@ export function FormularioDeRespostas({
               // Revisão 1 (web1-04): as estrelas na ordem do DOM de 1 a 5 (a seta
               // para a direita sobe a nota, como o leitor de tela anuncia); o
               // destaque das escolhidas vem da classe, não da ordem invertida.
-              <div className="estrelas" role="radiogroup" aria-label="Nota de 1 a 5" title="1 a 5 estrelas">
+              // Revisão 2 (web2-06): os grupos levam o nome da pergunta (o legend).
+              <div
+                className="estrelas"
+                role="radiogroup"
+                aria-labelledby={`${id}-titulo ${id}-nota`}
+                title="1 a 5 estrelas"
+              >
+                <span className="visually-hidden" id={`${id}-nota`}>
+                  Nota de 1 a 5
+                </span>
                 {[1, 2, 3, 4, 5].map((i) => (
                   <Fragment key={i}>
                     <input
@@ -451,7 +460,11 @@ export function FormularioDeRespostas({
             ) : q.tipo === 'scale' ? (
               <div className="d-flex align-items-center flex-wrap gap-2">
                 {o && 'min_label' in o && o.min_label && <small className="text-muted">{o.min_label}</small>}
-                <div className="scale-options btn-group flex-wrap" role="radiogroup">
+                <div
+                  className="scale-options btn-group flex-wrap"
+                  role="radiogroup"
+                  aria-labelledby={`${id}-titulo`}
+                >
                   {Array.from({ length: escala.max - escala.min + 1 }, (_, k) => escala.min + k).map((i) => (
                     <Fragment key={i}>
                       <input
@@ -472,7 +485,7 @@ export function FormularioDeRespostas({
                 {o && 'max_label' in o && o.max_label && <small className="text-muted">{o.max_label}</small>}
               </div>
             ) : q.tipo === 'yes_no' ? (
-              <div className="btn-group" role="radiogroup">
+              <div className="btn-group" role="radiogroup" aria-labelledby={`${id}-titulo`}>
                 <input
                   type="radio"
                   className="btn-check"

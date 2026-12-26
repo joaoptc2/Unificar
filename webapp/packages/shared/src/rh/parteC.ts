@@ -204,6 +204,11 @@ export const LIMITES_RH_PARTE_C = {
   caracteresMensagemNotificacao: 160,
   caracteresPreheader: 140,
   extensoesCapa: ['jpg', 'jpeg', 'png'] as const,
+  /**
+   * Teto do corpo no e-mail do comunicado e da pesquisa (revisão 2, carga2-02):
+   * sem as imagens embutidas, acima disto vai só o aviso com o botão do portal.
+   */
+  bytesCorpoEmail: 24 * 1024,
   // Pesquisas (RHC40, RHC41, RHC49, RHC50)
   caracteresTituloPesquisa: 200,
   caracteresPergunta: 1_000,

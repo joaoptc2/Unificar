@@ -359,7 +359,7 @@ function Conversa({ d, aoMudar }: { d: RH.DenunciaDaComissao; aoMudar: () => Pro
             return (
               <div
                 key={i}
-                className={`mb-2 p-2 rounded ${daComissao ? 'bg-primary bg-opacity-10 ms-4' : 'bg-light me-4'}`}
+                className={`mb-2 p-2 rounded ${daComissao ? 'rh-balao-da-comissao ms-4' : 'bg-light me-4'}`}
               >
                 <div className="small text-muted">
                   {daComissao ? (

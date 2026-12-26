@@ -12,10 +12,15 @@
  *  - referrerPolicy 'no-referrer' e cache 'no-store': nada da página nem da
  *    resposta fica em cabeçalho ou cache do navegador.
  * Protocolo e chave vão sempre no corpo (XR205), nunca na URL.
+ *
+ * O progresso da subida (web2-05) não vem daqui: só o XMLHttpRequest o
+ * informa, e ele manda o cookie em todo pedido à mesma origem (o
+ * `withCredentials` só vale entre origens). Por isso o canal mostra a barra
+ * sem porcentagem; o `sinal` deixa cancelar (XR245).
  */
 import type { z } from 'zod';
 import { ErroApi } from '@unificar/shared';
-import { ErroDaApi, PREFIXO_API } from '../../../api';
+import { ENVIO_CANCELADO, ErroDaApi, PREFIXO_API } from '../../../api';
 
 const SEM_CONEXAO = 'Sem conexão com o servidor. Verifique a rede e tente novamente.';
 
@@ -23,6 +28,7 @@ export async function enviarSemRastro<T>(
   caminho: string,
   esquema: z.ZodType<T>,
   corpo: FormData | Record<string, unknown>,
+  sinal?: AbortSignal,
 ): Promise<T> {
   const multipart = corpo instanceof FormData;
   let resposta: Response;
@@ -36,11 +42,14 @@ export async function enviarSemRastro<T>(
         ? { accept: 'application/json' }
         : { accept: 'application/json', 'content-type': 'application/json' },
       body: multipart ? corpo : JSON.stringify(corpo),
+      signal: sinal,
     });
   } catch {
+    if (sinal?.aborted) throw new ErroDaApi(0, ENVIO_CANCELADO, 'Envio cancelado.');
     throw new ErroDaApi(0, 'rede', SEM_CONEXAO);
   }
   const texto = await resposta.text().catch(() => '');
+  if (sinal?.aborted) throw new ErroDaApi(0, ENVIO_CANCELADO, 'Envio cancelado.');
   let json: unknown;
   try {
     json = texto ? JSON.parse(texto) : null;

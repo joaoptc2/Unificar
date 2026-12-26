@@ -254,3 +254,26 @@ body.portal-body:is(.rh-canal, .rh-publico) main .alert a:not(.btn) {
     position: static;
   }
 }
+
+/* Revisão 2 (web2-01): o balão da comissão no acompanhamento do canal e na
+   apuração. O `bg-primary bg-opacity-10` do PHP não vale aqui: o portal.css
+   redefine o .bg-primary com !important (a primária sólida) e anula o
+   --bs-bg-opacity — o balão saía azul cheio, com o cabeçalho a 1,09:1 no
+   claro. Aqui é a primária a 10% sobre o fundo do cartão, como o
+   rgba(13,110,253,.1) que o Bootstrap dá ao PHP; o texto continua o do tema. */
+.rh-balao-da-comissao {
+  background-color: rgba(var(--portal-primary-rgb, 13, 110, 253), 0.1);
+  background-color: color-mix(in srgb, var(--portal-primary) 10%, transparent);
+}
+
+/* Revisão 2 (web2-07): a chave da denúncia (32 caracteres) e o código da
+   candidatura (64) aparecem inteiros no celular — quebram em qualquer ponto,
+   em vez de ficar escondidos dentro do campo. */
+.rh-codigo-recibo {
+  font-family: var(--bs-font-monospace);
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  resize: none;
+  field-sizing: content;
+  min-height: 0;
+}

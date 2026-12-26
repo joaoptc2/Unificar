@@ -20,7 +20,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RH } from '@unificar/shared';
-import { api, ErroDaApi } from '../../../api';
+import { api, ENVIO_CANCELADO, ErroDaApi } from '../../../api';
 import { EditorDeDocumento, type ControleDoEditor } from '../../../componentes/editor/EditorDeDocumento';
 import { useTituloDaTela } from '../../../titulo';
 import {
@@ -34,6 +34,7 @@ import {
   useRh,
 } from '../comum';
 import {
+  BarraDeEnvioC,
   Cabecalho,
   CHAVE_C,
   dataHoraCurta,
@@ -42,6 +43,7 @@ import {
   OpcoesDeDepartamento,
   urlDoArquivoParteC,
   useAvisoAoSair,
+  useEnvioComProgresso,
   useImagemDaApi,
 } from '../parteC';
 
@@ -114,6 +116,9 @@ function Formulario({ c, opcoes }: { c: RH.ComunicadoEdicao | null; opcoes: RH.O
   );
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // Revisão 2 (web2-04, web2-05): progresso, "Cancelar envio" e o envio
+  // abortado ao sair da tela; nada de aviso nem navegação com a tela fechada.
+  const envio = useEnvioComProgresso();
   const capaAtual = useImagemDaApi(`/rh/comunicados/${c?.id ?? 0}/capa`, !!c?.capa);
 
   const marca = (k: keyof typeof v) => (e: { target: { checked: boolean } }) =>
@@ -151,17 +156,23 @@ function Formulario({ c, opcoes }: { c: RH.ComunicadoEdicao | null; opcoes: RH.O
     setEnviando(true);
     try {
       const r = c
-        ? await api.formulario('PUT', `/rh/comunicados/${c.id}`, RH.GravacaoParteC, dados)
-        : await api.formulario('POST', '/rh/comunicados', RH.GravacaoParteC, dados);
+        ? await envio.enviar('PUT', `/rh/comunicados/${c.id}`, RH.GravacaoParteC, dados)
+        : await envio.enviar('POST', '/rh/comunicados', RH.GravacaoParteC, dados);
+      await cliente.invalidateQueries({ queryKey: CHAVE_C.comunicados });
+      if (!envio.viva.current) return;
       editor.current?.marcarLimpo();
       aviso.liberar();
-      await cliente.invalidateQueries({ queryKey: CHAVE_C.comunicados });
       avisarRh('sucesso', r.mensagem, '/rh/comunicados');
       void navegar('/rh/comunicados');
     } catch (falha) {
-      setErro(textoDoErro(falha));
+      if (!envio.viva.current) return;
+      setErro(
+        falha instanceof ErroDaApi && falha.codigo === ENVIO_CANCELADO
+          ? MC.envioCancelado
+          : textoDoErro(falha),
+      );
     } finally {
-      setEnviando(false);
+      if (envio.viva.current) setEnviando(false);
     }
   }
 
@@ -441,6 +452,7 @@ function Formulario({ c, opcoes }: { c: RH.ComunicadoEdicao | null; opcoes: RH.O
                     <i className="bi bi-check-lg me-1" aria-hidden="true" />{' '}
                     {enviando ? 'Salvando…' : c ? 'Salvar alterações' : 'Salvar comunicado'}
                   </button>
+                  <BarraDeEnvioC progresso={envio.progresso} aoCancelar={envio.cancelar} />
                   <Link to="/rh/comunicados" className="btn btn-outline-secondary">
                     Cancelar
                   </Link>

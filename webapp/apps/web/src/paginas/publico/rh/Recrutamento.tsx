@@ -17,9 +17,9 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { RH } from '@unificar/shared';
 import type { z } from 'zod';
-import { api, ErroDaApi, PREFIXO_API } from '../../../api';
+import { api, ENVIO_CANCELADO, ErroDaApi, PREFIXO_API } from '../../../api';
 import { classeDoCorpo } from '../../../marca';
-import { dataCurta } from '../../rh/parteC';
+import { BarraDeEnvioC, dataCurta, useEnvioComProgresso } from '../../rh/parteC';
 
 const MR = RH.MENSAGENS_RH_PARTE_C;
 const TETO_CURRICULO = 5 * 1024 * 1024;
@@ -269,6 +269,8 @@ function FormularioDeInscricao({ vagaId, carimbo }: { vagaId: number; carimbo: n
   const [enviando, setEnviando] = useState(false);
   const [recibo, setRecibo] = useState<{ mensagem: string; token?: string; aviso?: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
+  // web2-05: o currículo vai com a barra de progresso e o "Cancelar envio".
+  const envio = useEnvioComProgresso();
   const alerta = useRef<HTMLDivElement>(null);
   const texto = (k: keyof typeof v) => (e: { target: { value: string } }) =>
     setV((a) => ({ ...a, [k]: e.target.value }));
@@ -299,12 +301,17 @@ function FormularioDeInscricao({ vagaId, carimbo }: { vagaId: number; carimbo: n
     if (arquivo) dados.set('curriculo', arquivo);
     setEnviando(true);
     try {
-      const r = await api.formulario('POST', '/publico/rh/candidaturas', RH.RespostaCandidatura, dados);
-      setRecibo(r);
+      const r = await envio.enviar('POST', '/publico/rh/candidaturas', RH.RespostaCandidatura, dados);
+      if (envio.viva.current) setRecibo(r);
     } catch (falha) {
-      setErro(mensagemDe(falha, 'Não foi possível enviar. Tente novamente.'));
+      if (!envio.viva.current) return;
+      setErro(
+        falha instanceof ErroDaApi && falha.codigo === ENVIO_CANCELADO
+          ? RH.MENSAGENS_RH_PARTE_C.envioCancelado
+          : mensagemDe(falha, 'Não foi possível enviar. Tente novamente.'),
+      );
     } finally {
-      setEnviando(false);
+      if (envio.viva.current) setEnviando(false);
     }
   }
 
@@ -313,7 +320,7 @@ function FormularioDeInscricao({ vagaId, carimbo }: { vagaId: number; carimbo: n
       await navigator.clipboard.writeText(token);
       setCopiado(true);
     } catch {
-      (document.getElementById('cand-token') as HTMLInputElement | null)?.select();
+      (document.getElementById('cand-token') as HTMLTextAreaElement | null)?.select();
     }
   }
 
@@ -330,11 +337,14 @@ function FormularioDeInscricao({ vagaId, carimbo }: { vagaId: number; carimbo: n
                 Seu código de acompanhamento:
               </label>
               <div className="input-group mb-2">
-                <input
+                {/* web2-07: os 64 caracteres inteiros também no celular. */}
+                <textarea
                   id="cand-token"
-                  className="form-control font-monospace"
+                  className="form-control rh-codigo-recibo"
                   readOnly
+                  rows={2}
                   value={recibo.token}
+                  onFocus={(e) => e.currentTarget.select()}
                 />
                 <button
                   type="button"
@@ -510,6 +520,7 @@ function FormularioDeInscricao({ vagaId, carimbo }: { vagaId: number; carimbo: n
                 <i className="bi bi-send me-1" aria-hidden="true" />{' '}
                 {enviando ? 'Enviando…' : 'Enviar Candidatura'}
               </button>
+              <BarraDeEnvioC progresso={envio.progresso} aoCancelar={envio.cancelar} />
             </div>
           </div>
         </form>

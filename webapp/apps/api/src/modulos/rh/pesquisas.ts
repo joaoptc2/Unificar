@@ -17,11 +17,11 @@ import { Aparencia, RH, trimPhp } from '@unificar/shared';
 import type { Config } from '../../config';
 import { lerValoresMarca } from '../../nucleo/aparencia/marca';
 import { aplicarCasca, contextoDaCasca } from '../../nucleo/email/casca';
-import { enfileirarVarios } from '../../nucleo/email/fila';
 import { notificar } from '../../nucleo/notificacoes';
 import { raizAntiga } from '../manutencao/comum';
 import { afetadas, chaveDuplicada, formatarDataPhp, hoje, idInserido, linhas } from './comum';
 import { mbSubstr, nl2brPhp } from './comunicados';
+import { corpoParaEmail, enfileirarDespacho } from './despachoDeEmails';
 import { avisoCortado, publicoAlvo } from './parteC';
 
 const L = RH.LIMITES_RH_PARTE_C;
@@ -386,11 +386,16 @@ export async function estatisticas(
     primeiro: number;
   }>(
     await db.execute(sql`
-      SELECT r.question_id AS q, r.rating, r.answer, COUNT(*) AS n, MIN(r.id) AS primeiro
+      SELECT r.question_id AS q, r.rating, MIN(r.answer) AS answer, COUNT(*) AS n, MIN(r.id) AS primeiro
         FROM rh_survey_responses r
         JOIN rh_survey_questions qq ON qq.id = r.question_id
        WHERE r.survey_id = ${pesquisaId} AND qq.type IN ('rating', 'scale', 'number', 'yes_no', 'choice', 'multiple')
-       GROUP BY r.question_id, r.rating, r.answer`),
+       -- Revisão 2 (fid2-01): agrupa pelos bytes da resposta. Pela collation da
+       -- coluna (utf8mb4_unicode_ci), "Ótimo", "otimo" e "OTIMO" — ou "Sim" e
+       -- "Sim " — caíam no mesmo grupo; o Survey::stats conta por chave exata do
+       -- array do PHP. No grupo binário as respostas são idênticas, e o MIN
+       -- devolve essa mesma.
+       GROUP BY r.question_id, r.rating, CAST(r.answer AS BINARY)`),
   )) {
     const q = Number(l.q);
     const lista = grupos.get(q) ?? [];
@@ -631,6 +636,9 @@ export async function gravarResposta(
 // Despacho (RHC44)
 // ---------------------------------------------------------------------------
 
+/** O aviso no lugar da descrição grande demais para o e-mail (carga2-02, XR244). */
+export const AVISO_DESCRICAO_NO_PORTAL = 'A descrição completa desta pesquisa está no portal do funcionário.';
+
 export async function htmlDoEmailDaPesquisa(db: Db, config: Config, p: LinhaPesquisa): Promise<string> {
   const { valores } = await lerValoresMarca(db, null);
   const cor = Aparencia.cor(valores.accent, '#6610f2');
@@ -645,7 +653,10 @@ export async function htmlDoEmailDaPesquisa(db: Db, config: Config, p: LinhaPesq
       : '';
   const corpo =
     `<p style="font-size:11px;letter-spacing:1px;text-transform:uppercase;color:${cor};margin:0 0 8px">Pesquisa</p>` +
-    (p.description ? `<p>${nl2brPhp(e(p.description))}</p>` : '') +
+    // carga2-02: a descrição com teto (o PHP leva a descrição inteira em cada linha, PDR233).
+    (p.description
+      ? corpoParaEmail(`<p>${nl2brPhp(e(p.description))}</p>`, AVISO_DESCRICAO_NO_PORTAL).corpo
+      : '') +
     ate +
     anonima;
   const link = `${raizAntiga(config)}/index.php?m=rh&page=my&action=survey&id=${p.id}`;
@@ -668,7 +679,7 @@ export async function despacharPesquisa(db: Db, config: Config, id: number): Pro
   if (!p || p.status !== 'ativa') return r;
   const publico = await publicoAlvo(db, p.department_id);
   const link = `index.php?m=rh&page=my&action=survey&id=${id}`;
-  // carga1-02: a marca na mesma transação do que ela marca (despachar, comunicados.ts).
+  // carga1-02: a marca das notificações na mesma transação delas; a dos e-mails, sozinha (carga2-01).
   if (p.show_in_portal === 1 && !p.notified_at) {
     const destinatarios = publico.filter((x) => x.usuarioId !== null).map((x) => x.usuarioId!);
     await db.transaction(async (tx) => {
@@ -693,24 +704,16 @@ export async function despacharPesquisa(db: Db, config: Config, id: number): Pro
     });
   }
   if (p.send_email === 1 && !p.emailed_at) {
-    const destinatarios = publico
-      .filter((x) => x.emailReal !== null)
-      .map((x) => ({ email: x.emailReal!, nome: x.nome }));
-    const html = destinatarios.length > 0 ? await htmlDoEmailDaPesquisa(db, config, p) : '';
-    await db.transaction(async (tx) => {
-      const tomou = afetadas(
-        await tx.execute(
-          sql`UPDATE rh_surveys SET emailed_at = NOW() WHERE id = ${id} AND emailed_at IS NULL`,
-        ),
-      );
-      if (tomou === 0 || destinatarios.length === 0) return;
-      r.emailsEnfileirados = await enfileirarVarios(tx, destinatarios, {
-        assunto: `[Pesquisa] ${p.title}`,
-        html,
-        modulo: 'rh',
-        refTipo: 'survey',
-        refId: id,
-      });
+    // carga2-01: a marca sozinha e os e-mails depois, em lotes (despachoDeEmails.ts).
+    r.emailsEnfileirados = await enfileirarDespacho(db, {
+      tabela: 'rh_surveys',
+      id,
+      refTipo: 'survey',
+      assunto: `[Pesquisa] ${p.title}`,
+      destinatarios: publico
+        .filter((x) => x.emailReal !== null)
+        .map((x) => ({ email: x.emailReal!, nome: x.nome })),
+      html: () => htmlDoEmailDaPesquisa(db, config, p),
     });
   }
   return r;

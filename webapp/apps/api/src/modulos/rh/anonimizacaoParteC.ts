@@ -8,13 +8,17 @@
  * candidaturas ligadas ao funcionário pelo CPF ou pelo e-mail saem como na
  * exclusão pelo token (currículo apagado depois do COMMIT, progresso em
  * cascata), com as linhas de controle de envio daquele e-mail (XR217); (4) as
- * leituras de comunicado da conta saem. As denúncias não entram (RHC84): não
- * há vínculo nenhum entre denúncia e pessoa.
+ * leituras de comunicado da conta saem; (5) desde a revisão 2 (seg2-04), os
+ * avisos de aniversário que levam o nome da pessoa saem e a fila de e-mail
+ * endereçada a ela também (destinatário, nome e assunto ficavam até a
+ * retenção da fila). As denúncias não entram (RHC84): não há vínculo nenhum
+ * entre denúncia e pessoa.
  */
 import { randomInt } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { RH } from '@unificar/shared';
+import { MENSAGENS_ANIVERSARIOS } from './aniversariantes';
 import { chaveDuplicada, linhas } from './comum';
 import type { Limpador, PessoaAnonimizada } from './anonimizacao';
 
@@ -54,6 +58,112 @@ async function desligarRespostas(t: Db, conta: number): Promise<void> {
   await t.execute(sql`
     UPDATE rh_survey_participations SET completed_at = DATE(completed_at)
      WHERE user_id = ${conta} AND completed_at IS NOT NULL`);
+}
+
+/** O código que marca, na fila, as mensagens da pessoa anonimizada antes de saírem (seg2-04). */
+export const ERRO_FILA_ANONIMIZADA = 'ANONIMIZADO';
+/** A visão que apaga essas mensagens em produção (deploy/vps/mariadb/webapp-visoes.sql). */
+export const VISAO_FILA_ANONIMIZADA = 'unificar_webapp_fila_anonimizada';
+/** O começo da mensagem do aviso de aniversário (passoAniversarios). */
+const INICIO_AVISO_ANIVERSARIO = 'Hoje fazem aniversário: ';
+const LOTE = 500;
+
+const normalizarNome = (s: string): string =>
+  s
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * O aviso "Hoje fazem aniversário: A, B, C." traz o nome da pessoa? A lista
+ * vem depois do começo fixo, separada por ", "; o fim é "." — ou "…" quando
+ * o aviso foi cortado (caberNoAviso), e aí o último nome pode estar pela
+ * metade: conta se o nome da pessoa começa com o pedaço.
+ */
+export function avisoTrazONome(mensagem: string, nomes: readonly string[]): boolean {
+  if (!mensagem.startsWith(INICIO_AVISO_ANIVERSARIO)) return false;
+  const procurados = nomes.map(normalizarNome).filter((n) => n !== '');
+  if (procurados.length === 0) return false;
+  let lista = mensagem.slice(INICIO_AVISO_ANIVERSARIO.length);
+  const cortado = lista.endsWith('…');
+  lista = cortado ? lista.slice(0, -1) : lista.replace(/\.$/, '');
+  const itens = lista.split(', ').map(normalizarNome);
+  return itens.some((item, i) => {
+    if (item === '') return false;
+    if (procurados.includes(item)) return true;
+    return cortado && i === itens.length - 1 && procurados.some((n) => n.startsWith(item));
+  });
+}
+
+/** (5a) Os avisos de aniversário com o nome da pessoa (o título é fixo; a lista de nomes vai na mensagem). */
+async function apagarAvisosDeAniversario(t: Db, f: PessoaAnonimizada): Promise<void> {
+  const nomes = f.nomes && f.nomes.length > 0 ? f.nomes : [f.nome];
+  const doMes =
+    f.mesNascimento && f.mesNascimento >= 1 && f.mesNascimento <= 12
+      ? sql` AND link = ${`index.php?m=rh&page=birthdays&month=${f.mesNascimento}`}`
+      : sql``;
+  const avisos = linhas<{ id: number; message: string | null }>(
+    await t.execute(sql`
+      SELECT id, message FROM notifications
+       WHERE module = 'rh' AND title = ${MENSAGENS_ANIVERSARIOS.tituloAviso}${doMes}`),
+  );
+  const apagar = avisos.filter((a) => avisoTrazONome(a.message ?? '', nomes)).map((a) => Number(a.id));
+  for (let i = 0; i < apagar.length; i += LOTE) {
+    const lote = apagar.slice(i, i + LOTE);
+    await t.execute(
+      sql`DELETE FROM notifications WHERE id IN (${sql.join(
+        lote.map((id) => sql`${id}`),
+        sql`, `,
+      )})`,
+    );
+  }
+}
+
+/**
+ * (5b) A fila de e-mail endereçada à pessoa (o e-mail do funcionário e o da
+ * conta vinculada): destinatário, nome e assunto ficavam até a retenção. O
+ * usuário do banco do Node não reescreve nem apaga direto a fila (garantia
+ * do núcleo): a mensagem passa a 'failed' com o código ANONIMIZADO (o UPDATE
+ * de estado que ele já tem) e sai pela visão que só enxerga essas
+ * (unificar_webapp_fila_anonimizada; nos testes, sem as visões, pela
+ * tabela). Uma que já estivesse saindo pelo SMTP pode chegar ao destino.
+ */
+async function apagarFilaDoEndereco(t: Db, f: PessoaAnonimizada): Promise<void> {
+  const enderecos = new Set<string>();
+  const doFuncionario = (f.email ?? '').trim().toLowerCase();
+  if (doFuncionario !== '') enderecos.add(doFuncionario);
+  const [c] = linhas<{ email: string | null }>(
+    await t.execute(sql`
+      SELECT u.email FROM rh_user_profile p JOIN users u ON u.id = p.user_id
+       WHERE p.employee_id = ${f.id} LIMIT 1`),
+  );
+  const daConta = (c?.email ?? '').trim().toLowerCase();
+  if (daConta !== '') enderecos.add(daConta);
+  if (enderecos.size === 0) return;
+  const ids = linhas<{ id: number }>(
+    await t.execute(sql`
+      SELECT id FROM mail_queue
+       WHERE LOWER(TRIM(to_email)) IN (${sql.join(
+         [...enderecos].map((e) => sql`${e}`),
+         sql`, `,
+       )})`),
+  ).map((l) => Number(l.id));
+  const alvo = f.filaPelaVisao ? VISAO_FILA_ANONIMIZADA : 'mail_queue';
+  for (let i = 0; i < ids.length; i += LOTE) {
+    const lote = sql.join(
+      ids.slice(i, i + LOTE).map((id) => sql`${id}`),
+      sql`, `,
+    );
+    await t.execute(sql`
+      UPDATE mail_queue SET status = 'failed', error_code = ${ERRO_FILA_ANONIMIZADA}, last_error = NULL,
+                            reserved_by = NULL, reserved_at = NULL
+       WHERE id IN (${lote})`);
+    await t.execute(sql`
+      DELETE FROM ${sql.identifier(alvo)}
+       WHERE id IN (${lote}) AND status = 'failed' AND error_code = ${ERRO_FILA_ANONIMIZADA}`);
+  }
 }
 
 async function contaVinculada(t: Db, funcionarioId: number): Promise<number | null> {
@@ -109,5 +219,11 @@ export const LIMPADORES_PARTE_C: Limpador[] = [
       await t.execute(sql`DELETE FROM rh_public_submissions WHERE LOWER(email) = ${e}`);
     }
     return achadas.map((c) => c.resume_path).filter((x): x is string => typeof x === 'string' && x !== '');
+  },
+  // (5): os avisos de aniversário com o nome e a fila de e-mail da pessoa (revisão 2, seg2-04).
+  async (t, f) => {
+    await apagarAvisosDeAniversario(t, f);
+    await apagarFilaDoEndereco(t, f);
+    return [];
   },
 ];

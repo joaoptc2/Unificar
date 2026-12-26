@@ -398,6 +398,16 @@ export async function percorrerRhParteC(
   await pedir('DELETE', `/comunicados/${com}`);
   await pedir('DELETE', `/pesquisas/${anon}`);
   await pedir('DELETE', `/onboarding/modelos/${modelo}`);
+  // a fila e o aviso de aniversário com o endereço e o nome da funcionária (revisão 2, seg2-04):
+  // a anonimização os tira pela visão unificar_webapp_fila_anonimizada e pela tabela de avisos
+  await raiz.execute(sql`
+    INSERT INTO mail_queue (to_email, to_name, subject, body_html, module)
+    VALUES (${email}, ${`${P}Funcionaria C`}, ${`${P}Aviso para a funcionária`}, '<p>x</p>', 'rh')`);
+  await raiz.execute(sql`
+    INSERT INTO notifications (user_id, module, type, title, message, link)
+    SELECT id, 'rh', 'info', 'Aniversariante(s) do dia!', ${`Hoje fazem aniversário: ${P}Funcionaria C.`},
+           ${`index.php?m=rh&page=birthdays&month=${mes}`}
+      FROM users WHERE username = ${`${P}adm`}`);
   await raiz.execute(
     sql`UPDATE rh_employees SET status = 'desligado', termination_date = CURDATE() WHERE id = ${func}`,
   );

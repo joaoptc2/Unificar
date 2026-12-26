@@ -377,7 +377,8 @@ export const rotasDosComunicados: FastifyPluginAsyncZod = async (app) => {
           : !f.publicarAgora && f.despublicar
             ? sql`NULL`
             : sql`${antigo.published_at}`;
-      const resumo = f.resumo === '' ? null : f.resumo;
+      // `mb_substr(...) ?: null` do PHP: o "0" também é falso (revisão 2, fid2-03).
+      const resumo = f.resumo === '' || f.resumo === '0' ? null : f.resumo;
       const validade = f.validade === '' ? null : f.validade;
 
       let id: number;

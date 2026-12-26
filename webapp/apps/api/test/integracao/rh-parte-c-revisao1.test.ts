@@ -276,9 +276,10 @@ describe('canal (seg1-01, seg1-02, seg1-03, seg1-07)', () => {
     // Nada no Redis pela emissão e a sessão intacta (atividade e prazo).
     expect(await chavesDoCanal()).toEqual(canalAntes);
     expect(await fotoDasSessoes()).toEqual(sessoesAntes);
-    // Gastar o bilhete e errar uma consulta: as chaves que surgem (gastos,
-    // sal e falhas) vencem numa fronteira fixa de 15 min, nunca num prazo
-    // contado do pedido (PEXPIRETIME múltiplo de 900 000 ms).
+    // Gastar o bilhete e errar uma consulta: a única chave que surge (a das
+    // falhas; o gasto e o sal ficam só na memória do processo desde a
+    // revisão 2, seg2-01/seg2-03) vence numa fronteira fixa de 15 min, nunca
+    // num prazo contado do pedido (PEXPIRETIME múltiplo de 900 000 ms).
     const a = await abrir(b.json<{ bilhete: string }>().bilhete);
     expect(a.statusCode, a.body).toBe(201);
     recibo = a.json<RH.ReciboDenuncia>();
@@ -293,8 +294,8 @@ describe('canal (seg1-01, seg1-02, seg1-03, seg1-07)', () => {
     );
     expect(erro.statusCode).toBe(422);
     const depois = await chavesDoCanal();
-    expect(depois.some((c) => c.includes('rh:canal:gastos:'))).toBe(true);
     expect(depois.some((c) => c.includes('rh:canal:falhas:'))).toBe(true);
+    expect(depois.every((c) => c.includes('rh:canal:falhas:'))).toBe(true);
     for (const c of depois) {
       const vence = await r.pexpiretime(c.slice(pre.length));
       expect(vence, c).toBeGreaterThan(0);

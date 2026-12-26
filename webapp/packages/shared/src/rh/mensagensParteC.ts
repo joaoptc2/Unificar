@@ -59,4 +59,11 @@ export const MENSAGENS_RH_PARTE_C = {
   vagaEncerrada: 'Vaga não encontrada ou já encerrada.',
   // Onboarding (RHC72) — sem acento, como no PHP
   modeloNaoEncontrado: 'Template nao encontrado.',
+  /**
+   * Revisão 2 (web2-04, texto do app): quem toca em "Cancelar envio". O
+   * cancelamento corta a subida; se ela já tinha terminado, o servidor pode
+   * ter gravado — por isso o lembrete de conferir antes de repetir.
+   */
+  envioCancelado:
+    'Envio cancelado. Se a barra já tinha chegado ao fim, confira a lista antes de enviar de novo.',
 } as const;

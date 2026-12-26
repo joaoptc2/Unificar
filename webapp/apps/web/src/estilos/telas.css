@@ -151,6 +151,26 @@ body.papel-corpo {
 .intra-toolbar .spacer {
   flex: 1;
 }
+/* Revisão 2 da parte (c) do RH (web2-03): no tema escuro a primária clareia
+   (rgb(81,138,175) na paleta padrão) e nem o --portal-on-primary (calculado
+   para a primária clara) nem o branco fixo dos botões chegavam a 4,5:1 — o
+   título do cartaz a 3,92:1, "Imprimir" e "Voltar" a 2,96:1. O texto da barra
+   passa a ser preto ou branco conforme a luminância da primária de verdade,
+   como a faixa das páginas públicas do RH; no claro continua branco. */
+@supports (color: oklch(from red l c h)) {
+  .intra-toolbar {
+    --papel-sobre-a-barra: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    color: var(--papel-sobre-a-barra);
+  }
+  .intra-toolbar a,
+  .intra-toolbar button {
+    color: var(--papel-sobre-a-barra);
+  }
+  .intra-toolbar a:focus-visible,
+  .intra-toolbar button:focus-visible {
+    outline-color: var(--papel-sobre-a-barra);
+  }
+}
 .intra-toolbar .intra-versao {
   opacity: 0.8;
 }

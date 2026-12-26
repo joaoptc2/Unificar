@@ -485,6 +485,16 @@ validar_redis() {
     else
         aviso "CONFIG SET dir não foi recusado"; rc=1
     fi
+    # parte (c) do RH, revisão 2 (seg2-01): sem OBJECT (IDLETIME) nem MONITOR.
+    local cmd
+    for cmd in "object idletime x" "monitor"; do
+        # shellcheck disable=SC2086 # o comando e os argumentos, separados de propósito
+        if REDISCLI_AUTH=$senha timeout 3 redis-cli -p 16399 $cmd 2>&1 | grep -qi 'unknown command'; then
+            ok "${cmd%% *} desligado (rename-command)"
+        else
+            aviso "${cmd%% *} ainda responde"; rc=1
+        fi
+    done
     REDISCLI_AUTH=$senha redis-cli -p 16399 shutdown nosave >/dev/null 2>&1 || true
     return $rc
 }
@@ -1481,7 +1491,7 @@ testar_sem_rastro_error_log() {
 # do canal, e o teto por IP da candidatura pública atrás do Nginx (um
 # X-Forwarded-For forjado não muda o endereço). Só marcadores aleatórios.
 testar_canal_rh_parte_c() {
-    local rc=0 elog=$LOG/unificar.error.log alog=$LOG/unificar.access.log m antes corpo cod resp u
+    local rc=0 elog=$LOG/unificar.error.log alog=$LOG/unificar.access.log m antes corpo cod resp u metodo
     msg "Canal de denúncias (parte c): bilhete, telas, abertura, consulta e resposta sem log"
     m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
     antes=$(stat -c %s "$elog" 2>/dev/null || echo 0)
@@ -1531,6 +1541,15 @@ testar_canal_rh_parte_c() {
     done
     cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -X POST -H "Origin: $URL" "$URL/app/api/rh/denuncias/bilhete?marca=den-$m" || true)
     printf '    bilhete sem sessão: HTTP %s\n' "$cod"
+    # Revisão 2 da etapa 6c (seg2-02): as rotas da comissão (lista, apuração,
+    # mensagens) também ficam fora do access log e do error log; as
+    # conferências de log abaixo cobrem estes pedidos (mesmo navegador).
+    for u in "GET app/api/rh/denuncias?marca=den-$m" "POST app/api/rh/denuncias/1/mensagens?marca=den-$m"; do
+        metodo=${u%% *}; u=${u#* }
+        cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -X "$metodo" -H "Origin: $URL" -H "Cookie: unificar_sessao=den-$m" "$URL/$u" || true)
+        printf '    comissão sem sessão válida, %s /%s: HTTP %s\n' "$metodo" "${u%%\?*}" "$cod"
+        [[ $cod =~ ^40[13]$ ]] || { aviso "esperado 401 ou 403"; rc=1; }
+    done
     # O log do Node é zerado a cada subida: confere antes de derrubá-lo.
     if grep -qE "den-$m|chave-$m|/canal/|sem-rastro|denuncias/bilhete|denuncias/consulta|denuncias/resposta" "$LOG/webapp.log" 2>/dev/null; then
         aviso "o log do Node tem um pedido do canal:"; grep -cE "/canal/|sem-rastro|denuncias/" "$LOG/webapp.log" >&2; rc=1
@@ -1540,12 +1559,15 @@ testar_canal_rh_parte_c() {
     parar_node
     # A tela vai com GET (o bloco só aceita GET e HEAD); o bilhete e a
     # consulta, com POST.
-    local metodo
     for u in "POST app/api/rh/denuncias/bilhete?marca=den-$m" "GET app/canal/denuncia?marca=den-$m" \
-             "POST app/api/sem-rastro/rh/denuncias/consulta?marca=den-$m"; do
+             "POST app/api/sem-rastro/rh/denuncias/consulta?marca=den-$m" \
+             "GET app/api/rh/denuncias?marca=den-$m" "POST app/api/rh/denuncias/1/mensagens?marca=den-$m"; do
         metodo=${u%% *}; u=${u#* }
         cod=$("${c[@]}" -o /dev/null -w '%{http_code}' -X "$metodo" -H "Origin: $URL" "$URL/$u" || true)
         printf '    Node fora, %s /%s: HTTP %s\n' "$metodo" "${u%%\?*}" "$cod"
+        if [[ $u == app/api/rh/denuncias\?* || $u == app/api/rh/denuncias/1/* ]] && [[ $cod != 503 ]]; then
+            aviso "esperado 503 do @unificar_comissao_fora"; rc=1
+        fi
     done
     # O controle com outro navegador: a linha dele vai para o access log (o
     # @unificar_app_fora é registrado) e não pode passar por pedido do canal.
@@ -1570,7 +1592,7 @@ testar_canal_rh_parte_c() {
     # (o canal pelo navegador, com o Nginx do ensaio na frente) e o smoke.
     # Nenhuma linha pode ter caminho do canal, de quem quer que seja.
     local linhas_canal
-    linhas_canal=$(grep -cE '"[A-Z]+ /app/(canal/|api/rh/denuncias/bilhete|api/sem-rastro)' "$alog" || true)
+    linhas_canal=$(grep -cE '"[A-Z]+ /app/(canal/|api/rh/denuncias|api/sem-rastro)' "$alog" || true)
     if [[ ${linhas_canal:-0} -eq 0 ]]; then
         ok "o access log do webapp-testar inteiro (e2e e smoke) não tem caminho do canal"
     else

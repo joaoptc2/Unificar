@@ -230,6 +230,8 @@ describe('a lista de privilégios do Node', () => {
       'unificar_webapp_auditoria_vencida',
       'unificar_webapp_fila_vencida',
       'unificar_webapp_historico_doc_vencido',
+      // parte (c) do RH, revisão 2 (seg2-04): a anonimização apaga a fila da pessoa
+      'unificar_webapp_fila_anonimizada',
     ]);
   });
 
@@ -1897,12 +1899,14 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         cpfBase: 80,
         funcionaria: { sessao: sessaoFunc, conta: contaFunc },
       });
-      // a anonimização levou a pessoa das tabelas desta parte (DR205)
+      // a anonimização levou a pessoa das tabelas desta parte (DR205), da fila e dos avisos (seg2-04)
       const [achou] = (await db.execute(sql`
         SELECT 'leit' AS t FROM rh_announcement_reads WHERE user_id = ${conta}
         UNION ALL SELECT 'resp' FROM rh_survey_responses WHERE user_id = ${conta}
         UNION ALL SELECT 'cand' FROM rh_candidates WHERE email = ${`${PRC}funcc@example.com`}
-        UNION ALL SELECT 'sub' FROM rh_public_submissions WHERE email = ${`${PRC}funcc@example.com`}`)) as unknown as [
+        UNION ALL SELECT 'sub' FROM rh_public_submissions WHERE email = ${`${PRC}funcc@example.com`}
+        UNION ALL SELECT 'fila' FROM mail_queue WHERE to_email = ${`${PRC}funcc@example.com`}
+        UNION ALL SELECT 'aviso' FROM notifications WHERE message LIKE ${`%${PRC}Funcionaria C%`}`)) as unknown as [
         unknown[],
       ];
       expect(achou).toEqual([]);

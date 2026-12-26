@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { RH } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { falhou, hoje, linhas, naoEncontrado, recusar, sucesso } from './comum';
-import { celulaSegura, linhaCsv } from './funcionarios';
+import { linhaCsv } from './funcionarios';
 import { conferirDepartamento, opcoesDeDepartamento } from './parteC';
 import {
   CABECALHO_CSV_BANCO,
@@ -262,7 +262,7 @@ export const rotasDoRecrutamento: FastifyPluginAsyncZod = async (app) => {
           enviadas += lote.length;
           const fim: LinhaCsvBanco = lote[lote.length - 1]!;
           ultimo = { nome: fim.full_name, id: Number(fim.id) };
-          yield `${lote.map((l: LinhaCsvBanco) => linhaCsv(linhaDoBanco(l).map((v) => celulaSegura(v ?? '')))).join('\n')}\n`;
+          yield `${lote.map((l: LinhaCsvBanco) => linhaCsv(linhaDoBanco(l))).join('\n')}\n`;
         }
       }
       return reply

@@ -9,6 +9,13 @@
  * 403 aqui (DR204, XR209). Auditoria só do lado da comissão (RHC19): a
  * mensagem da comissão não audita (C/ComplaintController.php:101-121).
  *
+ * Revisão 2 (seg2-02): TODAS as rotas daqui são silenciosas no log do Node
+ * (logLevel 'silent'; o Nginx também as deixa fora do access log), como o
+ * deploy do PHP faz com as telas da comissão: o "incoming request" de uma
+ * mensagem da comissão, com o id da denúncia e o milissegundo, era um dos
+ * dois relógios que prendiam a resposta do denunciante (o outro era o id
+ * global da mensagem, agora sorteado). A auditoria da apuração continua.
+ *
  * A emissão do bilhete é silenciosa (logLevel 'silent'): não audita, não
  * loga — nem o "incoming request" do Fastify —, não renova a sessão
  * (naoRenovaSessao: a atividade e o prazo da sessão não ficam com o instante
@@ -81,7 +88,11 @@ export const rotasDoCanal: FastifyPluginAsyncZod = async (app) => {
   // ------------------------------------------------------------ lista (RHC17)
   app.get(
     '/denuncias',
-    { config: { perm: 'rh:complaints.view' }, schema: { querystring: RH.FiltroDenuncias.partial() } },
+    {
+      logLevel: 'silent',
+      config: { perm: 'rh:complaints.view' },
+      schema: { querystring: RH.FiltroDenuncias.partial() },
+    },
     async (req, reply) => {
       const negado = await exigirCanal(req, reply, 'complaints.view');
       if (negado) return negado;
@@ -93,7 +104,7 @@ export const rotasDoCanal: FastifyPluginAsyncZod = async (app) => {
   // ------------------------------------------------------------ apuração (RHC18)
   app.get(
     '/denuncias/:id',
-    { config: { perm: 'rh:complaints.view' }, schema: { params: ParamId } },
+    { logLevel: 'silent', config: { perm: 'rh:complaints.view' }, schema: { params: ParamId } },
     async (req, reply) => {
       const negado = await exigirCanal(req, reply, 'complaints.view');
       if (negado) return negado;
@@ -155,7 +166,7 @@ export const rotasDoCanal: FastifyPluginAsyncZod = async (app) => {
   // ------------------------------------------------------------ salvar apuração (RHC19)
   app.put(
     '/denuncias/:id/apuracao',
-    { config: { perm: 'rh:complaints.respond' }, schema: { params: ParamId } },
+    { logLevel: 'silent', config: { perm: 'rh:complaints.respond' }, schema: { params: ParamId } },
     async (req, reply) => {
       const negado = await exigirCanal(req, reply, 'complaints.respond');
       if (negado) return negado;
@@ -176,7 +187,7 @@ export const rotasDoCanal: FastifyPluginAsyncZod = async (app) => {
   // ------------------------------------------------------------ mensagem da comissão (RHC20)
   app.post(
     '/denuncias/:id/mensagens',
-    { config: { perm: 'rh:complaints.respond' }, schema: { params: ParamId } },
+    { logLevel: 'silent', config: { perm: 'rh:complaints.respond' }, schema: { params: ParamId } },
     async (req, reply) => {
       const negado = await exigirCanal(req, reply, 'complaints.respond');
       if (negado) return negado;

@@ -37,6 +37,23 @@ describe('tabela da §3.5 (XR225)', () => {
       '/app/rh/aniversariantes/cartaz?mes=2&ano=2028',
       true,
     ],
+    // revisão 2 (fid2-06): o `pdf` do cartaz (o `!empty($_GET['pdf'])` do PHP) chega à tela
+    [
+      'm=rh&page=birthdays&action=print&month=2&year=2028&pdf=1',
+      '/app/rh/aniversariantes/cartaz?mes=2&ano=2028&pdf=1',
+      true,
+    ],
+    [
+      'm=rh&page=birthdays&action=print&month=2&year=2028&pdf=sim',
+      '/app/rh/aniversariantes/cartaz?mes=2&ano=2028&pdf=1',
+      true,
+    ],
+    [
+      'm=rh&page=birthdays&action=print&month=2&year=2028&pdf=0',
+      '/app/rh/aniversariantes/cartaz?mes=2&ano=2028',
+      true,
+    ],
+    ['m=rh&page=birthdays&month=2&pdf=1', '/app/rh/aniversariantes?mes=2', true],
     ['m=admin&a=module&slug=rh&tab=birthdays', '/app/admin/rh/aniversariantes', true],
     ['m=admin&a=module&slug=rh&tab=birthdays&action=save', '/app/admin/rh/aniversariantes', true],
     // Recrutamento

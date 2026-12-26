@@ -138,7 +138,8 @@ export function normalizarPerguntas(entrada: readonly unknown[]): PerguntaNormal
       tipo,
       opcoes,
       obrigatoria: marcado(q.required),
-      apoio: apoio === '' ? null : apoio,
+      // `mb_substr(...) ?: null` do PHP: o "0" também é falso (revisão 2, fid2-03).
+      apoio: apoio === '' || apoio === '0' ? null : apoio,
     });
   }
   return saida;

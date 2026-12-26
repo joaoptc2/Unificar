@@ -342,10 +342,11 @@ export function ResultadosDaPesquisa() {
             <Link to={`/rh/pesquisas/${id}/editar`} className="btn btn-warning btn-sm">
               <i className="bi bi-pencil me-1" aria-hidden="true" /> Editar
             </Link>
+            {/* web2-02: btn-outline-secondary (o btn-outline-dark do PHP some no escuro, 1,16:1). */}
             {p.situacao === 'ativa' && (
               <button
                 type="button"
-                className="btn btn-outline-dark btn-sm"
+                className="btn btn-outline-secondary btn-sm"
                 disabled={ocupado}
                 onClick={() => void encerrar()}
               >

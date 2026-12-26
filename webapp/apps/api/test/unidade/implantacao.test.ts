@@ -2413,8 +2413,56 @@ describe('Nginx × parte (c) do RH: canal sem log, tetos de corpo com o 413 do N
     expect(parar).toContain('unificar-webapp.service');
     expect(parar).toContain('systemctl stop "$u"');
     const lista = /^REDIS_RESTAURACAO=\((.*)\)$/m.exec(ler('restaurar.sh'))?.[1] ?? '';
-    // as chaves do canal (gastos, sal e falhas) expiram sozinhas e não abrem nada
+    // a única chave do canal (as falhas) expira sozinha e não abre nada
     expect(lista).not.toMatch(/rh:canal:/);
+  });
+});
+
+describe('parte (c) do RH, revisão 2: Redis sem OBJECT/MONITOR, comissão fora do log, mensagens com id sorteado', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  const bloco = (inicio: string) => {
+    const i = conf.indexOf(inicio);
+    expect(i, inicio).toBeGreaterThan(-1);
+    let nivel = 0;
+    for (let j = conf.indexOf('{', i); j < conf.length; j++) {
+      if (conf[j] === '{') nivel++;
+      else if (conf[j] === '}' && --nivel === 0) return conf.slice(i, j + 1);
+    }
+    throw new Error(`bloco sem fim: ${inicio}`);
+  };
+
+  it('seg2-01: o Redis do app não tem OBJECT nem MONITOR (o IDLETIME de uma chave não data um envio)', () => {
+    const redis = ler('redis/unificar.conf');
+    expect(redis).toMatch(/^rename-command OBJECT ""$/m);
+    expect(redis).toMatch(/^rename-command MONITOR ""$/m);
+    // e o ensaio confere que os dois respondem "unknown command"
+    const ensaio = ler('ensaio/ensaio-local.sh');
+    expect(ensaio).toContain('object idletime x');
+    expect(ensaio).toContain('monitor');
+    // o canal não grava nada no Redis no envio: só o contador de falhas mora lá
+    const canal = readFileSync(new URL('../../src/modulos/rh/canal.ts', import.meta.url), 'utf8');
+    expect(canal).not.toMatch(/PREFIXO\}(gastos|sal):/);
+    expect(canal).toMatch(/PREFIXO\}falhas:/);
+  });
+
+  it('seg2-02: a API da comissão (/app/api/rh/denuncias*) fica fora do access log e do error log, e o 502/504 também', () => {
+    const rh = bloco('location /app/api/rh/ {');
+    const comissao = bloco('location /app/api/rh/denuncias {');
+    expect(rh).toContain(comissao);
+    expect(comissao).toMatch(/access_log off;/);
+    expect(comissao).toMatch(/error_log \/dev\/null;/);
+    expect(comissao).toMatch(/error_page 502 504 = @unificar_comissao_fora;/);
+    const fora = bloco('location @unificar_comissao_fora {');
+    expect(fora).toMatch(/access_log off;/);
+    expect(fora).toMatch(/error_log \/dev\/null;/);
+    // o bilhete tem o próprio location exato, também sem log
+    expect(bloco('location = /app/api/rh/denuncias/bilhete {')).toMatch(/access_log off;/);
+  });
+
+  it('seg2-02: o usuário do banco grava o id sorteado da mensagem (e só as colunas do INSERT)', () => {
+    const priv = ler('mariadb/webapp-privilegios.txt');
+    const linha = priv.split('\n').find((l) => /^rh_complaint_messages\s/.test(l)) ?? '';
+    expect(linha).toContain('INSERT(id,complaint_id,author,user_id,body,created_at)');
   });
 });
 // parte (c) do RH: fim

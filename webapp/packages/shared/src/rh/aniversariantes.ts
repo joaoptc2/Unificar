@@ -156,7 +156,8 @@ export const Aniversariante = z.object({
   id: IdRegistro,
   nome: z.string(),
   dia: z.number().int().min(1).max(31),
-  idade: z.number().int().nonnegative(),
+  /** O ano pedido menos o do nascimento, como o PHP (negativo num ano anterior; fid2-05). */
+  idade: z.number().int(),
   cargo: z.string().nullable(),
   departamento: z.string().nullable(),
   foto: z.boolean(),

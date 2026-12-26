@@ -10,7 +10,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { sanitizarHtml, type OpcoesPapel } from '@unificar/documentos';
-import { Aparencia, RH } from '@unificar/shared';
+import { Aparencia, MENSAGENS_INTRANET, RH } from '@unificar/shared';
 import { sql } from 'drizzle-orm';
 import { autenticado } from '../../contextos/autenticado';
 import {
@@ -31,6 +31,7 @@ import {
   MENSAGENS_ANIVERSARIOS as MA,
   aniversariantesDoMes,
   conteudoDoCartaz,
+  FotosDoCartazGrandesDemais,
   daTela,
   efetiva,
   gravarConfigCartaz,
@@ -109,7 +110,9 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
           id: r.id,
           nome: r.full_name,
           dia: r.birth_day,
-          idade: Math.max(0, f.ano - r.birth_year),
+          // Como a lista do PHP (birthdays/index.php): o ano pedido menos o do
+          // nascimento, negativo num ano anterior (revisão 2, fid2-05).
+          idade: f.ano - r.birth_year,
           cargo: r.position_title,
           departamento: r.department_name,
           foto: !!r.photo,
@@ -157,7 +160,26 @@ export const rotasDosAniversariantes: FastifyPluginAsyncZod = async (app) => {
     const ctx = autenticado(req);
     const efetivo = await efetiva(db, c);
     const org = await nomeDaMarca(db, config.APP_NAME, ctx.sessao.hospitalId);
-    const cartaz = await conteudoDoCartaz(db, efetivo, f.mes, f.ano, f.departamento, org, raizes);
+    let cartaz: Awaited<ReturnType<typeof conteudoDoCartaz>>;
+    try {
+      // carga2-04: as fotos medidas pelo tamanho dos arquivos, antes de lidas.
+      cartaz = await conteudoDoCartaz(
+        db,
+        efetivo,
+        f.mes,
+        f.ano,
+        f.departamento,
+        org,
+        raizes,
+        req.server.cargaDocumentos.o.papelMaxBytes,
+      );
+    } catch (e) {
+      if (e instanceof FotosDoCartazGrandesDemais) {
+        req.log.warn('cartaz recusado: fotos acima do teto do papel');
+        return recusar(reply, MENSAGENS_INTRANET.papelGrandeDemais, 422);
+      }
+      throw e;
+    }
     const leve = await layoutLeveOuPadrao(db, efetivo.layout_id);
     const layout = leve
       ? await layoutComPartesDoBanco(db, req.server.cargaDocumentos.cache, leve)

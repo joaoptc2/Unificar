@@ -7,18 +7,23 @@
  * Anonimato ESTRUTURAL (a regra de ouro do ComplaintController):
  *  - nada aqui grava, loga ou audita quem abriu, consultou ou respondeu — a
  *    linha não tem user_id, employee_id nem IP; o bilhete é ASSINADO e não
- *    fica em lugar nenhum na emissão (revisão 1, seg1-01): só o gasto marca o
- *    Redis, sem vínculo com a conta, a sessão ou o pedido;
+ *    fica em lugar nenhum na emissão (revisão 1, seg1-01), e o gasto fica só
+ *    na memória do processo (revisão 2, seg2-01): o envio não toca o Redis
+ *    (nem o OBJECT IDLETIME de uma chave guarda o segundo da denúncia);
  *  - nenhuma chave do canal no Redis tem prazo relativo ao pedido: todas
- *    vencem numa fronteira fixa de 15 minutos (seg1-01);
+ *    vencem numa fronteira fixa de 15 minutos (seg1-01); o sal do HMAC do
+ *    endereço não vai para o Redis (revisão 2, seg2-03);
  *  - toda hora gravada do canal é a hora CHEIA (a abertura, updated_at,
  *    responded_at, closed_at, as mensagens dos dois lados — XR206/DR209,
  *    seg1-03 — e o mtime do anexo; o anexo só chega à pasta definitiva na
- *    tarefa da hora seguinte, seg1-04);
+ *    tarefa da hora seguinte, seg1-04); o id da mensagem é um passeio
+ *    sorteado por denúncia (revisão 2, seg2-02): cresce dentro da conversa
+ *    e não a põe entre as mensagens de outra denúncia;
  *  - as notificações da comissão saem SÓ pela tarefa da hora cheia
  *    (`passoCanal`, por `notificarCanalDaHora`; XR203);
  *  - as falhas do acompanhamento contam por um HMAC do endereço com um sal
- *    que gira a cada 15 min (XR204); o endereço nunca é guardado.
+ *    que gira a cada 15 min e mora só na memória do processo (XR204,
+ *    seg2-03); o endereço nunca é guardado.
  *
  * Onde trocar cada decisão: `CotaDeBilhetes`/`emitirBilhete`/`gastarBilhete`
  * (DR201), `contarFalha` (DR203), `podeVerCanal` (DR204), `gravarMensagem`
@@ -45,9 +50,12 @@ const L = RH.LIMITES_RH_PARTE_C;
 // ---------------------------------------------------------------------------
 
 const PREFIXO = 'rh:canal:';
-/** Os bilhetes já gastos de um balde de 15 min (um conjunto por balde, que vence no fim da validade dele). */
-const chaveGastos = (balde: number) => `${PREFIXO}gastos:${balde}`;
-const chaveSal = (periodo: number) => `${PREFIXO}sal:${periodo}`;
+/**
+ * O contador de falhas do acompanhamento: a única chave do canal no Redis
+ * (revisão 2: os gastos do bilhete e o sal do HMAC saíram dele, seg2-01 e
+ * seg2-03). O nome traz só o HMAC do endereço, que ninguém refaz sem o sal
+ * da memória do processo.
+ */
 const chaveFalhas = (hmac: string) => `${PREFIXO}falhas:${hmac}`;
 
 /**
@@ -149,17 +157,52 @@ export function emitirBilhete(
 }
 
 /**
+ * Os bilhetes já gastos, só na MEMÓRIA do processo (revisão 2, seg2-01): um
+ * conjunto por balde da emissão, descartado quando o balde sai da validade.
+ * Antes ficavam num conjunto do Redis, e o SADD do envio zerava o OBJECT
+ * IDLETIME da chave: quem lê o Redis ao vivo tirava dali o segundo exato da
+ * denúncia (e, pelo SCARD, quantas houve no balde). A chave que assina os
+ * bilhetes também é da memória: reiniciar o processo invalida os não gastos
+ * de qualquer jeito, então nada se perde guardando o gasto aqui. O tamanho é
+ * limitado pela cota de emissão (por conta e global, por hora).
+ */
+export class GastosDosBilhetes {
+  private porBalde = new Map<number, Set<string>>();
+
+  /** true = ainda não tinha sido gasto (e agora foi). */
+  gastar(balde: number, marca: string, atual: number, validade: number): boolean {
+    for (const b of [...this.porBalde.keys()]) if (atual - b > validade) this.porBalde.delete(b);
+    let gastos = this.porBalde.get(balde);
+    if (!gastos) {
+      gastos = new Set();
+      this.porBalde.set(balde, gastos);
+    }
+    if (gastos.has(marca)) return false;
+    gastos.add(marca);
+    return true;
+  }
+
+  /** Quantos baldes estão guardados agora (os testes conferem o descarte). */
+  baldes(): number {
+    return this.porBalde.size;
+  }
+}
+
+/** Os gastos deste processo (um só, como a chave dos bilhetes). */
+export const GASTOS_DOS_BILHETES = new GastosDosBilhetes();
+
+/**
  * Gasta o bilhete: confere a assinatura (tempo constante) e o balde, e marca
- * o gasto num conjunto do balde da EMISSÃO (`SADD`, numa operação só) que
- * vence no fim da validade daquele balde — nunca um prazo contado do pedido.
+ * o gasto na memória do processo (seg2-01) — nenhum pedido ao Redis, nenhum
+ * arquivo: o envio sem rastro não deixa marca de tempo em lugar nenhum.
  * true = valia e agora não vale mais.
  */
-export async function gastarBilhete(
-  redis: Redis,
+export function gastarBilhete(
   config: Pick<Config, 'RH_CANAL_BILHETE_MINUTOS'>,
   bilhete: unknown,
   agora = Date.now(),
-): Promise<boolean> {
+  gastos: GastosDosBilhetes = GASTOS_DOS_BILHETES,
+): boolean {
   if (typeof bilhete !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(bilhete)) return false;
   const bruto = Buffer.from(bilhete, 'base64url');
   if (bruto.length !== 32) return false;
@@ -169,13 +212,7 @@ export async function gastarBilhete(
   const atual = baldeDe(agora);
   const n = baldesDeValidade(config.RH_CANAL_BILHETE_MINUTOS);
   if (balde > atual || atual - balde > n) return false;
-  const chave = chaveGastos(balde);
-  const r = await redis
-    .multi()
-    .sadd(chave, sha256(corpo.subarray(0, 16)))
-    .expireat(chave, (balde + n + 1) * SEGUNDOS_BALDE)
-    .exec();
-  return Number(r?.[0]?.[1] ?? 0) === 1;
+  return gastos.gastar(balde, corpo.subarray(0, 16).toString('hex'), atual, n);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,38 +337,54 @@ export function encerrada(situacao: string): boolean {
 // Falhas do acompanhamento (DR203, XR204)
 // ---------------------------------------------------------------------------
 
-/** O sal do período atual (aleatório, no Redis com prazo de 30 min): depois que some, ninguém refaz o HMAC. */
-async function salDoPeriodo(redis: Redis, periodo: number): Promise<string> {
-  const chave = chaveSal(periodo);
-  const novo = randomBytes(32).toString('hex');
-  // Vence numa fronteira fixa (o fim do período seguinte), não a contar do pedido (seg1-01).
-  await redis.set(chave, novo, 'EXAT', (periodo + 2) * SEGUNDOS_PERIODO_SAL, 'NX');
-  return (await redis.get(chave)) ?? novo;
+/**
+ * O sal do período (aleatório), só na MEMÓRIA do processo (revisão 2,
+ * seg2-03): antes ficava no Redis ao lado dos contadores, e quem lesse os
+ * dois na janela de 15 a 30 min refazia o HMAC de cada endereço por força
+ * bruta (uma /16 em ~50 ms; o IPv4 inteiro em ~2 h). Agora o Redis só tem o
+ * contador, com o HMAC no nome, e o sal some da memória no período seguinte
+ * (ou ao reiniciar: os contadores recomeçam — a janela é de 15 min de
+ * qualquer jeito).
+ */
+class SaisDoPeriodo {
+  private sais = new Map<number, Buffer>();
+
+  doPeriodo(periodo: number): Buffer {
+    for (const p of [...this.sais.keys()]) if (p < periodo) this.sais.delete(p);
+    let sal = this.sais.get(periodo);
+    if (!sal) {
+      sal = randomBytes(32);
+      this.sais.set(periodo, sal);
+    }
+    return sal;
+  }
 }
+
+const SAIS = new SaisDoPeriodo();
 
 const periodoAtual = () => Math.floor(Date.now() / 1000 / SEGUNDOS_PERIODO_SAL);
 
 /** HMAC-SHA256(sal, endereço) em 16 bytes hexadecimais; o endereço é descartado por quem chama. */
-async function marcaDoEndereco(redis: Redis, endereco: string, periodo: number): Promise<string> {
-  const sal = await salDoPeriodo(redis, periodo);
-  return createHmac('sha256', sal).update(endereco, 'utf8').digest('hex').slice(0, 32);
+function marcaDoEndereco(endereco: string, periodo: number): string {
+  return createHmac('sha256', SAIS.doPeriodo(periodo)).update(endereco, 'utf8').digest('hex').slice(0, 32);
 }
 
 /** Falhas recentes do endereço (0 sem endereço: sem o cabeçalho do Nginx não há contagem). */
 export async function falhasDoEndereco(redis: Redis, endereco: string | null): Promise<number> {
   if (!endereco) return 0;
-  const v = await redis.get(chaveFalhas(await marcaDoEndereco(redis, endereco, periodoAtual())));
+  const v = await redis.get(chaveFalhas(marcaDoEndereco(endereco, periodoAtual())));
   return Number(v ?? 0) || 0;
 }
 
 /**
  * Conta uma falha do endereço até o fim do período de 15 min (o HMAC muda
- * com o sal do período seguinte); nada no banco, nada no log.
+ * com o sal do período seguinte); nada no banco, nada no log, e o sal fica
+ * fora do Redis (seg2-03).
  */
 export async function contarFalha(redis: Redis, endereco: string | null): Promise<void> {
   if (!endereco) return;
   const periodo = periodoAtual();
-  const chave = chaveFalhas(await marcaDoEndereco(redis, endereco, periodo));
+  const chave = chaveFalhas(marcaDoEndereco(endereco, periodo));
   await redis
     .multi()
     .incr(chave)
@@ -349,10 +402,42 @@ export function esperaDaFalha(falhas: number): number {
 // ---------------------------------------------------------------------------
 
 /**
+ * Os ids das mensagens (revisão 2, seg2-02): a PRIMEIRA mensagem de cada
+ * denúncia ganha um id sorteado em [ID_MENSAGEM_MINIMO, ID_MENSAGEM_MINIMO +
+ * FAIXA_PRIMEIRA_MENSAGEM); cada mensagem seguinte, o maior id da própria
+ * denúncia mais um passo sorteado de 1 a PASSO_MAXIMO_MENSAGEM. Dentro da
+ * conversa o id cresce (a ordem é a mesma do PHP, que ordena por id); entre
+ * denúncias diferentes, os ids não guardam relação com o tempo.
+ */
+export const ID_MENSAGEM_MINIMO = 2 ** 30;
+export const ID_MENSAGEM_MAXIMO = 2 ** 31 - 1;
+export const FAIXA_PRIMEIRA_MENSAGEM = 2 ** 29;
+export const PASSO_MAXIMO_MENSAGEM = 2 ** 16;
+/** Sorteios antes de desistir (a colisão com o passeio de outra denúncia é rara). */
+const SORTEIOS_ID_MENSAGEM = 8;
+
+/** O próximo id da conversa (seg2-02): o sorteio do começo ou o passo sorteado depois do último. */
+export function proximoIdDaMensagem(ultimo: number | null): number {
+  if (ultimo === null) return randomInt(ID_MENSAGEM_MINIMO, ID_MENSAGEM_MINIMO + FAIXA_PRIMEIRA_MENSAGEM);
+  const id = ultimo + randomInt(1, PASSO_MAXIMO_MENSAGEM + 1);
+  // ~8 mil mensagens numa denúncia antes do teto: aí o passo vira 1.
+  return id <= ID_MENSAGEM_MAXIMO ? id : ultimo + 1;
+}
+
+/**
  * Complaint::addMessage com a hora CHEIA nos dois lados (XR206/DR209): a do
  * denunciante sem user_id; a da comissão com o user_id de quem escreve e
  * responded_at = a hora cheia na denúncia (seg1-03: nem responded_at nem o
  * updated_at do ON UPDATE ficam com o segundo exato).
+ *
+ * Revisão 2 (seg2-02, XR240): o id não vem mais do AUTO_INCREMENT, que era
+ * um relógio global — o id da resposta do denunciante ficava entre os ids
+ * das mensagens da comissão de QUALQUER denúncia, e com o horário daquelas
+ * (log do Node, do Nginx) a resposta ficava presa entre dois instantes
+ * exatos. Agora o id é um passeio sorteado POR DENÚNCIA
+ * (proximoIdDaMensagem): só diz a ordem dentro da própria conversa, que a
+ * comissão já vê. Duas mensagens ao mesmo tempo na mesma denúncia podem sair
+ * em qualquer ordem entre si (a ordem entre elas não tem sentido).
  */
 export async function gravarMensagem(
   db: Db,
@@ -361,9 +446,24 @@ export async function gravarMensagem(
   corpo: string,
   usuarioId: number | null,
 ): Promise<void> {
-  await db.execute(sql`
-    INSERT INTO rh_complaint_messages (complaint_id, author, user_id, body, created_at)
-    VALUES (${denunciaId}, ${autor}, ${autor === 'comissao' ? usuarioId : null}, ${corpo}, ${HORA_CHEIA_DO_BANCO})`);
+  for (let tentativa = 1; ; tentativa++) {
+    const [u] = linhas<{ ultimo: number | string | null }>(
+      await db.execute(
+        sql`SELECT MAX(id) AS ultimo FROM rh_complaint_messages WHERE complaint_id = ${denunciaId}`,
+      ),
+    );
+    const ultimo = u?.ultimo === null || u?.ultimo === undefined ? null : Number(u.ultimo);
+    try {
+      await db.execute(sql`
+        INSERT INTO rh_complaint_messages (id, complaint_id, author, user_id, body, created_at)
+        VALUES (${proximoIdDaMensagem(ultimo)}, ${denunciaId}, ${autor}, ${autor === 'comissao' ? usuarioId : null},
+                ${corpo}, ${HORA_CHEIA_DO_BANCO})`);
+      break;
+    } catch (e) {
+      if (chaveDuplicada(e, 'PRIMARY') && tentativa < SORTEIOS_ID_MENSAGEM) continue;
+      throw e;
+    }
+  }
   if (autor === 'comissao') {
     await db.execute(
       sql`UPDATE rh_complaints SET responded_at = ${HORA_CHEIA_DO_BANCO}, updated_at = ${HORA_CHEIA_DO_BANCO} WHERE id = ${denunciaId}`,
@@ -372,7 +472,8 @@ export async function gravarMensagem(
 }
 
 /**
- * A conversa na ordem do id (Complaint::messages). A da comissão sai com a
+ * A conversa na ordem do id (Complaint::messages; o id cresce dentro da
+ * conversa também nas mensagens do app, seg2-02). A da comissão sai com a
  * data e a hora CHEIA ("por volta das HH h"), mesmo as que o PHP gravou com
  * o segundo exato; a do denunciante, só com a data. O nome da conta só nas
  * mensagens da comissão e só para a comissão.
@@ -405,7 +506,11 @@ export async function mensagensDaDenuncia(
 // Comissão: lista, apuração (RHC17–RHC20)
 // ---------------------------------------------------------------------------
 
-/** Complaint::listing (RHC17): filtros exatos, ordem da situação e a abertura mais nova, até 300. */
+/**
+ * Complaint::listing (RHC17): filtros exatos, ordem da situação e a abertura
+ * mais nova, até 300. "Aguardando": mensagem do denunciante com id maior que
+ * a última da comissão (o id cresce dentro da conversa, seg2-02).
+ */
 export async function listaDaComissao(db: Db, f: RH.FiltroDenuncias): Promise<RH.DenunciaDaLista[]> {
   const conds = [sql`1 = 1`];
   if (f.situacao !== '') conds.push(sql`c.status = ${f.situacao}`);
@@ -460,12 +565,26 @@ export async function contarDenunciasEmAberto(db: Db): Promise<number> {
 }
 
 /**
- * Salvar a apuração (RHC19): situação fora da lista mantém a atual;
- * responded_at = a hora cheia quando a conclusão nova difere da gravada;
- * closed_at = a hora cheia ao encerrar (seg1-03; updated_at também). O
- * responded_at vem ANTES de response no SET: o MariaDB avalia as atribuições
- * da esquerda para a direita, e depois de `response = nova` a comparação
- * nunca dava diferente (o responded_at não era gravado — achado da revisão 1).
+ * O texto livre da apuração como o PHP grava (`$x ?: null`): vazio e "0"
+ * viram NULL — "0" é falso em PHP (revisão 2, fid2-03).
+ */
+export function textoOuNulo(v: string): string | null {
+  return v === '' || v === '0' ? null : v;
+}
+
+/**
+ * Salvar a apuração (RHC19): situação fora da lista mantém a atual; notas
+ * e conclusão com o `?: null` do PHP (fid2-03); closed_at = a hora cheia ao
+ * encerrar (seg1-03; updated_at também).
+ *
+ * responded_at (revisão 2, fid2-02; XR241, PDR230): o PHP escreve
+ * `response = ?` ANTES do `responded_at = CASE WHEN ? <> COALESCE(response,
+ * '')`; o MariaDB avalia o SET da esquerda para a direita, o CASE compara
+ * com a conclusão já trocada e só grava a hora quando a conclusão postada é
+ * "0" (que vira NULL). O app corrige: responded_at = a hora cheia quando a
+ * conclusão GRAVADA muda (o CASE vem antes de `response`, e compara o valor
+ * que vai ser gravado) — a conclusão é a resposta que o denunciante lê, e o
+ * selo "aguardando" da lista (RHC17) conta a partir dela.
  * Devolve as situações antiga e nova (para a auditoria) ou null se a
  * denúncia não existe.
  */
@@ -481,11 +600,13 @@ export async function salvarApuracao(
   if (!c) return null;
   const situacao = a.situacao ?? c.status;
   const fechou = encerrada(situacao);
+  const notas = textoOuNulo(a.notasInternas);
+  const conclusao = textoOuNulo(a.conclusao);
   await db.execute(sql`
     UPDATE rh_complaints
-       SET responded_at = CASE WHEN ${a.conclusao} <> COALESCE(response, '') THEN ${HORA_CHEIA_DO_BANCO}
+       SET responded_at = CASE WHEN BINARY ${conclusao ?? ''} <> BINARY COALESCE(response, '') THEN ${HORA_CHEIA_DO_BANCO}
                                ELSE responded_at END,
-           status = ${situacao}, internal_notes = ${a.notasInternas || null}, response = ${a.conclusao || null},
+           status = ${situacao}, internal_notes = ${notas}, response = ${conclusao},
            handled_by = ${usuarioId},
            closed_at = ${fechou ? HORA_CHEIA_DO_BANCO : sql`NULL`},
            updated_at = ${HORA_CHEIA_DO_BANCO}

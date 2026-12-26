@@ -87,6 +87,15 @@ export interface PessoaAnonimizada {
   cpf: string;
   // parte (c): início — o e-mail, para achar as candidaturas da pessoa (DR205)
   email?: string;
+  /**
+   * Revisão 2 (seg2-04): os nomes completos que a pessoa teve (o atual e os
+   * do histórico) e o mês do nascimento, para achar os avisos de
+   * aniversário com o nome; e se a fila de e-mail se apaga pela visão
+   * (produção) ou pela tabela (testes), como na limpeza do núcleo.
+   */
+  nomes?: readonly string[];
+  mesNascimento?: number | null;
+  filaPelaVisao?: boolean;
   // parte (c): fim
 }
 
@@ -417,7 +426,7 @@ export interface ResultadoAnonimizacao {
  */
 export async function anonimizarFuncionario(
   db: Db,
-  config: Pick<Config, 'UPLOADS_DIR' | 'STORAGE_DIR'>,
+  config: Pick<Config, 'UPLOADS_DIR' | 'STORAGE_DIR'> & Partial<Pick<Config, 'DB_CONFIGURACOES_PELA_VISAO'>>,
   gravador: GravadorDeContas,
   funcionarioId: number,
 ): Promise<ResultadoAnonimizacao> {
@@ -434,6 +443,11 @@ export async function anonimizarFuncionario(
       cpf: RH.cpfDigitos(emp.cpf ?? ''),
       // parte (c): início
       email: (emp.email ?? '').trim().toLowerCase(),
+      nomes: [emp.full_name, ...(await nomesDoHistorico(t, funcionarioId))],
+      mesNascimento: /^\d{4}-(\d{2})-\d{2}/.test(emp.birth_date ?? '')
+        ? Number(/^\d{4}-(\d{2})/.exec(emp.birth_date ?? '')![1])
+        : null,
+      filaPelaVisao: config.DB_CONFIGURACOES_PELA_VISAO === true,
       // parte (c): fim
     };
     const nome = nomeAnonimizado(funcionarioId);

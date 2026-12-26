@@ -466,6 +466,11 @@ rh_public_submissions     SELECT(submitted_at,ip_address,email,job_id),INSERT(ip
 rh_onboarding_templates   SELECT(id,name,type,active,department_id),INSERT(name,type,department_id,active),DELETE drizzle
 rh_onboarding_template_items SELECT(id,template_id,title,description,responsible_role,sort_order),INSERT(template_id,title,description,responsible_role,sort_order) drizzle
 rh_onboarding_progress    SELECT(id,employee_id,template_id,item_id,completed,completed_by,completed_at,notes),INSERT(employee_id,template_id,item_id),UPDATE(completed,completed_by,completed_at,notes) drizzle
+# Revisão 2 (seg2-04): a anonimização tira da fila de e-mail as mensagens
+# endereçadas à pessoa — marca 'failed'/ANONIMIZADO (o UPDATE de estado de
+# mail_queue, acima) e apaga pela visão, que só enxerga as marcadas assim
+# (webapp-visoes.sql explica o alcance aceito).
+unificar_webapp_fila_anonimizada SELECT,DELETE           visao
 # O canal de denúncias (§3, §7.7 e §8; bloco próprio, revisado à parte). O
 # Node lê e grava SÓ as colunas abaixo:
 #  - rh_complaints: o INSERT da abertura (sem rastro: nenhuma coluna de IP,
@@ -478,9 +483,13 @@ rh_onboarding_progress    SELECT(id,employee_id,template_id,item_id,completed,co
 #    cheia (revisão 1, seg1-03): sem ele, o ON UPDATE CURRENT_TIMESTAMP da
 #    coluna gravava o segundo exato de cada apuração e mensagem.
 #  - rh_complaint_messages: só acrescenta (a mensagem da comissão leva o
-#    user_id de quem respondeu; a do denunciante, NULL).
+#    user_id de quem respondeu; a do denunciante, NULL), com o id SORTEADO
+#    por denúncia — um passeio que cresce dentro da conversa (revisão 2,
+#    seg2-02: o AUTO_INCREMENT global era um relógio que punha a resposta do
+#    denunciante entre as mensagens da comissão); por isso o INSERT inclui o
+#    id.
 # Fica de fora, de propósito: DELETE nas duas (nem a anonimização apaga
 # denúncia: a do denunciante não tem dono; RHC84), UPDATE de qualquer coluna
 # da abertura (protocolo, chave, relato, anexo) e de qualquer mensagem.
 rh_complaints             SELECT(id,protocol,key_hash,status,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,response,internal_notes,handled_by,responded_at,closed_at,created_at),INSERT(protocol,key_hash,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,status,created_at,updated_at),UPDATE(status,internal_notes,response,handled_by,responded_at,closed_at,updated_at) drizzle
-rh_complaint_messages     SELECT(id,complaint_id,author,user_id,body,created_at),INSERT(complaint_id,author,user_id,body,created_at) drizzle
+rh_complaint_messages     SELECT(id,complaint_id,author,user_id,body,created_at),INSERT(id,complaint_id,author,user_id,body,created_at) drizzle

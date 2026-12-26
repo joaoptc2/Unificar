@@ -15,11 +15,11 @@ import { Aparencia, RH, trimPhp } from '@unificar/shared';
 import type { Config } from '../../config';
 import { lerValoresMarca } from '../../nucleo/aparencia/marca';
 import { aplicarCasca, contextoDaCasca } from '../../nucleo/email/casca';
-import { enfileirarVarios } from '../../nucleo/email/fila';
 import { decodificarEntidadesPhp } from '../../nucleo/email/mensagem';
 import { notificar } from '../../nucleo/notificacoes';
 import { raizAntiga } from '../manutencao/comum';
 import { afetadas, linhas } from './comum';
+import { corpoParaEmail, enfileirarDespacho } from './despachoDeEmails';
 import { avisoCortado, publicoAlvo } from './parteC';
 
 const L = RH.LIMITES_RH_PARTE_C;
@@ -84,6 +84,21 @@ export interface LinhaComunicado {
 }
 
 const COLUNAS = sql.raw(`a.id, a.title, a.summary, a.body, a.body_html, a.type, a.department_id,
+  DATE_FORMAT(a.published_at, '%Y-%m-%d %H:%i:%s') AS published_at,
+  DATE_FORMAT(a.expires_at, '%Y-%m-%d') AS expires_at, a.pinned, a.image_path, a.attachment_path,
+  a.attachment_name, a.show_in_portal, a.send_email,
+  DATE_FORMAT(a.emailed_at, '%Y-%m-%d %H:%i:%s') AS emailed_at,
+  DATE_FORMAT(a.notified_at, '%Y-%m-%d %H:%i:%s') AS notified_at, a.created_by,
+  DATE_FORMAT(a.created_at, '%Y-%m-%d %H:%i:%s') AS created_at`);
+
+/**
+ * carga2-03: as colunas da LISTA — sem o `body_html` e com só o começo do
+ * `body` (o trecho da lista usa os primeiros 300 caracteres e se há mais).
+ * Antes a lista lia os dois corpos inteiros de até 500 comunicados a cada
+ * pedido (200 comunicados de 1 MB eram 400 MB por pedido).
+ */
+const COLUNAS_LISTA = sql.raw(`a.id, a.title, a.summary,
+  LEFT(a.body, ${L.caracteresTrechoLista + 1}) AS body, NULL AS body_html, a.type, a.department_id,
   DATE_FORMAT(a.published_at, '%Y-%m-%d %H:%i:%s') AS published_at,
   DATE_FORMAT(a.expires_at, '%Y-%m-%d') AS expires_at, a.pinned, a.image_path, a.attachment_path,
   a.attachment_name, a.show_in_portal, a.send_email,
@@ -192,7 +207,7 @@ export async function listaDeComunicados(
       : sql`ORDER BY a.pinned DESC, COALESCE(a.published_at, a.created_at) DESC, a.id DESC`;
   const rs = linhas<LinhaDaLista>(
     await db.execute(sql`
-      SELECT ${COLUNAS}, u.name AS author_name, d.name AS department_name,
+      SELECT ${COLUNAS_LISTA}, u.name AS author_name, d.name AS department_name,
              (r.user_id IS NOT NULL) AS is_read ${contagem}
         FROM rh_announcements a
         LEFT JOIN users u ON a.created_by = u.id
@@ -293,6 +308,9 @@ export async function comunicadoParaLeitura(
 // Despacho (RHC31, RHC32, RHC37; DR208)
 // ---------------------------------------------------------------------------
 
+/** O aviso no lugar do corpo grande demais para o e-mail (carga2-02, XR244). */
+export const AVISO_CORPO_NO_PORTAL = 'O texto completo deste comunicado está no portal do funcionário.';
+
 /** O corpo do e-mail (Announcement::emailHtml, sem a capa: XR230), já na casca do portal. */
 export async function htmlDoEmail(db: Db, config: Config, a: LinhaComunicado): Promise<string> {
   const { valores } = await lerValoresMarca(db, null);
@@ -306,7 +324,11 @@ export async function htmlDoEmail(db: Db, config: Config, a: LinhaComunicado): P
     (RH.ROTULOS_TIPO_COMUNICADO as Record<string, string>)[a.type] ??
     a.type.charAt(0).toUpperCase() + a.type.slice(1);
   const e = escaparHtml;
-  const corpo = a.body_html && a.body_html !== '' ? a.body_html : nl2brPhp(e(a.body ?? ''));
+  // carga2-02: sem as imagens embutidas e com teto (o PHP leva o corpo inteiro, PDR233).
+  const corpo = corpoParaEmail(
+    a.body_html && a.body_html !== '' ? a.body_html : nl2brPhp(e(a.body ?? '')),
+    AVISO_CORPO_NO_PORTAL,
+  ).corpo;
   const resumo =
     a.summary && a.summary !== ''
       ? `<p style="font-size:15px;color:#555;margin:0 0 16px"><em>${e(a.summary)}</em></p>`
@@ -340,11 +362,13 @@ export async function htmlDoEmail(db: Db, config: Config, a: LinhaComunicado): P
  * notificação para cada pessoa do público com conta ATIVA (XR214), num
  * `notificar` só, e grava `notified_at`; (2) com `send_email` e ainda sem
  * `emailed_at`, os e-mails pela fila e grava `emailed_at` mesmo sem
- * destinatário. carga1-02: cada marca (UPDATE ... WHERE notified_at IS NULL)
- * vai na MESMA transação do que ela marca — a linha fica presa até o COMMIT,
- * então dois pedidos ao mesmo tempo não duplicam, e uma falha no meio desfaz
- * a marca junto com o que já tinha sido gravado (nada se perde: a próxima
- * gravação refaz). O PHP marca depois do laço (Announcement.php:126-160).
+ * destinatário. carga1-02: a marca das notificações (UPDATE ... WHERE
+ * notified_at IS NULL) vai na MESMA transação das notificações (um INSERT por
+ * lote de 500: a linha fica presa só por esse instante), então dois pedidos ao
+ * mesmo tempo não duplicam e uma falha no meio desfaz a marca junto. A dos
+ * e-mails é tomada sozinha e os e-mails vão depois, em lotes, sem prender a
+ * linha (revisão 2, carga2-01: `enfileirarDespacho`). O PHP marca depois do
+ * laço (Announcement.php:126-160).
  */
 export async function despachar(db: Db, config: Config, id: number): Promise<RH.DespachoComunicado> {
   const r: RH.DespachoComunicado = { notificados: 0, emailsEnfileirados: 0 };
@@ -377,24 +401,16 @@ export async function despachar(db: Db, config: Config, id: number): Promise<RH.
   }
 
   if (a.send_email === 1 && !a.emailed_at) {
-    const destinatarios = publico
-      .filter((p) => p.emailReal !== null)
-      .map((p) => ({ email: p.emailReal!, nome: p.nome }));
-    const html = destinatarios.length > 0 ? await htmlDoEmail(db, config, a) : '';
-    await db.transaction(async (tx) => {
-      const tomou = afetadas(
-        await tx.execute(
-          sql`UPDATE rh_announcements SET emailed_at = NOW() WHERE id = ${id} AND emailed_at IS NULL`,
-        ),
-      );
-      if (tomou === 0 || destinatarios.length === 0) return;
-      r.emailsEnfileirados = await enfileirarVarios(tx, destinatarios, {
-        assunto: `[Comunicado] ${a.title}`,
-        html,
-        modulo: 'rh',
-        refTipo: 'announcement',
-        refId: id,
-      });
+    // carga2-01: a marca sozinha e os e-mails depois, em lotes (despachoDeEmails.ts).
+    r.emailsEnfileirados = await enfileirarDespacho(db, {
+      tabela: 'rh_announcements',
+      id,
+      refTipo: 'announcement',
+      assunto: `[Comunicado] ${a.title}`,
+      destinatarios: publico
+        .filter((p) => p.emailReal !== null)
+        .map((p) => ({ email: p.emailReal!, nome: p.nome })),
+      html: () => htmlDoEmail(db, config, a),
     });
   }
   return r;

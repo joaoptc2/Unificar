@@ -3,7 +3,8 @@
  * "Revisão, rodada 1"):
  * - seg1-02: o bilhete do canal é pedido ao abrir o formulário, não na hora
  *   do envio; vai como o primeiro campo do POST sem rastro; um bilhete
- *   recusado (403) é trocado uma vez só;
+ *   recusado (403) é trocado uma vez só (e, desde a revisão 2, o reenvio
+ *   espera o intervalo sorteado: o teste adianta o relógio do navegador);
  * - web1-03: os formulários de comunicado e de pesquisa perguntam antes de
  *   sair com algo digitado (Voltar, menu, recarregar/fechar) e não perguntam
  *   depois de salvar;
@@ -73,11 +74,16 @@ test('seg1-02: um bilhete recusado (403) é trocado uma vez e a denúncia entra'
       body: JSON.stringify({ erro: 'proibido', mensagem: 'Bilhete inválido.' }),
     });
   });
+  // Revisão 2 (seg2-01): o bilhete novo da troca espera de 15 a 45 s antes do
+  // reenvio; o relógio do navegador é adiantado em vez de esperar de verdade.
+  await page.clock.install();
   const aoAbrir = page.waitForResponse((r) => r.url().endsWith('/api/rh/denuncias/bilhete'));
   await page.goto('/app/canal/denuncia');
   await aoAbrir;
   await preencherDenuncia(page, `Assunto da troca ${sufixo}`);
   await page.getByRole('button', { name: /Enviar denúncia/ }).click();
+  await expect(page.locator('#den-preparando')).toContainText('Preparando o envio protegido');
+  await page.clock.fastForward(50_000);
   await expect(page.getByRole('status').filter({ hasText: 'Denúncia registrada' })).toBeVisible();
   expect(recusou).toBe(true);
   expect(bilhetes, 'o de abrir e o da troca').toBe(2);

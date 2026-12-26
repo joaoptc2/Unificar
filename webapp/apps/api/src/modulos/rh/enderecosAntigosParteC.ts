@@ -8,7 +8,11 @@
  * `undefined` = página que não é desta parte (segue a regra comum).
  */
 import { RH } from '@unificar/shared';
-import type { ConsultaAntiga, DestinoNoModulo as DestinoAntigo } from '../../nucleo/tradutor';
+import {
+  naoVazioPhp,
+  type ConsultaAntiga,
+  type DestinoNoModulo as DestinoAntigo,
+} from '../../nucleo/tradutor';
 
 type Destino = DestinoAntigo | null;
 
@@ -42,8 +46,14 @@ export function destinoDaParteC(q: ConsultaAntiga, pagina: string, acao: string)
         ['ano', num(q, 'year')],
         ['departamento', num(q, 'department')],
       ] as const;
+      // O cartaz com `pdf` (o `!empty($_GET['pdf'])` do BirthdayController)
+      // abre já pedindo a impressão: o tradutor leva o pedido (revisão 2, fid2-06).
       return acao === 'print'
-        ? { caminho: '/rh/aniversariantes/cartaz', consulta, exato: true }
+        ? {
+            caminho: '/rh/aniversariantes/cartaz',
+            consulta: [...consulta, ['pdf', naoVazioPhp(q.texto('pdf')) ? '1' : '']],
+            exato: true,
+          }
         : { caminho: '/rh/aniversariantes', consulta, exato: true };
     }
     case 'recruitment':

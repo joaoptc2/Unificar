@@ -5,7 +5,7 @@
  * e o passo `aniversarios` da rh-rotina (o check_birthdays.php), que escreve
  * só ids e contagens.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { escaparHtml, sanitizarHtml, semTagsPhp, type LayoutDocumento } from '@unificar/documentos';
@@ -340,6 +340,49 @@ async function fotoEmbutida(raizes: RaizesDeArquivo, token: string | null): Prom
   }
 }
 
+/** As fotos dos aniversariantes passariam do teto do papel (carga2-04): recusa antes de ler. */
+export class FotosDoCartazGrandesDemais extends Error {
+  constructor() {
+    super('fotos do cartaz acima do teto do papel');
+  }
+}
+
+/** Quantas vezes cada foto entra no cartaz: `{{foto}}` no bloco `{{#cada}}` e a coluna da `{{lista}}`. */
+export function vezesDaFoto(tpl: string, c: ConfigCartaz): number {
+  if (!c.show_photo) return 0;
+  let n = 0;
+  for (const m of tpl.matchAll(/\{\{#cada\}\}([\s\S]*?)\{\{\/cada\}\}/g)) {
+    n += (m[1]!.match(/\{\{foto\}\}/g) ?? []).length;
+  }
+  return n + (tpl.includes('{{lista}}') ? 1 : 0);
+}
+
+/**
+ * carga2-04: o tamanho que as fotos ocupariam embutidas (base64 = 4/3 do
+ * arquivo, mais a etiqueta), medido pelo `stat` de cada arquivo, sem ler
+ * nenhum. Acima do teto, recusa antes de montar (antes, todas as fotos eram
+ * lidas e convertidas e só o papel pronto era medido: 750 fotos de 5 MB eram
+ * ~5 GB na memória do processo).
+ */
+export async function conferirFotosDoCartaz(
+  raizes: RaizesDeArquivo,
+  rows: readonly LinhaAniversariante[],
+  vezes: number,
+  tetoBytes: number,
+): Promise<void> {
+  if (vezes === 0) return;
+  let total = 0;
+  for (const r of rows) {
+    if (!r.photo) continue;
+    const real = await caminhoDoToken(PERFIL_RH, raizes, r.photo);
+    if (!real) continue;
+    const t = await stat(real).catch(() => null);
+    if (!t) continue;
+    total += (Math.ceil(t.size / 3) * 4 + 80) * vezes;
+    if (total > tetoBytes) throw new FotosDoCartazGrandesDemais();
+  }
+}
+
 /** BirthdayPoster::expandItems, com a foto embutida. */
 export async function expandirItens(
   tpl: string,
@@ -351,6 +394,7 @@ export async function expandirItens(
 ): Promise<string> {
   const e = escaparHtml;
   const dois = (n: number) => String(n).padStart(2, '0');
+  const usaFoto = vezesDaFoto(tpl, c) > 0;
   const vars = new Map<number, Record<string, string>>();
   for (const r of rows) {
     vars.set(r.id, {
@@ -359,7 +403,8 @@ export async function expandirItens(
       '{{data}}': `${dois(r.birth_day)}/${dois(mes)}`,
       '{{departamento}}': e(r.department_name ?? ''),
       '{{cargo}}': e(r.position_title ?? ''),
-      '{{foto}}': c.show_photo ? await fotoEmbutida(raizes, r.photo) : '',
+      // carga2-04: a foto só é lida se o modelo a usa.
+      '{{foto}}': usaFoto ? await fotoEmbutida(raizes, r.photo) : '',
       '{{idade}}': String(ano - r.birth_year),
     });
   }
@@ -414,8 +459,10 @@ export async function conteudoDoCartaz(
   departamento: number,
   organizacao: string,
   raizes: RaizesDeArquivo,
+  tetoBytes = Number.POSITIVE_INFINITY,
 ): Promise<{ titulo: string; tituloTexto: string; html: string; css: string; total: number }> {
   const rows = await aniversariantesDoMes(db, mes, departamento, c.order);
+  await conferirFotosDoCartaz(raizes, rows, vezesDaFoto(c.item_html, c), tetoBytes);
   const e = escaparHtml;
   const marcas: Record<string, string> = {
     '{{mes}}': e(RH.MESES_RH[mes] ?? ''),

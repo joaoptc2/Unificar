@@ -18,6 +18,11 @@
  *    arquivo, seg1-07) e é esquecido depois de cada envio e ao sair da
  *    página. Se o servidor recusar o bilhete (403: vencido ou já gasto), a
  *    tela pede outro e tenta uma vez só (DR201);
+ *  - nos casos de borda (o pedido ao abrir falhou, o guardado está perto de
+ *    vencer, o servidor recusou o guardado depois de uma reinicialização),
+ *    o bilhete pedido na hora não segue colado ao envio: a tela espera um
+ *    intervalo sorteado de 15 a 45 s ("Preparando o envio protegido…")
+ *    antes do POST sem rastro (revisão 2, seg2-01);
  *  - o recibo (protocolo e chave) existe só no estado desta tela (XR201,
  *    DR202): nada em URL, histórico, localStorage, sessionStorage ou cache;
  *    ao sair da página (pagehide) ou ao voltar a ela do cache de páginas do
@@ -37,13 +42,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Nucleo, RH, type MeResposta } from '@unificar/shared';
-import { api, ErroDaApi } from '../../../api';
+import { api, ENVIO_CANCELADO, ErroDaApi } from '../../../api';
 import { ComSessao } from '../../../componentes/ComSessao';
 import { PaginaDeErro, SEM_PERMISSAO } from '../../../componentes/Estados';
 import { classeDoCorpo } from '../../../marca';
 import { podeNo } from '../../../permissoes';
 import { hojeIso, LIMITES_DE_DATA } from '../comum';
-import { dataCurta, LC, MC, quandoDaComissao, seloDenuncia } from '../parteC';
+import { BarraDeEnvioC, dataCurta, LC, MC, quandoDaComissao, seloDenuncia } from '../parteC';
 import { enviarSemRastro } from './semRastro';
 
 /** Os textos do app desta tela (os do PHP estão em MENSAGENS_RH_PARTE_C ou no próprio JSX). */
@@ -52,6 +57,12 @@ export const TEXTOS_CANAL = {
   semConfirmacao:
     'Não foi possível confirmar o envio. Se a denúncia foi registrada, ela será apurada; sem o recibo, você não poderá acompanhá-la.',
   anexoGrande: `${MC.anexoRecusado}${Nucleo.MENSAGENS_NUCLEO.arquivoExcedeMb('5')}`,
+  /** seg2-01: a espera sorteada antes do envio, nos casos de borda do bilhete. */
+  preparando:
+    'Preparando o envio protegido… Isto leva até um minuto; não feche a página. O envio sai sozinho em seguida.',
+  /** web2-05: quem tocou em "Cancelar envio" (o servidor pode já ter recebido tudo). */
+  envioCancelado:
+    'Envio cancelado. Se a barra já tinha chegado ao fim, a denúncia pode ter sido registrada; sem o recibo, você não poderá acompanhá-la.',
 } as const;
 
 /** Apaga o estado da tela ao sair da página ou ao voltar a ela pelo cache de páginas (bfcache). */
@@ -141,6 +152,26 @@ const VAZIA = {
 export const RENOVAR_BILHETE_MS = 10 * 60 * 1000;
 /** Folga antes do vencimento: um bilhete a menos disso do fim não vai no envio. */
 const FOLGA_DO_BILHETE_MS = 60 * 1000;
+/**
+ * A espera sorteada entre um bilhete pedido na hora e o envio (seg2-01): o
+ * pedido autenticado do bilhete e o POST sem rastro não saem no mesmo
+ * segundo, e a distância entre eles não é fixa.
+ */
+export const ESPERA_DESCOLADA_MS = { minima: 15_000, maxima: 45_000 } as const;
+
+function esperaSorteada(): number {
+  const n = new Uint32Array(1);
+  crypto.getRandomValues(n);
+  const faixa = ESPERA_DESCOLADA_MS.maxima - ESPERA_DESCOLADA_MS.minima;
+  return ESPERA_DESCOLADA_MS.minima + Math.floor((n[0]! / 2 ** 32) * faixa);
+}
+
+/** Resolve depois da espera sorteada; `false` se a tela saiu antes. */
+function esperarDescolado(viva: { current: boolean }): Promise<boolean> {
+  return new Promise((resolve) => {
+    window.setTimeout(() => resolve(viva.current), esperaSorteada());
+  });
+}
 
 /**
  * O bilhete da abertura, pedido ao abrir o formulário e renovado antes de
@@ -183,11 +214,23 @@ function useBilheteDaAbertura(ativo: boolean) {
     };
   }, [ativo, pedir]);
   return {
-    /** O bilhete guardado, se ainda vale com folga; senão, um novo. */
-    obter: (): Promise<string> => {
+    /**
+     * O bilhete guardado, se ainda vale com folga; o pedido que já saiu ao
+     * abrir, se ainda não voltou; senão, um novo, pedido agora (`agora:
+     * true`: o envio espera antes de seguir, seg2-01).
+     */
+    obter: async (): Promise<{ valor: string; agora: boolean }> => {
       const b = guardado.current;
       guardado.current = null;
-      return b && b.vence - Date.now() > FOLGA_DO_BILHETE_MS ? Promise.resolve(b.valor) : pedir();
+      if (b && b.vence - Date.now() > FOLGA_DO_BILHETE_MS) return { valor: b.valor, agora: false };
+      const emCurso = pedindo.current;
+      if (emCurso) {
+        await emCurso;
+        const veio = guardado.current as { valor: string } | null;
+        guardado.current = null;
+        if (veio) return { valor: veio.valor, agora: false };
+      }
+      return { valor: await pedir(), agora: true };
     },
     /** Outro bilhete (o anterior foi recusado). */
     novo: (): Promise<string> => {
@@ -208,9 +251,21 @@ function Abertura() {
   const [v, setV] = useState(VAZIA);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [preparando, setPreparando] = useState(false);
+  // web2-05: a subida em curso (a barra sem porcentagem e o "Cancelar envio").
+  const [subindo, setSubindo] = useState(false);
+  const controle = useRef<AbortController | null>(null);
   const [recibo, setRecibo] = useState<RH.ReciboDenuncia | null>(null);
   const anexo = useRef<HTMLInputElement>(null);
   const avisoErro = useRef<HTMLDivElement>(null);
+  const viva = useRef(true);
+  useEffect(() => {
+    viva.current = true;
+    return () => {
+      viva.current = false;
+      controle.current?.abort();
+    };
+  }, []);
   // Depois de um envio aceito, nenhum bilhete novo nesta visita: um pedido
   // autenticado logo depois da denúncia marcaria quem acabou de abri-la.
   const [enviou, setEnviou] = useState(false);
@@ -226,6 +281,14 @@ function Abertura() {
 
   const campo = (k: keyof typeof VAZIA) => (e: { target: { value: string } }) =>
     setV((a) => ({ ...a, [k]: e.target.value }));
+
+  /** A espera sorteada de seg2-01, com o aviso na tela; `false` se a tela saiu. */
+  async function descolar(): Promise<boolean> {
+    setPreparando(true);
+    const seguiu = await esperarDescolado(viva);
+    if (seguiu) setPreparando(false);
+    return seguiu;
+  }
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -248,7 +311,9 @@ function Abertura() {
     setEnviando(true);
     let valor: string;
     try {
-      valor = await bilhete.obter();
+      const obtido = await bilhete.obter();
+      valor = obtido.valor;
+      if (obtido.agora && !(await descolar())) return;
     } catch (falha) {
       setErro(falha instanceof ErroDaApi ? falha.message : MC.bilheteInvalido);
       setEnviando(false);
@@ -270,15 +335,30 @@ function Abertura() {
       if (arquivo) dados.set('anexo', arquivo);
       return dados;
     };
+    const subir = async (b: string): Promise<RH.ReciboDenuncia> => {
+      const c = new AbortController();
+      controle.current = c;
+      setSubindo(true);
+      try {
+        return await enviarSemRastro('/denuncias', RH.ReciboDenuncia, montar(b), c.signal);
+      } finally {
+        if (controle.current === c) controle.current = null;
+        if (viva.current) setSubindo(false);
+      }
+    };
     try {
       let r: RH.ReciboDenuncia;
       try {
-        r = await enviarSemRastro('/denuncias', RH.ReciboDenuncia, montar(valor));
+        r = await subir(valor);
       } catch (falha) {
         if (!(falha instanceof ErroDaApi && falha.status === 403)) throw falha;
-        // Vencido ou já gasto: outro bilhete, uma vez só.
-        r = await enviarSemRastro('/denuncias', RH.ReciboDenuncia, montar(await bilhete.novo()));
+        // Vencido ou já gasto: outro bilhete, uma vez só, e a espera antes
+        // de reenviar (o bilhete novo não vai colado ao envio, seg2-01).
+        const outro = await bilhete.novo();
+        if (!(await descolar())) return;
+        r = await subir(outro);
       }
+      if (!viva.current) return;
       bilhete.esquecer();
       setEnviou(true);
       setRecibo(r);
@@ -286,13 +366,16 @@ function Abertura() {
       if (anexo.current) anexo.current.value = '';
       window.scrollTo(0, 0);
     } catch (falha) {
+      if (!viva.current) return;
       bilhete.repor();
       setErro(
-        falha instanceof ErroDaApi && falha.status === 0
-          ? TEXTOS_CANAL.semConfirmacao
-          : falha instanceof ErroDaApi
-            ? falha.message
-            : TEXTOS_CANAL.semConfirmacao,
+        falha instanceof ErroDaApi && falha.codigo === ENVIO_CANCELADO
+          ? TEXTOS_CANAL.envioCancelado
+          : falha instanceof ErroDaApi && falha.status === 0
+            ? TEXTOS_CANAL.semConfirmacao
+            : falha instanceof ErroDaApi
+              ? falha.message
+              : TEXTOS_CANAL.semConfirmacao,
       );
     } finally {
       setEnviando(false);
@@ -456,9 +539,16 @@ function Abertura() {
               <div className="d-grid">
                 <button type="submit" className="btn btn-danger btn-sm" disabled={enviando}>
                   <i className="bi bi-send me-1" aria-hidden="true" />{' '}
-                  {enviando ? 'Enviando…' : 'Enviar denúncia'}
+                  {preparando ? 'Preparando o envio protegido…' : enviando ? 'Enviando…' : 'Enviar denúncia'}
                 </button>
               </div>
+              <div role="status" className="form-text small" id="den-preparando">
+                {preparando && TEXTOS_CANAL.preparando}
+              </div>
+              <BarraDeEnvioC
+                progresso={subindo ? 'sem-porcentagem' : null}
+                aoCancelar={() => controle.current?.abort()}
+              />
             </form>
           </div>
         </div>
@@ -505,7 +595,8 @@ function Recibo({ recibo }: { recibo: RH.ReciboDenuncia }) {
       setCopiado('Não foi possível copiar: selecione e copie os campos.');
     }
   }
-  const selecionar = (e: { currentTarget: HTMLInputElement }) => e.currentTarget.select();
+  const selecionar = (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) =>
+    e.currentTarget.select();
   return (
     <div className="row justify-content-center">
       <div className="col-lg-7">
@@ -542,10 +633,12 @@ function Recibo({ recibo }: { recibo: RH.ReciboDenuncia }) {
                 <label className="form-label small text-muted mb-0" htmlFor="den-chave">
                   Chave de acompanhamento
                 </label>
-                <input
+                {/* web2-07: inteira também no celular (quebra em qualquer ponto). */}
+                <textarea
                   id="den-chave"
-                  className="form-control form-control-lg font-monospace"
+                  className="form-control form-control-lg rh-codigo-recibo"
                   readOnly
+                  rows={2}
                   value={recibo.chave}
                   onClick={selecionar}
                   onFocus={selecionar}
@@ -768,7 +861,7 @@ function Acompanhamento() {
                   return (
                     <div
                       key={i}
-                      className={`mb-2 p-2 rounded ${daComissao ? 'bg-primary bg-opacity-10 me-4' : 'bg-light ms-4'}`}
+                      className={`mb-2 p-2 rounded ${daComissao ? 'rh-balao-da-comissao me-4' : 'bg-light ms-4'}`}
                     >
                       <div className="small text-muted">
                         {daComissao ? 'Comissão' : 'Você'} ·{' '}

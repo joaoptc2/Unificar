@@ -11,6 +11,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { RH } from '@unificar/shared';
 import { formatarDataPhp, idInserido, linhas, paginar } from './comum';
+import { celulaSegura } from './funcionarios';
 
 /** Textos do PHP desta área que não estão no contrato (PublicRecruitmentController, TalentPool, Privacy). */
 export const MENSAGENS_RECRUTAMENTO = {
@@ -274,7 +275,14 @@ export async function fichaDoBanco(db: Db, id: number) {
   };
 }
 
-/** Uma linha do CSV (RHC69) com as células neutralizadas (XR218). */
+/**
+ * Uma linha do CSV (RHC69) como o TalentPoolController::export: Área e Vaga
+ * Original com o `??` do PHP — só o NULL vira '-' (a área vazia sai vazia, a
+ * candidatura sem vaga sai '-'). XR218: os valores que vêm do banco passam por
+ * celulaSegura; o marcador '-' que o próprio app (e o PHP) põe no lugar do
+ * NULL não (revisão 2, fid2-04: antes saía `'-`, e a área vazia saía `'-`
+ * onde o PHP deixa a célula vazia).
+ */
 export function linhaDoBanco(l: {
   full_name: string;
   email: string;
@@ -283,15 +291,15 @@ export function linhaDoBanco(l: {
   job_title: string | null;
   status: string;
   created_at: string | null;
-}): (string | null)[] {
-  const s = (v: string | null | undefined) => (v === null || v === undefined ? '' : v);
+}): string[] {
+  const s = (v: string | null | undefined) => celulaSegura(v === null || v === undefined ? '' : v);
   return [
     s(l.full_name),
     s(l.email),
     s(l.phone),
-    l.area && l.area !== '' ? l.area : '-',
-    l.job_title && l.job_title !== '' ? l.job_title : '-',
-    rotuloDaSituacao(s(l.status)),
+    l.area === null ? '-' : s(l.area),
+    l.job_title === null ? '-' : s(l.job_title),
+    s(rotuloDaSituacao(l.status ?? '')),
     formatarDataPhp(l.created_at),
   ];
 }

@@ -7,11 +7,12 @@
  * Arquivo próprio desta parte: o comum.tsx da parte (a) é tocado pela (b).
  */
 import '../../estilos/rh-parte-c.css';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useBlocker } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
+import type { z } from 'zod';
 import { RH } from '@unificar/shared';
-import { BASE, PREFIXO_API } from '../../api';
+import { api, BASE, PREFIXO_API } from '../../api';
 import { AVISO_ALTERACOES_DA_TELA, haAlteracoesNaoSalvas, registrarAlteracoes } from '../../sessao';
 import { rotuloDaOpcao } from './comum';
 
@@ -183,4 +184,93 @@ export function useAvisoAoSair(sujo: () => boolean): { liberar: () => void } {
       liberado.current = true;
     },
   };
+}
+
+/**
+ * O envio com progresso e cancelamento (revisão 2, web2-04 e web2-05), o
+ * padrão do app (rh/Envios.tsx, web-01 de Documentos): a porcentagem vem do
+ * XMLHttpRequest (api.formulario com aoProgresso); sair da tela ou tocar em
+ * "Cancelar envio" aborta o pedido; `viva` diz se a tela ainda está aberta —
+ * quem chama só avisa e navega com ela aberta (antes, quem saía no meio de um
+ * envio lento era trazido de volta à lista quando ele terminava).
+ */
+export function useEnvioComProgresso() {
+  const controle = useRef<AbortController | null>(null);
+  const viva = useRef(true);
+  const [progresso, setProgresso] = useState<number | null>(null);
+  useEffect(() => {
+    viva.current = true;
+    return () => {
+      viva.current = false;
+      controle.current?.abort();
+    };
+  }, []);
+  async function enviar<T>(
+    metodo: 'POST' | 'PUT',
+    caminho: string,
+    esquema: z.ZodType<T>,
+    dados: FormData,
+  ): Promise<T> {
+    controle.current?.abort();
+    const c = new AbortController();
+    controle.current = c;
+    setProgresso(0);
+    try {
+      return await api.formulario(metodo, caminho, esquema, dados, {
+        sinal: c.signal,
+        aoProgresso: (enviados, total) => {
+          if (viva.current && total > 0) setProgresso(Math.round((enviados / total) * 100));
+        },
+      });
+    } finally {
+      if (controle.current === c) controle.current = null;
+      if (viva.current) setProgresso(null);
+    }
+  }
+  return { enviar, progresso, viva, cancelar: () => controle.current?.abort() };
+}
+
+/**
+ * A barra do envio (web2-05): a porcentagem quando o navegador a informa; sem
+ * ela (o canal, que envia por fetch para não mandar cookie, XR202), a barra
+ * animada. Com `aoCancelar`, o botão "Cancelar envio".
+ */
+export function BarraDeEnvioC({
+  progresso,
+  aoCancelar,
+}: {
+  progresso: number | 'sem-porcentagem' | null;
+  aoCancelar?: () => void;
+}) {
+  if (progresso === null) return null;
+  const comPorcentagem = typeof progresso === 'number';
+  return (
+    <div className="d-flex align-items-center gap-2 mt-2">
+      <div
+        className="progress flex-grow-1"
+        role="progressbar"
+        aria-label="Envio"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        {...(comPorcentagem ? { 'aria-valuenow': progresso, 'aria-valuetext': `${progresso}%` } : {})}
+      >
+        <div
+          className={
+            comPorcentagem ? 'progress-bar' : 'progress-bar progress-bar-striped progress-bar-animated w-100'
+          }
+          style={comPorcentagem ? { width: `${progresso}%` } : undefined}
+        />
+      </div>
+      {comPorcentagem && (
+        <span className="small" aria-hidden="true">
+          {progresso}%
+        </span>
+      )}
+      {aoCancelar && (
+        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={aoCancelar}>
+          Cancelar envio
+        </button>
+      )}
+    </div>
+  );
 }
