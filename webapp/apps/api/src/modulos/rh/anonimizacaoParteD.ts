@@ -6,27 +6,38 @@
  * solicitações ao RH (assunto, texto e resposta) já têm o limpador da parte
  * (a), e o motivo dos pontos (inclusive "Resgate: {brinde}") também.
  *
- * DR322 (revisto na revisão 1, seg1-02 a seg1-04): os avisos que levam o
- * nome, o assunto ou a vacina da pessoa saem (o usuário do Node só apaga
- * notificações, não as reescreve). Eles são achados por dado que não muda,
- * nunca só pelo nome atual — que mudou desde o aviso (casamento) ou é igual
- * ao de outra pessoa (homônimo):
+ * DR322 (revisto na revisão 1, seg1-02 a seg1-04, e na correção das
+ * correções): os avisos que levam o nome, o assunto ou a vacina da pessoa
+ * saem (o usuário do Node só apaga notificações, não as reescreve). Eles são
+ * achados por dado que não muda, nunca só pelo nome atual — que mudou desde
+ * o aviso (casamento) ou é igual ao de outra pessoa (homônimo) — e todo
+ * critério dos avisos aos responsáveis fica preso à pessoa: o texto gravado
+ * pelo PHP e pelo app começa pelo nome do funcionário, então ele é exigido
+ * junto (um dos nomes que a pessoa teve, comparado byte a byte), e o assunto
+ * ou o brinde de outra pessoa nunca bastam sozinhos:
  *
  *  - "Nova solicitação: {assunto}" aos responsáveis: o título com o assunto
- *    de cada solicitação DESTE funcionário, o link da lista de pendentes e a
+ *    de cada solicitação DESTE funcionário, a mensagem "{nome} abriu uma
+ *    solicitação." com um dos nomes dele, o link da lista de pendentes e a
  *    hora do aviso junto da hora da solicitação (o PHP e o app gravam o aviso
  *    logo depois da linha). Por isso este limpador roda ANTES dos da parte
  *    (a), que trocam o assunto por "[anonimizado]";
  *  - "{nome} solicitou o brinde …" aos responsáveis: o link dos resgates
  *    pendentes, a hora junto da de cada resgate DESTE funcionário, os pontos
- *    do resgate e, ou o nome do brinde, ou um dos nomes que a pessoa teve
- *    (o atual e os do histórico, "Nome: A → B");
+ *    do resgate e o começo com um dos nomes que a pessoa teve (o atual e os
+ *    do histórico, "Nome: A → B"). O nome do brinde não entra: ele pode ter
+ *    mudado desde o aviso, e sozinho acharia o resgate de outra pessoa;
  *  - os avisos com o link da ficha deste funcionário (`action=show&id=N`, com
  *    ou sem âncora: o comprovante de vacina enviado pela Minha Área e a
  *    rotina de vacinas, "{nome} enviou o comprovante.") e os com o link de um
  *    vencimento dele (a rotina de vencimentos e a do conselho, com o nome);
  *  - os da conta vinculada com os links da Minha Área (solicitações, brindes,
  *    férias, vacinas), que repetem o assunto, a resposta e a vacina.
+ *
+ * O que fica de fora (registrado no DR322): o homônimo exato (mesmos bytes no
+ * nome) que abriu uma solicitação com o mesmo assunto, ou resgatou pelos
+ * mesmos pontos, na mesma janela de 11 minutos — o texto dos dois avisos é
+ * idêntico e nada no aviso diz de quem é.
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
@@ -54,6 +65,10 @@ async function existeTabela(t: Db, tabela: string): Promise<boolean> {
 const tituloGravado = (titulo: string) =>
   caberNoAviso({ tipo: 'info', titulo, mensagem: '', link: null }).titulo;
 
+/** A mensagem como foi gravada (o corte de bytes do `avisar`). */
+const mensagemGravada = (mensagem: string) =>
+  caberNoAviso({ tipo: 'info', titulo: '', mensagem, link: null }).mensagem;
+
 /**
  * A janela da hora do aviso em volta da hora da linha (solicitação ou
  * resgate): o aviso é gravado logo depois dela, na mesma requisição.
@@ -61,26 +76,43 @@ const tituloGravado = (titulo: string) =>
 const naJanela = (criadaEm: unknown) =>
   sql`created_at BETWEEN ${criadaEm} - INTERVAL 1 MINUTE AND ${criadaEm} + INTERVAL 10 MINUTE`;
 
-/** Os nomes que a pessoa teve: o atual e os que o histórico registrou ("Nome: antigo → novo"). */
+/**
+ * Os nomes que a pessoa teve: o atual e os que o histórico registrou ("Nome:
+ * antigo → novo"), cada um como está e sem os espaços das pontas (o aviso
+ * leva o nome como o banco guardava; a comparação é byte a byte).
+ */
 async function nomesDaPessoa(t: Db, funcionarioId: number, atual: string): Promise<string[]> {
   const l = linhas<{ description: string | null }>(
     await t.execute(sql`
       SELECT description FROM rh_employee_records
        WHERE employee_id = ${funcionarioId} AND record_type = 'alteracao' AND description LIKE '%Nome: %'`),
   );
-  const nomes = new Set<string>([atual.trim()]);
+  const nomes = new Set<string>();
+  const juntar = (n: string) => {
+    nomes.add(n);
+    nomes.add(n.trim());
+  };
+  juntar(atual);
   for (const r of l) {
     for (const trecho of (r.description ?? '').split('; ')) {
       if (!trecho.startsWith('Nome: ')) continue;
-      for (const n of trecho.slice('Nome: '.length).split(' → ')) nomes.add(n.trim());
+      for (const n of trecho.slice('Nome: '.length).split(' → ')) juntar(n);
     }
   }
-  return [...nomes].filter((n) => n !== '');
+  return [...nomes].filter((n) => n.trim() !== '');
 }
 
-/** Os avisos aos responsáveis pelas solicitações deste funcionário ("Nova solicitação: {assunto}"). */
-async function avisosDasSolicitacoes(t: Db, funcionarioId: number): Promise<void> {
-  if (!(await existeTabela(t, 'rh_requests'))) return;
+/**
+ * Os avisos aos responsáveis pelas solicitações deste funcionário ("Nova
+ * solicitação: {assunto}" / "{nome} abriu uma solicitação."): o assunto, a
+ * hora e um dos nomes dele, juntos.
+ */
+async function avisosDasSolicitacoes(t: Db, funcionarioId: number, nomes: readonly string[]): Promise<void> {
+  if (nomes.length === 0 || !(await existeTabela(t, 'rh_requests'))) return;
+  const mensagens = sql.join(
+    nomes.map((n) => sql`${mensagemGravada(RH.mensagemNovaSolicitacao(n))}`),
+    sql`, `,
+  );
   const sols = linhas<{ subject: string; created_at: unknown }>(
     await t.execute(sql`SELECT subject, created_at FROM rh_requests WHERE employee_id = ${funcionarioId}`),
   );
@@ -89,39 +121,36 @@ async function avisosDasSolicitacoes(t: Db, funcionarioId: number): Promise<void
       DELETE FROM notifications
        WHERE module = 'rh' AND link = ${L.solicitacoesPendentes}
          AND title = ${tituloGravado(RH.tituloNovaSolicitacao(s.subject))}
-         AND message LIKE '%abriu uma solicitação.'
+         AND BINARY message IN (${mensagens})
          AND ${naJanela(s.created_at)}`);
   }
 }
 
-/** Os avisos aos responsáveis pelos resgates deste funcionário ("{nome} solicitou o brinde …"). */
+/**
+ * Os avisos aos responsáveis pelos resgates deste funcionário ("{nome}
+ * solicitou o brinde "{brinde}" por N pontos."): a hora, os pontos e o começo
+ * com um dos nomes dele, juntos (o brinde pode ter mudado de nome).
+ */
 async function avisosDosResgates(t: Db, funcionarioId: number, nomes: readonly string[]): Promise<void> {
-  if (!(await existeTabela(t, 'rh_reward_redemptions'))) return;
-  const res = linhas<{ points_spent: number; created_at: unknown; name: string | null }>(
+  if (nomes.length === 0 || !(await existeTabela(t, 'rh_reward_redemptions'))) return;
+  const res = linhas<{ points_spent: number; created_at: unknown }>(
     await t.execute(sql`
-      SELECT rr.points_spent, rr.created_at, rw.name
-        FROM rh_reward_redemptions rr LEFT JOIN rh_rewards rw ON rw.id = rr.reward_id
-       WHERE rr.employee_id = ${funcionarioId}`),
+      SELECT points_spent, created_at FROM rh_reward_redemptions WHERE employee_id = ${funcionarioId}`),
+  );
+  const comNome = sql.join(
+    nomes.map((n) => {
+      const inicio = `${n} solicitou o brinde "`;
+      return sql`BINARY LEFT(message, ${[...inicio].length}) = ${inicio}`;
+    }),
+    sql` OR `,
   );
   for (const r of res) {
     const fim = `" por ${Number(r.points_spent)} pontos.`;
-    // O nome do brinde de agora, ou um dos nomes da pessoa (o brinde pode ter mudado de nome).
-    const criterios = [
-      ...(r.name
-        ? [
-            sql`RIGHT(message, ${[...` solicitou o brinde "${r.name}${fim}`].length}) = ${` solicitou o brinde "${r.name}${fim}`}`,
-          ]
-        : []),
-      ...nomes.map((n) => {
-        const inicio = `${n} solicitou o brinde "`;
-        return sql`(LEFT(message, ${[...inicio].length}) = ${inicio} AND RIGHT(message, ${[...fim].length}) = ${fim})`;
-      }),
-    ];
-    if (criterios.length === 0) continue;
     await t.execute(sql`
       DELETE FROM notifications
        WHERE module = 'rh' AND link = ${L.resgatesPendentes} AND ${naJanela(r.created_at)}
-         AND (${sql.join(criterios, sql` OR `)})`);
+         AND BINARY RIGHT(message, ${[...fim].length}) = ${fim}
+         AND (${comNome})`);
   }
 }
 
@@ -146,10 +175,12 @@ export const LIMPADORES_PARTE_D: Limpador[] = [
     );
     return [];
   },
-  // Os avisos com o nome, o assunto ou a vacina da pessoa (DR322; seg1-02 a seg1-04 da revisão 1).
+  // Os avisos com o nome, o assunto ou a vacina da pessoa (DR322; seg1-02 a seg1-04 da revisão 1 e da
+  // correção das correções: todo critério preso à pessoa).
   async (t, f) => {
-    await avisosDasSolicitacoes(t, f.id);
-    await avisosDosResgates(t, f.id, await nomesDaPessoa(t, f.id, f.nome));
+    const nomes = await nomesDaPessoa(t, f.id, f.nome);
+    await avisosDasSolicitacoes(t, f.id, nomes);
+    await avisosDosResgates(t, f.id, nomes);
     await avisosDaFicha(t, f.id);
     const conta = await usuarioDoFuncionario(t, f.id);
     if (conta) {

@@ -9,6 +9,7 @@
  * de CPF na janela); nenhum erro de console nem recusa da CSP.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { RH } from '@unificar/shared';
 import { RH_E2E } from './apoio/rh';
 import { RH_D_E2E } from './apoio/rhParteD';
 import { chamarApi, entrar, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
@@ -496,6 +497,54 @@ test('Dashboard: cartões, gráficos sob a CSP e links só para quem tem a chave
   await expect(vis.getByText('Vacinas dos funcionários')).toHaveCount(0);
   vigia2.conferir();
   await vis.close();
+});
+
+test.describe('carga1-vc-01: o bloco de vacinas indisponível não derruba o painel', () => {
+  // O service worker atende os pedidos antes do page.route.
+  test.use({ serviceWorkers: 'block' });
+
+  test('vagas lotadas: o painel abre, o cartão das vacinas diz que está indisponível e "Tentar de novo" traz a contagem', async ({
+    page,
+  }) => {
+    const vigia = vigiar(page);
+    // A resposta de verdade, com o bloco de vacinas como a API manda quando as vagas das
+    // leituras pesadas estão lotadas (null); o pedido seguinte passa direto.
+    let lotado = true;
+    await page.route(/\/app\/api\/rh\/painel$/, async (rota) => {
+      if (!lotado || rota.request().method() !== 'GET') return rota.continue();
+      lotado = false;
+      const resposta = await rota.fetch();
+      const corpo = (await resposta.json()) as RH.PainelResposta;
+      await rota.fulfill({
+        response: resposta,
+        json: { ...corpo, blocos: { ...corpo.blocos, vacinas: null } },
+      });
+    });
+    await entrar(page, 'rhCompleto');
+    await page.goto('/app/rh/painel');
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+    // O resto do painel está lá (antes, um 503 trocava a tela inteira pela página de erro).
+    for (const r of ['Ativos', 'Afastados', 'Vencidos'])
+      await expect(page.getByText(r, { exact: true })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Vencimentos próximos' })).toBeVisible();
+    const cartao = page.locator('[data-teste="vacinas-indisponivel"]');
+    await expect(cartao).toContainText('Vacinas dos funcionários');
+    await expect(cartao.getByRole('status')).toContainText(RH.MENSAGENS_APP_RH_D.vacinasIndisponiveis);
+    // Sem link para /rh/vacinas (a mesma leitura pesada que estava lotada) e sem números falsos.
+    await expect(cartao.getByRole('link')).toHaveCount(0);
+    await expect(cartao).not.toContainText('com vacina vencida');
+    const pedido = page.waitForResponse(
+      (r) => r.url().endsWith('/app/api/rh/painel') && r.request().method() === 'GET',
+    );
+    await cartao.getByRole('button', { name: RH.MENSAGENS_APP_RH_D.tentarDeNovo }).click();
+    expect((await pedido).status()).toBe(200);
+    await expect(cartao).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Vacinas dos funcionários/ })).toContainText(
+      'com vacina vencida',
+    );
+    await page.unrouteAll({ behavior: 'wait' });
+    vigia.conferir();
+  });
 });
 
 test('busca global: Ctrl+K, setas e Enter, termo só no corpo do POST e nada de CPF', async ({ page }) => {

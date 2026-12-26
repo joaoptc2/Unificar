@@ -169,4 +169,62 @@ describe('cache do painel do RH com pedidos ao mesmo tempo', () => {
     // Com vaga, calcula de novo normalmente.
     await expect(CARREGADORES_PAINEL.vacinas(contexto())).resolves.toHaveProperty('vencida');
   });
+
+  it('carga1-vc-01: sem vaga, o bloco de vacinas sai null para todos os que esperavam, os outros saem inteiros e nada vai ao cache', async () => {
+    await esquecerPainel(amb.deps.redis);
+    let lotado = true;
+    let calculos = 0;
+    const p = portao<void>();
+    const registro = {
+      contagem_por_status: async () => ({ ativo: 1, afastado: 0, desligado: 0, total: 1 }),
+      vacinas: async () => {
+        await p.aberto;
+        if (lotado) throw new LeituraPesadaRhLotada();
+        calculos++;
+        return { vencida: 3, vencendo: 0, pendente: 0, funcionarios: 0 };
+      },
+      validacoes_vacina: async () => 2,
+    };
+    // Cinco painéis frios ao mesmo tempo: um cálculo só, e a recusa dele chega a todos como "indisponível".
+    const pedidos = Array.from({ length: 5 }, () =>
+      montarPainel(amb.deps.redis, contexto(), pode, req, registro),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    p.abrir();
+    for (const b of await Promise.all(pedidos)) {
+      expect(b).toEqual({
+        contagem_por_status: { ativo: 1, afastado: 0, desligado: 0, total: 1 },
+        vacinas: null,
+        validacoes_vacina: 2,
+      });
+    }
+    expect(await amb.deps.redis.get(chaveDoBlocoDoPainel('vacinas'))).toBeNull();
+    // Com vaga, o próximo painel calcula e guarda (o null não ficou no cache por 300 s).
+    lotado = false;
+    expect((await montarPainel(amb.deps.redis, contexto(), pode, req, registro)).vacinas).toEqual({
+      vencida: 3,
+      vencendo: 0,
+      pendente: 0,
+      funcionarios: 0,
+    });
+    expect(calculos).toBe(1);
+    expect(JSON.parse((await amb.deps.redis.get(chaveDoBlocoDoPainel('vacinas'))) ?? 'null')).toEqual({
+      vencida: 3,
+      vencendo: 0,
+      pendente: 0,
+      funcionarios: 0,
+    });
+  });
+
+  it('carga1-vc-01: outro erro do bloco não vira "indisponível" (o painel falha como antes)', async () => {
+    await esquecerPainel(amb.deps.redis);
+    const registro = {
+      vacinas: async (): Promise<never> => {
+        throw new Error('falha qualquer');
+      },
+    };
+    await expect(montarPainel(amb.deps.redis, contexto(), pode, req, registro)).rejects.toThrow(
+      'falha qualquer',
+    );
+  });
 });

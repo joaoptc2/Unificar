@@ -15,6 +15,9 @@
  *   tem a chave do destino (XR313).
  * - "Buscar" no cabeçalho abre a busca global (Ctrl+K) para quem não tem
  *   teclado (XR325).
+ * - O bloco de vacinas pode vir null: as vagas das leituras pesadas estavam
+ *   lotadas (carga1-vc-01). O resto do painel abre; o cartão diz que a
+ *   contagem está indisponível agora e oferece "Tentar de novo".
  */
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -29,11 +32,15 @@ import { CHAVE_D, CHAVES_DA_BUSCA, D, SeloDePrazo } from '../comumParteD';
 import { abrirBuscaRh } from '../busca/AtalhoDaBusca';
 
 type Blocos = RH.BlocosDoPainel;
+const APP = RH.MENSAGENS_APP_RH_D;
 
 interface PropsDoBloco {
   blocos: Blocos;
   links: RH.PainelResposta['links'];
   hoje: string;
+  /** Pede o painel de novo (o cartão de um bloco indisponível agora). */
+  recarregar: () => void;
+  recarregando: boolean;
 }
 
 interface BlocoDaWeb {
@@ -122,27 +129,60 @@ export const ALERTAS_DO_PAINEL: BlocoDaWeb[] = [
   {
     id: 'vacinas',
     parte: 'd',
-    desenhar: ({ blocos, links }) => {
+    desenhar: ({ blocos, links, recarregar, recarregando }) => {
       const va = blocos.vacinas;
-      if (!va) return null;
+      if (va === undefined) return null;
       const validar = blocos.validacoes_vacina ?? 0;
+      const paraValidar =
+        validar > 0 ? (
+          <>
+            {' '}
+            · <span className="badge bg-info text-dark">{validar}</span> comprovante(s) para validar
+          </>
+        ) : null;
+      const icone = (
+        <div className="stat-icon bg-danger bg-opacity-10 text-danger" aria-hidden="true">
+          <i className="bi bi-shield-plus" />
+        </div>
+      );
+      // carga1-vc-01: sem vaga das leituras pesadas, a contagem não veio; o resto do painel, sim.
+      if (va === null) {
+        return (
+          <div className="col-md-12">
+            <div className="card stat-card shadow-sm" data-teste="vacinas-indisponivel">
+              <div className="card-body d-flex align-items-center flex-wrap gap-3">
+                {icone}
+                <div className="flex-grow-1">
+                  <div className="stat-label">Vacinas dos funcionários</div>
+                  <div className="small" role="status">
+                    {APP.vacinasIndisponiveis}
+                    {paraValidar}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm"
+                  onClick={recarregar}
+                  disabled={recarregando}
+                >
+                  <i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />
+                  {APP.tentarDeNovo}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
       const corpo = (
         <div className="card-body d-flex align-items-center flex-wrap gap-3">
-          <div className="stat-icon bg-danger bg-opacity-10 text-danger" aria-hidden="true">
-            <i className="bi bi-shield-plus" />
-          </div>
+          {icone}
           <div className="flex-grow-1">
             <div className="stat-label">Vacinas dos funcionários</div>
             <div className="small">
               <span className="badge bg-danger">{va.vencida}</span> com vacina vencida ·{' '}
               <span className="badge bg-warning text-dark">{va.vencendo}</span> vencendo ·{' '}
               <span className="badge bg-secondary">{va.pendente}</span> com esquema pendente
-              {validar > 0 && (
-                <>
-                  {' '}
-                  · <span className="badge bg-info text-dark">{validar}</span> comprovante(s) para validar
-                </>
-              )}
+              {paraValidar}
             </div>
           </div>
         </div>
@@ -248,7 +288,13 @@ export function Painel() {
   if (consulta.isPending) return <Carregando />;
   if (consulta.isError) return <FalhaAoCarregar erro={consulta.error} />;
   const { blocos, links, agora } = consulta.data;
-  const props: PropsDoBloco = { blocos, links, hoje: agora.slice(0, 10) };
+  const props: PropsDoBloco = {
+    blocos,
+    links,
+    hoje: agora.slice(0, 10),
+    recarregar: () => void consulta.refetch(),
+    recarregando: consulta.isFetching,
+  };
   const desenhar = (lista: BlocoDaWeb[]) =>
     lista.map((b) => ({ id: b.id, no: b.desenhar(props) })).filter((x) => x.no !== null);
   const cartoes = desenhar(CARTOES_DO_PAINEL);

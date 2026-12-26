@@ -57,6 +57,9 @@ export const MENSAGENS_APP_RH_D = {
   jaRespondida: 'Esta solicitação já foi respondida.',
   termoDaBusca: 'Informe um termo de 2 a 100 caracteres.',
   tetoTexto: (n: number) => `O texto passa do limite de ${n} caracteres.`,
+  /** O cartão das vacinas quando as vagas das leituras pesadas estavam lotadas (carga1-vc-01). */
+  vacinasIndisponiveis: 'Contagem indisponível agora: muitas consultas pesadas ao mesmo tempo.',
+  tentarDeNovo: 'Tentar de novo',
 } as const;
 
 /** Links que o PHP grava nos avisos (o tradutor leva ao app, DR313). */

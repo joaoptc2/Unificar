@@ -104,7 +104,11 @@ export const ContagemVacinasPainel = z.strictObject({
 });
 
 /**
- * Os blocos que o usuário pode ver, pelo id do registro (DR303). Os da parte
+ * Os blocos que o usuário pode ver, pelo id do registro (DR303). Ausente: a
+ * pessoa não tem a chave do bloco (ou a parte ainda não entrou). `vacinas`
+ * null: o bloco está indisponível agora — as vagas das leituras pesadas
+ * estavam lotadas (carga1-vc-01); a tela mostra o cartão com "Tentar de
+ * novo", e o painel abre com os outros blocos. Os da parte
  * (c) — vagas_abertas, candidatos_por_status, aniversariantes e
  * denuncias_abertas — entram neste objeto na junção (§12 de
  * docs/porte-rh-parte-d.md), com o carregador e o teste deles.
@@ -112,7 +116,7 @@ export const ContagemVacinasPainel = z.strictObject({
 export const BlocosDoPainel = z.strictObject({
   contagem_por_status: ResumoPorStatus.optional(),
   vencidos: z.number().int().optional(),
-  vacinas: ContagemVacinasPainel.optional(),
+  vacinas: ContagemVacinasPainel.nullable().optional(),
   validacoes_vacina: z.number().int().optional(),
   por_departamento: z.array(ContagemRotulada).optional(),
   por_contrato: z.array(ContagemRotulada).optional(),

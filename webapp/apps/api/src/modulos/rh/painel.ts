@@ -17,6 +17,11 @@
  *    calculada só para quem tem a chave do bloco (XR311: sem vaccines.view o
  *    cálculo pesado nem roda);
  *  - `usuario`: nunca em cache (não lidas, comprovantes para validar).
+ * Bloco indisponível (carga1-vc-01, correção das correções): o bloco que lê
+ * pelas vagas das leituras pesadas (hoje, só o de vacinas, DR323) e não
+ * consegue vaga sai como null ("indisponível agora"), sem ir ao cache, e os
+ * outros blocos saem inteiros com 200 — o painel nunca é recusado por
+ * causa de um bloco. A tela mostra o cartão com "Tentar de novo".
  * Nenhum bloco de outra chave cai no valor comum, então ninguém recebe do
  * cache o bloco que não pode ver. O valor só leva o que a tela mostra (o
  * nome do funcionário nas listas de vencimento e de hoje; nenhum CPF,
@@ -95,7 +100,8 @@ export const CARREGADORES_PAINEL: Carregadores = {
   /**
    * Vaccine::alertCounts pelo serviço da parte (b) (DR125): cache próprio, só com vaccines.view (XR311).
    * carga1-01 (revisão 1, DR323): a leitura é a mesma do GET /vacinas (todos os ativos × todos os
-   * registros, na memória) e entra nas mesmas vagas do DR139/XR126; lotado, o painel responde 503.
+   * registros, na memória) e entra nas mesmas vagas do DR139/XR126; lotado, LeituraPesadaRhLotada,
+   * que o montarPainel transforma em bloco indisponível (null), fora do cache (carga1-vc-01).
    */
   async vacinas({ db, dia }) {
     return comVagaDeLeituraPesadaRh(() => contagemDeVacinasEmAlerta(db, dia));
@@ -256,8 +262,24 @@ async function doCache<T>(
 }
 
 /**
+ * carga1-vc-01: o bloco que precisa de uma vaga das leituras pesadas e não a
+ * conseguiu sai como null (indisponível agora). Como a recusa sobe antes de
+ * o doCache gravar, o null nunca vai ao cache; quem esperava o mesmo cálculo
+ * recebe a mesma recusa e também vê o bloco indisponível. Outro erro segue.
+ */
+async function ouIndisponivel<T>(valor: Promise<T>): Promise<T | null> {
+  try {
+    return await valor;
+  } catch (e) {
+    if (e instanceof LeituraPesadaRhLotada) return null;
+    throw e;
+  }
+}
+
+/**
  * Monta os blocos registrados que a pessoa pode ver, na ordem da lista, com
- * a política de cache de cada um (DR303, DR308).
+ * a política de cache de cada um (DR303, DR308). Um bloco com chave própria
+ * que não conseguiu vaga das leituras pesadas vem null (carga1-vc-01).
  */
 export async function montarPainel(
   redis: Redis,
@@ -290,8 +312,10 @@ export async function montarPainel(
   for (const b of visiveis) {
     if (b.cache === 'comum') blocos[b.id] = valorComum[b.id];
     else if (b.cache === 'proprio')
-      blocos[b.id] = await doCache(redis, chaveDoBlocoDoPainel(b.id, c.dia), () => registro[b.id]!(c), req);
-    else blocos[b.id] = await registro[b.id]!(c);
+      blocos[b.id] = await ouIndisponivel(
+        doCache(redis, chaveDoBlocoDoPainel(b.id, c.dia), () => registro[b.id]!(c), req),
+      );
+    else blocos[b.id] = await ouIndisponivel(registro[b.id]!(c));
   }
   return blocos;
 }
@@ -301,7 +325,7 @@ export const rotasDoPainel: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
 
   // ---------------------------------------------------------------- painel (RHD38-RHD42)
-  app.get('/painel', { config: { perm: 'rh:dashboard.view' } }, async (req, reply) => {
+  app.get('/painel', { config: { perm: 'rh:dashboard.view' } }, async (req) => {
     const ctx = autenticado(req);
     const memo = new Map<string, Promise<boolean>>();
     const podeChave = (chave: string) => {
@@ -310,15 +334,8 @@ export const rotasDoPainel: FastifyPluginAsyncZod = async (app) => {
       return p;
     };
     const dia = hoje();
-    let blocos: RH.BlocosDoPainel;
-    try {
-      blocos = await montarPainel(redis, { db, dia, usuarioId: ctx.usuario.id }, podeChave, req);
-    } catch (e) {
-      if (!(e instanceof LeituraPesadaRhLotada)) throw e;
-      // carga1-01: as vagas das leituras pesadas lotadas, como o GET /vacinas (XR126).
-      reply.header('retry-after', '10');
-      return reply.code(503).send({ erro: 'ocupado', mensagem: RH.MENSAGENS_RH_B.leiturasLotadas });
-    }
+    // carga1-vc-01: sem vaga das leituras pesadas, só o bloco de vacinas vem null; o painel abre.
+    const blocos = await montarPainel(redis, { db, dia, usuarioId: ctx.usuario.id }, podeChave, req);
     return {
       agora: agoraSaoPaulo().slice(0, 16),
       blocos,

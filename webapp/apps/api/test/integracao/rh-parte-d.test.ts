@@ -1029,7 +1029,7 @@ describe('painel', () => {
     await esquecerPainel(redis());
   });
 
-  it('carga1-01: com as vagas das leituras pesadas lotadas, o painel com vacinas responde 503 e Retry-After', async () => {
+  it('carga1-vc-01: com as vagas das leituras pesadas lotadas, o painel abre (200) e só o bloco de vacinas vem indisponível, fora do cache', async () => {
     await esquecerPainel(amb.deps.redis);
     let abrir!: () => void;
     const segura = new Promise<void>((r) => (abrir = r));
@@ -1038,13 +1038,33 @@ describe('painel', () => {
     );
     await new Promise((r) => setTimeout(r, 20));
     const r = await chamar('rh', 'GET', '/painel');
-    expect(r.statusCode, r.body.slice(0, 120)).toBe(503);
-    expect(r.headers['retry-after']).toBe('10');
-    // Sem vaccines.view o bloco nem é calculado: o painel sai normalmente.
-    expect((await chamar('visual', 'GET', '/painel')).statusCode).toBe(200);
+    expect(r.statusCode, r.body.slice(0, 120)).toBe(200);
+    expect(r.headers['retry-after']).toBeUndefined();
+    const lotado = RH.PainelResposta.parse(corpo(r));
+    // Indisponível agora (null), não "sem a chave" (ausente): a tela mostra o cartão com "Tentar de novo".
+    expect(lotado.blocos.vacinas).toBeNull();
+    // Os outros blocos saem inteiros: os comuns, os gráficos, os vencimentos e o que é por usuário.
+    expect(lotado.blocos.contagem_por_status).toBeDefined();
+    expect(lotado.blocos.vencidos).toEqual(expect.any(Number));
+    expect(lotado.blocos.vencimentos_por_mes).toHaveLength(6);
+    expect(lotado.blocos.proximos_vencimentos).toBeDefined();
+    expect(lotado.blocos.compromissos_hoje).toBeDefined();
+    expect(lotado.blocos.validacoes_vacina).toEqual(expect.any(Number));
+    expect(lotado.blocos.notificacoes_nao_lidas).toEqual(expect.any(Number));
+    // O "indisponível" não vai ao cache: o próximo painel com vaga calcula de verdade.
+    expect(await redis().get(chaveDoBlocoDoPainel('vacinas'))).toBeNull();
+    // Sem vaccines.view o bloco nem é calculado nem aparece.
+    const vis = await chamar('visual', 'GET', '/painel');
+    expect(vis.statusCode).toBe(200);
+    expect(Object.keys(corpo<RH.PainelResposta>(vis).blocos)).not.toContain('vacinas');
     abrir();
     await Promise.all(ocupantes);
-    expect((await chamar('rh', 'GET', '/painel')).statusCode).toBe(200);
+    const depois = await chamar('rh', 'GET', '/painel');
+    expect(depois.statusCode).toBe(200);
+    expect(corpo<RH.PainelResposta>(depois).blocos.vacinas).toEqual(
+      expect.objectContaining({ vencida: expect.any(Number) }),
+    );
+    expect(await redis().get(chaveDoBlocoDoPainel('vacinas'))).not.toBeNull();
   });
 
   it('o valor do cache só tem o que a tela mostra: nenhum CPF, e-mail ou nascimento', async () => {
@@ -1275,6 +1295,72 @@ describe('anonimização: os avisos pela identidade, não pelo nome atual (revis
     expect(a.statusCode, a.body).toBe(200);
     expect(await doB()).toBe(antes);
   });
+
+  it('seg1-04 (correção das correções): anonimizar X não apaga os avisos de Y, de outro nome, com o mesmo assunto e o mesmo brinde na janela', async () => {
+    const x = await funcionario('Xisto Ficticio', 160);
+    const y = await funcionario('Yara Ficticia', 161);
+    // Z: o nome de X com acento — outra pessoa, que a collation do banco (utf8mb4_unicode_ci) igualaria.
+    const z = await funcionario('Xisto Fictício', 162);
+    await contaVinculada('anonX', x);
+    await contaVinculada('anonY', y);
+    await contaVinculada('anonZ', z);
+    for (const f of [x, y, z]) {
+      await db().execute(
+        sql`INSERT INTO rh_employee_scores (employee_id, points, reason, category) VALUES (${f}, 50, 'Motivo fictício', NULL)`,
+      );
+    }
+    await db().execute(
+      sql`INSERT INTO rh_rewards (name, points_cost, stock, active) VALUES (${`${P}Caneca D`}, 5, NULL, 1)`,
+    );
+    const [rw] = await q(sql`SELECT id FROM rh_rewards WHERE name = ${`${P}Caneca D`}`);
+    // Os dois, com segundos de diferença: o mesmo assunto e o mesmo brinde pelos mesmos pontos.
+    for (const quem of ['anonX', 'anonY', 'anonZ']) {
+      const s = await chamar(quem, 'POST', '/solicitacoes', {
+        tipo: 'outro',
+        assunto: `${P}Declaração de vínculo`,
+      });
+      expect(s.statusCode, s.body).toBe(200);
+      const g = await chamar(quem, 'POST', `/brindes/${Number(rw!.id)}/resgate`, {});
+      expect(g.statusCode, g.body).toBe(200);
+    }
+    /** Os avisos aos responsáveis com o nome da pessoa, por tipo (solicitação e resgate). */
+    const avisosDe = async (nome: string) => {
+      const l = await q(sql`
+        SELECT link, COUNT(*) AS n FROM notifications
+         WHERE module = 'rh' AND BINARY message LIKE ${`${P}${nome} %`}
+           AND link IN (${RH.LINKS_AVISOS_RH_D.solicitacoesPendentes}, ${RH.LINKS_AVISOS_RH_D.resgatesPendentes})
+         GROUP BY link`);
+      const de = (link: string) => Number(l.find((r) => r.link === link)?.n ?? 0);
+      return {
+        solicitacao: de(RH.LINKS_AVISOS_RH_D.solicitacoesPendentes),
+        resgate: de(RH.LINKS_AVISOS_RH_D.resgatesPendentes),
+      };
+    };
+    const antesY = await avisosDe('Yara Ficticia');
+    expect(antesY.solicitacao).toBeGreaterThan(0);
+    expect(antesY.resgate).toBeGreaterThan(0);
+    const antesX = await avisosDe('Xisto Ficticio');
+    expect(antesX).toEqual(antesY);
+    await db().execute(sql`UPDATE rh_employees SET status = 'desligado' WHERE id = ${x}`);
+    const a = await chamar('admin', 'POST', `/funcionarios/${x}/anonimizar`, {});
+    expect(a.statusCode, a.body).toBe(200);
+    // Os de X saem; os de Y (outro nome, mesmo assunto, mesmo brinde, mesmos pontos, mesma janela) ficam.
+    expect(await avisosDe('Xisto Ficticio')).toEqual({ solicitacao: 0, resgate: 0 });
+    expect(await avisosDe('Yara Ficticia')).toEqual(antesY);
+    // O nome comparado byte a byte: o de Z (só o acento muda) não é o de X.
+    expect(await avisosDe('Xisto Fictício')).toEqual(antesY);
+    // E as linhas de Y e de Z continuam nas listas.
+    for (const f of [y, z]) {
+      expect(
+        Number((await q(sql`SELECT COUNT(*) AS n FROM rh_requests WHERE employee_id = ${f}`))[0]!.n),
+      ).toBe(1);
+      expect(
+        Number(
+          (await q(sql`SELECT COUNT(*) AS n FROM rh_reward_redemptions WHERE employee_id = ${f}`))[0]!.n,
+        ),
+      ).toBe(1);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1285,9 +1371,11 @@ describe('logs', () => {
   it('nenhum log com nome, CPF, e-mail, assunto, resposta ou termo de busca', () => {
     const texto = logs.join('\n');
     expect(texto.length).toBeGreaterThan(0);
-    for (const n of [61, 62, 63, 64, 65, 66, 67, 68, 69]) expect(texto).not.toContain(cpfFicticioRh(n));
+    for (const n of [61, 62, 63, 64, 65, 66, 67, 68, 69, 160, 161, 162]) {
+      expect(texto).not.toContain(cpfFicticioRh(n));
+    }
     expect(texto).not.toMatch(
-      /Ficticia|Ficticio|Genoveva|Quintanilha|Rosalinda|Albuquerque|Casada|Homonima|Resposta fictícia|Sem retirada/,
+      /Ficticia|Ficticio|Genoveva|Quintanilha|Rosalinda|Albuquerque|Casada|Homonima|Xisto|Yara|Resposta fictícia|Sem retirada|Declaração de vínculo/,
     );
     expect(texto).not.toMatch(/rh6dt_[a-z]+@example\.com/);
     expect(texto).not.toContain('da Bia');
