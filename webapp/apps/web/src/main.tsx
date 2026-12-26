@@ -108,6 +108,9 @@ import { Ferias, FormularioFerias } from './paginas/rh/Ferias';
 import { PainelVacinas, SolicitacoesVacina } from './paginas/rh/Vacinas';
 import { FormularioVencimento, Vencimentos } from './paginas/rh/Vencimentos';
 import { AreaDoRh, EntradaDoRh, PaginaDesconhecidaDoRh } from './paginas/rh/comum';
+// parte (d): início
+import { ROTAS_RH_PARTE_D } from './paginas/rh/rotasParteD';
+// parte (d): fim
 import { NovoAtestado, NovoDocumento } from './paginas/rh/Envios';
 import { Ficha } from './paginas/rh/Ficha';
 import { FormularioFuncionario } from './paginas/rh/FormularioFuncionario';
@@ -486,7 +489,8 @@ const roteador = createBrowserRouter(
                 {
                   // RH, parte (a) (docs/porte-rh.md §3.2): funcionários, ficha e
                   // treinamentos; parte (b) (§21.2): vencimentos, agenda, férias,
-                  // escalas e vacinas; as telas da parte (c) entram aqui com o porte dela.
+                  // escalas e vacinas; parte (d) (porte-rh-parte-d.md §3.2): Minha Área,
+                  // Solicitações, Brindes e Dashboard; as telas da parte (c) entram aqui com o porte dela.
                   path: 'rh',
                   element: <AreaDoRh />,
                   children: [
@@ -532,6 +536,9 @@ const roteador = createBrowserRouter(
                     { path: 'escalas/mensal', element: <EscalaMensal /> },
                     { path: 'vacinas', element: <PainelVacinas /> },
                     { path: 'vacinas/solicitacoes', element: <SolicitacoesVacina /> },
+                    // parte (d): início — Minha Área, Solicitações, Brindes e Dashboard (rotasParteD.tsx).
+                    ...ROTAS_RH_PARTE_D,
+                    // parte (d): fim
                     { path: '*', element: <PaginaDesconhecidaDoRh /> },
                   ],
                 },

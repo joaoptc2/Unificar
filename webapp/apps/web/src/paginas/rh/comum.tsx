@@ -17,6 +17,9 @@ import { avisar, type TipoAviso } from '../../avisos';
 import { PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import type { ContextoShell } from '../../componentes/Shell';
 import { podeNo, temAcessoAo, type Pode } from '../../permissoes';
+// parte (d): início
+import { AtalhoDaBuscaRh } from './busca/AtalhoDaBusca';
+// parte (d): fim
 
 export const M = RH.MENSAGENS_RH;
 export const L = RH.LIMITES_RH;
@@ -83,6 +86,9 @@ export function AreaDoRh() {
   return (
     <div className="rh-modulo">
       <Outlet context={{ ...ctx, pode: podeNo(me, 'rh') } satisfies ContextoRh} />
+      {/* parte (d): início — a busca global (Ctrl+K) em qualquer tela do RH (RHD44). */}
+      <AtalhoDaBuscaRh pode={podeNo(me, 'rh')} />
+      {/* parte (d): fim */}
     </div>
   );
 }
@@ -97,26 +103,25 @@ export function SemPermissao() {
 }
 
 /**
- * /rh (RHA4): o PHP abre o painel para quem tem dashboard.view e, sem ele, o
- * primeiro item do menu. O painel é da parte (c): até lá, o primeiro item do
- * menu que a pessoa alcança; sem item, "sem permissão".
+ * /rh (RHA4, DR304): o PHP abre o Dashboard para quem tem dashboard.view; sem
+ * ele, a Minha Área para quem tem my.view; sem os dois, o primeiro item do
+ * menu que a pessoa alcança; sem item, a raiz do portal — nunca um laço
+ * (RH.destinoDaEntradaRh, docs/porte-rh-parte-d.md §12.1).
  */
-// parte (d): início — o menu do servidor já traz Minha Área, Dashboard, Solicitações e
-// Brindes (etapa 6d, API), mas as telas deles são da etapa Web; até lá a entrada pula esses
-// itens. A etapa Web troca isto pelo destinoDaEntradaRh (DR304, porte-rh-parte-d.md §12.1).
-const SEM_TELA_NA_WEB = new Set(['/rh/minha-area', '/rh/painel', '/rh/solicitacoes', '/rh/brindes']);
-// parte (d): fim
-
 export function EntradaDoRh() {
-  const { modulo } = useRh();
+  const { modulo, pode } = useRh();
   const navegar = useNavigate();
-  const destino = modulo?.menu
-    .flatMap((s) => s.itens)
-    .find((i) => i.rota.startsWith('/rh/') && !SEM_TELA_NA_WEB.has(i.rota))?.rota;
+  const destino = modulo
+    ? RH.destinoDaEntradaRh({
+        podePainel: pode('dashboard.view'),
+        podeMinhaArea: pode('my.view'),
+        primeiroItemDoMenu:
+          modulo.menu.flatMap((s) => s.itens).find((i) => i.rota.startsWith('/rh/'))?.rota ?? null,
+      })
+    : null;
   useEffect(() => {
     if (destino) void navegar(destino, { replace: true });
   }, [destino, navegar]);
-  if (!destino) return <SemPermissao />;
   return null;
 }
 

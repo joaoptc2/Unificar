@@ -281,7 +281,10 @@ em `manutencao-revisao-b1.spec.ts`, `-b2` e `-b3`, e os 7 dos avisos de lista
 cortada da conferência final, em `manutencao-listas-cortadas.spec.ts`), ou só
 os do RH (parte a, `docs/porte-rh.md` §15 — o caso do reenvio a todos é
 `@exclusivo` e roda na faixa `exclusivos-marcados`; parte b, §30:
-`rh-parte-b.spec.ts`, com a conta `rhEscalas` do caso RH-45):
+`rh-parte-b.spec.ts`, com a conta `rhEscalas` do caso RH-45; parte d,
+`docs/porte-rh-parte-d.md` §15: `rh-parte-d.spec.ts`, com as contas
+`rhFuncionaria` e `rhSemVinculo`, e o contraste em
+`aparencia-rh-parte-d.spec.ts`, na faixa `exclusivos`):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
@@ -806,7 +809,14 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   férias, escalas (semana, mensal e a folha impressa fora do shell) e
   vacinação (painel, solicitações e a aba Vacinas da ficha) em
   `src/paginas/rh`, e o catálogo de vacinas em
-  `src/paginas/admin/rh/CatalogoVacinas.tsx`; e a
+  `src/paginas/admin/rh/CatalogoVacinas.tsx`; as do RH parte (d)
+  (`docs/porte-rh-parte-d.md`, §15), num pedaço próprio do JavaScript: a
+  Minha Área do funcionário com as abas Início, Férias, Solicitações,
+  Brindes e Vacinas (`src/paginas/rh/minhaArea`), as solicitações ao RH
+  (`src/paginas/rh/solicitacoes`), os brindes trocados por pontos com
+  resgates e formulário (`src/paginas/rh/brindes`), o Dashboard com os
+  gráficos (`src/paginas/rh/painel`) e a busca global do RH no Ctrl+K e no
+  botão "Buscar" (`src/paginas/rh/busca`); e a
   Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca
   (`{BASE}/marca-sessao.css`, `css-livre.css`, `tema-inicial.js`, ligadas no
   `index.html` pelo `vite.config.ts` e trocadas pela versão em `src/marca.ts`),

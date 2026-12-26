@@ -918,8 +918,12 @@ vacinas (este só para quem tem a chave), 300 s, e as gravações chamam
 `esquecerPainel`. A busca recebe o termo no corpo (fora da URL e do log) e
 nunca devolve CPF nem e-mail. Avisos pelo `notificar()`, sem e-mail; a
 anonimização ganha os limpadores desta parte (`anonimizacaoParteD.ts`),
-inclusive os avisos com o nome da pessoa. As telas são da etapa Web; até lá,
-a entrada `/app/rh` da web pula os itens do menu que ainda não têm tela.
+inclusive os avisos com o nome da pessoa. Na web (etapa Web, §15 do mesmo
+documento), as telas ficam num pedaço próprio do build (`telasParteD`, por
+causa do teto de 2 MiB do precache do service worker), com os mesmos
+registros de abas e blocos para a parte (c); a entrada `/app/rh` decide pelo
+`destinoDaEntradaRh` e a busca Ctrl+K é uma janela montada em toda a área do
+RH.
 
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem

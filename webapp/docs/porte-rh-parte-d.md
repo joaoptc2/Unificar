@@ -31,6 +31,7 @@ corrigido no app e mantido no PHP até a virada.
 12. Encaixe com as partes (a), (b) e (c)
 13. Pendências
 14. Estado no servidor (etapa 6d — API)
+15. Estado na web (etapa 6d — web)
 
 ## 1. Escopo e fontes lidas
 
@@ -477,6 +478,7 @@ comando novo.
 | `/rh/painel`             | painel (Dashboard)                                                   |
 
 A busca global é um modal nas páginas do RH (Ctrl+K), sem rota própria.
+Todas feitas na etapa Web (§15).
 
 ### 3.3 Tradutor de endereços antigos
 
@@ -563,6 +565,8 @@ o hash; o tradutor converte o `tab=` da consulta.
 | XR322 | Busca sem nenhuma chave de grupo (`employees.view`, `expirations.view`, `schedules.view`; na junção, `recruitment.view` e `talent_pool.view`): 403.                                                           | O PHP respondia grupos vazios a qualquer pessoa logada; no app a rota exige uma das chaves (negado por padrão).                                                                      | `rh-parte-d` (busca: sem chave, 403)                                               |
 | XR323 | No grupo Agenda, a descrição conta como critério sem o trecho do CID que o PHP grava no retorno do atestado (" — CID …"); o título continua critério inteiro.                                                 | PDR313; a agenda do app não mostra o CID (XR29 da parte a).                                                                                                                          | `rh-parte-d` (buscar pelo código do CID não acha o compromisso)                    |
 | XR324 | Nas listas do painel, os empates têm ordem fixa: próximos vencimentos pela data e depois pelo id; compromissos de hoje pela hora e depois pelo id; setores e tipos de contrato pelo total e depois pelo nome. | O PHP ordena só pela data, pela hora ou pelo total e deixa a ordem dos empates ao banco, que pode variar de uma consulta para outra (no limite de 10 vencimentos, até quais entram). | `rh-parte-d-fluxos` (painel: mesma ordem principal e mesmos itens empatados)       |
+| XR325 | O Dashboard tem o botão "Buscar", que abre a mesma janela do Ctrl+K.                                                                                                                                          | O PHP só abre a busca pelo atalho do teclado; no celular e para quem não usa teclado a busca ficava inalcançável.                                                                    | `e2e/rh-parte-d.spec.ts` ("busca: o botão Buscar do Dashboard abre a janela")      |
+| XR326 | Na Minha Área, o item "Minha Área" do menu lateral vem marcado como a página atual (`aria-current`).                                                                                                          | A Minha Área fica no shell do app (XR308, DR318); no PHP ela abre no layout do portal, sem menu.                                                                                     | `e2e/rh-parte-d.spec.ts` (item marcado na Minha Área)                              |
 
 ## 6. Defeitos do PHP
 
@@ -677,6 +681,10 @@ item do §7 está no §14.1.
 - Busca Ctrl+K: teclado, destaque, nenhum CPF na tela, o termo fora da URL.
 - Contraste nos temas claro e escuro dos selos e cartões.
 
+Feito na etapa Web: 11 casos em `e2e/rh-parte-d.spec.ts` e o contraste em
+`e2e/aparencia-rh-parte-d.spec.ts` (claro, escuro e automático); o que cada
+caso prova está no §15.2.
+
 ### 7.7 Roteiro de testes
 
 RH-01, RH-02, RH-30, RH-37 a RH-40, RH-42 e RH-50 reescritos para o app na
@@ -757,8 +765,8 @@ serviço de arquivos já existem.
 
 ### 12.1 Com (a) e (b) (neste ramo)
 
-- `EntradaDoRh` (web, parte a) passa a usar `destinoDaEntradaRh` (DR304) —
-  na etapa Web; a função pura está pronta em `@unificar/shared`.
+- `EntradaDoRh` (web, parte a) usa `destinoDaEntradaRh` (DR304): feito na
+  etapa Web (§15), com o `SEM_TELA_NA_WEB` retirado.
 - `esquecerPainel` apaga também `rh:painel:vacinas:{dia}`; as três gravações
   de vacina da parte (b) (`C/VaccineController.php:161`, `:194`, `:210`) já
   chamavam `esquecerPainel` (`vacinas/rotas.ts`), e a ficha e os funcionários
@@ -810,7 +818,7 @@ blocos delimitados `// parte (c): início … fim`.
   usuário restrito; a etapa de implantação confere o smoke-test e o README
   do `deploy/vps` com as rotas novas (a regra de 10 MB do Nginx já as tem).
 - Roteiro RH-xx reescrito na etapa de integração.
-- As pendências da etapa API estão no §14.4.
+- As pendências da etapa API estão no §14.4; as da etapa Web, no §15.6.
 
 ## 14. Estado no servidor (etapa 6d — API)
 
@@ -943,17 +951,173 @@ transação.
 
 ### 14.4 Pendências desta etapa
 
-- Telas (etapa Web): a Minha Área com as abas, Solicitações, Brindes,
-  Painel com os gráficos (chart.js empacotado) e a busca Ctrl+K;
-  `EntradaDoRh` com `destinoDaEntradaRh`. Até lá, o menu do servidor já traz
-  Minha Área, Dashboard, Solicitações e Brindes, e a `EntradaDoRh` da web
-  pula esses quatro itens (`SEM_TELA_NA_WEB`, em
-  `apps/web/src/paginas/rh/comum.tsx`, num bloco `parte (d)`): sem isso,
-  `/app/rh` abria `/app/rh/painel`, que ainda não tem tela (o e2e
-  `rh-funcionarios` pegou). A etapa Web tira o conjunto.
+- Telas (etapa Web): **feito** (§15) — a Minha Área com as abas,
+  Solicitações, Brindes, Painel com os gráficos e a busca Ctrl+K; a
+  `EntradaDoRh` com `destinoDaEntradaRh` e sem o `SEM_TELA_NA_WEB`.
 - Junção com a parte (c) (§12.2): abas Comunicados, Pesquisas e Denúncias,
   blocos de vagas, candidatos, aniversariantes e denúncias, grupo
   "Candidatos" da busca, e o carregador do cartão "Pendências".
 - Implantação: o smoke-test e o README do `deploy/vps` com as rotas novas
   (a regra de 10 MB do Nginx já as tem).
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309.
+
+## 15. Estado na web (etapa 6d — web)
+
+Etapa Web da parte (d), 26/12/2026. **As telas de todos os requisitos com
+tela (RHD7–RHD46) estão no app**, no shell, nas rotas do §3.2, com os itens
+do menu do servidor (RHD5, RHD51) marcados como página atual; a
+`EntradaDoRh` decide pelo `RH.destinoDaEntradaRh` (DR304) e o conjunto
+`SEM_TELA_NA_WEB` saiu (§14.4). As abas, os blocos e o grupo da parte (c)
+têm o lugar na web e entram na junção (§12.2, §15.4). Caminhos relativos a
+`webapp/apps/web/`.
+
+### 15.1 Telas e arquivos
+
+| Tela                                                                    | Rota                                         | Arquivo (`src/paginas/rh/`)                          | Requisitos  |
+| ----------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------- | ----------- |
+| Minha Área: herói, abas Início, Férias, Solicitações, Brindes e Vacinas | `/rh/minha-area` (aba pelo `#hash`/`?aba=`)  | `minhaArea/MinhaArea.tsx`, `minhaArea/abas.tsx`      | RHD7–RHD21  |
+| Solicitações: filtros por status e tipo, resposta na linha              | `/rh/solicitacoes`                           | `solicitacoes/Solicitacoes.tsx`                      | RHD22–RHD28 |
+| Brindes: resgates, catálogo, "Ver como funcionário"                     | `/rh/brindes`                                | `brindes/Brindes.tsx`                                | RHD29–RHD37 |
+| Formulário do brinde (imagem atual, ativo)                              | `/rh/brindes/novo`, `/rh/brindes/:id/editar` | `brindes/Brindes.tsx` (`FormularioBrinde`)           | RHD31       |
+| Dashboard: cartões, vacinas, gráficos, vencimentos, agenda, indicadores | `/rh/painel`                                 | `painel/Painel.tsx`                                  | RHD38–RHD43 |
+| Busca global: Ctrl+K em todas as páginas do RH e o botão "Buscar"       | janela, sem rota                             | `busca/AtalhoDaBusca.tsx`, `busca/JanelaDeBusca.tsx` | RHD44–RHD45 |
+| Notificações: o sino e a tela geral do núcleo, sem tela própria         | —                                            | — (DR310)                                            | RHD46       |
+
+Comum: `comumParteD.tsx` (chaves das consultas, a imagem da API como
+`data:`, o selo de prazo pelo `RH.seloDePrazo`, as chaves da busca),
+`rotasParteD.tsx` (`ROTAS_RH_PARTE_D`, dentro de `/rh`), `telasParteD.ts` e
+`src/estilos/rh-parte-d.css` (as classes das views do PHP — `.my-tabs`,
+`.score-box`, `.reward-img`, `.stat-card` — dentro de `.rh-modulo`). Toques
+em arquivos de outras partes: `src/main.tsx` (as rotas), `comum.tsx`
+(`EntradaDoRh` e o atalho montado na área do RH) e `src/menus.ts`
+(`chaveAtiva`, num bloco `parte (d)`).
+
+- **Estados.** Cada tela mostra `Carregando` enquanto busca,
+  `FalhaAoCarregar` com a mensagem da API quando falha e os textos de vazio
+  do PHP ("Nenhuma solicitação enviada.", "Você ainda não resgatou nenhum
+  brinde.", "Nenhum brinde disponível no momento." …); sem a chave, a página
+  de "Você não tem permissão para esta ação. Solicite ao administrador.".
+- **Pedaço próprio do build.** As telas entram por `lazy()` num pedaço
+  (`telasParteD-*.js`), e a janela da busca noutro (`JanelaDeBusca-*.js`):
+  o pacote principal está no teto de 2 MiB do precache do service worker
+  (2 071 566 bytes no último build; "precache 18 entries (3214.45 KiB)").
+  O service worker continua com `NetworkOnly` para tudo o que é `/api`; a
+  imagem do brinde e a foto da Minha Área vêm de rotas da API
+  (`Cache-Control: no-store`, XR319) e viram `data:` na tela, porque a CSP
+  não deixa o `<img>` apontar para a API.
+- **Gráficos.** `componentes/Grafico` (chart.js empacotado, XR316) com as
+  cores do tema (as variáveis `--portal-*`), sob a CSP do app.
+- **Menu.** `chaveAtiva` marca o item do 'page' de cada controller do PHP:
+  Dashboard em `/rh/painel`, Solicitações, Brindes (também no formulário,
+  `'page' => 'rewards'`) e Minha Área (XR326).
+- **Celular (390 px).** Nenhuma tela rola na horizontal: as abas da Minha
+  Área quebram em linhas, as tabelas ficam em `.table-responsive` e os
+  gráficos encolhem com a coluna.
+- **Teclado e leitor de tela.** As abas são `tablist`/`tab` com setas,
+  Home e End e o `#hash` reescrito por `replaceState` (RHD10); a busca é um
+  `dialog` com combobox (setas, Enter, Esc devolve o foco); cada botão de
+  ação tem nome com o alvo ("Editar o brinde …", "Excluir o brinde …").
+- **Contraste.** No tema escuro, o texto da aba ativa da Minha Área (a
+  primária clareada com o `--portal-on-primary`) ficava em 3,92:1; a cor do
+  texto passou a sair da luminância do fundo (`oklch(from
+var(--portal-primary) …)`, como a camada de contraste do `portal.css`),
+  com o `--portal-on-primary` onde o navegador não tem cor relativa.
+
+### 15.2 Requisitos na web
+
+| Requisitos  | Estado na web                                                                                                                                                                                                                                                  | e2e que prova (`e2e/rh-parte-d.spec.ts`, salvo indicação)                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RHD1–RHD4   | feito: as telas pedem a chave do PHP (`SemPermissao` e a API, que também recusa); a entrada `/rh` pelo `destinoDaEntradaRh`: funcionária na Minha Área, RH no Dashboard, sem item nenhum o início do app (`/`), sem laço                                       | "entrada /rh …"; "permissões: …"; `rh-funcionarios.spec.ts` (`/app/rh` → `/painel`); o `/` na tabela do DR304 (`packages/shared/test/rh-parte-d.test.ts`) |
+| RHD5–RHD6   | feito: o menu é o do servidor; o item da tela atual vem marcado; os endereços antigos chegam pelo tradutor com `?aba=`                                                                                                                                         | "Minha Área: abas … voltar e reabrir" (`?aba=`); asserções do item marcado em cada tela                                                                   |
+| RHD7–RHD8   | feito: sem vínculo, o aviso do PHP sem redirecionar (XR307); herói com foto, nome, "cargo · departamento", admissão; "Painel RH" só com `dashboard.view`; rodapé da senha leva à tela de segurança do app; o sino é o do shell                                 | "entrada /rh …" (sem vínculo, sem botão "Painel RH", rodapé)                                                                                              |
+| RHD9–RHD10  | feito: abas na ordem do PHP com selos; aba inicial pelo `#hash` ou `?aba=`; trocar de aba reescreve o hash; voltar e reabrir                                                                                                                                   | "Minha Área: abas pelo teclado e pelo #hash, voltar e reabrir"                                                                                            |
+| RHD11–RHD13 | feito: cartões "Meus pontos" (com sinal e o reservado), "Elogios recebidos"; histórico, elogios, próximas pendências com o selo "Vencido"/"Em Nd"; o cartão "Pendências" só aparece quando a API manda `pendenciasDoPortal` (junção)                           | "Minha Área: trocar pontos …" (saldo e reservado)                                                                                                         |
+| RHD14–RHD15 | feito: "Minhas férias" e o pedido com o contador de dias na tela                                                                                                                                                                                               | "Minha Área: pedir férias na aba e enviar comprovante …"                                                                                                  |
+| RHD16–RHD17 | feito: lista com tipo, status, férias ligadas e "Resposta do RH (Nome): …"; formulário sem "Férias" com a ajuda do PHP                                                                                                                                         | "Minha Área: nova solicitação digitada e colada; o RH aprova e ela vê a resposta"                                                                         |
+| RHD18       | feito: saldo para troca, "Meus resgates", catálogo com imagem ou marcador, "Trocar" com a confirmação do PHP ou "Faltam N pts"                                                                                                                                 | "Minha Área: trocar pontos por brinde …" (botão desligado, inativo fora do catálogo, confirmação)                                                         |
+| RHD19       | feito: situação das vacinas e o envio do comprovante (arquivo falso recusado, imagem aceita)                                                                                                                                                                   | "Minha Área: pedir férias na aba e enviar comprovante …"                                                                                                  |
+| RHD20       | lugar no registro `ABAS_DA_WEB` (§15.4); as abas entram na junção                                                                                                                                                                                              | —                                                                                                                                                         |
+| RHD21       | feito                                                                                                                                                                                                                                                          | "celular (390 px) …"                                                                                                                                      |
+| RHD22–RHD25 | feito: filtros por status e tipo no endereço; resposta na linha só com `requests.respond`; sem a chave, a lista traz só as do próprio funcionário (`C/RequestController.php`) — o gestor sem vínculo vê a lista vazia e nada para responder                    | "Minha Área: nova solicitação …" (RH responde pela tela); "permissões: gestor vê solicitações sem responder …"                                            |
+| RHD26–RHD28 | feito (criar pela Minha Área; responder pela lista; avisos pela API)                                                                                                                                                                                           | os mesmos                                                                                                                                                 |
+| RHD29–RHD32 | feito: gestão com resgates e catálogo; formulário com imagem (falsa recusada), ativo e a imagem atual; excluir com resgates só desativa (aviso do PHP), sem resgates exclui; sem a chave da gestão, `/rh/brindes` leva à aba Brindes da Minha Área, como o PHP | "Brindes: cadastrar com imagem, recusar imagem falsa, editar e excluir com resgates (desativa)"; "permissões: …" (funcionária)                            |
+| RHD33–RHD36 | feito: catálogo só com ativos; resgatar; aprovar e entregar pela gestão com os selos do PHP; a resposta da entrega (vazia) troca a da aprovação, como o `RewardRedemption::respond` do PHP                                                                     | "Minha Área: trocar pontos por brinde, saldo reservado e o RH aprova e entrega"                                                                           |
+| RHD37       | feito pela rota autenticada (DR311, XR315); nada de `/api` no cache do service worker                                                                                                                                                                          | "Brindes: cadastrar com imagem …" (`data:` e o cache conferido depois de recarregar sob o service worker)                                                 |
+| RHD38–RHD43 | feito: cartões, vacinas só com `vaccines.view`, três gráficos sob a CSP, próximos vencimentos com selo, compromissos de hoje, indicadores; links só com a chave do destino (XR313)                                                                             | "Dashboard: cartões, gráficos sob a CSP e links só para quem tem a chave do destino"                                                                      |
+| RHD44–RHD45 | feito: Ctrl+K e o botão "Buscar" (XR325); termo só no corpo do POST; destaque com `<mark>` como texto; setas, Enter e Esc; nenhum CPF na janela; sem chave da busca, o atalho não faz nada                                                                     | "busca global: Ctrl+K, setas e Enter …"; "busca: o botão Buscar do Dashboard …"                                                                           |
+| RHD46       | feito pelo sino do núcleo; o link dos avisos (`/rh/minha-area#…`) abre a aba certa                                                                                                                                                                             | "Minha Área: abas … voltar e reabrir" (reabrir pelo `#hash`)                                                                                              |
+| RHD47–RHD48 | servidor (§14)                                                                                                                                                                                                                                                 | —                                                                                                                                                         |
+| RHD49       | feito na web: nenhuma combinação entra em laço; sem item, `/`                                                                                                                                                                                                  | "entrada /rh …"                                                                                                                                           |
+| RHD50–RHD51 | feito                                                                                                                                                                                                                                                          | "Minha Área: abas …" (`?aba=`); item marcado                                                                                                              |
+| RHD52–RHD54 | lugar nos registros da web (§15.4)                                                                                                                                                                                                                             | —                                                                                                                                                         |
+| RHD55–RHD58 | servidor (§14); o e2e só imprime ids e contagens                                                                                                                                                                                                               | —                                                                                                                                                         |
+
+Contraste nos temas claro, escuro e automático (escuro do sistema), nas
+sete páginas: `e2e/aparencia-rh-parte-d.spec.ts` (faixa `exclusivos`, mede
+cada par texto/fundo do `<main>` contra 4,5:1, ou 3:1 no texto grande).
+
+### 15.3 Comparação com o PHP
+
+As dez telas (Minha Área nas cinco abas e sem vínculo, Solicitações,
+Brindes, formulário do brinde, Dashboard) foram fotografadas lado a lado com
+o PHP rodando no mesmo banco, a 1280 e a 390 px (`deviceScaleFactor` 1), por
+um spec temporário que não ficou no repositório. Textos, ordem, selos e
+números batem; as diferenças que sobraram são deliberadas:
+
+- a Minha Área do PHP abre no layout do portal (sem menu lateral, com as
+  abas e o cartão da parte c); no app ela fica no shell (XR308, XR326);
+- os gráficos do PHP vêm do CDN, bloqueado no ambiente de testes
+  ("Gráficos indisponíveis"); no app o chart.js é empacotado (XR316);
+- "Em 19d" no PHP e "Em 20d" no app para o mesmo vencimento: o PHP conta
+  com horas (PDR309), o app por dias de calendário (XR312);
+- a primeira comparação mostrou contagens diferentes no Dashboard (o app
+  com o painel guardado no Redis de uma rodada anterior, o PHP com o seu
+  cache de arquivo de 5 minutos): a preparação do e2e passou a apagar as
+  chaves `rh:painel:*` do prefixo do e2e (`esquecerPainelDoRh`, em
+  `e2e/apoio/rhParteD.ts`), porque o SQL da preparação não passa pelo
+  `esquecerPainel` (RHD43).
+
+Acertos que a comparação trouxe: o coração do cartão "Elogios recebidos"
+com o tamanho do PHP (`font-size: 1.8rem`) e o item do menu marcado nas
+telas da parte (d).
+
+### 15.4 O que a junção com a parte (c) acrescenta na web
+
+- `ABAS_DA_WEB` (`minhaArea/abas.tsx`): as abas `comunicados`, `pesquisas`
+  e `denuncias` entram no registro (comentário `parte (c)`); a lista e a
+  ordem vêm da API (`r.abas`), e a web só mostra as abas que tem no
+  registro.
+- Cartão "Pendências" da aba Início: já desenhado; aparece quando a API
+  mandar `pendenciasDoPortal`.
+- `CARTOES_DO_PAINEL`, `ALERTAS_DO_PAINEL` e `INDICADORES_DO_PAINEL`
+  (`painel/Painel.tsx`): os blocos `vagas_abertas` e `denuncias_abertas`
+  entram nas listas; "Aniversariantes" e "Candidatos por Status" nos lugares
+  marcados `parte (c)` da coluna dos gráficos.
+- Busca: a janela desenha os grupos que a API mandar; `CHAVES_DA_BUSCA`
+  sai de `RH.GRUPOS_BUSCA_RH` (hoje só os da parte d) e passa a incluir
+  `recruitment.view` e `talent_pool.view` quando o grupo "Candidatos" entrar
+  no catálogo compartilhado.
+
+### 15.5 Testes desta etapa
+
+- `e2e/rh-parte-d.spec.ts` (faixa `rh`, 11 casos), com as contas
+  `rhFuncionaria` (perfil funcionário com vínculo) e `rhSemVinculo` (perfil
+  funcionário mais `dashboard.view`, sem vínculo) em `e2e/apoio/contas.ts`, além das da parte (a); os dados
+  fictícios (brindes, pontos, solicitações, vínculo) em
+  `e2e/apoio/rhParteD.ts`, chamado pelo `e2e/preparar.ts`. Os gestos são os
+  da pessoa: digitar, colar (duas linhas chegam inteiras ao banco), enviar
+  arquivo (falso recusado, imagem aceita), confirmar, voltar pelo navegador e
+  reabrir pelo endereço; nenhum erro de console nem recusa da CSP (os 422 de
+  propósito são permitidos um a um).
+- `e2e/aparencia-rh-parte-d.spec.ts` (faixa `exclusivos`, 3 casos: claro,
+  escuro e automático).
+- `e2e/rh-funcionarios.spec.ts`: `/app/rh` com `dashboard.view` vai ao
+  `/app/rh/painel` (antes, à lista de funcionários).
+
+### 15.6 Pendências desta etapa
+
+- Cancelar um resgate aprovado não é percorrido no e2e (a regra e a
+  devolução do ponto e do estoque estão provadas na integração da API,
+  `rh-parte-d-fluxos` e `rh-parte-d-corrida`).
+- Junção com a parte (c) (§12.2, §15.4).
+- Roteiro RH-xx reescrito para o app na etapa de integração (§7.7).
