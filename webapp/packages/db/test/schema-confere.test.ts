@@ -85,6 +85,8 @@ import {
   schema,
   schemaMigrations,
   TABELAS_RH_PARTE_C,
+  // Meu espaço e Assistente (etapa 8): a lista das tabelas deles
+  TABELAS_MEU,
 } from '../src';
 
 const banco = criarBanco({
@@ -124,6 +126,11 @@ describe('schema Drizzle × information_schema', () => {
     for (const t of TABELAS_RH_PARTE_C) expect(todas).toContain(t);
     const nomes = todas.filter((n) => !(TABELAS_RH_PARTE_C as readonly string[]).includes(n));
     // parte (c) do RH: fim
+    // Meu espaço e Assistente (etapa 8): início — no objeto `schema` desde a
+    // etapa Deploy deles; a lista e o resto em schema-confere-meu.test.ts
+    for (const t of TABELAS_MEU) expect(todas).toContain(t);
+    nomes.splice(0, nomes.length, ...nomes.filter((n) => !(TABELAS_MEU as readonly string[]).includes(n)));
+    // Meu espaço e Assistente: fim
     expect(nomes).toEqual([
       'audit_log',
       'brand_themes',

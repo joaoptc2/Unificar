@@ -77,6 +77,9 @@ export function tabelasDoSchema(): string[] {
  * privilégios na etapa Publicar do RH (porte-rh.md §16) e voltaram à conta.
  * As cinco rh_* novas da parte (b) (porte-rh.md §27) ficaram fora até a
  * etapa da API da parte (b), que deu os privilégios delas (§26, §29).
+ * Meu espaço e Assistente (etapa 8): as meu_* e ia_uso entraram no objeto
+ * `schema` já com os privilégios da lista (porte-meu-espaco.md §15), então
+ * nunca estiveram aqui; o checkup as procura desde a etapa Deploy deles.
  */
 export const TABELAS_FORA_DO_NODE: readonly string[] = ['brand_themes'];
 

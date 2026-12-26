@@ -2201,6 +2201,161 @@ SQL
     return $rc
 }
 
+# ---- Meu espaço e Assistente (etapa 8, webapp/docs/porte-meu-espaco.md §15): início --
+#
+# tarefas_meu — os lembretes da agenda (meu-lembretes, MS33/DMS1) pela unit,
+# na caixa imitada, com o usuário de banco de produção. Chamada de dentro de
+# tarefas() (usa ex, rodar, registro, codigo e saida de lá). Dados fictícios,
+# só em ASCII (o cliente mariadb do ensaio fala latin1: acento e o "·" do
+# aviso voltariam trocados na comparação): uma pessoa ativa e uma desativada, cada uma com um compromisso cujo
+# lembrete venceu há 2 minutos, e um terceiro com o lembrete daqui a 30
+# minutos; a marca d'água meu.lembretes.ate 10 minutos atrás.
+#   a. executor php: a unit roda e não faz nada (nenhum aviso, marca igual);
+#   b. executor node: 1 aviso no sino (só a pessoa ativa), 2 compromissos na
+#      janela, marca adiantada, registro "ok" e o journal só com contagens;
+#   c. de novo em seguida: nada repete (a janela começa na marca nova).
+tarefas_meu() {
+    local rc=0 ativa inativa marca_antes marca titulo msg_aviso
+    local sp='TZ=America/Sao_Paulo'
+    hora_sp() { env "$sp" date -d "$1" '+%F %T'; }
+    msg "5d. Lembretes da agenda (meu-lembretes): só com o executor node, um aviso por lembrete"
+    if [[ -f $ETC/systemd/unificar-tarefa@meu-lembretes.timer ]] \
+        && grep -qx 'OnCalendar=\*:0/5' "$ETC/systemd/unificar-tarefa@meu-lembretes.timer" \
+        && [[ ! -d $ETC/systemd/unificar-tarefa@meu-lembretes.service.d ]]; then
+        ok "timer a cada 5 minutos e nenhum complemento: a unit modelo (sem gravação em disco e sem rede de fora)"
+    else
+        aviso "timer meu-lembretes ausente, com outro OnCalendar ou com complemento"; rc=1
+    fi
+    meu_limpar() {
+        mariadb "$DB" <<'SQL'
+DELETE n FROM notifications n JOIN users u ON u.id = n.user_id
+ WHERE u.username IN ('ensaio-meu', 'ensaio-meu-inativo') AND n.module = 'meu';
+DELETE e FROM meu_eventos e JOIN users u ON u.id = e.user_id WHERE u.username IN ('ensaio-meu', 'ensaio-meu-inativo');
+DELETE FROM users WHERE username IN ('ensaio-meu', 'ensaio-meu-inativo');
+DELETE FROM settings WHERE setting_key = 'meu.lembretes.ate';
+SQL
+    }
+    meu_limpar
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key = 'tarefas.meu-lembretes.ultima_execucao'"
+    mariadb "$DB" <<SQL
+INSERT INTO users (name, username, email, active) VALUES
+    ('Pessoa ficticia do ensaio', 'ensaio-meu', 'ensaio-meu@example.com', 1),
+    ('Pessoa ficticia desativada', 'ensaio-meu-inativo', 'ensaio-meu-inativo@example.com', 0);
+INSERT INTO meu_eventos (user_id, titulo, local, inicio, fim, dia_inteiro, lembrete_min, lembrete_em)
+    SELECT id, 'Compromisso ficticio do ensaio', 'Sala ficticia', '$(hora_sp '+10 minutes')', '$(hora_sp '+70 minutes')', 0, 12, '$(hora_sp '-2 minutes')'
+      FROM users WHERE username IN ('ensaio-meu', 'ensaio-meu-inativo');
+INSERT INTO meu_eventos (user_id, titulo, local, inicio, fim, dia_inteiro, lembrete_min, lembrete_em)
+    SELECT id, 'Compromisso ficticio futuro', NULL, '$(hora_sp '+60 minutes')', '$(hora_sp '+90 minutes')', 0, 30, '$(hora_sp '+30 minutes')'
+      FROM users WHERE username = 'ensaio-meu';
+INSERT INTO settings (setting_key, setting_value) VALUES ('meu.lembretes.ate', '$(hora_sp '-10 minutes')');
+SQL
+    ativa=$(mariadb -N -B "$DB" -e "SELECT id FROM users WHERE username = 'ensaio-meu'")
+    inativa=$(mariadb -N -B "$DB" -e "SELECT id FROM users WHERE username = 'ensaio-meu-inativo'")
+    avisos_meu() { mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND module = 'meu' AND type = 'lembrete'"; }
+    marca_meu() { mariadb -N -B "$DB" -e "SELECT setting_value FROM settings WHERE setting_key = 'meu.lembretes.ate'"; }
+    marca_antes=$(marca_meu)
+
+    ex php --confirmar >/dev/null || rc=1
+    rodar meu-lembretes
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(avisos_meu "$ativa") -eq 0 && $(marca_meu) == "$marca_antes" && -z $(registro meu-lembretes) ]]; then
+        ok "a. executor php: saiu com 0, 'executor é o PHP', nenhum aviso, a marca d'água igual, nenhum registro"
+    else
+        aviso "a. executor php: código $codigo, $(avisos_meu "$ativa") aviso(s), marca '$(marca_meu)', registro '$(registro meu-lembretes | head -c 80)'"; rc=1
+    fi
+
+    ex node --confirmar >/dev/null || rc=1
+    rodar meu-lembretes
+    marca=$(marca_meu)
+    titulo=$(mariadb -N -B "$DB" -e "SELECT title FROM notifications WHERE user_id = $ativa AND module = 'meu' AND type = 'lembrete'")
+    msg_aviso=$(mariadb -N -B "$DB" -e "SELECT CONCAT(IFNULL(message, ''), ' | ', IFNULL(link, '')) FROM notifications WHERE user_id = $ativa AND module = 'meu' AND type = 'lembrete'")
+    if [[ $codigo -eq 0 && $saida == *'situacao=ok'* && $saida == *'avisos=1'* && $saida == *'compromissos=2'* \
+        && $(avisos_meu "$ativa") -eq 1 && $(avisos_meu "$inativa") -eq 0 && $marca > "$marca_antes" \
+        && $titulo == 'Lembrete: Compromisso ficticio do ensaio' && $msg_aviso == *'Sala ficticia | '*'m=meu&page=agenda'* \
+        && $(registro meu-lembretes) == *'"situacao":"ok"'* && $(registro meu-lembretes) == *'"avisos":1'* ]]; then
+        ok "b. executor node: 1 aviso no sino da pessoa ativa (a desativada não recebe), 2 compromissos na janela, a marca foi de '$marca_antes' a '$marca', registro ok"
+    else
+        aviso "b. executor node: código $codigo, avisos $(avisos_meu "$ativa")/$(avisos_meu "$inativa"), marca '$marca_antes' → '$marca', título $([[ $titulo == 'Lembrete: Compromisso ficticio do ensaio' ]] && echo certo || echo diferente), mensagem/link $([[ $msg_aviso == *'Sala ficticia | '*'m=meu&page=agenda'* ]] && echo certos || echo diferentes), registro $(registro meu-lembretes | head -c 160)"; rc=1
+    fi
+    if grep -qiE 'fictici|Sala|ensaio-meu|example\.com' <<<"$saida$(registro meu-lembretes)"; then
+        aviso "o journal ou o registro dos lembretes tem título, local, nome ou e-mail"; rc=1
+    else
+        ok "o journal e o registro só com contagens: $(grep -o 'situacao=[a-z]*.*' <<<"$saida" | head -c 160)"
+    fi
+
+    rodar meu-lembretes
+    if [[ $codigo -eq 0 && $saida == *'avisos=0'* && $(avisos_meu "$ativa") -eq 1 ]]; then
+        ok "c. de novo em seguida: nada repete (avisos=0; a janela começa na marca nova)"
+    else
+        aviso "c. segunda rodada: código $codigo, $(avisos_meu "$ativa") aviso(s)"; rc=1
+    fi
+    meu_limpar
+    return $rc
+}
+
+# rede_meu — a seção "Rede" da unit da API com o Meu espaço e o Assistente
+# (lib/webapp.sh, webapp_rede_da_api e webapp_nft_saida), sem ligar nada na
+# máquina: com tudo desligado fica o "IPAddressDeny=any" de sempre; com
+# MEU_EMAIL_SAIDA=1 (numa CÓPIA do webapp.env) a negação vira a das redes
+# internas mais a regra nftables das portas (preenchida e conferida com
+# "nft -c", nunca carregada: o firewall da máquina é de todos); o
+# interruptor meu.email.ativo = '0' fecha de novo; o Assistente ligado libera
+# só IA_REDES. A unit preenchida passa no systemd-analyze verify.
+rede_meu() {
+    local rc=0 rede env_meu=$RUN/webapp-meu.env nft_meu=$RUN/unificar-saida-webapp.nft unit_dir=$RUN/units-rede-meu
+    msg "5e. Saída de rede da API com o Meu espaço e o Assistente (webapp_rede_da_api; nada é ligado na máquina)"
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key IN ('meu.email.ativo', 'ia.ativo')"
+    rede=$(webapp_rede_da_api "$ETC/webapp.env" "$DB" "")
+    if [[ $rede == *$'\nIPAddressDeny=any\n'* && $rede != *'/usr/sbin/nft'* && $rede == *'Assistente desligado'* ]]; then
+        ok "como vem (MEU_EMAIL_SAIDA ausente, Assistente desligado): IPAddressDeny=any, sem regra nftables, nada para a API de IA"
+    else
+        aviso "rede com tudo desligado: ${rede//$'\n'/ | }"; rc=1
+    fi
+
+    (umask 077; grep -vE '^(MEU_EMAIL_SAIDA|MEU_EMAIL_PORTAS_IMAP|MEU_EMAIL_PORTAS_SMTP|IA_REDES)=' "$ETC/webapp.env" >"$env_meu"
+        printf 'MEU_EMAIL_SAIDA=1\nMEU_EMAIL_PORTAS_IMAP=993\nMEU_EMAIL_PORTAS_SMTP=465,587\nIA_REDES=198.51.100.7/32\n' >>"$env_meu")
+    rede=$(webapp_rede_da_api "$env_meu" "$DB" "")
+    if [[ $rede != *'IPAddressDeny=any'* && $rede == *$'\nIPAddressDeny=0.0.0.0/8 10.0.0.0/8 '*'192.168.0.0/16 '*'fc00::/7 fe80::/10 ff00::/8'$'\n'* \
+        && $rede == *$'\nExecStartPre=+/usr/sbin/nft -f '"$WEBAPP_NFT_SAIDA"$'\n'* && $rede == *'Assistente desligado'* ]]; then
+        ok "MEU_EMAIL_SAIDA=1 e meu.email.ativo sem linha (= ligado): nega só as redes internas e reservadas e carrega a regra nftables antes da API"
+    else
+        aviso "rede com a caixa pessoal ligada: ${rede//$'\n'/ | }"; rc=1
+    fi
+    webapp_nft_saida "$VPS/nftables/unificar-saida-webapp.nft" "$nft_meu" "$(id -u "$USUARIO_WEBAPP")" "$env_meu" "$rede"
+    if grep -q "meta skuid != $(id -u "$USUARIO_WEBAPP") accept" "$nft_meu" && grep -q 'tcp dport { 993, 465, 587 } accept' "$nft_meu" \
+        && { ! command -v nft >/dev/null 2>&1 || nft -c -f "$nft_meu"; }; then
+        ok "regra nftables preenchida (só o UID do app novo; portas 993, 465, 587; o resto descartado) e aceita pelo 'nft -c' (não carregada)"
+    else
+        aviso "regra nftables: $(grep -E 'skuid|dport' "$nft_meu" | tr '\n' ' ')"; rc=1
+    fi
+    renderizar "$VPS/systemd/unificar-webapp.service" "$RUN/unificar-webapp-meu.service" \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
+        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
+        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        MANUTENCAO_ESCRITA="$(webapp_manutencao_escrita "$ETC/webapp.env")" \
+        RH_ESCRITA="$(webapp_rh_escrita "$ETC/webapp.env" api)" \
+        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M WEBAPP_REDE="$rede" || true
+    install -d -m 0755 "$unit_dir"; mv -f "$RUN/unificar-webapp-meu.service" "$unit_dir/unificar-webapp.service"
+    if SYSTEMD_UNIT_PATH="$unit_dir:" systemd-analyze verify "$unit_dir/unificar-webapp.service"; then
+        ok "systemd-analyze verify da unit com a saída da caixa pessoal (ExecStartPre=+ e a negação das redes internas)"
+    else
+        aviso "systemd-analyze verify reclamou da unit com a caixa pessoal"; rc=1
+    fi
+    rm -rf -- "$unit_dir"
+
+    mariadb "$DB" -e "INSERT INTO settings (setting_key, setting_value) VALUES ('meu.email.ativo', '0'), ('ia.ativo', '1')"
+    rede=$(webapp_rede_da_api "$env_meu" "$DB" "")
+    # (o $(...) come a quebra de linha do fim: a linha do Assistente é a última)
+    if [[ $rede == *$'\nIPAddressDeny=any\n'* && $rede != *'/usr/sbin/nft'* && $rede$'\n' == *$'\nIPAddressAllow=198.51.100.7/32\n'* ]]; then
+        ok "meu.email.ativo = '0' fecha de novo (IPAddressDeny=any, sem nftables) e o Assistente ligado (ia.ativo = '1') libera só IA_REDES"
+    else
+        aviso "rede com a caixa desligada pela tela e o Assistente ligado: ${rede//$'\n'/ | }"; rc=1
+    fi
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key IN ('meu.email.ativo', 'ia.ativo')"
+    rm -f -- "$env_meu" "$nft_meu"
+    return $rc
+}
+# ---- Meu espaço e Assistente: fim ----------------------------------------------------
+
 tarefas() {
     local rc=0 envx=$ETC/unificar-tarefas.env comp=$EB/backup-comprovante/ultimo.json
     [[ -f $WEBAPP_BASE/atual/api/dist/tarefas.js && -f $ETC/webapp.env ]] || erro "rode '$0 webapp' antes (falta a versão construída ou o webapp.env)"
@@ -2601,6 +2756,13 @@ SQL
     tarefas_rh_b || rc=1
 
     tarefas_rh || rc=1
+
+    # Meu espaço e Assistente (etapa 8): início — os lembretes da agenda pela
+    # unit (antes do smoke --tarefas, que confere o registro deles) e a saída
+    # de rede da API com a caixa pessoal e o Assistente.
+    tarefas_meu || rc=1
+    rede_meu || rc=1
+    # Meu espaço e Assistente: fim
 
     msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
     UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor UNIFICAR_SYSTEMD_DIR=$ETC/systemd \

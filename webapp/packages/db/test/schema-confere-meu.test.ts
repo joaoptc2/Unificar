@@ -2,9 +2,10 @@
  * Schema Drizzle do Meu espaço e do Assistente × information_schema
  * (docs/porte-meu-espaco.md, §10).
  *
- * Estas tabelas ficam fora do objeto `schema` até a etapa Deploy do Meu
+ * Estas tabelas ficaram fora do objeto `schema` até a etapa Deploy do Meu
  * espaço conceder os privilégios (o checkup, a lista de privilégios e o
- * teste comum percorrem `schema`). Aqui fica o que é desta etapa: a lista
+ * teste comum percorrem `schema`); desde então estão nele, e o teste comum
+ * as confere também. Aqui fica o que é desta etapa: a lista
  * das tabelas, as colunas, os tipos e a nulidade, os padrões e o
  * auto_increment, os índices (inclusive os fk_meu_* que o MariaDB cria para
  * as chaves estrangeiras sem índice próprio) e as chaves estrangeiras com as
@@ -91,14 +92,14 @@ describe('Meu espaço e Assistente: schema Drizzle × information_schema', () =>
     expect((linhas as { nome: string }[]).map((l) => l.nome).sort()).toEqual(nomes);
   });
 
-  it('fica fora do objeto schema até a etapa Deploy (o checkup e a lista de privilégios ainda não as conhecem)', () => {
+  it('está no objeto schema desde a etapa Deploy (o checkup e a lista de privilégios as conhecem)', () => {
     const doSchema = Object.values(schema as Record<string, unknown>)
       .filter(
         (v): v is MySqlTable =>
           typeof v === 'object' && v !== null && Symbol.for('drizzle:IsDrizzleTable') in v,
       )
       .map((t) => getTableConfig(t).name);
-    for (const nome of TABELAS_MEU) expect(doSchema).not.toContain(nome);
+    for (const nome of TABELAS_MEU) expect(doSchema).toContain(nome);
   });
 
   for (const tabela of TABELAS) {

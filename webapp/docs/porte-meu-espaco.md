@@ -49,6 +49,7 @@ copiar (§12.4).
 12. [Encaixe e pendências](#12-encaixe-e-pendências)
 13. [Estado na etapa API (servidor), 26/12/2026](#13-estado-na-etapa-api-servidor-26122026)
 14. [Estado na etapa Web (telas), 26/12/2026](#14-estado-na-etapa-web-telas-26122026)
+15. [Estado na etapa Deploy (servidor), 26/12/2026](#15-estado-na-etapa-deploy-servidor-26122026)
 
 ## 1. Escopo, fontes e o que já mudou no PHP
 
@@ -1053,8 +1054,9 @@ e-mails só `@example.com`.
 | `settings`                   | `ia.*`, `meu.email.ativo`, `meu.lembretes.ate`      | `ia.ativo`, `ia.chave`, `ia.modelo`, `ia.teto_centavos`, `ia.modelos`, `meu.lembretes.ate`                                               | —      |
 | `notifications`, `audit_log` | pelo núcleo                                         | pelo `notificar()` e pelo `registrarAuditoria()`                                                                                         | —      |
 
-Os privilégios por coluna entram em `deploy/vps/mariadb/webapp-privilegios.txt`
-na etapa Deploy, que também põe estas tabelas no objeto `schema` (§10). O
+Os privilégios por coluna estão em `deploy/vps/mariadb/webapp-privilegios.txt`
+desde a etapa Deploy, que também pôs estas tabelas no objeto `schema` (§10,
+§15). O
 usuário do Node não tem DELETE em `meu_solicitacoes`, nas respostas, em
 `ia_uso` nem em `meu_email_contas` (o PHP nunca apaga essas linhas; as
 respostas vão junto por CASCADE com a solicitação, que o app também não
@@ -1090,8 +1092,9 @@ padrões, auto_increment, índices — inclusive `fk_meu_sol_tarefa` e
 (`meu_eventos`, `meu_notas`, `meu_tarefas`, `meu_solicitacoes`,
 `meu_formularios`, `meu_formulario_campos`, `meu_formulario_respostas`,
 `meu_email_contas`, `ia_uso`). Exportado à parte em `src/index.ts`, **fora**
-do objeto `schema`, até a etapa Deploy conceder os privilégios (o teste
-confere isso). As flags usam `flagNumerica` (o número gravado), porque o PHP
+do objeto `schema`, até a etapa Deploy conceder os privilégios; desde ela
+(§15) as nove tabelas estão no objeto `schema` (`schema/index.ts`) e o
+`usuario-do-banco.test.ts` confere cada coluna citada. As flags usam `flagNumerica` (o número gravado), porque o PHP
 filtra e ordena por elas no SQL. Nenhuma coluna nova: o lembrete usa marca
 d'água em `settings` (DMS1).
 
@@ -1192,8 +1195,10 @@ o catálogo do `meu` (o catálogo não muda).
 - Linhas de `meu_email_contas` com 'nenhuma' pedem reconfiguração (XMS8);
   contar antes da virada (`SELECT COUNT(*) … WHERE seguranca='nenhuma' OR
 smtp_seg='nenhuma'`).
-- Regra de saída do firewall para as portas do DMS3; timer de
-  `meu-lembretes`.
+- Saída de rede e timer preparados na etapa Deploy (§15): ligar
+  `MEU_EMAIL_SAIDA=1` (e `IA_REDES`, se o Assistente for ligado) e rodar
+  `provisionar.sh --somente webapp`; o timer `meu-lembretes` entra com
+  `TAREFAS_NODE=1`.
 - A senha da caixa não migra (vivia na sessão PHP): cada pessoa abre a
   caixa de novo.
 
@@ -1288,7 +1293,8 @@ confirmar pelo dono**):
   do §12.2.
 - Deploy: privilégios por coluna das tabelas do §8 e de `ia_uso`; regra de
   saída do firewall para as portas do DMS3 e para o endpoint da API de IA;
-  o timer `meu-lembretes` no provisionamento.
+  o timer `meu-lembretes` no provisionamento. **Feito na etapa Deploy
+  (§15).**
 - Integrar: o diferencial da conta de e-mail salva nos dois lados (o PHP
   confere o host com o DNS de verdade, que o ambiente de testes não tem; a
   integração `meu-email` cobre a gravação do app com o resolvedor falso) e o
@@ -1362,10 +1368,122 @@ do Meu espaço (o módulo é de todos).
 **Pendências para as próximas etapas:**
 
 - Deploy: as do §13 (privilégios das tabelas do §8 e de `ia_uso`, firewall,
-  timer `meu-lembretes`).
+  timer `meu-lembretes`). **Feito na etapa Deploy (§15).**
 - Integrar: as do §13 (diferencial da conta de e-mail, roteiro MEU-01..19
   reescrito para o app).
 - Fora do módulo: o e2e `chat-revisao2.spec.ts` (web2-06, o "Reenviar" com
   homônimos) falha igual no commit da etapa API, antes destas telas (rodado
   numa cópia daquele commit): a menção escolhida não é gravada. Fica para a
   frente da Comunicação.
+
+## 15. Estado na etapa Deploy (servidor), 26/12/2026
+
+Preparado sem ligar nada na produção: o executor continua "php", os timers
+só entram com `TAREFAS_NODE=1` (§8.5 do `deploy/vps/README.md`) e a saída de
+rede nova nasce **fechada**. As mudanças nos arquivos comuns estão em blocos
+delimitados "Meu espaço e Assistente: início/fim".
+
+**Banco.** Os privilégios por coluna das nove tabelas do §8 estão em
+`deploy/vps/mariadb/webapp-privilegios.txt` (origem `drizzle`): nenhuma
+coluna de autoria no UPDATE (`user_id`, `remetente_id`, `destinatario_id`,
+`formulario_id`), sem DELETE em `meu_solicitacoes`,
+`meu_formulario_respostas`, `ia_uso` e `meu_email_contas`, respostas só
+INSERT, e o UPDATE de `ia_uso` só no resultado da reserva (DMS8). O upsert
+da conta de e-mail (`INSERT … ON DUPLICATE KEY UPDATE`) pede UPDATE em
+todas as colunas do INSERT e SELECT nas que a cláusula lê (`ativo` entrou
+por isso). As chaves `ia.*` e `meu.lembretes.ate` vão pela visão
+`unificar_webapp_configuracoes`; o interruptor `meu.email.ativo` o Node só
+lê. As nove tabelas saíram do export à parte e entraram no objeto `schema`
+(§10): `schema-confere.test.ts` e `schema-confere-meu.test.ts` conferem, e o
+`usuario-do-banco.test.ts` cobre cada coluna citada. O novo
+`usuario-do-banco-meu.test.ts` (12 casos) roda o Meu espaço inteiro, a
+administração do Assistente e a tarefa `meu-lembretes` com **só** esses
+GRANT, prova as recusas do banco (troca de dono ou autor; DELETE dos
+pedidos, das respostas, da conta de e-mail e do uso) e confere que a visão
+não deixa gravar `meu.email.ativo`. O comentário
+de `TABELAS_FORA_DO_NODE` do checkup diz que nenhuma tabela do módulo fica
+de fora.
+
+**Lembretes (DMS1).** `unificar-tarefa@meu-lembretes.timer` a cada 5
+minutos, sem complemento (a unit modelo: sem gravação em disco e sem rede de
+fora); o `executor-unico.test.ts` confere o timer e o prazo de 15 minutos do
+`smoke-test.sh --tarefas`. O ensaio local (`ensaio-local.sh tarefas`, passo
+5d) roda a unit na caixa imitada com o usuário de banco de produção: com o
+executor php ela sai com 0 sem aviso e sem mexer na marca d'água; com o
+node grava um aviso só para a pessoa ativa (a desativada não recebe), conta
+os compromissos da janela, adianta a marca e grava o registro; de novo em
+seguida, nada repete; o journal e o registro só com contagens.
+
+**Saída de rede (DMS2, DMS3, DMS6).** Em `deploy/vps/lib/webapp.sh` (seção
+"Rede" da unit da API, `webapp_rede_da_api`):
+
+| Situação                                                               | A unit da API                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Como vem (`MEU_EMAIL_SAIDA` ausente ou 0; `ia.ativo` diferente de '1') | `IPAddressDeny=any` de sempre; nada para a API de IA; a tabela nftables não existe                                                                                                                                                                    |
+| `MEU_EMAIL_SAIDA=1` e `meu.email.ativo` diferente de '0'               | nega só as redes internas e reservadas (IPv4 e IPv6) e carrega, antes da API subir, `nftables/unificar-saida-webapp.nft` preenchido: para o UID do app novo, fora os endereços já liberados um a um, só TCP nas portas `MEU_EMAIL_PORTAS_IMAP`/`SMTP` |
+| `meu.email.ativo = '0'` (pela tela)                                    | fecha de novo no próximo `provisionar.sh --somente webapp`; a tabela é apagada só **depois** de a API reiniciar (nenhuma janela aberta)                                                                                                               |
+| `ia.ativo = '1'`                                                       | `IPAddressAllow=` de `IA_REDES` (redes fixadas pela TI) ou do host da API resolvido no provisionamento (o mesmo host do `ENDPOINT_DA_API` do cliente; o teste confere)                                                                                |
+| Moodle ligado                                                          | saída aberta, como antes (nada disso se aplica)                                                                                                                                                                                                       |
+
+`MEU_EMAIL_SAIDA` e `IA_REDES` ficam comentados no `webapp.env.modelo` (só o
+provisionar os lê; nenhuma credencial em arquivo versionado). Testes:
+`implantacao-meu.test.ts` (22 casos: rede fechada, aberta, Assistente,
+Moodle, portas, regra nftables preenchida e conferida com `nft -c`, ordem no
+provisionar, aplicar e apagar, Nginx, service worker, rotas do smoke com o
+método de cada sonda) e o
+ensaio (passo 5e: a rede renderizada nos três casos, a regra conferida com
+`nft -c` — nunca carregada no ensaio: o firewall da máquina é de todos — e
+a unit com essa rede no `systemd-analyze verify`).
+
+**Nginx.** `location /app/api/meu/` com `client_max_body_size 1m`, e a
+configuração do Assistente na administração (`location =
+/app/api/admin/assistente`, GET/PUT) também com 1 MB — sem ela o corpo
+grande passaria pelos 72 MB do bloco de fora e só o Node recusaria (o
+ensaio pegou: 401 em vez de 413); o envio do Assistente e o "Testar a
+conexão" da administração com
+`proxy_read_timeout 75s` (o cliente espera até 60 s); a busca de pessoas
+(`/app/api/meu/pessoas?q=`) com `error_log /dev/null` — o access log já não
+grava a query (`log_format unificar_sem_args`), mas o error log do Nginx
+gravaria a linha do pedido com o trecho de nome. O service worker não
+guarda nada de `/api/` (NetworkOnly; conferido no teste de implantação), e
+as telas não usam armazenamento do navegador (DMS11).
+
+**Smoke e runbook.** `smoke-test.sh --app`: as telas do Meu espaço e a da
+administração do Assistente respondem a casca; as rotas da API pedem login
+(401 JSON, `no-store`); corpos de 2 MB nas rotas de escrita dão 413. README
+§20, seção "Meu espaço e Assistente no servidor (etapa 8)": banco,
+lembretes, a tabela da saída de rede, como ligar e desligar, Nginx, service
+worker e smoke.
+
+**Padrões a confirmar pelo dono, como o Deploy os aplica.** DMS1 (lembrete
+pelo sino, timer de 5 minutos), DMS2 (interruptores: o Assistente nasce
+desligado também na rede; o e-mail continua ligado na tela, como no PHP),
+DMS3 (IMAP/SMTP para qualquer host público, só nas portas da lista, redes
+internas negadas como segunda camada da trava de SSRF), DMS4 (nenhuma
+coluna de senha; a senha fica na sessão cifrada do Redis), DMS6 (modelos e
+preços pela configuração; nenhum identificador de modelo nos arquivos do
+servidor) e DMS8 (teto atômico; o UPDATE de `ia_uso` limitado à reserva).
+Decisão nova desta etapa, **padrão a confirmar pelo dono**: a saída da caixa
+pessoal exige também `MEU_EMAIL_SAIDA=1` no `webapp.env` — sem ela a rede
+fica fechada mesmo com o interruptor da tela ligado (a caixa responde que
+não conseguiu conectar). **Troca:** abrir junto com o interruptor da tela =
+apagar a variável e deixar só `meu.email.ativo` decidir.
+
+**Pendências.**
+
+- Virada (etapa 11): ligar `MEU_EMAIL_SAIDA=1` quando a caixa pessoal
+  passar ao Node; preencher `IA_REDES` se o Assistente for ligado (o host
+  da API fica atrás de CDN e troca de endereço; sem `IA_REDES`, os
+  endereços resolvidos no provisionamento envelhecem e o Assistente passa a
+  responder "indisponível" até o provisionar rodar de novo); o timer
+  `meu-lembretes` entra com os outros (`TAREFAS_NODE=1`).
+- Mudar o interruptor do e-mail ou do Assistente pela tela só muda a rede
+  no próximo `provisionar.sh --somente webapp` (até lá vale a camada da
+  API: interruptor desligado = rotas 404; rede fechada com interruptor
+  ligado = a conexão falha, sem abrir nada).
+- A saída de verdade (a regra carregada e uma conexão IMAP para fora) não é
+  exercitada no ensaio: o ensaio não tem systemd como PID 1 nem rede
+  pública, e o nftables da máquina é compartilhado. Fica para o VPS de
+  testes.
+- Integrar: as do §13 (diferencial da conta de e-mail, roteiro
+  MEU-01..19 reescrito para o app).

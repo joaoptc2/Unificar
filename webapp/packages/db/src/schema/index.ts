@@ -12,3 +12,8 @@ export * from './rh-parte-b';
 // desde a etapa Deploy, com os privilégios por coluna da lista do VPS)
 export * from './rh-parte-c';
 // parte (c) do RH: fim
+// Meu espaço e Assistente (etapa 8; docs/porte-meu-espaco.md §10): início —
+// no objeto `schema` desde a etapa Deploy, com os privilégios por coluna da
+// lista do VPS (deploy/vps/mariadb/webapp-privilegios.txt)
+export * from './meu';
+// Meu espaço e Assistente: fim
