@@ -2082,10 +2082,26 @@ no nome); não se reproduziu em 7 repetições locais, inclusive na ordem do
 ensaio. Agora o mesmo gesto vai numa ação só (`locator.press('Enter')`), no
 link exato do aviso (`8ec10a2`); a tela não mudou.
 
-Depois das duas correções, no mesmo clone atualizado (`14cd1d8`): @@RERUN@@
+Depois das duas correções, no mesmo clone atualizado para o commit que traz
+a §20 (`37eb7c5`), banco recriado: `pnpm typecheck` e `pnpm lint` limpos;
+`pnpm test` **sem falha** (db 462, shared 709, diagramas 12, documentos 82;
+API: 3 859 passaram, 78 pulados, em 24 min); os diferenciais do módulo no
+PHP 8.4 de novo, 232 casos, todos passaram. O e2e não foi repetido: entre as
+duas passadas só mudaram um teste diferencial e documentos.
 
 Ensaio local do VPS pela vaga do ensaio, com um roteiro que copia o commit
-do ramo e termina com `parar` e `limpar`: @@ENSAIO@@
+do ramo (`37eb7c5`) e termina com `parar` e `limpar`: **rc=0**. `validar`
+(`nginx -t` com o app novo ligado e desligado, `systemd-analyze verify`,
+`shellcheck` sem avisos); `webapp-testar`: o e2e do Meu espaço atrás do
+Nginx, **35 passaram**, e o smoke "TUDO CERTO: 383 conferências", com
+`/app/api/meu/email` sem sessão → 401 (o 301 da §19.2 não voltou) e os
+413 com 2 MB; `tarefas`: 5d com o executor node "avisos=1 compromissos=2"
+e, em seguida, "avisos=0", o journal e o registro só com contagens; 5e com
+a saída de rede fechada como vem, `MEU_EMAIL_SAIDA=1` negando só as redes
+internas e a regra `nftables` aceita pelo `nft -c`; o smoke das tarefas
+"TUDO CERTO: 104 conferências" ("meu-lembretes: última execução ok").
+No ensaio anterior desta conferência (antes do `8ec10a2`), o mesmo roteiro
+teve rc=1 só pelo caso do Hoje descrito acima.
 
 ## 20. Velocidade do porte
 
@@ -2186,22 +2202,24 @@ seu, e a primeira, da criação do ramo, às 13:16 de 26/12, no reflog). É
 relógio de parede, com as frentes da migração em paralelo dividindo as vagas
 do `pesado.sh` (uma só desde a madrugada de 27/12) e do `ensaio.sh`:
 
-| Etapa                                                          | De → até                  |       Relógio |
-| -------------------------------------------------------------- | ------------------------- | ------------: |
-| Especificar                                                    | 26/12 13:16 → 14:49       |        1 h 33 |
-| API                                                            | 26/12 14:49 → 17:11       |        2 h 22 |
-| Telas                                                          | 26/12 17:11 → 20:09       |        2 h 58 |
-| Publicação                                                     | 26/12 20:09 → 23:16       |        3 h 07 |
-| Integrar (parou sem terminar; o resto ficou para o fechamento) | 26/12 23:16 → 27/12 00:31 |        1 h 15 |
-| **Construção**                                                 |                           |   **11 h 15** |
-| Revisão, rodada 1 (4 lentes), verificação e correção           | 27/12 00:31 → 06:59       |        6 h 28 |
-| Revisão, rodada 2, verificação e correção                      | 27/12 06:59 → 10:14       |        3 h 15 |
-| Verificação independente e correção das correções              | 27/12 10:14 → 13:53       |        3 h 39 |
-| Fechamento (esta conferência)                                  | 27/12 13:53 → @@FIM@@     |      @@FECH@@ |
-| **Total**                                                      | 26/12 13:16 → @@FIM@@     | **@@TOTAL@@** |
+| Etapa                                                          | De → até                  |     Relógio |
+| -------------------------------------------------------------- | ------------------------- | ----------: |
+| Especificar                                                    | 26/12 13:16 → 14:49       |      1 h 33 |
+| API                                                            | 26/12 14:49 → 17:11       |      2 h 22 |
+| Telas                                                          | 26/12 17:11 → 20:09       |      2 h 58 |
+| Publicação                                                     | 26/12 20:09 → 23:16       |      3 h 07 |
+| Integrar (parou sem terminar; o resto ficou para o fechamento) | 26/12 23:16 → 27/12 00:31 |      1 h 15 |
+| **Construção**                                                 |                           | **11 h 15** |
+| Revisão, rodada 1 (4 lentes), verificação e correção           | 27/12 00:31 → 06:59       |      6 h 28 |
+| Revisão, rodada 2, verificação e correção                      | 27/12 06:59 → 10:14       |      3 h 15 |
+| Verificação independente e correção das correções              | 27/12 10:14 → 13:53       |      3 h 39 |
+| Fechamento (esta conferência)                                  | 27/12 13:53 → 27/12 17:25 |      3 h 32 |
+| **Total**                                                      | 26/12 13:16 → 27/12 17:25 | **28 h 09** |
 
-Construir (com a publicação) levou @@PCONS@@ do tempo; revisar, verificar e
-corrigir, @@PREV@@; o fechamento, @@PFECH@@. As revisões confirmaram 54
+O fechamento conta também a primeira tentativa, interrompida por um
+reinício do contêiner no meio da rodada limpa (às 15:12) e retomada em
+seguida. Construir (com a publicação) levou 40% do tempo; revisar, verificar e
+corrigir, 47%; o fechamento, 13%. As revisões confirmaram 54
 achados (25 na rodada 1, um deles crítico — o retrocesso quadrático do MIME
 — e quatro altos, três no IMAP da caixa e um na lista de solicitações sem
 limite; 29 na rodada 2, dois altos),
@@ -2209,13 +2227,14 @@ todos corrigidos com teste; a verificação independente reabriu 7 (o teto de
 tentativas da caixa que trancava a dona, a data do e-mail, um teste que não
 pegava a volta do defeito, o título atrás da barra fixa e três de
 documento) e o fechamento achou uma falha de publicação (o 301 do Nginx,
-§19.2), o roteiro que nunca tinha rodado inteiro e a medição que faltava.
+§19.2), o roteiro que nunca tinha rodado inteiro, a medição que faltava e dois
+testes que dependiam do ambiente (§19.4).
 
 Ritmo: 4 743 linhas de PHP em 11 h 15 de construção ≈ **420 linhas por
 hora** só construindo (RH parte c: ~430). No **nível 1** do plano
-(construção, as duas rodadas com as correções e o fechamento: @@N1@@) ≈
-**@@R1@@ linhas por hora**; no **nível 2** (mais a verificação independente
-e a correção das correções: @@N2@@) ≈ **@@R2@@** (RH parte c: 250 e 230).
+(construção, as duas rodadas com as correções e o fechamento: 24 h 30) ≈
+**195 linhas por hora**; no **nível 2** (mais a verificação independente
+e a correção das correções: 28 h 09) ≈ **170** (RH parte c: 250 e 230).
 
 ### 20.5 O que foi mais caro
 
@@ -2278,8 +2297,8 @@ faixas da §11.3 no nível 1 — o Meu espaço sem caixa nem Assistente no bloco
 A (2 754 linhas a 400–464 por hora), a caixa e a tela do Assistente no
 bloco B (863 a 190–310), o Assistente do núcleo e o IMAP com o MIME no bloco
 C (1 332 a 310–464) —, a etapa daria **~11,6 a 15,7 h**; mediu
-**@@N1@@** no nível 1, @@VEZES@@ a faixa. O ritmo da etapa inteira
-(@@R1@@ por hora) ficou na ponta de baixo do bloco B, embora a §11.1 pusesse
+**24 h 30** no nível 1, 1,6 a 2,1 vezes a faixa. O ritmo da etapa inteira
+(195 por hora) ficou na ponta de baixo do bloco B, embora a §11.1 pusesse
 quase tudo no bloco A: o que custou não foram as telas de organização
 pessoal, que andaram no ritmo esperado, mas a caixa de e-mail (rede externa
 e servidor hostil) e o Assistente (dinheiro e dado sensível), que se

@@ -3013,8 +3013,8 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 | Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)               |                              ~240 |
 | ... com a verificação independente e a correção das correções                                  |                              ~225 |
 | Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)      |                              ~250 |
-| Meu espaço e Assistente (etapa 8) no nível 1 (duas rodadas e fechamento)                       |                           ~@@R1@@ |
-| ... com a verificação independente e a correção das correções                                  |                           ~@@R2@@ |
+| Meu espaço e Assistente (etapa 8) no nível 1 (duas rodadas e fechamento)                       |                              ~195 |
+| ... com a verificação independente e a correção das correções                                  |                              ~170 |
 | RH (etapa 6: partes (a), (b) e (c) concluídas; (d) em andamento), parte (a) no nível 1         |                              ~370 |
 | ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
 | ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
@@ -3280,14 +3280,15 @@ e com uma contingência curta (até a manhã de D+1).
 > IMAP com o leitor MIME, que a §11.1 punha no bloco C. Pelas datas dos
 > commits, a construção levou 11 h 15 (~420 linhas por hora), as duas
 > rodadas de revisão com as correções ~9,7 h, a verificação independente
-> com a correção das correções ~3,7 h e o fechamento @@FECH@@; relógio de
+> com a correção das correções ~3,7 h e o fechamento ~3,5 h; relógio de
 > parede com as frentes em paralelo (a parte d do RH andou ao mesmo tempo).
-> No nível 1 (@@N1@@), ~@@R1@@ linhas por hora, na ponta de baixo do bloco B
-> (190 a 310); no nível 2 (@@N2@@), ~@@R2@@. Pelos blocos da §11.1, a etapa
-> daria ~11,6 a 15,7 h no nível 1; mediu @@VEZES@@ isso. As revisões
+> No nível 1 (~24,5 h), ~195 linhas por hora, na ponta de baixo do bloco B
+> (190 a 310); no nível 2 (~28,1 h), ~170. Pelos blocos da §11.1, a etapa
+> daria ~11,6 a 15,7 h no nível 1; mediu 1,6 a 2,1 vezes isso. As revisões
 > confirmaram 54 achados (25 e 29; o crítico e os altos quase todos na caixa
 > de e-mail), a verificação reabriu 7 e o fechamento achou uma falha de
-> publicação (um 301 do Nginx que só o smoke completo do ensaio mostrou). O
+> publicação (um 301 do Nginx que só o smoke completo do ensaio mostrou) e
+> dois testes que dependiam do ambiente. O
 > que isso muda na conta: as telas de organização pessoal andaram no ritmo
 > do bloco A, mas a caixa de e-mail (rede externa, servidor hostil) e o
 > Assistente (dinheiro e dado sensível) se comportaram como o bloco B, com
