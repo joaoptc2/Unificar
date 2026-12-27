@@ -85,10 +85,14 @@ export function Comunicados() {
       ) : (
         itens.map((a) => {
           const naoLido = !a.lido && !a.rascunho;
+          // O rascunho: o PHP esmaece o cartão inteiro (opacity-75), o que deixava o selo
+          // "Rascunho" e o texto abaixo de 4,5:1 (PDR234, XR246; junção da etapa 6d). Aqui o
+          // cartão fica com a cor de sempre e ganha uma faixa cinza à esquerda (a do não lido é
+          // azul); o selo diz o resto, como no brinde inativo da parte (d) (XR327).
           return (
             <article
               key={a.id}
-              className={`card border-0 shadow-sm mb-3${naoLido ? ' border-start border-primary border-3' : ''}${a.rascunho ? ' opacity-75' : ''}`}
+              className={`card border-0 shadow-sm mb-3${naoLido ? ' border-start border-primary border-3' : ''}${a.rascunho ? ' border-start border-secondary border-3' : ''}`}
               aria-labelledby={`com-${a.id}`}
             >
               <div className="card-body">

@@ -1,24 +1,41 @@
 /**
- * RH parte (d) nos temas (docs/porte-rh-parte-d.md §7.6 e §15): a Minha Área
- * (Início, Brindes, Solicitações e, desde a junção com a parte c, Comunicados,
- * Pesquisas e Denúncias), Solicitações, Brindes, o formulário do
- * brinde e o Dashboard nos temas claro, escuro e "seguir o aparelho" com o
- * aparelho escuro, sem texto abaixo de 4,5:1 (3:1 no texto grande) — os
- * selos de status e de pontos, os números dos cartões e o cabeçalho com o
- * degradê (este fica de fora da conta: texto sobre imagem ou degradê não tem
- * um fundo só, a mesma regra do medirContraste). A busca global (Ctrl+K)
- * entra aberta, com resultados e o item ativo (revisão 1, web1-04), e o
- * catálogo de brindes tem um brinde inativo, que antes saía com a linha
- * apagada por opacidade (web1-06; o medirContraste agora compõe a
- * opacidade dos ancestrais).
+ * RH parte (d) nos temas (docs/porte-rh-parte-d.md §7.6, §15 e §15.5): a
+ * Minha Área (Início com o cartão Pendências, Brindes, Solicitações e, desde
+ * a junção com a parte c, Comunicados, Pesquisas e Denúncias), Solicitações,
+ * Brindes, o formulário do brinde e o Dashboard nos temas claro, escuro e
+ * "seguir o aparelho" com o aparelho escuro, sem texto abaixo de 4,5:1 (3:1
+ * no texto grande) — os selos de status e de pontos, os números dos cartões
+ * e o cabeçalho com o degradê (este fica de fora da conta: texto sobre
+ * imagem ou degradê não tem um fundo só, a mesma regra do medirContraste). A
+ * busca global (Ctrl+K) entra aberta, com resultados e o item ativo (revisão
+ * 1, web1-04), e o catálogo de brindes tem um brinde inativo, que antes saía
+ * com a linha apagada por opacidade (web1-06; o medirContraste agora compõe
+ * a opacidade dos ancestrais).
+ *
+ * Junção da etapa 6d (o que a revisão da junção achou sem medida): cada tela
+ * confere a paleta que a folha da marca aplicou (--portal-esquema: escuro
+ * nos modos escuro e automático), como o aparencia-juncao; as abas
+ * Comunicados e Pesquisas medem itens de verdade (um comunicado não lido e
+ * fixo, com "Novo" e "Ler", um lido com anexo; uma pesquisa aberta com
+ * "Responder" e uma anônima respondida com "Respondida em"), e não o estado
+ * vazio; o Dashboard é medido também com uma conta que tem complaints.view e
+ * uma denúncia aberta (o alerta "Denúncias em aberto", com as vacinas em
+ * col-md-8); a busca acha uma candidata, e o grupo Candidatos e o item ativo
+ * nele entram na medida. Cada medida prova que o que importa entrou nela
+ * (provas), para que um estado vazio não passe por medido.
  *
  * Muda a marca do banco do e2e (theme_mode): roda no projeto `exclusivos` (o
- * nome começa por "aparencia"), guarda a marca antes e a devolve no fim.
+ * nome começa por "aparencia"), guarda a marca antes e a devolve no fim. Os
+ * dados gravados aqui (nomes com "D6 (e2e)", e-mail @example.com) saem no
+ * fim de cada caso.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devolverAparencia, gravarChaveDaMarca, guardarAparencia, marcaPadrao } from './apoio/aparencia';
 import { abrirBanco } from './apoio/banco';
-import { abaixoDoMinimo, medirContraste } from './apoio/contraste';
+import { CONTAS, type NomeConta } from './apoio/contas';
+import { abaixoDoMinimo, medirContraste, type Medida } from './apoio/contraste';
+import { RH_E2E } from './apoio/rh';
+import { esquecerPainelDoRh } from './apoio/rhParteD';
 import { entrar, vigiar } from './apoio/telas';
 
 test.describe.configure({ mode: 'serial' });
@@ -40,72 +57,282 @@ test.afterAll(async () => {
 });
 
 const MODOS = [
-  { modo: 'claro', aparelho: 'light' },
-  { modo: 'escuro', aparelho: 'light' },
-  { modo: 'auto', aparelho: 'dark' },
+  { modo: 'claro', aparelho: 'light', esquema: 'claro' },
+  { modo: 'escuro', aparelho: 'light', esquema: 'escuro' },
+  { modo: 'auto', aparelho: 'dark', esquema: 'escuro' },
 ] as const;
 
-async function medir(page: Page, caminho: string, espera: string): Promise<string[]> {
+/** A paleta que a folha da marca aplicou (--portal-esquema), a mesma prova do aparencia-juncao. */
+const esquemaNaTela = (page: Page) =>
+  page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--portal-esquema').trim());
+
+/** Uma peça que tem de estar entre as medidas (o "onde" traz as classes e o começo do texto). */
+function provar(medidas: Medida[], provas: readonly string[], onde: string): void {
+  for (const p of provas) {
+    expect(
+      medidas.some((m) => m.onde.includes(p)),
+      `${onde}: ${p} entrou na medida`,
+    ).toBe(true);
+  }
+}
+
+async function medir(
+  page: Page,
+  caminho: string,
+  espera: string,
+  esquema: string,
+  provas: readonly string[] = [],
+): Promise<string[]> {
   await page.goto(caminho);
   await page.waitForLoadState('networkidle');
   await expect(page.locator(espera).first()).toBeVisible();
-  return abaixoDoMinimo(await medirContraste(page, 'main')).map((m) => `${caminho}: ${m.onde} ${m.razao}:1`);
+  const medidas = await medirContraste(page, 'main');
+  provar(medidas, provas, caminho);
+  expect(await esquemaNaTela(page), `${caminho}: paleta aplicada`).toBe(esquema);
+  return abaixoDoMinimo(medidas).map((m) => `${caminho}: ${m.onde} ${m.razao}:1`);
 }
 
-/** A busca aberta com resultados: o item ativo, o subtítulo, o destaque e o rodapé (web1-04). */
-async function medirBusca(page: Page): Promise<string[]> {
+/**
+ * A busca aberta com resultados: o item ativo, o subtítulo, o destaque e o
+ * rodapé (web1-04); o grupo Candidatos da parte (c) e, com as setas, o item
+ * ativo nele (a candidata, com "vaga · status" no subtítulo).
+ */
+async function medirBusca(page: Page, esquema: string, candidata: string): Promise<string[]> {
   await page.goto('/app/rh/painel');
   await expect(page.locator('main .stat-card').first()).toBeVisible();
   await page.keyboard.press('Control+k');
   const janela = page.getByRole('dialog', { name: 'Busca global do RH' });
   await janela.getByRole('combobox', { name: 'Buscar no RH' }).fill('Exemplo');
   await expect(janela.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  // parte (c): início — o grupo Candidatos (docs/porte-rh-parte-d.md §12.2).
+  const opcao = janela
+    .getByRole('group', { name: 'Candidatos' })
+    .getByRole('option')
+    .filter({ hasText: candidata });
+  await expect(opcao).toBeVisible();
+  // parte (c): fim
   const medidas = await medirContraste(page, '.rh-busca .modal-content');
-  expect(
-    medidas.some((m) => m.onde.includes('rh-busca-sub')),
-    'o subtítulo entrou na medida',
-  ).toBe(true);
+  // O "onde" traz só os 30 primeiros caracteres do texto.
+  const nome = candidata.slice(0, 25);
+  provar(medidas, ['rh-busca-sub', 'mark', '"Candidatos"', nome], 'busca');
+  // parte (c): início — as setas levam o item ativo até a candidata; a medida só do item ativo
+  // prova que ele (nome, destaque e "vaga · status") entrou na conta com o fundo de ativo.
+  const total = await janela.getByRole('option').count();
+  for (let i = 0; i < total && (await opcao.getAttribute('aria-selected')) !== 'true'; i++) {
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(opcao).toHaveAttribute('aria-selected', 'true');
+  await expect(opcao).toHaveClass(/\bactive\b/);
+  const ativo = await medirContraste(page, '.rh-busca .search-item.active');
+  provar(ativo, [nome, 'rh-busca-sub', 'mark'], 'busca, candidata ativa');
+  // parte (c): fim
+  expect(await esquemaNaTela(page), 'busca: paleta aplicada').toBe(esquema);
   await page.keyboard.press('Escape');
-  return abaixoDoMinimo(medidas).map((m) => `busca: ${m.onde} ${m.razao}:1`);
+  return abaixoDoMinimo([...medidas, ...ativo]).map((m) => `busca: ${m.onde} ${m.razao}:1`);
 }
 
-for (const { modo, aparelho } of MODOS) {
+/** Um id da primeira linha de uma consulta. */
+async function umId(sql: string, valores: unknown[]): Promise<number> {
+  const [l] = (await banco.pool.query(sql, valores)) as unknown as [{ id: number }[]];
+  const id = Number(l[0]?.id ?? 0);
+  if (!id) throw new Error('registro do e2e não encontrado');
+  return id;
+}
+
+async function inserir(sql: string, valores: unknown[]): Promise<number> {
+  const [r] = (await banco.pool.query(sql, valores)) as unknown as [{ insertId: number }];
+  return Number(r.insertId);
+}
+
+const ALFABETO_DO_PROTOCOLO = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/**
+ * Os dados da parte (c) que a (d) mostra, gravados para o caso de um modo e
+ * apagados no fim dele: para o setor da funcionária do portal, um comunicado
+ * não lido e fixo e um lido com anexo, uma pesquisa aberta identificada e uma
+ * anônima já respondida por ela; uma vaga aberta com uma candidata no banco
+ * de talentos (achada pela busca com "Exemplo"); e uma denúncia nova (o
+ * alerta do Dashboard de quem tem complaints.view). O painel guardado no
+ * Redis é esquecido antes e depois (DR308: os blocos comuns ficam 300 s).
+ */
+async function gravarDados(modo: string) {
+  const sufixo = `${modo}${Date.now().toString(36)}`;
+  const departamento = await umId('SELECT id FROM rh_departments WHERE name = ?', [
+    RH_E2E.departamentos.enfermagem,
+  ]);
+  const usuario = await umId('SELECT id FROM users WHERE username = ?', [CONTAS.rhFuncionaria.usuario]);
+  const titulos = {
+    naoLido: `Comunicado novo D6 ${sufixo} (e2e)`,
+    lido: `Comunicado lido D6 ${sufixo} (e2e)`,
+    aberta: `Pesquisa aberta D6 ${sufixo} (e2e)`,
+    respondida: `Pesquisa anônima D6 ${sufixo} (e2e)`,
+  };
+  const comunicado = (titulo: string, tipo: string, fixo: number, anexo: string | null) =>
+    inserir(
+      `INSERT INTO rh_announcements (title, summary, body, body_html, type, department_id, show_in_portal, send_email,
+         published_at, pinned, attachment_name, attachment_path)
+       VALUES (?, 'Resumo fictício.', 'Texto fictício.', '<p>Texto fictício.</p>', ?, ?, 1, 0, NOW(), ?, ?, ?)`,
+      [titulo, tipo, departamento, fixo, anexo ? 'anexo-ficticio.pdf' : null, anexo],
+    );
+  const naoLido = await comunicado(titulos.naoLido, 'urgente', 1, null);
+  const lido = await comunicado(titulos.lido, 'informativo', 0, `announcements/e2e-d6-${sufixo}.pdf`);
+  await banco.pool.query('INSERT INTO rh_announcement_reads (announcement_id, user_id) VALUES (?, ?)', [
+    lido,
+    usuario,
+  ]);
+  const pesquisa = async (titulo: string, anonima: number) => {
+    const id = await inserir(
+      `INSERT INTO rh_surveys (title, description, type, anonymous, department_id, show_in_portal, send_email,
+         status, starts_at, ends_at)
+       VALUES (?, 'Descrição fictícia.', 'clima', ?, ?, 1, 0, 'ativa', CURDATE() - INTERVAL 1 DAY,
+         CURDATE() + INTERVAL 30 DAY)`,
+      [titulo, anonima, departamento],
+    );
+    await banco.pool.query(
+      `INSERT INTO rh_survey_questions (survey_id, question, type, required, sort_order)
+       VALUES (?, 'Nota fictícia', 'rating', 1, 1)`,
+      [id],
+    );
+    return id;
+  };
+  const aberta = await pesquisa(titulos.aberta, 0);
+  const respondida = await pesquisa(titulos.respondida, 1);
+  await banco.pool.query('INSERT INTO rh_survey_participations (survey_id, user_id) VALUES (?, ?)', [
+    respondida,
+    usuario,
+  ]);
+  const candidata = `Candidata Exemplo D6 ${modo} (e2e)`;
+  const vaga = await inserir(
+    "INSERT INTO rh_recruitment_jobs (title, description, department_id, status) VALUES (?, 'Descrição fictícia.', ?, 'aberta')",
+    [`Vaga exemplo D6 ${sufixo} (e2e)`, departamento],
+  );
+  const idCandidata = await inserir(
+    `INSERT INTO rh_candidates (job_id, full_name, email, area, status, in_talent_pool)
+     VALUES (?, ?, ?, 'Enfermagem', 'em_andamento', 1)`,
+    [vaga, candidata, `e2e.d6.${sufixo}@example.com`],
+  );
+  const protocolo = `DEN-2026-D6${Array.from(
+    { length: 4 },
+    () => ALFABETO_DO_PROTOCOLO[Math.floor(Math.random() * ALFABETO_DO_PROTOCOLO.length)],
+  ).join('')}`;
+  const denuncia = await inserir(
+    `INSERT INTO rh_complaints (protocol, key_hash, category, subject, body, status, created_at, updated_at)
+     VALUES (?, SHA2(?, 256), 'outro', 'Assunto fictício D6', 'Relato fictício com mais de vinte caracteres.', 'nova',
+             DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'), DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'))`,
+    [protocolo, `chave fictícia ${sufixo}`],
+  );
+  esquecerPainelDoRh();
+  return {
+    titulos,
+    candidata,
+    apagar: async () => {
+      await banco.pool.query('DELETE FROM rh_complaints WHERE id = ?', [denuncia]);
+      await banco.pool.query('DELETE FROM rh_candidates WHERE id = ?', [idCandidata]);
+      await banco.pool.query('DELETE FROM rh_recruitment_jobs WHERE id = ?', [vaga]);
+      await banco.pool.query('DELETE FROM rh_surveys WHERE id IN (?, ?)', [aberta, respondida]);
+      await banco.pool.query('DELETE FROM rh_announcements WHERE id IN (?, ?)', [naoLido, lido]);
+      esquecerPainelDoRh();
+    },
+  };
+}
+
+async function abrir(browser: Browser, aparelho: 'light' | 'dark', conta: NomeConta) {
+  const contexto = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
+  const vigia = vigiar(contexto);
+  const page = await contexto.newPage();
+  await entrar(page, conta);
+  return { contexto, vigia, page };
+}
+
+for (const { modo, aparelho, esquema } of MODOS) {
   test(`parte (d) no tema ${modo} (aparelho ${aparelho}): nenhum texto abaixo do mínimo`, async ({
     browser,
   }) => {
     test.slow();
     await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    const d = await gravarDados(modo);
     const falhas: string[] = [];
+    try {
+      const func = await abrir(browser, aparelho, 'rhFuncionaria');
+      try {
+        falhas.push(
+          ...(await medir(func.page, '/app/rh/minha-area', 'main .score-box', esquema, ['"Pendências"'])),
+        );
+        falhas.push(
+          ...(await medir(
+            func.page,
+            '/app/rh/minha-area#brindes',
+            'main .reward-img, main .reward-placeholder',
+            esquema,
+          )),
+        );
+        falhas.push(...(await medir(func.page, '/app/rh/minha-area#solicitacoes', 'main form', esquema)));
+        // parte (c): início — as abas da (c) na Minha Área (junção, porte-rh-parte-d.md §12.2), com
+        // itens: o não lido ("Novo", "Fixo", "Ler") e o lido com anexo; a pesquisa aberta
+        // ("Aguardando resposta", "Responder") e a anônima respondida ("Respondida em", só o dia).
+        const painel = '#painel-minha-area > [role="tabpanel"]:visible';
+        falhas.push(
+          ...(await medir(
+            func.page,
+            '/app/rh/minha-area#comunicados',
+            `${painel} article:has-text("${d.titulos.lido}")`,
+            esquema,
+            ['"Novo"', '"Fixo"', '"Anexo"', '"Ler ', d.titulos.naoLido.slice(0, 20)],
+          )),
+        );
+        falhas.push(
+          ...(await medir(
+            func.page,
+            '/app/rh/minha-area#pesquisas',
+            `${painel} article:has-text("${d.titulos.respondida}")`,
+            esquema,
+            ['"Aguardando resposta"', '"Responder ', '"Respondida"', '"Anônima"', '"Respondida em '],
+          )),
+        );
+        falhas.push(
+          ...(await medir(func.page, '/app/rh/minha-area#denuncias', `${painel} .card`, esquema, [
+            '"Abrir denúncia anônima',
+          ])),
+        );
+        // parte (c): fim
+        func.vigia.conferir();
+      } finally {
+        await func.contexto.close();
+      }
 
-    const ctxFunc = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
-    const vigiaFunc = vigiar(ctxFunc);
-    const func = await ctxFunc.newPage();
-    await entrar(func, 'rhFuncionaria');
-    falhas.push(...(await medir(func, '/app/rh/minha-area', 'main .score-box')));
-    falhas.push(
-      ...(await medir(func, '/app/rh/minha-area#brindes', 'main .reward-img, main .reward-placeholder')),
-    );
-    falhas.push(...(await medir(func, '/app/rh/minha-area#solicitacoes', 'main form')));
-    // parte (c): início — as abas da (c) na Minha Área (junção, porte-rh-parte-d.md §12.2).
-    const painelVisivel = '#painel-minha-area > [role="tabpanel"]:visible .card';
-    for (const aba of ['comunicados', 'pesquisas', 'denuncias'])
-      falhas.push(...(await medir(func, `/app/rh/minha-area#${aba}`, painelVisivel)));
-    // parte (c): fim
-    await ctxFunc.close();
-    vigiaFunc.conferir();
+      const rh = await abrir(browser, aparelho, 'rhCompleto');
+      try {
+        falhas.push(...(await medir(rh.page, '/app/rh/solicitacoes', 'main tbody tr', esquema)));
+        falhas.push(...(await medir(rh.page, '/app/rh/brindes', 'main tbody tr', esquema, ['"Inativo"'])));
+        falhas.push(...(await medir(rh.page, '/app/rh/brindes/novo', 'main form', esquema)));
+        falhas.push(...(await medir(rh.page, '/app/rh/painel', 'main .stat-card', esquema)));
+        falhas.push(...(await medirBusca(rh.page, esquema, d.candidata)));
+        rh.vigia.conferir();
+      } finally {
+        await rh.contexto.close();
+      }
 
-    const ctxRh = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
-    const vigiaRh = vigiar(ctxRh);
-    const rh = await ctxRh.newPage();
-    await entrar(rh, 'rhCompleto');
-    falhas.push(...(await medir(rh, '/app/rh/solicitacoes', 'main tbody tr')));
-    falhas.push(...(await medir(rh, '/app/rh/brindes', 'main tbody tr')));
-    falhas.push(...(await medir(rh, '/app/rh/brindes/novo', 'main form')));
-    falhas.push(...(await medir(rh, '/app/rh/painel', 'main .stat-card')));
-    falhas.push(...(await medirBusca(rh)));
-    await ctxRh.close();
-    vigiaRh.conferir();
+      // parte (c): início — o Dashboard de quem tem complaints.view, com uma denúncia aberta: o
+      // alerta "Denúncias em aberto" (nunca em cache) e as vacinas ao lado, em col-md-8.
+      const comissao = await abrir(browser, aparelho, 'rhPainelComissao');
+      try {
+        falhas.push(
+          ...(await medir(comissao.page, '/app/rh/painel', 'main >> text=Denúncias em aberto', esquema, [
+            '"Denúncias em aberto"',
+          ])),
+        );
+        await expect(
+          comissao.page.locator('main .col-md-8 .stat-card', { hasText: 'Vacinas dos funcionários' }),
+        ).toBeVisible();
+        comissao.vigia.conferir();
+      } finally {
+        await comissao.contexto.close();
+      }
+      // parte (c): fim
 
-    expect(falhas, 'texto abaixo do mínimo').toEqual([]);
+      expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+    } finally {
+      await d.apagar();
+    }
   });
 }

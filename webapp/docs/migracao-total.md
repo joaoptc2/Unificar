@@ -253,8 +253,9 @@ backup externo tem cópias recentes e um ensaio de restauração.
      decisão do dono de 24/12/2026, o PHP não é corrigido.
    - Os do RH parte (c)
      ([`porte-rh-parte-c.md`](porte-rh-parte-c.md#6-defeitos-do-php-achados),
-     §6), PDR201 a PDR233, também ficam no PHP até a virada; o app corrige
-     todos, cada um com teste, menos os dois que mudam regra de negócio
+     §6), PDR201 a PDR234 (o PDR234, achado na junção da etapa 6d), também
+     ficam no PHP até a virada; o app corrige todos, cada um com teste,
+     menos os dois que mudam regra de negócio
      (PDR223, o aniversário de 29/02 em ano não bissexto, e PDR225, trocar a
      pesquisa entre anônima e identificada com respostas), que ficam como no
      PHP e vão ao dono (DR212 e DR206). Nenhum é urgente no sentido do PDR1.

@@ -285,7 +285,8 @@ os do RH (parte a, `docs/porte-rh.md` §15 — o caso do reenvio a todos é
 `docs/porte-rh-parte-d.md` §15: `rh-parte-d.spec.ts`, com as contas
 `rhFuncionaria` e `rhSemVinculo`, o `rh-parte-d-sw.spec.ts`, a Minha Área com
 o service worker no controle, §16, e o contraste em
-`aparencia-rh-parte-d.spec.ts`, na faixa `exclusivos`):
+`aparencia-rh-parte-d.spec.ts`, na faixa `exclusivos`, com a conta
+`rhPainelComissao` para o alerta de denúncias do Dashboard):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao

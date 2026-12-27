@@ -813,6 +813,73 @@ test('busca global: Ctrl+K, setas e Enter, termo só no corpo do POST e nada de 
   vigia.conferir();
 });
 
+// parte (c): início — o grupo "Candidatos" da busca (docs/porte-rh-parte-d.md §12.2; XR309, XR329).
+test('busca: o grupo Candidatos acha pelo nome (nunca pelo e-mail), mostra "vaga · status" e leva ao banco de talentos', async ({
+  page,
+}) => {
+  const banco = abrirBanco();
+  const sufixo = Date.now().toString(36);
+  const termo = `Busca D6 ${sufixo}`;
+  const nome = `Candidata ${termo} (e2e)`;
+  const email = `e2e.d6.busca.${sufixo}@example.com`;
+  const tituloDaVaga = `Vaga da busca D6 ${sufixo} (e2e)`;
+  let vaga = 0;
+  try {
+    const [v] = (await banco.pool.query(
+      "INSERT INTO rh_recruitment_jobs (title, description, status) VALUES (?, 'Descrição fictícia.', 'aberta')",
+      [tituloDaVaga],
+    )) as unknown as [{ insertId: number }];
+    vaga = v.insertId;
+    const [c] = (await banco.pool.query(
+      `INSERT INTO rh_candidates (job_id, full_name, email, area, status, in_talent_pool)
+       VALUES (?, ?, ?, 'Enfermagem', 'em_andamento', 1)`,
+      [vaga, nome, email],
+    )) as unknown as [{ insertId: number }];
+    const candidata = c.insertId;
+
+    const vigia = vigiar(page);
+    await entrar(page, 'rhCompleto');
+    await page.goto('/app/rh/painel');
+    await expect(page.locator('main .stat-card').first()).toBeVisible();
+    await page.keyboard.press('Control+k');
+    const janela = page.getByRole('dialog', { name: 'Busca global do RH' });
+    const campo = janela.getByRole('combobox', { name: 'Buscar no RH' });
+    const resposta = page.waitForResponse(
+      (r) => r.url().endsWith('/app/api/rh/busca') && r.request().method() === 'POST',
+    );
+    await campo.fill(termo);
+    const corpo = await (await resposta).text();
+    // O e-mail não sai no JSON (cada item leva só o nome, o subtítulo e o destino).
+    expect(corpo).not.toContain(email);
+    const grupo = janela.getByRole('group', { name: 'Candidatos' });
+    const opcao = grupo.getByRole('option');
+    await expect(opcao).toHaveCount(1);
+    await expect(opcao).toContainText(nome);
+    // O subtítulo como o PHP: "vaga · Status" (ucfirst, _ → espaço).
+    await expect(opcao.locator('.rh-busca-sub')).toHaveText(`${tituloDaVaga} · Em andamento`);
+    await expect(opcao).toHaveAttribute('aria-selected', 'true');
+    await expect(janela.getByRole('status')).toHaveText('1 resultado');
+    // O e-mail não é critério (XR309): pelo e-mail inteiro, nada.
+    await campo.fill(email);
+    await expect(janela.getByText('Nenhum resultado encontrado.')).toBeVisible();
+    // Enter leva à ficha do banco de talentos (talent_pool.view e a candidata no banco; XR329).
+    await campo.fill(termo);
+    await expect(opcao).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(janela).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/app/rh/banco-de-talentos/${candidata}$`));
+    await expect(page.getByText(nome).first()).toBeVisible();
+    vigia.conferir();
+  } finally {
+    if (vaga) {
+      await banco.pool.query('DELETE FROM rh_candidates WHERE job_id = ?', [vaga]);
+      await banco.pool.query('DELETE FROM rh_recruitment_jobs WHERE id = ?', [vaga]);
+    }
+    await banco.encerrar();
+  }
+});
+// parte (c): fim
+
 test('busca: o botão Buscar do Dashboard abre a janela (sem teclado); sem chave da busca o atalho não faz nada', async ({
   browser,
 }) => {

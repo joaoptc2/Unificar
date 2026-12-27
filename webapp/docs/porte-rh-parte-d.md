@@ -880,7 +880,14 @@ da tabela acima está no código e testada:
   a `/api/sem-rastro/…` ou a `/api/rh/denuncias…`; e o caso da entrada
   `/rh` sem Dashboard nem Minha Área cai no 1.º item do menu, que é da (c)
   (conta `rhSoParteC`, com Aniversariantes e Comunicados: Aniversariantes;
-  a conta `leitor` da (c), só com `complaints.view`: Denúncias), sem laço.
+  a conta `leitor` da (c), só com `complaints.view`: Denúncias), sem laço;
+  o caso "busca: o grupo Candidatos…" acha uma candidata pelo nome, confere
+  o subtítulo "vaga · Em andamento", o e-mail fora do JSON da resposta,
+  nada pelo e-mail inteiro e o Enter que leva à ficha do banco de talentos
+  (XR329); no `aparencia-rh-parte-d.spec.ts`, as abas da (c) com itens, o
+  cartão "Pendências", o alerta "Denúncias em aberto" (conta
+  `rhPainelComissao`) e o grupo Candidatos com o item ativo nele, nos três
+  temas (§15.5).
 - pacote da web: o código da junção ficou nos pedaços sob demanda
   (`telasParteD`); o pacote principal está medido na §15.4.
 
@@ -1229,7 +1236,9 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   `rhFuncionaria` (perfil funcionário com vínculo) e `rhSemVinculo` (perfil
   funcionário mais `dashboard.view`, sem vínculo) em `e2e/apoio/contas.ts`,
   além das da parte (a) e, desde a junção, a `rhSoParteC` (só
-  `birthdays.view` e `announcements.view`, para a entrada `/rh`); os dados
+  `birthdays.view` e `announcements.view`, para a entrada `/rh`) e a
+  `rhPainelComissao` (preset "RH" mais `complaints.view`, para o alerta de
+  denúncias do Dashboard no `aparencia-rh-parte-d`); os dados
   fictícios (brindes, pontos, solicitações, vínculo) em
   `e2e/apoio/rhParteD.ts`, chamado pelo `e2e/preparar.ts`. Os gestos são os
   da pessoa: digitar, colar (duas linhas chegam inteiras ao banco), enviar
@@ -1237,7 +1246,34 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   reabrir pelo endereço; nenhum erro de console nem recusa da CSP (os 422 de
   propósito são permitidos um a um).
 - `e2e/aparencia-rh-parte-d.spec.ts` (faixa `exclusivos`, 3 casos: claro,
-  escuro e automático).
+  escuro e automático). Desde a revisão da junção com a parte (c), cada
+  medida prova que o que importa entrou nela (não só o estado vazio) e cada
+  tela confere a paleta aplicada (`--portal-esquema`: `escuro` nos modos
+  escuro e automático, `claro` no claro), como o `aparencia-juncao`. Os
+  dados de cada caso são gravados para o setor da funcionária do portal e
+  apagados no fim: um comunicado não lido e fixo ("Novo", "Fixo", "Ler") e
+  um lido com anexo; uma pesquisa aberta identificada ("Aguardando
+  resposta", "Responder") e uma anônima já respondida ("Respondida em", só
+  o dia); o cartão "Pendências" do Início; uma candidata com "Exemplo" no
+  nome, numa vaga aberta, que a busca Ctrl+K põe no grupo Candidatos, e as
+  setas levam o item ativo até ela (a medida só do item ativo confere o
+  nome, o destaque e o "vaga · status" com o fundo de ativo); e uma
+  denúncia nova, para o Dashboard da conta `rhPainelComissao` (o preset
+  "RH", que deixa as denúncias de fora de propósito, mais
+  `complaints.view`), com o alerta "Denúncias em aberto" e as vacinas em
+  `col-md-8`.
+  **Por que as telas da (d) ficam neste spec e não no `aparencia-juncao`:**
+  o `aparencia-juncao` mede as telas que chegaram ao principal antes do
+  tema da marca, ou na junção de cada frente, com dados gravados por ele;
+  a (d) já nasceu com este spec, nos três modos, e os estados que ele monta
+  (a busca aberta com o item ativo levado pelas setas, o brinde inativo, as
+  abas com itens da funcionária vinculada, o Dashboard de quem tem
+  `complaints.view`) dependem das contas e dos dados da (d)
+  (`apoio/rhParteD.ts`). A medida (`apoio/contraste.ts`), os três modos e
+  a prova da paleta são os mesmos do `aparencia-juncao`; levar as telas
+  para lá duplicaria a abertura desses estados sem ganhar cobertura (o
+  mesmo motivo que deixou as páginas sem shell da (c) nos specs próprios).
+  O `aparencia-juncao` diz isso no cabeçalho.
 - `e2e/rh-funcionarios.spec.ts`: `/app/rh` com `dashboard.view` vai ao
   `/app/rh/painel` (antes, à lista de funcionários).
 - Na junção com a parte (c) (§12.2): o caso "Minha Área com a parte (c)"
@@ -1251,7 +1287,13 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   da (c) nos três temas. O `rh-parte-c-revisao1` passou a apagar o rascunho
   que grava: deixado no banco, ele entrava na lista de comunicados que o
   `aparencia-juncao` (RH parte c) mede no tema claro, com o cartão esmaecido
-  do rascunho (2,98:1 no selo "Rascunho").
+  do rascunho (2,98:1 no selo "Rascunho"). Apagar o rascunho escondia o
+  caso; a revisão da junção corrigiu a tela: o cartão do rascunho perdeu a
+  opacidade do PHP e ganhou a faixa à esquerda e o selo legível (XR246 e
+  PDR234 da parte c, o padrão da XR327), e o `aparencia-juncao` grava um
+  rascunho e mede a lista e a leitura dele nos três temas (com o
+  `opacity-75` de volta, o caso falha). O `rh-parte-c-revisao1` continua
+  apagando o seu, por higiene.
 - Rodada da junção (27/12/2026), com os ajustes da revisão: typecheck e
   lint sem erro; `pnpm test` com os diferenciais no PHP 8.4 (3 722 casos da
   API; os 9 que falharam no banco já usado pelo e2e, com os dados do

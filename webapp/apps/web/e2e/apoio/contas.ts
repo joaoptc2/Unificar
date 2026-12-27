@@ -412,6 +412,14 @@ export const CONTAS = {
     nome: 'Conta só da parte c (e2e)',
     concessoes: { rh: expandir('rh', ['birthdays.view', 'announcements.view']) },
   },
+  // O preset "RH" (que deixa as denúncias de fora de propósito) mais complaints.view: o
+  // Dashboard com o alerta "Denúncias em aberto" ao lado das vacinas (col-md-8), medido nos
+  // três temas pelo aparencia-rh-parte-d (junção da etapa 6d).
+  rhPainelComissao: {
+    usuario: 'e2e_rh_painel_comissao',
+    nome: 'Conta do painel com a comissão (e2e)',
+    concessoes: { rh: [...presetRh('rh'), 'complaints.view'] },
+  },
   // parte (c): fim
   /** Planejamento, preset "Gestor" do modules/planejamento/module.php (as 20 chaves). */
   plaGestor: {

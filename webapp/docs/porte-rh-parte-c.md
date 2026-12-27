@@ -1517,6 +1517,7 @@ min(falhas, 6)))` só na falha; acima de `RH_CANAL_FALHAS_LIMITE` (30) a
 | **XR228** | O acompanhamento da candidatura e a exclusão aceitam só o token inteiro, sem a busca por prefixo (o PHP já trocou o `LIKE` por igualdade)                                                                                                                                                                          | segurança (o prefixo de 12 caracteres seria adivinhável com o teto por IP)                                | integração `rh-recrutamento-publico`                                                                                                                                                                                               |
 | **XR229** | Foto do aniversariante pela rota autenticada; no cartaz, embutida como `data:`                                                                                                                                                                                                                                     | DR5 e PDR17 da parte (a) (foto pública)                                                                   | integração `rh-aniversariantes`; e2e (cartaz com foto sob a CSP)                                                                                                                                                                   |
 | **XR230** | E-mail do comunicado sem a capa                                                                                                                                                                                                                                                                                    | DR214                                                                                                     | integração `rh-comunicados` (corpo do e-mail sem `<img>` da capa)                                                                                                                                                                  |
+| **XR246** | O rascunho na lista de comunicados fica com a cor de sempre, uma faixa cinza à esquerda (a do não lido é azul) e o selo "Rascunho", sem a opacidade do PHP (junção da etapa 6d)                                                                                                                                    | PDR234 (`opacity-75` deixa o selo e o texto abaixo de 4,5:1)                                              | e2e `aparencia-juncao` (RH parte c, com um rascunho na lista, nos três temas)                                                                                                                                                      |
 
 ---
 
@@ -1531,7 +1532,7 @@ ficam como estão nos dois lados e vão para o dono (§4), e o app mantém de
 propósito o comportamento do PDR206 (RHC22). Cada item traz a descrição e as
 linhas do PHP, que valem para o PHP em produção até a virada. A receita de
 reprodução está escrita em PDR201 a PDR205, PDR207, PDR208, PDR214 e PDR228 a
-PDR233, e a gravidade em PDR201 a PDR207, PDR214, PDR228 e PDR230 a PDR233.
+PDR234, e a gravidade em PDR201 a PDR207, PDR214, PDR228 e PDR230 a PDR234.
 Nenhum dos achados é urgente de segurança no sentido do PDR1 da parte (a).
 Os de **gravidade média** vão em destaque
 ([`migracao-total.md`](migracao-total.md) §2, item 3): **PDR201**, **PDR202**
@@ -1743,6 +1744,18 @@ var(--portal-on-primary); }`), que anula o `--bs-bg-opacity` do
   1 MB e somar `LENGTH(body_html)` das linhas da fila daquele
   `ref_id`. Fica no PHP até a virada pela decisão de 24/12/2026; corrigido
   no app (XR244).
+- **PDR234 — O rascunho esmaecido na lista de comunicados (acessibilidade,
+  gravidade baixa).** Achado na junção da etapa 6d.
+  `V/announcements/index.php:19` põe `opacity-75` no cartão inteiro do
+  rascunho (sem `published_at`): o selo "Rascunho" (`badge bg-secondary`,
+  `:30`), o título e o texto ficam misturados com o fundo. No app, com a
+  mesma classe e a camada de contraste da Aparência, o selo ficou em
+  2,98:1 no tema claro. Reprodução: com `announcements.create`, salvar um
+  comunicado como rascunho e abrir `index.php?m=rh&page=announcements`; medir
+  o contraste do selo "Rascunho" sobre o fundo do cartão. Fica no PHP até a
+  virada pela decisão de 24/12/2026; corrigido no app (XR246: faixa à
+  esquerda e o selo legível, o mesmo padrão do brinde inativo da parte d,
+  XR327).
 
 ---
 
@@ -2076,6 +2089,12 @@ pronto aqui:
   — a do canal devolve **só a contagem**), não de consultas novas da (d).
 - **Busca global (RH14)**: a busca de candidatos
   (`C/SearchController.php:106-115`) usa a consulta de `recrutamento.ts`.
+- **Lista de comunicados (junção da etapa 6d)**: a revisão da junção mediu o
+  cartão do rascunho esmaecido (`opacity-75`, como o PHP) em 2,98:1 no
+  tema claro. A tela passou ao padrão do brinde inativo da (d): sem
+  opacidade, com uma faixa à esquerda e o selo "Rascunho" (XR246, PDR234),
+  e o `aparencia-juncao` (RH parte c) mede a lista com um rascunho nos três
+  temas.
 - **Meu espaço (etapa 8)**: o componente de perguntas (RHC52).
 
 ---

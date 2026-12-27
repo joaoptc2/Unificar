@@ -36,7 +36,14 @@
  * comissão, "Encerrar", barra do cartaz) continuam nos specs próprios
  * (aparencia-rh-parte-c*.spec.ts), que a junção estendeu aos três modos:
  * movê-los para cá duplicaria a abertura das larguras e dos estados sem
- * ganho de cobertura.
+ * ganho de cobertura. Na da etapa 6d, a lista de comunicados passa a ter um
+ * rascunho (o cartão sem a opacidade do PHP, XR246 da parte c); as telas da
+ * parte (d) — Minha Área com as oito abas e o cartão Pendências,
+ * Solicitações, Brindes, Dashboard com o alerta de denúncias e a busca
+ * Ctrl+K com o grupo Candidatos — ficam no aparencia-rh-parte-d.spec.ts,
+ * com a mesma medida (apoio/contraste.ts), os mesmos três modos e a mesma
+ * prova da paleta (--portal-esquema) em cada tela
+ * (docs/porte-rh-parte-d.md §15.5 diz por quê).
  *
  * Muda a marca do banco do e2e (theme_mode, theme_toggle): roda no projeto
  * `exclusivos` (o nome começa por "aparencia"), guarda a marca antes e a
@@ -818,8 +825,9 @@ for (const { modo, aparelho, esquema } of MODOS) {
 
 /**
  * Dados da parte (c) gravados por um teste de contraste (um por modo) e
- * apagados no fim dele: um comunicado, uma pesquisa ativa e um rascunho com
- * perguntas de vários tipos, uma vaga com as etapas e uma candidata no banco
+ * apagados no fim dele: um comunicado publicado e um rascunho (desde a
+ * junção da etapa 6d), uma pesquisa ativa e um rascunho com perguntas de
+ * vários tipos, uma vaga com as etapas e uma candidata no banco
  * de talentos, um modelo de onboarding com o checklist da funcionária do
  * portal (um item feito) e uma denúncia nova. Nomes com "E2E c J6c" e
  * e-mail @example.com; a denúncia tem protocolo no formato do canal.
@@ -837,6 +845,16 @@ async function gravarParteC(sufixo: string) {
        'urgente', NULL, 1, 0, NOW(), 1)`,
     [`E2E c J6c comunicado ${sufixo}`],
   );
+  // parte (d): início — junção da etapa 6d: um rascunho na lista (sem published_at). O PHP
+  // esmaece o cartão (opacity-75, PDR234 da parte c); o app não (XR246), e a medida o confere.
+  const rascunhoCom = await inserir(
+    `INSERT INTO rh_announcements (title, summary, body, body_html, type, department_id, show_in_portal, send_email,
+       published_at, pinned)
+     VALUES (?, 'Resumo fictício do rascunho.', 'Texto fictício.', '<p>Texto fictício.</p>', 'informativo', NULL, 1, 0,
+       NULL, 0)`,
+    [`E2E c J6c comunicado rascunho ${sufixo}`],
+  );
+  // parte (d): fim
   const pesquisa = async (situacao: 'ativa' | 'rascunho') => {
     const id = await inserir(
       `INSERT INTO rh_surveys (title, description, type, anonymous, department_id, show_in_portal, send_email,
@@ -910,6 +928,7 @@ async function gravarParteC(sufixo: string) {
   );
   return {
     comunicado,
+    rascunhoCom,
     ativa,
     rascunho,
     vaga,
@@ -923,10 +942,14 @@ async function gravarParteC(sufixo: string) {
       await banco.pool.query('DELETE FROM rh_candidates WHERE id = ?', [candidata]);
       await banco.pool.query('DELETE FROM rh_recruitment_jobs WHERE id = ?', [vaga]);
       await banco.pool.query('DELETE FROM rh_surveys WHERE id IN (?, ?)', [ativa, rascunho]);
-      await banco.pool.query('DELETE FROM rh_announcements WHERE id = ?', [comunicado]);
+      await banco.pool.query('DELETE FROM rh_announcements WHERE id IN (?, ?)', [comunicado, rascunhoCom]);
     },
   };
 }
+
+/** O selo "Rascunho" no cartão do rascunho da lista de comunicados (junção da etapa 6d). */
+const RASCUNHO_NA_LISTA =
+  'main article:has-text("E2E c J6c comunicado rascunho") .badge:has-text("Rascunho")';
 
 async function abrirC(browser: Browser, aparelho: 'light' | 'dark', conta: ContaC) {
   const contexto = await browser.newContext({ viewport: TELA, colorScheme: aparelho, deviceScaleFactor: 1 });
@@ -955,9 +978,11 @@ for (const { modo, aparelho, esquema } of MODOS) {
       const rh = await abrir(browser, aparelho, 'rhCompleto');
       try {
         await medirTodas(rh.page, [
-          ['/app/rh/comunicados', 'main >> text=E2E c J6c comunicado'],
+          // A lista com o rascunho à vista (o selo "Rascunho" dele entra na medida; XR246).
+          ['/app/rh/comunicados', RASCUNHO_NA_LISTA],
           ['/app/rh/comunicados/novo', 'main form'],
           [`/app/rh/comunicados/${d.comunicado}`, 'main >> text=E2E c J6c comunicado'],
+          [`/app/rh/comunicados/${d.rascunhoCom}`, 'main .badge:text-is("Rascunho")'],
           [`/app/rh/comunicados/${d.comunicado}/editar`, 'main form'],
           ['/app/rh/pesquisas', 'main >> text=E2E c J6c pesquisa rascunho'],
           ['/app/rh/pesquisas/nova', 'main form'],
