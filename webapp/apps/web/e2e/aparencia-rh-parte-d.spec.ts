@@ -1,6 +1,7 @@
 /**
  * RH parte (d) nos temas (docs/porte-rh-parte-d.md §7.6 e §15): a Minha Área
- * (Início, Brindes, Solicitações), Solicitações, Brindes, o formulário do
+ * (Início, Brindes, Solicitações e, desde a junção com a parte c, Comunicados,
+ * Pesquisas e Denúncias), Solicitações, Brindes, o formulário do
  * brinde e o Dashboard nos temas claro, escuro e "seguir o aparelho" com o
  * aparelho escuro, sem texto abaixo de 4,5:1 (3:1 no texto grande) — os
  * selos de status e de pontos, os números dos cartões e o cabeçalho com o
@@ -85,6 +86,11 @@ for (const { modo, aparelho } of MODOS) {
       ...(await medir(func, '/app/rh/minha-area#brindes', 'main .reward-img, main .reward-placeholder')),
     );
     falhas.push(...(await medir(func, '/app/rh/minha-area#solicitacoes', 'main form')));
+    // parte (c): início — as abas da (c) na Minha Área (junção, porte-rh-parte-d.md §12.2).
+    const painelVisivel = '#painel-minha-area > [role="tabpanel"]:visible .card';
+    for (const aba of ['comunicados', 'pesquisas', 'denuncias'])
+      falhas.push(...(await medir(func, `/app/rh/minha-area#${aba}`, painelVisivel)));
+    // parte (c): fim
     await ctxFunc.close();
     vigiaFunc.conferir();
 

@@ -456,7 +456,9 @@ describe('Minha Área', () => {
     expect(i.proximasPendencias).toEqual([
       expect.objectContaining({ titulo: `${P}Vence em 10`, tipo: 'outro', dias: 10 }),
     ]);
-    expect(i.pendenciasDoPortal).toBeNull();
+    // O cartão "Pendências" (parte c, junção): sempre presente; sem as chaves de
+    // comunicados e pesquisas, as parcelas são 0 (V/my/index.php:67-73).
+    expect(i.pendenciasDoPortal).toEqual({ comunicados: 0, pesquisas: 0 });
   });
 });
 
@@ -988,15 +990,24 @@ describe('painel', () => {
     expect(Object.keys(v.blocos)).toEqual([
       'contagem_por_status',
       'vencidos',
+      'vagas_abertas',
       'por_departamento',
       'por_contrato',
       'vencimentos_por_mes',
       'proximos_vencimentos',
       'compromissos_hoje',
+      'aniversariantes',
       'admissoes_30_dias',
       'notificacoes_nao_lidas',
+      'candidatos_por_status',
     ]);
-    expect(v.links).toEqual({ funcionarios: false, vencimentos: false, agenda: false, vacinas: false });
+    expect(v.links).toEqual({
+      funcionarios: false,
+      vencimentos: false,
+      agenda: false,
+      vacinas: false,
+      aniversariantes: false,
+    });
     expect(await redis().get(chaveDoBlocoDoPainel('vacinas'))).toBeNull();
     expect(await redis().get(chavePainel())).not.toBeNull();
     const r = corpo<RH.PainelResposta>(await chamar('rh', 'GET', '/painel'));

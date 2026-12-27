@@ -306,13 +306,16 @@ describe('os links gravados (NC16, NC60)', () => {
     ['index.php', '/app/'],
     ['', null],
     [null, null],
-    // RH partes (a), (b) e (c) portadas: as férias têm tela própria (etapa 6b) e
-    // as pesquisas também (etapa 6c); uma página da parte (d), como as
-    // solicitações, ainda cai na entrada do módulo (junção da etapa 6c: antes
-    // daqui a página não portada era a das pesquisas).
+    // O RH está portado por inteiro (partes a, b, c e d, etapas 6a a 6d): as
+    // férias, as pesquisas e as solicitações têm tela própria. Uma página do
+    // RH sem tela, como `scores` (só POST: lançar e apagar pontos na ficha,
+    // C/ScoreController.php), cai na entrada do módulo — e continua caindo,
+    // porque nunca terá tela (as junções das etapas 6c e 6d trocaram a página
+    // "não portada" daqui: antes as pesquisas, depois as solicitações).
     ['index.php?m=rh&page=vacations#ferias', '/app/rh/ferias'],
     ['index.php?m=rh&page=surveys', '/app/rh/pesquisas'],
-    ['index.php?m=rh&page=requests', '/app/rh'],
+    ['index.php?m=rh&page=requests', '/app/rh/solicitacoes'],
+    ['index.php?m=rh&page=scores', '/app/rh'],
   ];
   for (const [link, caminho] of casos) {
     it(String(link), () => expect(destinoDoLink(link, DO_LINK)?.caminho ?? null).toBe(caminho));

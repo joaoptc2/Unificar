@@ -451,25 +451,25 @@ porta da página do PHP (`'rewards' => ['RewardController', 'rewards.view']`,
 `modules/rh/index.php:113`, conferida antes do controller) vai junto da
 chave da ação, as duas obrigatórias (`{ todas: [...] }`; revisão 1, seg1-01).
 
-| Rota                                   | Permissão                                                                                                  | Requisitos          |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
-| `GET /minha-area`                      | `my.view`                                                                                                  | RHD7-RHD20, DR302   |
-| `GET /minha-area/foto`                 | `my.view` (a própria foto; 404 sem foto)                                                                   | RHD8, DR312         |
-| `POST /minha-area/ferias`              | `my.view` (serviço `pedirFerias`)                                                                          | RHD15, RHB42        |
-| `POST /minha-area/vacinas/comprovante` | `my.view` (multipart; serviço `enviarComprovanteDeVacina`)                                                 | RHD19, RHB62        |
-| `GET /solicitacoes`                    | `requests.view` (sem `requests.respond`, só as próprias)                                                   | RHD23, RHD24        |
-| `POST /solicitacoes`                   | `requests.create`                                                                                          | RHD26, RHD27        |
-| `POST /solicitacoes/:id/resposta`      | `requests.respond`                                                                                         | RHD28, XR304        |
-| `GET /brindes`                         | `rewards.view` (e, na ação, uma de `rewards.respond`, `rewards.create` ou `rewards.edit`; sem elas, 403)   | RHD29, RHD30        |
-| `GET /brindes/:id`                     | `rewards.view` + `rewards.edit`                                                                            | RHD31               |
-| `POST /brindes`                        | `rewards.view` + `rewards.create` (multipart)                                                              | RHD31               |
-| `PUT /brindes/:id`                     | `rewards.view` + `rewards.edit` (multipart)                                                                | RHD31               |
-| `DELETE /brindes/:id`                  | `rewards.view` + `rewards.delete`                                                                          | RHD32, XR317        |
-| `GET /brindes/:id/imagem`              | `rewards.view`                                                                                             | RHD37, DR311        |
-| `POST /brindes/:id/resgate`            | `rewards.view`                                                                                             | RHD34, DR306        |
-| `POST /brindes/resgates/:id/resposta`  | `rewards.view` + `rewards.respond`                                                                         | RHD35, DR307        |
-| `GET /painel`                          | `dashboard.view`                                                                                           | RHD38-RHD43, DR303  |
-| `POST /busca`                          | `employees.view` ou `expirations.view` ou `schedules.view` (cada grupo com a sua; sem nenhuma, 403, XR322) | RHD44, RHD45, DR309 |
+| Rota                                   | Permissão                                                                                                                                                                                                                 | Requisitos          |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `GET /minha-area`                      | `my.view`                                                                                                                                                                                                                 | RHD7-RHD20, DR302   |
+| `GET /minha-area/foto`                 | `my.view` (a própria foto; 404 sem foto)                                                                                                                                                                                  | RHD8, DR312         |
+| `POST /minha-area/ferias`              | `my.view` (serviço `pedirFerias`)                                                                                                                                                                                         | RHD15, RHB42        |
+| `POST /minha-area/vacinas/comprovante` | `my.view` (multipart; serviço `enviarComprovanteDeVacina`)                                                                                                                                                                | RHD19, RHB62        |
+| `GET /solicitacoes`                    | `requests.view` (sem `requests.respond`, só as próprias)                                                                                                                                                                  | RHD23, RHD24        |
+| `POST /solicitacoes`                   | `requests.create`                                                                                                                                                                                                         | RHD26, RHD27        |
+| `POST /solicitacoes/:id/resposta`      | `requests.respond`                                                                                                                                                                                                        | RHD28, XR304        |
+| `GET /brindes`                         | `rewards.view` (e, na ação, uma de `rewards.respond`, `rewards.create` ou `rewards.edit`; sem elas, 403)                                                                                                                  | RHD29, RHD30        |
+| `GET /brindes/:id`                     | `rewards.view` + `rewards.edit`                                                                                                                                                                                           | RHD31               |
+| `POST /brindes`                        | `rewards.view` + `rewards.create` (multipart)                                                                                                                                                                             | RHD31               |
+| `PUT /brindes/:id`                     | `rewards.view` + `rewards.edit` (multipart)                                                                                                                                                                               | RHD31               |
+| `DELETE /brindes/:id`                  | `rewards.view` + `rewards.delete`                                                                                                                                                                                         | RHD32, XR317        |
+| `GET /brindes/:id/imagem`              | `rewards.view`                                                                                                                                                                                                            | RHD37, DR311        |
+| `POST /brindes/:id/resgate`            | `rewards.view`                                                                                                                                                                                                            | RHD34, DR306        |
+| `POST /brindes/resgates/:id/resposta`  | `rewards.view` + `rewards.respond`                                                                                                                                                                                        | RHD35, DR307        |
+| `GET /painel`                          | `dashboard.view`                                                                                                                                                                                                          | RHD38-RHD43, DR303  |
+| `POST /busca`                          | `employees.view` ou `expirations.view` ou `schedules.view` ou `recruitment.view` ou `talent_pool.view` (cada grupo com a sua; as duas últimas, do grupo "Candidatos" da parte c, desde a junção; sem nenhuma, 403, XR322) | RHD44, RHD45, DR309 |
 
 Não há rota de notificações do RH (DR310). Não há tarefa agendada nem
 comando novo.
@@ -578,6 +578,7 @@ o hash; o tradutor converte o `tab=` da consulta.
 | XR326 | Na Minha Área, o item "Minha Área" do menu lateral vem marcado como a página atual (`aria-current`).                                                                                                                                                                                                                                                                | A Minha Área fica no shell do app (XR308, DR318); no PHP ela abre no layout do portal, sem menu.                                                                                     | `e2e/rh-parte-d.spec.ts` (item marcado na Minha Área)                                                            |
 | XR327 | No catálogo de brindes, o brinde inativo fica com a cor de sempre, uma faixa à esquerda da linha e o selo "Inativo" (revisão 1, web1-06).                                                                                                                                                                                                                           | PDR316 (`opacity-50` do PHP deixa o texto abaixo de 4,5:1).                                                                                                                          | `aparencia-rh-parte-d` (catálogo com um brinde inativo, nos três temas)                                          |
 | XR328 | Com as vagas das leituras pesadas lotadas, o painel abre com todos os blocos e só o cartão "Vacinas dos funcionários" diz que a contagem está indisponível agora, com "Tentar de novo" (sem link para a tela de vacinas, que usa a mesma leitura); o "indisponível" não vai ao cache (correção das correções, carga1-vc-01).                                        | DR323; no PHP o cálculo não tem vaga nem teto e o painel inteiro espera por ele.                                                                                                     | `rh-parte-d` ("carga1-vc-01"), `rh-parte-d-painel-cache` ("carga1-vc-01"), `rh-parte-d.spec.ts` ("carga1-vc-01") |
+| XR329 | Busca global, grupo "Candidatos": o destino de cada item é a tela que a pessoa consegue abrir — a ficha do banco de talentos (com `talent_pool.view` e o candidato no banco), senão o processo seletivo da vaga (com `recruitment.view`), senão a lista a que a chave dá acesso.                                                                                    | O PHP levava sempre à ficha do banco de talentos, que dava "sem permissão" ou "não encontrado" para quem só tem `recruitment.view` ou para o candidato fora do banco.                | `rh-parte-d-fluxos.test.ts` (busca: candidatos)                                                                  |
 
 ## 6. Defeitos do PHP
 
@@ -829,6 +830,45 @@ junção a escreve em `recrutamento.ts` ou faz a contagem no bloco.
 Os toques da junção em arquivos compartilhados seguem o padrão da (c): só em
 blocos delimitados `// parte (c): início … fim`.
 
+**Feito na junção da etapa 6d (27/12/2026, ajustes da revisão).** Cada linha
+da tabela acima está no código e testada:
+
+- abas: `minhaAreaParteC.ts` (API; os carregadores lêem o departamento do
+  funcionário, como `MyController`, uma vez por pedido) e `abasParteC.tsx`
+  (web, no pedaço `telasParteD`); Comunicados na 4.ª posição, Pesquisas na
+  5.ª, Denúncias por último, cada uma só com a sua chave; o selo de
+  Comunicados é o número de não lidos e o de Pesquisas o de não respondidas;
+  a anônima mostra só o dia (U4). A aba Denúncias é texto e dois links de
+  navegação de verdade às páginas do canal: nenhuma chamada autenticada ao
+  canal sai dela;
+- cartão "Pendências": sempre presente, como no PHP (parcela 0 sem a chave);
+- painel: `painelParteC.ts` registra `vagas_abertas`, `candidatos_por_status`
+  e `aniversariantes` (cache comum; o valor leva nome, dia e setor, nunca o
+  ano) e `denuncias_abertas` (por usuário, só com `complaints.view`, nunca
+  em cache, sem rastro de quem viu). Como no PHP, gravar vaga, candidato ou
+  denúncia não apaga o cache do painel (`FileCache::forget` só nas gravações
+  de funcionário, atestado e vacina): vagas e candidatos podem levar até
+  300 s para aparecer. Na web, os blocos entram nas listas do `Painel.tsx`
+  em blocos "parte (c)"; "Denúncias em aberto" só com mais de zero, e então
+  as vacinas passam a `col-md-8`; o "Ver Todos" dos aniversariantes só com
+  `birthdays.view` (XR313);
+- busca: grupo "Candidatos" (`buscaParteC.ts`, `candidatosDaBusca` em
+  `recrutamento.ts`): só pelo nome, os mais recentes primeiro, até 5; o
+  subtítulo "vaga · Status"; e-mail fora do JSON e do critério (XR309); o
+  destino segue a XR329;
+- tradutor: `page=my&tab=denuncias` → `/rh/minha-area#denuncias` (exato);
+  `action=announcement|survey&id=N` → as leituras do portal da (c); sem id
+  válido, a aba para onde o PHP mandava (`#comunicados`, `#pesquisas`).
+- testes: `rh-parte-d-fluxos.test.ts` compara com o PHP os blocos da (c) no
+  painel (`Complaint::openCount`, `Employee::birthdaysInMonth`,
+  `Candidate::countByStatus`, as vagas abertas), a lista de comunicados e
+  pesquisas do portal, o cartão "Pendências" e o selo, e o grupo
+  "Candidatos" (ordem, títulos, subtítulos, sem e-mail; o e-mail o PHP acha
+  e o app não); `rh-parte-d.test.ts` (blocos por permissão e `links`);
+  `rh-parte-d-tradutor.test.ts` e `rh-tradutor-parte-c.test.ts` (destinos).
+- pacote da web: o código da junção ficou nos pedaços sob demanda
+  (`telasParteD`); o pacote principal está medido na §15.4.
+
 ## 13. Pendências
 
 Estado no fechamento da etapa (§20). As pendências de cada etapa ficam nas
@@ -838,11 +878,8 @@ suas seções (§14.4, §15.6, §16.4, §17.9); o que continua aberto é isto:
   (marcados "padrão a confirmar pelo dono"; cada um é uma função ou uma
   constante). O DR323 (o bloco de vacinas nas vagas das leituras pesadas)
   não muda nenhum deles.
-- **Junção com a parte (c)** (§12.2, §15.4, §17.9): as abas Comunicados,
-  Pesquisas e Denúncias da Minha Área, o cartão "Pendências", os blocos da
-  (c) no painel, o grupo "Candidatos" da busca, os destinos da (c) no
-  tradutor e os links entre os roteiros; o `publicar.filtro` com `/.git`
-  (§16.4).
+- **Junção com a parte (c)**: feita (§12.2), com o `publicar.filtro` em
+  `/.git` (§16.4).
 - **Etapa 11**: `rewards/` e `vaccines/` passam ao Node no modo "sem PHP" do
   `permissoes.sh` (§16.4).
 - Cancelar um resgate aprovado continua fora do e2e (provado na integração
@@ -999,7 +1036,7 @@ tela (RHD7–RHD46) estão no app**, no shell, nas rotas do §3.2, com os itens
 do menu do servidor (RHD5, RHD51) marcados como página atual; a
 `EntradaDoRh` decide pelo `RH.destinoDaEntradaRh` (DR304) e o conjunto
 `SEM_TELA_NA_WEB` saiu (§14.4). As abas, os blocos e o grupo da parte (c)
-têm o lugar na web e entram na junção (§12.2, §15.4). Caminhos relativos a
+entraram na web na junção (§12.2, §15.4). Caminhos relativos a
 `webapp/apps/web/`.
 
 ### 15.1 Telas e arquivos
@@ -1115,20 +1152,26 @@ telas da parte (d).
 
 ### 15.4 O que a junção com a parte (c) acrescenta na web
 
+Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
+
 - `ABAS_DA_WEB` (`minhaArea/abas.tsx`): as abas `comunicados`, `pesquisas`
-  e `denuncias` entram no registro (comentário `parte (c)`); a lista e a
-  ordem vêm da API (`r.abas`), e a web só mostra as abas que tem no
-  registro.
-- Cartão "Pendências" da aba Início: já desenhado; aparece quando a API
-  mandar `pendenciasDoPortal`.
-- `CARTOES_DO_PAINEL`, `ALERTAS_DO_PAINEL` e `INDICADORES_DO_PAINEL`
-  (`painel/Painel.tsx`): os blocos `vagas_abertas` e `denuncias_abertas`
-  entram nas listas; "Aniversariantes" e "Candidatos por Status" nos lugares
-  marcados `parte (c)` da coluna dos gráficos.
-- Busca: a janela desenha os grupos que a API mandar; `CHAVES_DA_BUSCA`
-  sai de `RH.GRUPOS_BUSCA_RH` (hoje só os da parte d) e passa a incluir
-  `recruitment.view` e `talent_pool.view` quando o grupo "Candidatos" entrar
-  no catálogo compartilhado.
+  e `denuncias` entram no registro (bloco `parte (c)`), com as telas em
+  `minhaArea/abasParteC.tsx`; a lista e a ordem vêm da API (`r.abas`), e a
+  web só mostra as abas que tem no registro.
+- Cartão "Pendências" da aba Início: a API manda `pendenciasDoPortal`
+  sempre (comunicados não lidos e pesquisas sem resposta, como o portal do
+  PHP).
+- `painel/Painel.tsx`: o cartão "Vagas Abertas", o alerta "Denúncias em
+  aberto" (só com alguma em aberto), o indicador "Vagas abertas" e as seções
+  "Aniversariantes" e "Candidatos por Status" nos lugares marcados
+  `parte (c)`.
+- Busca: `CHAVES_DA_BUSCA` sai de `RH.GRUPOS_BUSCA_RH` com o grupo
+  "Candidatos" (`recruitment.view`, `talent_pool.view`) já no catálogo.
+- Pacote: tudo isso fica no pedaço `telasParteD-*.js` (carregado por
+  `lazy()`); o pacote principal só cresce com os contratos novos do
+  `packages/shared`. Medido no build da junção: `index-*.js` com
+  2 067 335 bytes (antes dos ajustes da revisão, 2 066 750; o teto do
+  precache é 2 097 152), "precache 22 entries (3438.74 KiB)".
 
 ### 15.5 Testes desta etapa
 
@@ -1145,13 +1188,42 @@ telas da parte (d).
   escuro e automático).
 - `e2e/rh-funcionarios.spec.ts`: `/app/rh` com `dashboard.view` vai ao
   `/app/rh/painel` (antes, à lista de funcionários).
+- Na junção com a parte (c) (§12.2): o caso "Minha Área com a parte (c)"
+  (as oito abas na ordem do portal com o preset "funcionario"; o comunicado
+  não lido com "Novo" e "Ler" que leva à leitura do portal e tira o "Novo";
+  a pesquisa aguardando resposta com "Responder"; a aba Denúncias com os dois
+  links do canal; `#denuncias` reabre a aba), o End do teclado indo à aba
+  Denúncias, e o Dashboard com os blocos da (c) (vagas, aniversariantes com
+  "Ver Todos", candidatos por status; sem `complaints.view`, nada de
+  "Denúncias em aberto"). O `aparencia-rh-parte-d` mede também as três abas
+  da (c) nos três temas. O `rh-parte-c-revisao1` passou a apagar o rascunho
+  que grava: deixado no banco, ele entrava na lista de comunicados que o
+  `aparencia-juncao` (RH parte c) mede no tema claro, com o cartão esmaecido
+  do rascunho (2,98:1 no selo "Rascunho").
+- Rodada da junção (27/12/2026), com os ajustes da revisão: typecheck e
+  lint sem erro; `pnpm test` com os diferenciais no PHP 8.4 (3 722 casos da
+  API; os 9 que falharam no banco já usado pelo e2e, com os dados do
+  `preparar.ts`, passaram no banco recriado pelo `banco-local.php`);
+  `pnpm e2e` inteiro, 604 casos, todos passaram (a faixa `rh` tem 94; os de
+  contraste da parte d e da junção, nos três temas, entre eles). Ensaio
+  pelo `ensaio.sh` (cópia do worktree, banco próprio apagado no fim):
+  `subir`, `validar`, `webapp` e `tarefas` saíram com 0; no
+  `webapp-testar`, 439 passaram e 15 falharam, todos os esperados até a
+  etapa 11: os 7 da Aparência (`brand_themes`), os 6 envios de arquivo do
+  RH das partes a, b e c, e os 2 envios desta parte (o comprovante de vacina
+  da Minha Área e a imagem do brinde, os dois com 500 por `EACCES` nas
+  raízes do RH, §16.3). O roteiro dos testadores
+  (`e2e-ambiente/rh-parte-d.roteiro.ts`, com as oito abas no RH-37 e no
+  RH-50, que agora volta à aba Vacinas depois de passar pela Denúncias), no
+  banco do ambiente de testes recém-zerado contra o build da junção: 16 de
+  16 casos; o log da API terminou vazio.
 
 ### 15.6 Pendências desta etapa
 
 - Cancelar um resgate aprovado não é percorrido no e2e (a regra e a
   devolução do ponto e do estoque estão provadas na integração da API,
   `rh-parte-d-fluxos` e `rh-parte-d-corrida`).
-- Junção com a parte (c) (§12.2, §15.4).
+- ~~Junção com a parte (c)~~ feita (§12.2, §15.4).
 - Roteiro RH-xx reescrito para o app na etapa de integração (§7.7).
 
 ## 16. Estado na implantação (etapa 6d — deploy)
@@ -1251,10 +1323,9 @@ e no fim as chaves do Redis do prefixo da rodada apagadas.
   do `permissoes.sh` (o envio da imagem do brinde e do comprovante pelo
   `/app`); a negação de tudo o que não é imagem em `/uploads/rh/` continua
   no Nginx sem o PHP.
-- **Junção com a parte (c)**: o `publicar.filtro` da parte (c) troca
-  `/.git/` por `/.git` (num `git worktree` o `.git` é um arquivo); o ensaio
-  deste ramo ainda avisa "`.git` foi copiado" ao rodar de uma cópia do
-  worktree. Não é desta parte e chega com a junção.
+- **Junção com a parte (c)** (feita): o `publicar.filtro` da parte (c) troca
+  `/.git/` por `/.git` (num `git worktree` o `.git` é um arquivo); no ramo
+  principal, desde a junção, o filtro já tem `/.git`.
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309 (§13).
 
 ## 17. Estado na integração (etapa 6d — Integrar)
@@ -1532,13 +1603,13 @@ demais não mudaram. Os defeitos do PHP desta parte são os da §6
 
 ### 17.9 Pendências
 
-- **Junção com a parte (c)** (§12.2, §15.4): as abas Comunicados, Pesquisas
-  e Denúncias da Minha Área, os blocos da (c) no painel e o grupo de
-  candidatos da busca; na junção, o fim do
-  [`roteiro-rh.md`](roteiro-rh.md) ("Casos do roteiro do portal que ficam
-  para a parte (c)" — no ramo principal, "para as partes (c) e (d)") passa a
-  apontar para o [`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md), e o
-  roteiro da parte (d) ganha o link para o da parte (c).
+- **Junção com a parte (c)** (§12.2, §15.4), feita: as abas Comunicados,
+  Pesquisas e Denúncias da Minha Área, os blocos da (c) no painel e o grupo
+  de candidatos da busca; o fim do [`roteiro-rh.md`](roteiro-rh.md) ("Casos
+  do roteiro do portal que estão nas partes (c) e (d)") aponta para o
+  [`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md), e o roteiro da parte (d)
+  tem o link para o da parte (c), com as abas novas no RH-37 e no RH-50 do
+  `e2e-ambiente/rh-parte-d.roteiro.ts`.
 - Confirmar com o dono os padrões DR304, DR305, DR306, DR308 e DR309 (§13);
   o DR308 (cache de 300 s) continua igual com a XRI301.
 - **Etapa 11**: `rewards/` passa ao Node no modo "sem PHP" (§16.4).
@@ -1964,8 +2035,9 @@ A §5 de `migracao-total.md` dá **21 400 linhas** para a etapa 6 inteira, em
 três partes; a Minha Área e o painel estavam na parte (c), e viraram a parte
 (d) quando a (c) foi dividida. A parte (d) portou 2 282 linhas de PHP (11%
 disso; 98% das 2 324 que o inventário da §3.6 dá a RH9 e RH14). Com as
-partes (a) e (b), 13 341 linhas (62% da etapa); a parte (c) é medida no
-próprio ramo (`porte-rh-parte-c.md`). A §11.3 põe o
+partes (a) e (b), 13 341 linhas (62% da etapa); com a parte (c), que
+portou 6 073 linhas ([`porte-rh-parte-c.md`](porte-rh-parte-c.md), §22.1),
+as quatro partes somam 19 414 (91% da etapa). A §11.3 põe o
 bloco B a **190 a 310 linhas por hora** no nível 1: para 2 282 linhas, de
 7,4 h a 12,0 h. A construção sozinha (11 h 35, ≈ 197 por hora) ficou dentro
 da faixa, na ponta de baixo; com a revisão, a correção e o fechamento

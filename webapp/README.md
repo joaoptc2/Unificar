@@ -879,10 +879,14 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   `src/paginas/admin/rh/CatalogoVacinas.tsx`; as do RH parte (d)
   (`docs/porte-rh-parte-d.md`, §15), num pedaço próprio do JavaScript: a
   Minha Área do funcionário com as abas Início, Férias, Solicitações,
-  Brindes e Vacinas (`src/paginas/rh/minhaArea`), as solicitações ao RH
+  Comunicados, Pesquisas, Brindes, Vacinas e Denúncias (as três da parte c
+  em `minhaArea/abasParteC.tsx`, desde a junção; `src/paginas/rh/minhaArea`),
+  as solicitações ao RH
   (`src/paginas/rh/solicitacoes`), os brindes trocados por pontos com
   resgates e formulário (`src/paginas/rh/brindes`), o Dashboard com os
-  gráficos (`src/paginas/rh/painel`) e a busca global do RH no Ctrl+K e no
+  gráficos e os blocos da parte (c) — vagas abertas, denúncias em aberto,
+  aniversariantes e candidatos por situação (`src/paginas/rh/painel`) — e a
+  busca global do RH no Ctrl+K e no
   botão "Buscar" (`src/paginas/rh/busca`); e a
   Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca
   (`{BASE}/marca-sessao.css`, `css-livre.css`, `tema-inicial.js`, ligadas no

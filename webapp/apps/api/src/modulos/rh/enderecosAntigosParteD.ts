@@ -5,9 +5,11 @@
  *
  *  - `page=my` → a Minha Área; a aba pelo `tab` (só [a-z], C/MyController.php:56)
  *    ou pelo fragmento do link gravado (`#solicitacoes`, `#brindes`,
- *    `#ferias`), que segue como fragmento (a tela lê o hash);
- *    `action=announcement|survey&id=` são da parte (c): até a junção, a
- *    Minha Área (exato: false);
+ *    `#ferias`, `#denuncias`…), que segue como fragmento (a tela lê o hash);
+ *    `action=announcement|survey&id=N` são da parte (c) (as leituras do
+ *    portal, enderecosAntigosParteC.ts, chamado antes); sem id válido, a aba
+ *    para onde o PHP mandava com "indisponível" (`#comunicados`,
+ *    `#pesquisas`; C/MyController.php:68-70, 85-87), não exato;
  *  - `page=requests[&status=&type=]` → /rh/solicitacoes?status=&tipo= (só os
  *    valores da lista seguem);
  *  - `page=rewards[&status=]`, `action=create`, `action=edit&id=` → a gestão
@@ -35,8 +37,10 @@ const daLista = (valor: string, lista: readonly string[]) => (lista.includes(val
 export const PAGINAS_PARTE_D = ['my', 'requests', 'rewards', 'dashboard', 'search', 'notifications'] as const;
 
 function minhaArea(q: ConsultaAntiga, acao: string, fragmento?: string): DestinoNoModulo {
-  // As leituras de comunicado e pesquisa são da parte (c) (§12): até a junção, a Minha Área.
-  if (acao === 'announcement' || acao === 'survey') return { caminho: '/rh/minha-area', exato: false };
+  // Com id válido, a parte (c) já respondeu (a tela de leitura). Sem id, a aba
+  // para onde o PHP mandava com o aviso "indisponível".
+  if (acao === 'announcement') return { caminho: '/rh/minha-area', fragmento: 'comunicados', exato: false };
+  if (acao === 'survey') return { caminho: '/rh/minha-area', fragmento: 'pesquisas', exato: false };
   const tab = get(q, 'tab').replace(/[^a-z]/g, '');
   const ids = RH.IDS_ABAS_MINHA_AREA as readonly string[];
   const aba = ids.includes(tab) ? tab : fragmento && ids.includes(fragmento) ? fragmento : '';

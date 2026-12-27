@@ -45,7 +45,15 @@ const SENHA = 'Senha@Forte1';
 const RHAPI = `${API}/rh`;
 const PHP_RH = 'index.php?m=rh&page=';
 const HARNESS = new URL('./php/rh-parte-d.php', import.meta.url).pathname;
-const CHAVES_FUNC = ['my.view', 'requests.view', 'requests.create', 'rewards.view'];
+const CHAVES_FUNC = [
+  'my.view',
+  'requests.view',
+  'requests.create',
+  'rewards.view',
+  // As abas Comunicados e Pesquisas da parte (c) (junção, §12.2).
+  'announcements.view',
+  'surveys.view',
+];
 
 let amb: AmbienteTeste;
 let php: ServidorPhp;
@@ -136,6 +144,17 @@ async function limpar(): Promise<void> {
     await db().execute(sql`DELETE FROM rh_employees WHERE id IN (${lista})`);
   }
   await db().execute(sql`DELETE FROM rh_rewards WHERE name LIKE ${`${P}%`}`);
+  // Os da parte (c) desta suíte (junção).
+  const pesq = sql`SELECT id FROM rh_surveys WHERE title LIKE ${`${P}%`}`;
+  await db().execute(sql`DELETE FROM rh_survey_participations WHERE survey_id IN (${pesq})`);
+  await db().execute(sql`DELETE FROM rh_survey_questions WHERE survey_id IN (${pesq})`);
+  await db().execute(sql`DELETE FROM rh_surveys WHERE title LIKE ${`${P}%`}`);
+  await db().execute(
+    sql`DELETE FROM rh_announcement_reads WHERE announcement_id IN (SELECT id FROM rh_announcements WHERE title LIKE ${`${P}%`})`,
+  );
+  await db().execute(sql`DELETE FROM rh_announcements WHERE title LIKE ${`${P}%`}`);
+  await db().execute(sql`DELETE FROM rh_candidates WHERE full_name LIKE ${`${P}%`}`);
+  await db().execute(sql`DELETE FROM rh_recruitment_jobs WHERE title LIKE ${`${P}%`}`);
   await db().execute(sql`DELETE FROM rh_schedules WHERE title LIKE ${`%${P}%`}`);
   await db().execute(sql`DELETE FROM rh_departments WHERE name LIKE ${`${P}%`}`);
   await db().execute(sql`DELETE FROM notifications WHERE title LIKE ${`%${P}%`} OR message LIKE ${`%${P}%`}`);
@@ -587,6 +606,29 @@ describe('leituras (o app lê o que o PHP gravou e o PHP lê o que o app gravou)
     await db().execute(
       sql`INSERT INTO rh_rewards (name, description, points_cost, stock, active) VALUES (${`${P}Catálogo`}, ${'d'.repeat(130)}, 7, 4, 1)`,
     );
+    // Parte (c) (junção): um comunicado do portal lido por uma das contas, uma
+    // pesquisa anônima respondida (só o dia gravado) e uma identificada.
+    await db().execute(sql`INSERT INTO rh_announcements (title, body, published_at, show_in_portal)
+      VALUES (${`${P}Comunicado`}, 'Texto fictício', NOW() - INTERVAL 1 HOUR, 1)`);
+    const [com] = await q(sql`SELECT id FROM rh_announcements WHERE title = ${`${P}Comunicado`}`);
+    await db().execute(
+      sql`INSERT INTO rh_announcement_reads (announcement_id, user_id) VALUES (${com!.id}, ${conta[0]!})`,
+    );
+    const idsPesq: number[] = [];
+    for (const [titulo, anonima, quem, quando] of [
+      [`${P}Pesquisa anônima`, 1, conta[0]!, '2026-12-20 00:00:00'],
+      [`${P}Pesquisa identificada`, 0, conta[1]!, '2026-12-20 10:11:12'],
+    ] as const) {
+      await db().execute(sql`INSERT INTO rh_surveys (title, status, anonymous, show_in_portal)
+        VALUES (${titulo}, 'ativa', ${anonima}, 1)`);
+      const [s] = await q(sql`SELECT id FROM rh_surveys WHERE title = ${titulo}`);
+      idsPesq.push(Number(s!.id));
+      await db().execute(
+        sql`INSERT INTO rh_survey_questions (survey_id, question) VALUES (${s!.id}, 'Pergunta?')`,
+      );
+      await db().execute(sql`INSERT INTO rh_survey_participations (survey_id, user_id, completed_at)
+        VALUES (${s!.id}, ${quem}, ${quando})`);
+    }
     const [h] = harness<{ php: string; banco: string }>([{ tipo: 'hoje' }]);
     for (const i of [0, 1]) {
       const [p] = harness<Record<string, unknown>>([{ tipo: 'portal', usuario: conta[i] }]);
@@ -618,7 +660,31 @@ describe('leituras (o app lê o que o PHP gravou e o PHP lê o que o app gravou)
       expect(m.dados.brindes!.resgates).toEqual(p!.resgates);
       expect(m.dados.brindes!.pontos).toEqual(p!.pontos);
       expect(m.dados.ferias!.lista.map((f) => f.id)).toEqual(p!.ferias);
+      // Parte (c): os não lidos, as respondidas (anônima só com o dia) e o cartão "Pendências".
+      type ComPhp = { id: number; lido: boolean };
+      type PesqPhp = { id: number; respondida: boolean; perguntas: number; respondidaEm: string | null };
+      expect(
+        m.dados
+          .comunicados!.lista.filter((c) => c.id === Number(com!.id))
+          .map((c) => ({ id: c.id, lido: c.lido })),
+      ).toEqual((p!.comunicados as ComPhp[]).filter((c) => c.id === Number(com!.id)));
+      const daSuite = <T extends { id: number }>(l: T[]) => l.filter((s) => idsPesq.includes(s.id));
+      expect(
+        daSuite(m.dados.pesquisas!.lista).map((s) => ({
+          id: s.id,
+          respondida: s.respondida,
+          perguntas: s.perguntas,
+          respondidaEm: s.respondidaEm,
+        })),
+      ).toEqual(daSuite(p!.pesquisas as PesqPhp[]));
+      expect(ini.pendenciasDoPortal).toEqual(p!.pendencias);
+      expect(m.abas.find((a) => a.id === 'comunicados')?.selo ?? 0).toBe(
+        (p!.pendencias as { comunicados: number }).comunicados,
+      );
     }
+    // A anônima respondida mostra só o dia (U4); a identificada, a hora.
+    const m0 = corpo<RH.MinhaAreaResposta>(await app(1, 'GET', '/minha-area'));
+    expect(m0.dados.pesquisas!.lista.find((s) => s.id === idsPesq[0])?.respondidaEm).toBe('2026-12-20');
   });
 
   it('lista de solicitações: quem responde vê todas; o funcionário, só as dele; os filtros como o PHP', async () => {
@@ -676,6 +742,9 @@ describe('painel', () => {
     compromissos_hoje: (x) => [texto(x.hora), Number(x.id)],
     por_departamento: (x) => [-Number(x.total), texto(x.rotulo)],
     por_contrato: (x) => [-Number(x.total), texto(x.rotulo)],
+    // Os da parte (c) (junção): o PHP ordena só pelo dia e pelo total.
+    aniversariantes: (x) => [Number(x.dia), texto(x.nome)],
+    candidatos_por_status: (x) => [-Number(x.total), texto(x.status)],
   };
   const comparar = (a: (string | number)[], b: (string | number)[]) => {
     for (let i = 0; i < a.length; i++) {
@@ -727,6 +796,7 @@ describe('busca', () => {
     Funcionários: 'funcionarios',
     Vencimentos: 'vencimentos',
     Agenda: 'agenda',
+    Candidatos: 'candidatos',
   };
 
   it('pelo nome: os mesmos grupos, títulos e destinos (o subtítulo sem CPF nem e-mail, XR309)', async () => {
@@ -741,6 +811,31 @@ describe('busca', () => {
         );
       }
     }
+  });
+
+  it('candidatos (parte c, junção): os do PHP pelo nome, na ordem dele; sem e-mail no JSON nem como critério; destino que abre (XR329)', async () => {
+    await db().execute(sql`INSERT INTO rh_recruitment_jobs (title) VALUES (${`${P}Vaga`})`);
+    const [vaga] = await q(sql`SELECT id FROM rh_recruitment_jobs WHERE title = ${`${P}Vaga`}`);
+    await db().execute(sql`INSERT INTO rh_candidates (full_name, email, job_id, created_at)
+      VALUES (${`${P}Cand Um`}, ${`${P}um@exemplo.test`}, ${vaga!.id}, '2026-12-01 10:00:00')`);
+    await db().execute(sql`INSERT INTO rh_candidates (full_name, email, in_talent_pool, created_at)
+      VALUES (${`${P}Cand Dois`}, ${`${P}dois@exemplo.test`}, 1, '2026-12-02 10:00:00')`);
+    const [dois] = await q(sql`SELECT id FROM rh_candidates WHERE full_name = ${`${P}Cand Dois`}`);
+    const p = (await doPhp(`${P}Cand`)).find((g) => g.label === 'Candidatos')!;
+    const r = corpo<RH.BuscaResposta>(await app(0, 'POST', '/busca', { termo: `${P}Cand` }));
+    const a = r.grupos.find((g) => g.id === 'candidatos')!;
+    expect(a.itens.map((i) => [i.titulo, i.subtitulo])).toEqual(p.items.map((i) => [i.title, i.subtitle]));
+    expect(a.itens.map((i) => i.url)).toEqual([
+      `/rh/banco-de-talentos/${Number(dois!.id)}`,
+      `/rh/recrutamento/${Number(vaga!.id)}`,
+    ]);
+    expect(JSON.stringify(r)).not.toContain('exemplo.test');
+    expect((await doPhp(`${P}um@`)).some((g) => g.label === 'Candidatos')).toBe(true);
+    expect(
+      corpo<RH.BuscaResposta>(await app(0, 'POST', '/busca', { termo: `${P}um@` })).grupos.find(
+        (g) => g.id === 'candidatos',
+      ),
+    ).toBeUndefined();
   });
 
   it('CPF parcial e e-mail: o PHP acha, o app não (XR309); CPF exato: os dois acham', async () => {

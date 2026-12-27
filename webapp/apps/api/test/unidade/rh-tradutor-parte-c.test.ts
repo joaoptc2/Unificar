@@ -119,7 +119,9 @@ describe('tabela da §3.5 (XR225)', () => {
       '/app/canal/acompanhar',
       false,
     ],
-    ['m=rh&page=my&tab=denuncias', '/app/canal/denuncia', false],
+    // A aba Denúncias da Minha Área: desde a junção da etapa 6d é uma aba de
+    // verdade (docs/porte-rh-parte-d.md §12.2), não mais o formulário do canal.
+    ['m=rh&page=my&tab=denuncias', '/app/rh/minha-area#denuncias', true],
     // Downloads da parte (c) (RHC6)
     ['m=rh&page=files&action=get&type=announcement&id=9', '/app/api/rh/arquivos/announcement/9', true],
     ['m=rh&page=files&action=get&type=resume&id=9', '/app/api/rh/arquivos/resume/9', true],
@@ -147,7 +149,8 @@ describe('links gravados em notifications.link e Locations do PHP desta parte', 
       'https://portal.exemplo.test/index.php?m=rh&page=my&action=announcement&id=1',
       '/app/rh/comunicados/1/ler',
     ],
-    ['index.php?m=rh&page=my&tab=denuncias', '/app/canal/denuncia'],
+    ['index.php?m=rh&page=my&tab=denuncias', '/app/rh/minha-area#denuncias'],
+    ['index.php?m=rh&page=my#denuncias', '/app/rh/minha-area#denuncias'],
     ['index.php?m=rh&page=announcements', '/app/rh/comunicados'],
     ['index.php?m=rh&page=surveys', '/app/rh/pesquisas'],
   ];
@@ -204,7 +207,8 @@ describe('todo destino existe nas rotas da web (rotasParteC.tsx)', () => {
     'm=rh&page=complaints',
     'm=rh&page=complaints&action=show&id=1',
     'm=rh&page=complaint_track',
-    'm=rh&page=my&tab=denuncias',
+    // (`page=my&tab=denuncias` vai para a Minha Área, que é da parte d:
+    // rotasParteD.tsx, conferida em implantacao-rh-parte-d.test.ts.)
   ];
   it.each(consultas)('%s', (q) => {
     const d = t(q);

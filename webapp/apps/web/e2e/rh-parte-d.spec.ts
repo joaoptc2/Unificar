@@ -10,7 +10,9 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { RH } from '@unificar/shared';
+import { abrirBanco } from './apoio/banco';
 import { RH_E2E } from './apoio/rh';
+import { entrarC, idsRhC } from './apoio/rhParteC';
 import { RH_D_E2E } from './apoio/rhParteD';
 import { chamarApi, entrar, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
 import { aviso, colarTexto, FOTO_FALSA, FOTO_PNG, linha } from './apoio/telasManutencao';
@@ -96,8 +98,9 @@ test('Minha Área: abas pelo teclado e pelo #hash, voltar e reabrir', async ({ p
   await expect(aba(page, 'Férias')).toBeFocused();
   await expect(page).toHaveURL(/#ferias$/);
   await expect(page.getByRole('form', { name: 'Solicitar férias' })).toBeVisible();
+  // A última aba é Denúncias desde a junção com a parte (c) (preset "Funcionário" tem complaints.create).
   await page.keyboard.press('End');
-  await expect(aba(page, 'Vacinas')).toHaveAttribute('aria-selected', 'true');
+  await expect(aba(page, 'Denúncias')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
   await expect(aba(page, 'Início')).toHaveAttribute('aria-selected', 'true');
 
@@ -113,6 +116,121 @@ test('Minha Área: abas pelo teclado e pelo #hash, voltar e reabrir', async ({ p
   await expect(aba(page, 'Brindes')).toHaveAttribute('aria-selected', 'true');
   vigia.conferir();
 });
+
+// parte (c): início — a junção com a parte (c) (docs/porte-rh-parte-d.md §12.2, §15.4).
+test('Minha Área com a parte (c): Comunicados, Pesquisas e Denúncias nas posições do portal', async ({
+  page,
+}) => {
+  const banco = abrirBanco();
+  const comunicado = 'E2E c junção: comunicado da Minha Área';
+  const pesquisa = 'E2E c junção: pesquisa da Minha Área';
+  let idCom = 0;
+  let idPes = 0;
+  try {
+    // Um comunicado e uma pesquisa para o setor da funcionária da parte (c) (apoio/rhParteC.ts).
+    const { departamentos } = await idsRhC(banco.pool);
+    const [c] = (await banco.pool.query(
+      `INSERT INTO rh_announcements (title, body, body_html, type, department_id, show_in_portal, send_email,
+         published_at, created_by)
+       VALUES (?, 'Texto da junção.', '<p>Texto da junção.</p>', 'informativo', ?, 1, 0, NOW(), NULL)`,
+      [comunicado, departamentos.comunicacao],
+    )) as unknown as [{ insertId: number }];
+    idCom = c.insertId;
+    const [p] = (await banco.pool.query(
+      `INSERT INTO rh_surveys (title, type, status, department_id, anonymous, show_in_portal, send_email)
+       VALUES (?, 'pulse', 'ativa', ?, 0, 1, 0)`,
+      [pesquisa, departamentos.comunicacao],
+    )) as unknown as [{ insertId: number }];
+    idPes = p.insertId;
+    await banco.pool.query(
+      `INSERT INTO rh_survey_questions (survey_id, question, type, required, sort_order)
+       VALUES (?, 'Como foi a semana?', 'rating', 1, 1)`,
+      [idPes],
+    );
+
+    const vigia = vigiar(page);
+    await entrarC(page, 'func');
+    await page.goto('/app/rh/minha-area');
+    const abas = page.getByRole('tablist', { name: 'Minha Área' }).getByRole('tab');
+    await expect(abas).toHaveCount(8);
+    const nomes = (await abas.allInnerTexts()).map((t) => t.replace(/\d+\s*$/, '').trim());
+    expect(nomes).toEqual([
+      'Início',
+      'Férias',
+      'Solicitações',
+      'Comunicados',
+      'Pesquisas',
+      'Brindes',
+      'Vacinas',
+      'Denúncias',
+    ]);
+    // Comunicados: o não lido com "Novo"; "Ler" (com o título para o leitor de tela) leva à
+    // leitura do portal.
+    await aba(page, 'Comunicados').click();
+    await expect(page).toHaveURL(/#comunicados$/);
+    const cartao = page.getByRole('article', { name: comunicado });
+    await expect(cartao).toContainText('Novo');
+    await expect(cartao.getByRole('link', { name: `Ler ${comunicado}`, exact: true })).toHaveAttribute(
+      'href',
+      `/app/rh/comunicados/${idCom}/ler`,
+    );
+    // Pesquisas: a não respondida aguarda resposta; "Responder" leva ao formulário do portal.
+    await aba(page, 'Pesquisas').click();
+    await expect(page).toHaveURL(/#pesquisas$/);
+    const cartaoPes = page.getByRole('article', { name: pesquisa });
+    await expect(cartaoPes).toContainText('Aguardando resposta');
+    await expect(cartaoPes).toContainText('1 pergunta(s)');
+    await expect(cartaoPes.getByRole('link', { name: `Responder ${pesquisa}`, exact: true })).toHaveAttribute(
+      'href',
+      `/app/rh/pesquisas/${idPes}/responder`,
+    );
+    // Denúncias: só o texto e os dois links de navegação de verdade às páginas do canal.
+    await aba(page, 'Denúncias').click();
+    await expect(page).toHaveURL(/#denuncias$/);
+    await expect(page.getByText('Como funciona:')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Abrir denúncia anônima' })).toHaveAttribute(
+      'href',
+      '/app/canal/denuncia',
+    );
+    await expect(page.getByRole('link', { name: 'Acompanhar', exact: true })).toHaveAttribute(
+      'href',
+      '/app/canal/acompanhar',
+    );
+    // O destino do endereço antigo (page=my&tab=denuncias → #denuncias, pelo tradutor) reabre a aba.
+    await page.goto('/app/rh/minha-area#denuncias');
+    await expect(aba(page, 'Denúncias')).toHaveAttribute('aria-selected', 'true');
+    await page.goto('/app/rh/minha-area#comunicados');
+    await expect(aba(page, 'Comunicados')).toHaveAttribute('aria-selected', 'true');
+    // Ler o comunicado tira o "Novo" do cartão. A navegação espera a tela da leitura carregar (a
+    // anterior fica à vista enquanto o pedaço da tela chega) e a leitura do portal responder, que
+    // é quando a leitura fica gravada.
+    const leitura = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/rh/comunicados/${idCom}/portal`) && r.ok(),
+    );
+    await page
+      .getByRole('article', { name: comunicado })
+      .getByRole('link', { name: `Ler ${comunicado}`, exact: true })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/app/rh/comunicados/${idCom}/ler$`));
+    await leitura;
+    await expect(page.getByRole('link', { name: 'Voltar aos comunicados' })).toBeVisible();
+    await expect(page.getByText('Texto da junção.')).toBeVisible();
+    await page.goto('/app/rh/minha-area#comunicados');
+    await expect(page.getByRole('article', { name: comunicado })).not.toContainText('Novo');
+    vigia.conferir();
+  } finally {
+    if (idPes) {
+      await banco.pool.query('DELETE FROM rh_survey_questions WHERE survey_id = ?', [idPes]);
+      await banco.pool.query('DELETE FROM rh_surveys WHERE id = ?', [idPes]);
+    }
+    if (idCom) {
+      await banco.pool.query('DELETE FROM rh_announcement_reads WHERE announcement_id = ?', [idCom]);
+      await banco.pool.query('DELETE FROM rh_announcements WHERE id = ?', [idCom]);
+    }
+    await banco.encerrar();
+  }
+});
+// parte (c): fim
 
 test('Minha Área: o que foi digitado num formulário continua lá depois de olhar outra aba (revisão 1, web1-02)', async ({
   page,
@@ -471,9 +589,24 @@ test('Dashboard: cartões, gráficos sob a CSP e links só para quem tem a chave
   }
   const prox = rh.getByRole('table', { name: 'Vencimentos próximos' });
   await expect(prox).toContainText('ASO periódico (e2e)');
-  await expect(rh.getByRole('link', { name: 'Ver todos' })).toBeVisible();
+  await expect(rh.getByRole('link', { name: 'Ver todos', exact: true })).toHaveAttribute(
+    'href',
+    '/app/rh/vencimentos',
+  );
   await expect(rh.getByRole('link', { name: 'Ver Agenda' })).toBeVisible();
   await expect(rh.getByText(RH_E2E.compromisso)).toBeVisible();
+  // parte (c): início — os blocos da (c) no painel (preset "RH": vagas, aniversariantes e candidatos).
+  await expect(rh.getByText('Vagas Abertas', { exact: true })).toBeVisible();
+  await expect(rh.getByText('Vagas abertas', { exact: true })).toBeVisible();
+  await expect(rh.getByRole('heading', { name: /^Aniversariantes — / })).toBeVisible();
+  await expect(rh.getByRole('link', { name: 'Ver Todos', exact: true })).toHaveAttribute(
+    'href',
+    '/app/rh/aniversariantes',
+  );
+  await expect(rh.getByRole('heading', { name: 'Candidatos por Status' })).toBeVisible();
+  // Sem complaints.view, nada de "Denúncias em aberto".
+  await expect(rh.getByText('Denúncias em aberto')).toHaveCount(0);
+  // parte (c): fim
   await prox.getByRole('link', { name: F.ana.nome }).click();
   await expect(rh).toHaveURL(/\/app\/rh\/funcionarios\/\d+$/);
   vigia.conferir();
@@ -492,7 +625,7 @@ test('Dashboard: cartões, gráficos sob a CSP e links só para quem tem a chave
   // employees.view: o nome leva à ficha; sem expirations.view nem schedules.view, nada de
   // "Ver todos" nem "Ver Agenda".
   await expect(proxVis.getByRole('link', { name: F.ana.nome })).toBeVisible();
-  await expect(vis.getByRole('link', { name: 'Ver todos' })).toHaveCount(0);
+  await expect(vis.getByRole('link', { name: 'Ver todos', exact: true })).toHaveCount(0);
   await expect(vis.getByRole('link', { name: 'Ver Agenda' })).toHaveCount(0);
   await expect(vis.getByText('Vacinas dos funcionários')).toHaveCount(0);
   vigia2.conferir();

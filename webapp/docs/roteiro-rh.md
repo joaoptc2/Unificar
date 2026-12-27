@@ -1022,14 +1022,15 @@ teste").
 
 ---
 
-## Casos do roteiro do portal que ficam para as partes (c) e (d)
+## Casos do roteiro do portal que estão nas partes (c) e (d)
 
 RH-01, RH-02 (painel), RH-35 a RH-44 (recrutamento, pesquisas, Minha Área,
 aniversariantes, comunicados), RH-48 (denúncias), RH-50, o passo da
 enfermagem do RH-49 e os passos da Minha Área do RH-25 e do RH-30.
 
-Desde a divisão da parte (c) (25/12/2026), os da parte (c) — RH-35, RH-36,
-RH-41, RH-44, RH-48, a parte do funcionário do RH-47 e os casos novos RH-60
-a RH-63 — estão em [`roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md); os que
-dependem da Minha Área, das solicitações ou do painel ficam para o roteiro
-da parte (d).
+Os da parte (c) — RH-35, RH-36, RH-41, RH-44, RH-48, a parte do funcionário
+do RH-47 e os casos novos RH-60 a RH-63 — estão em
+[`roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md); os que dependem da Minha
+Área, das solicitações ou do painel — RH-01, RH-02, RH-25, RH-30, RH-37 a
+RH-40, RH-42, RH-43, RH-49, RH-50 e os casos novos RH-70 a RH-73 — estão em
+[`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md).

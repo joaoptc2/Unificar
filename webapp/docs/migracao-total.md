@@ -2931,6 +2931,22 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     do app abertos pelas telas do canal, que ainda ficam no log (DR221, com
     prazo: a etapa 11, antes de o canal ir para o app).
 
+27. **RH parte (d): as decisões DR301 a DR323**
+    ([`porte-rh-parte-d.md`](porte-rh-parte-d.md#4-decisões), §4), tomadas
+    por padrão nas etapas da parte (d) e já aplicadas no app; cada uma se
+    troca sem refazer o resto (é uma função ou uma constante). Em destaque,
+    as marcadas "padrão a confirmar pelo dono": **DR304** — o destino da
+    entrada `/rh` (painel, Minha Área, primeiro item do menu ou o núcleo);
+    **DR305** — a Minha Área sem vínculo de funcionário mostra o aviso e
+    para; **DR306** — o resgate de brinde numa transação que trava o
+    funcionário e o brinde (saldo e estoque conferidos com as linhas
+    travadas); **DR308** — o cache do painel no Redis por bloco, 300 s
+    (comum, próprio, por usuário; na junção, vagas e candidatos vão no comum
+    e não são apagados por gravação, como no PHP); **DR309** — a busca por
+    `POST` com o termo fora da URL e do log, até 5 por grupo, sem e-mail nem
+    CPF parcial como critério; e **DR322** — na anonimização saem os avisos
+    do RH que a pessoa gerou, achados pela identidade.
+
 > **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
 > (`porte-nucleo.md` §19.4): ~~no item 11, a fila a cada 5 min com as 3
 > tentativas sem espera faz uma queda de 15 min do SMTP virar `failed` (no

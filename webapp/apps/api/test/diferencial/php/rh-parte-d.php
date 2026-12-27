@@ -129,6 +129,18 @@ foreach ($entrada['consultas'] as $c) {
                     'status' => $r['status'], 'resposta' => $r['response'], 'criadoEm' => $r['created_at'],
                 ], $d['redemptions']),
                 'ferias'    => ids($d['vacations']),
+                // As abas e o cartão "Pendências" da parte (c) (junção; V/my/index.php:8-9, 67-73, 270-336).
+                'comunicados' => array_map(static fn ($a) => ['id' => (int) $a['id'], 'lido' => (bool) (int) $a['is_read']], $d['announcements']),
+                'pesquisas' => array_map(static fn ($s) => [
+                    'id' => (int) $s['id'], 'respondida' => (bool) (int) $s['answered'], 'perguntas' => (int) $s['question_count'],
+                    'respondidaEm' => $s['completed_at'] === null ? null
+                        : (((int) $s['anonymous'] || substr((string) $s['completed_at'], 11) === '00:00:00')
+                            ? substr((string) $s['completed_at'], 0, 10) : (string) $s['completed_at']),
+                ], $d['surveys']),
+                'pendencias' => [
+                    'comunicados' => count(array_filter($d['announcements'], static fn ($a) => !(int) $a['is_read'])),
+                    'pesquisas' => count(array_filter($d['surveys'], static fn ($s) => !(int) $s['answered'])),
+                ],
             ];
             break;
         case 'solicitacoes':
@@ -213,6 +225,17 @@ foreach ($entrada['consultas'] as $c) {
                 ], $st->fetchAll()),
                 'admissoes_30_dias' => Employee::recentAdmissions(30),
                 'notificacoes_nao_lidas' => (int) $nl->fetchColumn(),
+                // Os blocos da parte (c) (junção da etapa 6d; C/DashboardController.php:50-83).
+                'vagas_abertas' => (int) Database::getInstance()->query(
+                    "SELECT COUNT(*) FROM rh_recruitment_jobs WHERE status = 'aberta'"
+                )->fetchColumn(),
+                'denuncias_abertas' => Complaint::openCount(),
+                'aniversariantes' => array_map(static fn ($b) => [
+                    'nome' => $b['full_name'], 'dia' => (int) $b['birth_day'], 'departamento' => $b['department_name'] ?? null,
+                ], Employee::birthdaysInMonth((int) date('n'))),
+                'candidatos_por_status' => array_map(static fn ($r) => [
+                    'status' => $r['status'], 'rotulo' => ucfirst(str_replace('_', ' ', $r['status'])), 'total' => (int) $r['total'],
+                ], Candidate::countByStatus()),
             ];
             break;
         default:

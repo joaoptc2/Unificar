@@ -136,6 +136,12 @@ test('web1-03: o comunicado com algo digitado pergunta antes de sair e não perg
   await expect(page).toHaveURL(/\/rh\/comunicados$/);
   expect(perguntas).toHaveLength(2);
   vigia.conferir();
+  // O rascunho não fica para os specs seguintes: a medição de contraste da junção
+  // (aparencia-juncao, RH parte c) mede a lista inteira de comunicados com os dados dela.
+  const limpeza = abrirBanco();
+  await limpeza.pool
+    .query('DELETE FROM rh_announcements WHERE title = ?', [titulo])
+    .finally(() => limpeza.encerrar());
 });
 
 test('web1-03: a pesquisa com algo digitado pergunta antes de sair', async ({ page }) => {

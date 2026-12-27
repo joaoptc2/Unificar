@@ -8,8 +8,9 @@ o que os testadores já fizeram no portal atual
 Esta é a **parte (c)** do RH: canal de denúncias anônimo, comunicados,
 pesquisas, processos seletivos (com as vagas públicas e o banco de talentos),
 onboarding e aniversariantes. A parte (a) está em
-[`roteiro-rh.md`](roteiro-rh.md); a Minha Área do funcionário entra com a
-parte (d). A execução no ambiente de testes está em
+[`roteiro-rh.md`](roteiro-rh.md); a Minha Área do funcionário (com as abas
+Comunicados, Pesquisas e Denúncias desta parte) está no roteiro da parte (d),
+[`roteiro-rh-parte-d.md`](roteiro-rh-parte-d.md). A execução no ambiente de testes está em
 [`porte-rh-parte-c.md`, §17.4](porte-rh-parte-c.md#174-roteiro-dos-testadores-no-ambiente-de-testes).
 
 Para a equipe do RH, a comissão de ética e a TI. Não é preciso saber programar.
@@ -31,10 +32,11 @@ Para a equipe do RH, a comissão de ética e a TI. Não é preciso saber program
 - **Casos que mudam dados:** faça na ordem do roteiro (o RH-41 lê o
   comunicado do RH-36; o RH-44 abre a denúncia que a comissão lê); para
   repetir do zero, peça à TI para **zerar o ambiente**.
-- **Até a Minha Área chegar (parte d):** o funcionário abre o canal de
-  denúncias pelo endereço `/app/canal/denuncia` e lê comunicados e pesquisas
-  pelo menu do RH (**Comunicados**, **Pesquisas**), que mostra a ele só o que
-  é do portal.
+- **Minha Área (parte d, junção de 27/12/2026):** o funcionário chega aos
+  comunicados, às pesquisas e ao canal de denúncias também pelas abas
+  **Comunicados**, **Pesquisas** e **Denúncias** da Minha Área; o menu do RH
+  (**Comunicados**, **Pesquisas**) continua mostrando a ele só o que é do
+  portal, e o canal continua em `/app/canal/denuncia`.
 - **Endereços antigos:** os links das notificações continuam no formato do
   portal atual (`index.php?m=rh&...`); o sino do app leva cada um à tela nova
   (o comunicado abre na página de leitura; a consulta de denúncia, em
@@ -148,11 +150,11 @@ o próprio RH); só a comissão de ética (no ambiente, o `admin`) vê.
 endereço termina em `/ler`), com o texto e as cores. Passo 2, o comunicado
 abre completo. Passo 3, o selo **Não lido** sumiu dos dois.
 
-> **◆ Diferente do portal atual** — até a Minha Área chegar (parte d), o
-> funcionário lê os comunicados pela tela **Comunicados** do menu do RH, que
-> mostra a ele só os do portal; o número de não lidos da aba da Minha Área vem
-> com ela. A notificação antiga (`index.php?m=rh&page=my&action=announcement`)
-> leva à página de leitura nova.
+> **◆ Diferente do portal atual** — o funcionário lê os comunicados pela
+> tela **Comunicados** do menu do RH, que mostra a ele só os do portal, ou
+> pela aba **Comunicados** da Minha Área (com o número de não lidos). A
+> notificação antiga (`index.php?m=rh&page=my&action=announcement`) leva à
+> página de leitura nova.
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |

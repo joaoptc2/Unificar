@@ -948,8 +948,13 @@ Minha Área, solicitações ao RH, brindes trocados por pontos, painel e busca
 global entram no módulo `rh` (`minhaArea.ts`, `solicitacoes.ts`,
 `brindes.ts`, `painel.ts`, `busca.ts`, registrados em `rotasParteD.ts`; o
 apoio comum em `parteD.ts`). Minha Área, painel e busca são registros (abas,
-blocos e grupos com a chave de cada um), para a parte (c) acrescentar os
-seus sem mexer nos desta parte. O resgate e as respostas correm numa
+blocos e grupos com a chave de cada um); na junção com a parte (c)
+(27/12/2026, §12.2 do mesmo documento) entraram as abas Comunicados,
+Pesquisas e Denúncias (`minhaAreaParteC.ts`, com as pendências do Início),
+os blocos de vagas, denúncias em aberto, aniversariantes e candidatos por
+situação (`painelParteC.ts`) e o grupo de candidatos da busca
+(`buscaParteC.ts`), cada um num bloco `parte (c)` dos registros, sem mexer
+nos desta parte. O resgate e as respostas correm numa
 transação READ COMMITTED com `SELECT … FOR UPDATE` em ordem fixa
 (funcionário → brinde → resgate; férias → solicitação), e a baixa do estoque
 confere as linhas afetadas: pedidos simultâneos nunca deixam o saldo ou o
@@ -963,8 +968,9 @@ nunca devolve CPF nem e-mail. Avisos pelo `notificar()`, sem e-mail; a
 anonimização ganha os limpadores desta parte (`anonimizacaoParteD.ts`),
 inclusive os avisos com o nome da pessoa. Na web (etapa Web, §15 do mesmo
 documento), as telas ficam num pedaço próprio do build (`telasParteD`, por
-causa do teto de 2 MiB do precache do service worker), com os mesmos
-registros de abas e blocos para a parte (c); a entrada `/app/rh` decide pelo
+causa do teto de 2 MiB do precache do service worker), e as da parte (c)
+entram nos mesmos registros de abas e blocos, no mesmo pedaço
+(`minhaArea/abasParteC.tsx`, os blocos do `Painel.tsx`); a entrada `/app/rh` decide pelo
 `destinoDaEntradaRh` e a busca Ctrl+K é uma janela montada em toda a área do
 RH.
 

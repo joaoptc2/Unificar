@@ -1179,7 +1179,7 @@ descarta (DR203; decidido na etapa API, §14).
 | `page=my&action=survey&id=`                                                                                             | `/rh/pesquisas/:id/responder`                                                                                                                   |
 | `page=complaints` / `&action=show&id=`                                                                                  | `/rh/denuncias` / `/rh/denuncias/:id`                                                                                                           |
 | `page=complaint_track[&protocol&key]`                                                                                   | `/canal/acompanhar` (protocolo e chave descartados)                                                                                             |
-| `page=my&tab=denuncias`                                                                                                 | `/canal/denuncia` (não exato; a aba é da parte d)                                                                                               |
+| `page=my&tab=denuncias`                                                                                                 | `/rh/minha-area#denuncias` (exato; a aba da parte d, desde a junção da etapa 6d)                                                                |
 | `page=files&action=get&type=announcement\|resume\|complaint&id=`                                                        | a rota de download do app                                                                                                                       |
 
 A `XR22` da parte (a) (o canal sem destino até a parte c) é substituída
@@ -2060,8 +2060,12 @@ pronto aqui:
 - **Minha Área (RH9)**: as abas "Denúncias", "Comunicados" e "Pesquisas"
   ligam às páginas próprias desta parte (DR213): `/canal/denuncia` (abrir) e
   `/canal/acompanhar`; `/rh/comunicados/:id/ler`; `/rh/pesquisas/:id/responder`.
-  As listas das abas usam as rotas `GET /api/rh/comunicados/portal` e
-  `GET /api/rh/pesquisas/portal` desta parte (§3.1). A aba "Denúncias" é só
+  As listas das abas vêm do código desta parte: `GET /api/rh/comunicados`
+  (para `my.view` sem gestão, a lista `tipo: 'portal'`), `GET /api/rh/pesquisas`
+  (`{portal: […]}`), `GET /api/rh/comunicados/:id/portal` e
+  `GET /api/rh/pesquisas/:id/portal`; na junção da etapa 6d a Minha Área as
+  monta no servidor com as mesmas consultas
+  ([`porte-rh-parte-d.md`](porte-rh-parte-d.md) §12.2). A aba "Denúncias" é só
   texto e links: **não** lê nada de `rh_complaints` nem guarda protocolo
   (XR201).
 - **Dashboard (RH14)**: os números desta parte que o painel do PHP mostra

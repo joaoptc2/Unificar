@@ -2,9 +2,9 @@
  * As abas da Minha Área registradas pela parte (d) (DR302): Início, Férias,
  * Solicitações, Brindes e Vacinas, com os textos e as classes de
  * V/my/index.php e V/my/_vacinas.php. O registro `ABAS_DA_WEB` liga o id
- * canônico (RH.ABAS_MINHA_AREA) ao componente; a junção com a parte (c)
- * acrescenta Comunicados, Pesquisas e Denúncias num bloco próprio, sem tocar
- * nas abas daqui (docs/porte-rh-parte-d.md §12.2).
+ * canônico (RH.ABAS_MINHA_AREA) ao componente; as da parte (c) —
+ * Comunicados, Pesquisas e Denúncias — entraram na junção num bloco próprio
+ * (abasParteC.tsx; docs/porte-rh-parte-d.md §12.2).
  *
  * Os pedidos chamam os serviços prontos da parte (b) pela API (pedirFerias,
  * enviarComprovanteDeVacina) e as rotas desta parte (solicitação, resgate);
@@ -30,6 +30,9 @@ import {
 import { arquivoGrande, B, BarraDeEnvio, envioCancelado, useEnvioRh } from '../comumParteB';
 import { caminhoDaImagem, CHAVE_D, comSinal, D, useImagemDaApi } from '../comumParteD';
 import { seloDaVacina } from '../Vacinas';
+// parte (c): início
+import { AbaComunicados, AbaDenuncias, AbaPesquisas } from './abasParteC';
+// parte (c): fim
 
 export interface PropsDaAba {
   dados: RH.DadosDasAbas;
@@ -102,7 +105,7 @@ function AbaInicio({ dados }: PropsDaAba) {
             <div className="text-muted small">no total</div>
           </div>
         </div>
-        {/* parte (c): o cartão "Pendências" — comunicados não lidos e pesquisas abertas (§12.2). */}
+        {/* O cartão "Pendências" (parte c): comunicados não lidos + pesquisas abertas; sempre presente, como no PHP. */}
         {pend && (
           <div className="col-md-4">
             <div className="score-box text-center h-100">
@@ -949,5 +952,9 @@ export const ABAS_DA_WEB: Partial<Record<RH.IdAbaMinhaArea, (p: PropsDaAba) => R
   solicitacoes: AbaSolicitacoes,
   brindes: AbaBrindes,
   vacinas: AbaVacinas,
-  // parte (c): comunicados, pesquisas e denuncias entram aqui na junção (docs/porte-rh-parte-d.md §12.2).
+  // parte (c): início
+  comunicados: AbaComunicados,
+  pesquisas: AbaPesquisas,
+  denuncias: AbaDenuncias,
+  // parte (c): fim
 };

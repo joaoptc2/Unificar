@@ -9,8 +9,10 @@
  *   (DR308); a tela mostra o bloco que veio e esconde o que não veio.
  * - Registro de blocos da web: cada região (cartões, alertas, indicadores) é
  *   uma lista {id, parte, desenhar}; os blocos da parte (c) (vagas abertas,
- *   candidatos por status, aniversariantes, denúncias em aberto) entram nessas
- *   listas na junção, sem tocar nos daqui (§12.2).
+ *   candidatos por status, aniversariantes, denúncias em aberto) entraram
+ *   nessas listas e na coluna da direita na junção, em blocos "parte (c)"
+ *   (§12.2). Denúncias em aberto só aparece com mais de zero (como no PHP),
+ *   e então o cartão das vacinas passa a col-md-8.
  * - Os links ao funcionário, aos vencimentos e à agenda só aparecem para quem
  *   tem a chave do destino (XR313).
  * - "Buscar" no cabeçalho abre a busca global (Ctrl+K) para quem não tem
@@ -121,7 +123,16 @@ export const CARTOES_DO_PAINEL: BlocoDaWeb[] = [
         <Cartao cor="danger" icone="bi-exclamation-triangle" valor={blocos.vencidos} rotulo="Vencidos" />
       ) : null,
   },
-  // parte (c): { id: 'vagas_abertas', … } — o cartão "Vagas Abertas" (bi-briefcase, success).
+  // parte (c): início
+  {
+    id: 'vagas_abertas',
+    parte: 'c',
+    desenhar: ({ blocos }) =>
+      blocos.vagas_abertas !== undefined ? (
+        <Cartao cor="success" icone="bi-briefcase" valor={blocos.vagas_abertas} rotulo="Vagas Abertas" />
+      ) : null,
+  },
+  // parte (c): fim
 ];
 
 /** A linha dos alertas (vacinas; a (c) acrescenta "Denúncias em aberto"). */
@@ -145,10 +156,13 @@ export const ALERTAS_DO_PAINEL: BlocoDaWeb[] = [
           <i className="bi bi-shield-plus" />
         </div>
       );
+      // parte (c): início — com "Denúncias em aberto" ao lado, as vacinas ficam em col-md-8.
+      const largura = blocos.denuncias_abertas ? 'col-md-8' : 'col-md-12';
+      // parte (c): fim
       // carga1-vc-01: sem vaga das leituras pesadas, a contagem não veio; o resto do painel, sim.
       if (va === null) {
         return (
-          <div className="col-md-12">
+          <div className={largura}>
             <div className="card stat-card shadow-sm" data-teste="vacinas-indisponivel">
               <div className="card-body d-flex align-items-center flex-wrap gap-3">
                 {icone}
@@ -188,7 +202,7 @@ export const ALERTAS_DO_PAINEL: BlocoDaWeb[] = [
         </div>
       );
       return (
-        <div className="col-md-12">
+        <div className={largura}>
           {links.vacinas ? (
             <Link className="card stat-card shadow-sm text-decoration-none rh-cartao-link" to="/rh/vacinas">
               {corpo}
@@ -200,7 +214,32 @@ export const ALERTAS_DO_PAINEL: BlocoDaWeb[] = [
       );
     },
   },
-  // parte (c): { id: 'denuncias_abertas', … } — "Denúncias em aberto" (col-md-4; vacinas passa a col-md-8).
+  // parte (c): início
+  {
+    id: 'denuncias_abertas',
+    parte: 'c',
+    // Só com mais de zero (V/dashboard/index.php:84); o bloco só vem com complaints.view.
+    desenhar: ({ blocos }) =>
+      blocos.denuncias_abertas ? (
+        <div className="col-md-4">
+          <Link
+            className="card stat-card shadow-sm text-decoration-none rh-cartao-link h-100"
+            to="/rh/denuncias"
+          >
+            <div className="card-body d-flex align-items-center">
+              <div className="stat-icon bg-warning bg-opacity-10 text-warning me-3" aria-hidden="true">
+                <i className="bi bi-shield-exclamation" />
+              </div>
+              <div>
+                <div className="stat-value text-warning">{blocos.denuncias_abertas}</div>
+                <div className="stat-label">Denúncias em aberto</div>
+              </div>
+            </div>
+          </Link>
+        </div>
+      ) : null,
+  },
+  // parte (c): fim
 ];
 
 /** Os indicadores da coluna da direita; a (c) acrescenta "Vagas abertas". */
@@ -233,7 +272,16 @@ export const INDICADORES_DO_PAINEL: BlocoDaWeb[] = [
         />
       ) : null,
   },
-  // parte (c): { id: 'vagas_abertas', … } — "Vagas abertas" (text-info).
+  // parte (c): início
+  {
+    id: 'vagas_abertas',
+    parte: 'c',
+    desenhar: ({ blocos }) =>
+      blocos.vagas_abertas !== undefined ? (
+        <Indicador rotulo="Vagas abertas" valor={blocos.vagas_abertas} classe="text-info" />
+      ) : null,
+  },
+  // parte (c): fim
 ];
 
 function Indicador({ rotulo, valor, classe }: { rotulo: string; valor: number; classe?: string }) {
@@ -307,6 +355,10 @@ export function Painel() {
   const mes = blocos.vencimentos_por_mes;
   const prox = blocos.proximos_vencimentos;
   const hojeEv = blocos.compromissos_hoje;
+  // parte (c): início
+  const aniv = blocos.aniversariantes;
+  const cand = blocos.candidatos_por_status;
+  // parte (c): fim
 
   return (
     <>
@@ -580,7 +632,50 @@ export function Painel() {
               </Secao>
             </div>
           )}
-          {/* parte (c): "Aniversariantes — {Mês}" (bloco aniversariantes) entra aqui. */}
+          {/* parte (c): início */}
+          {aniv && (
+            <div className="mb-3">
+              <Secao
+                icone="bi-gift"
+                titulo={`Aniversariantes — ${RH.MESES_RH[Number(agora.slice(5, 7))] ?? ''}`}
+              >
+                <div className="card-body">
+                  {aniv.length === 0 ? (
+                    <p className="text-muted small text-center">Nenhum aniversariante este mês.</p>
+                  ) : (
+                    <ul className="list-unstyled mb-0">
+                      {aniv.map((b, i) => {
+                        const hoje = b.dia === Number(agora.slice(8, 10));
+                        return (
+                          <li
+                            key={i}
+                            className={`d-flex align-items-center mb-2${hoje ? ' bg-warning bg-opacity-10 rounded p-1' : ''}`}
+                          >
+                            <span
+                              className={`badge ${hoje ? 'bg-warning text-dark' : 'bg-light text-dark'} me-2`}
+                            >
+                              {`${String(b.dia).padStart(2, '0')}/${agora.slice(5, 7)}`}
+                            </span>
+                            <div className="small text-break">
+                              <div className="fw-semibold">{b.nome}</div>
+                              <small className="text-muted">{b.departamento ?? ''}</small>
+                            </div>
+                            {hoje && <span className="badge bg-warning text-dark ms-auto">Hoje!</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {links.aniversariantes && (
+                    <Link to="/rh/aniversariantes" className="btn btn-outline-primary btn-sm w-100 mt-2">
+                      Ver Todos
+                    </Link>
+                  )}
+                </div>
+              </Secao>
+            </div>
+          )}
+          {/* parte (c): fim */}
           {indicadores.length > 0 && (
             <div className="mb-3">
               <Secao icone="bi-graph-up" titulo="Indicadores">
@@ -592,7 +687,45 @@ export function Painel() {
               </Secao>
             </div>
           )}
-          {/* parte (c): "Candidatos por Status" (bloco candidatos_por_status, pizza) entra aqui. */}
+          {/* parte (c): início */}
+          {cand && (
+            <Secao icone="bi-person-lines-fill" titulo="Candidatos por Status">
+              <div className="card-body">
+                {cand.length === 0 ? (
+                  <SemDados />
+                ) : (
+                  <Grafico
+                    rotulo="Candidatos por status"
+                    altura="medio"
+                    tabela={{
+                      legenda: 'Candidatos por Status',
+                      cabecalho: ['Status', 'Candidatos'],
+                      linhas: cand.map((c) => [c.rotulo, String(c.total)]),
+                    }}
+                    montar={(tema) => ({
+                      type: 'pie',
+                      data: {
+                        labels: cand.map((c) => c.rotulo),
+                        datasets: [
+                          { data: cand.map((c) => c.total), backgroundColor: tema.paleta, borderWidth: 0 },
+                        ],
+                      },
+                      options: {
+                        maintainAspectRatio: false,
+                        plugins: {
+                          legend: {
+                            position: 'bottom',
+                            labels: { color: tema.muted, boxWidth: 10, font: { size: 11 } },
+                          },
+                        },
+                      },
+                    })}
+                  />
+                )}
+              </div>
+            </Secao>
+          )}
+          {/* parte (c): fim */}
         </div>
       </div>
     </>

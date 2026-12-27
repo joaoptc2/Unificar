@@ -6,10 +6,14 @@
  */
 import { z } from 'zod';
 import { LinhaCatalogo, LinhaResgatePortal } from './brindes';
+// parte (c): início
+import { ComunicadoDaLista } from './comunicados';
+import { TIPOS_PESQUISA } from './parteC';
+// parte (c): fim
 import { LinhaSolicitacaoPortal } from './solicitacoes';
 import { AvaliacaoVacina } from './vacinas';
 
-/** Parte do porte que implementa a aba (as da c entram na junção, §12). */
+/** Parte do porte que implementa a aba (as da c entraram na junção, §12.2). */
 export type ParteDoRh = 'c' | 'd';
 
 export interface AbaMinhaArea {
@@ -185,15 +189,17 @@ export const PedidoVacinaPortal = z.strictObject({
 });
 export type PedidoVacinaPortal = z.infer<typeof PedidoVacinaPortal>;
 
-/** Os dados de cada aba registrada pela parte (d) (DR302); as da parte (c) entram na junção (§12). */
+/** Os dados de cada aba registrada (DR302): as da parte (d) e, no bloco abaixo, as da parte (c) (§12.2). */
 export const DadosAbaInicio = z.strictObject({
   pontos: PontosMinhaArea,
   historico: z.array(LinhaPonto),
   elogios: z.array(LinhaElogio),
   proximasPendencias: z.array(LinhaPendencia),
   /**
-   * O cartão "Pendências" (comunicados não lidos + pesquisas abertas): da
-   * parte (c). Nulo até a junção, que o preenche com as contagens dela.
+   * O cartão "Pendências" (V/my/index.php:67-73): comunicados não lidos +
+   * pesquisas abertas, da parte (c). Sempre presente, como no PHP: sem
+   * announcements.view (ou surveys.view) a parcela é 0. Nulo só quando a
+   * Minha Área é montada sem os carregadores da parte (c) (testes do registro).
    */
   pendenciasDoPortal: z
     .strictObject({ comunicados: z.number().int(), pesquisas: z.number().int() })
@@ -222,13 +228,48 @@ export const DadosAbaVacinas = z.strictObject({
   selecionada: z.number().int().nullable(),
 });
 
+// parte (c): início — as abas Comunicados, Pesquisas e Denúncias (§12.2 de docs/porte-rh-parte-d.md)
+/** Comunicados do portal (Announcement::forPortal pela lista da parte c, tipo `portal`). */
+export const DadosAbaComunicados = z.strictObject({
+  lista: z.array(ComunicadoDaLista),
+});
+/** Uma pesquisa do portal (Survey::forPortal; V/my/index.php:305-336). */
+export const PesquisaDaMinhaArea = z.strictObject({
+  id: z.number().int(),
+  titulo: z.string(),
+  descricao: z.string().nullable(),
+  tipo: z.enum(TIPOS_PESQUISA),
+  anonima: z.boolean(),
+  /** ends_at (AAAA-MM-DD) ou nulo. */
+  fim: z.string().nullable(),
+  perguntas: z.number().int(),
+  respondida: z.boolean(),
+  /**
+   * Quando respondeu: só o dia (AAAA-MM-DD) na anônima ou quando a hora
+   * gravada é 00:00:00 (U4: o PHP grava só o dia da anônima); senão
+   * AAAA-MM-DD HH:MM:SS. Nulo se não respondeu.
+   */
+  respondidaEm: z.string().nullable(),
+});
+export type PesquisaDaMinhaArea = z.infer<typeof PesquisaDaMinhaArea>;
+export const DadosAbaPesquisas = z.strictObject({
+  lista: z.array(PesquisaDaMinhaArea),
+});
+/** Denúncias: só texto e links ao canal (XR201 da parte c); nenhum dado. */
+export const DadosAbaDenuncias = z.strictObject({});
+// parte (c): fim
+
 export const DadosDasAbas = z.strictObject({
   inicio: DadosAbaInicio.optional(),
   ferias: DadosAbaFerias.optional(),
   solicitacoes: DadosAbaSolicitacoes.optional(),
   brindes: DadosAbaBrindes.optional(),
   vacinas: DadosAbaVacinas.optional(),
-  // parte (c): comunicados, pesquisas e denuncias entram aqui na junção (§12 de docs/porte-rh-parte-d.md).
+  // parte (c): início
+  comunicados: DadosAbaComunicados.optional(),
+  pesquisas: DadosAbaPesquisas.optional(),
+  denuncias: DadosAbaDenuncias.optional(),
+  // parte (c): fim
 });
 export type DadosDasAbas = z.infer<typeof DadosDasAbas>;
 

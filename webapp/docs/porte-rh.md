@@ -1237,9 +1237,11 @@ operações e as colunas do `UPDATE` daqui contra o arquivo de privilégios.
 As tabelas da parte (a) entram no arquivo como `drizzle`. As das partes (b)
 e (c) entraram primeiro como `sql-opcional` (concedidas só se a tabela
 existir) e passaram a `drizzle`, cada uma no seu bloco, quando a parte foi
-portada (§26 e [`porte-rh-parte-c.md`](porte-rh-parte-c.md) §8); hoje só as
-da parte (d) que a anonimização e a limpeza já tocam (`rh_requests` e
-`rh_rewards`) seguem `sql-opcional`. O canal de denúncias (`rh_complaints` e
+portada (§26 e [`porte-rh-parte-c.md`](porte-rh-parte-c.md) §8). As da
+parte (d) (`rh_requests`, `rh_rewards` e `rh_reward_redemptions`) também
+passaram a `drizzle`, com os privilégios por coluna, na etapa da parte (d)
+([`porte-rh-parte-d.md`](porte-rh-parte-d.md) §8 e §14); nenhuma tabela do
+RH segue `sql-opcional`. O canal de denúncias (`rh_complaints` e
 `rh_complaint_messages`) ficou fora da lista inteira até a etapa Deploy da
 parte (c); desde então está nela, por coluna, num bloco próprio (só o que a
 comissão e as rotas sem rastro usam; `porte-rh-parte-c.md` §8 e §16). As
@@ -1270,18 +1272,18 @@ ordem e fica com a última linha de cada tabela). As cinco tabelas novas
 (`rh_expiration_history`, `rh_vacations`, `rh_shift_templates`,
 `rh_shifts`, `rh_vaccines`) saíram do "-" e de `TABELAS_FORA_DO_NODE`.
 
-| Tabela                  | Lê                                                                      | Grava                                                                                                                                                                                                                                                                                           | Para quê                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `rh_expirations`        | todas                                                                   | INSERT; UPDATE(`employee_id`, `type`, `title`, `description`, `issue_date`, `expiry_date`, `alert_days`, `file_path`, `notified_at`, `notified_expired_at`); DELETE                                                                                                                             | tela de vencimentos (RHB7–RHB19), rotina de avisos (marcas reservadas, XR104), limpeza, anonimização |
-| `rh_expiration_history` | todas                                                                   | INSERT                                                                                                                                                                                                                                                                                          | renovação (RHB16); a exclusão vem pelo CASCADE                                                       |
-| `rh_schedules`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `title`, `description`, `event_date`, `event_time`, `end_time`, `event_type`, `color`); DELETE                                                                                                                                                                    | agenda (RHB28–RHB33), evento do vencimento, bloco de férias (DR109), anonimização                    |
-| `rh_vacations`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `period_start`, `period_end`, `start_date`, `end_date`, `days`, `sold_days`, `installment`, `status`, `approved_by`, `approved_at`, `notes`); DELETE                                                                                                              | férias (RHB34–RHB43), pedido do funcionário (serviço), anonimização                                  |
-| `rh_shift_templates`    | todas                                                                   | —                                                                                                                                                                                                                                                                                               | modelos de turno, só leitura (DR111)                                                                 |
-| `rh_shifts`             | todas                                                                   | INSERT; UPDATE(`employee_id`, `status`, `swap_with_id`, `notes`); DELETE                                                                                                                                                                                                                        | escalas e troca (RHB44–RHB51), anonimização                                                          |
-| `rh_vaccines`           | todas                                                                   | INSERT; UPDATE(`name`, `category`, `target`, `doses_total`, `schedule`, `next_dose_days`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `booster_months`, `validity_rule`, `serology`, `serology_required`, `applies_to_all`, `notes`, `active`, `sort_order`); DELETE | catálogo (RHB63)                                                                                     |
-| `rh_employee_vaccines`  | todas                                                                   | INSERT; UPDATE(`applied_at`, `dose_number`, `valid_until`, `verified`, `verified_by`, `alert_notified_at`, `expired_notified_at`, `file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`); DELETE                                                                        | registros (RHB56–RHB58), envio do funcionário (serviço), rotina (RHB65), anonimização                |
-| `rh_vaccine_requests`   | todas                                                                   | INSERT; UPDATE(`status`, `employee_vaccine_id`, `employee_note`, `responded_at`, `closed_by`, `closed_at`, `notified_at`, `message`)                                                                                                                                                            | solicitações (RHB59–RHB61), renovação automática (RHB65), anonimização                               |
-| `rh_requests`           | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject` | INSERT; UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`)                                                                                                                                                                                                         | pedido de férias (serviço) e decisão (RHB42, RHB43); anonimização; continua `sql-opcional` (parte d) |
+| Tabela                  | Lê                                                                      | Grava                                                                                                                                                                                                                                                                                           | Para quê                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `rh_expirations`        | todas                                                                   | INSERT; UPDATE(`employee_id`, `type`, `title`, `description`, `issue_date`, `expiry_date`, `alert_days`, `file_path`, `notified_at`, `notified_expired_at`); DELETE                                                                                                                             | tela de vencimentos (RHB7–RHB19), rotina de avisos (marcas reservadas, XR104), limpeza, anonimização               |
+| `rh_expiration_history` | todas                                                                   | INSERT                                                                                                                                                                                                                                                                                          | renovação (RHB16); a exclusão vem pelo CASCADE                                                                     |
+| `rh_schedules`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `title`, `description`, `event_date`, `event_time`, `end_time`, `event_type`, `color`); DELETE                                                                                                                                                                    | agenda (RHB28–RHB33), evento do vencimento, bloco de férias (DR109), anonimização                                  |
+| `rh_vacations`          | todas                                                                   | INSERT; UPDATE(`employee_id`, `period_start`, `period_end`, `start_date`, `end_date`, `days`, `sold_days`, `installment`, `status`, `approved_by`, `approved_at`, `notes`); DELETE                                                                                                              | férias (RHB34–RHB43), pedido do funcionário (serviço), anonimização                                                |
+| `rh_shift_templates`    | todas                                                                   | —                                                                                                                                                                                                                                                                                               | modelos de turno, só leitura (DR111)                                                                               |
+| `rh_shifts`             | todas                                                                   | INSERT; UPDATE(`employee_id`, `status`, `swap_with_id`, `notes`); DELETE                                                                                                                                                                                                                        | escalas e troca (RHB44–RHB51), anonimização                                                                        |
+| `rh_vaccines`           | todas                                                                   | INSERT; UPDATE(`name`, `category`, `target`, `doses_total`, `schedule`, `next_dose_days`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `booster_months`, `validity_rule`, `serology`, `serology_required`, `applies_to_all`, `notes`, `active`, `sort_order`); DELETE | catálogo (RHB63)                                                                                                   |
+| `rh_employee_vaccines`  | todas                                                                   | INSERT; UPDATE(`applied_at`, `dose_number`, `valid_until`, `verified`, `verified_by`, `alert_notified_at`, `expired_notified_at`, `file_path`, `file_original_name`, `batch`, `manufacturer`, `notes`, `reason`); DELETE                                                                        | registros (RHB56–RHB58), envio do funcionário (serviço), rotina (RHB65), anonimização                              |
+| `rh_vaccine_requests`   | todas                                                                   | INSERT; UPDATE(`status`, `employee_vaccine_id`, `employee_note`, `responded_at`, `closed_by`, `closed_at`, `notified_at`, `message`)                                                                                                                                                            | solicitações (RHB59–RHB61), renovação automática (RHB65), anonimização                                             |
+| `rh_requests`           | `id`, `employee_id`, `vacation_id`, `status`, `requested_by`, `subject` | INSERT; UPDATE(`subject`, `body`, `response`, `status`, `responded_by`, `responded_at`)                                                                                                                                                                                                         | pedido de férias (serviço) e decisão (RHB42, RHB43); anonimização; `drizzle` por coluna desde a etapa 6d (parte d) |
 
 ## 9. Contratos Zod
 
@@ -1608,8 +1610,8 @@ rodados com a captura do SQL do driver; cada tabela/coluna/operação
 capturada virou GRANT e o percurso foi repetido com um usuário restrito só
 com a lista. Origem `drizzle` para as da parte (a); `sql-opcional` para as
 das partes (b)/(c) (concedidas só se a tabela existir) até cada parte ser
-portada, quando passaram a `drizzle` (hoje só `rh_requests` e `rh_rewards`,
-da parte d, seguem `sql-opcional`). Nada do canal de denúncias na etapa 6a
+portada, quando passaram a `drizzle` (as da parte d — `rh_requests`,
+`rh_rewards` e `rh_reward_redemptions` — na etapa 6d, por coluna). Nada do canal de denúncias na etapa 6a
 (`rh_complaint*` fora da lista inteira); a etapa Deploy da parte (c) o pôs
 na lista, por coluna e num bloco próprio (`porte-rh-parte-c.md` §8). `users` e
 `permission_grants` não precisaram de coluna nova (§8, contas e
@@ -3396,8 +3398,9 @@ e a referência dos órfãos da parte (a) já liam e gravavam por SQL à mão
 ("sql-opcional"), passam a "drizzle" com os mesmos privilégios — o
 provisionar passa a exigir as duas tabelas, como as outras `rh_*` do
 schema. Com isso, a frase da §8 sobre as partes (b) e (c) entrarem como
-`sql-opcional` passa a valer só para as da parte (c) (e, desde a etapa 6c,
-só para as da parte d: `rh_requests` e `rh_rewards`). A conferência da §8
+`sql-opcional` passa a valer só para as da parte (c) (desde a etapa 6c, só
+para as da parte d; desde a etapa 6d, para nenhuma: `rh_requests`,
+`rh_rewards` e `rh_reward_redemptions` são `drizzle`, por coluna). A conferência da §8
 contra o arquivo (`test/unidade/porte-rh-superficie.test.ts`) deixa de fora
 as tabelas com "-" (a parte a não as lê nem grava) e exige que sejam
 exatamente as `rh_*` de `TABELAS_FORA_DO_NODE`, cada uma com a sua linha na
@@ -3782,8 +3785,9 @@ colunas que nada lê: `created_at`/`updated_at` de `rh_expirations`,
 `rh_vaccine_requests` (lista de solicitações) é lido e fica. INSERT, UPDATE
 e DELETE seguem a §26; `rh_shift_templates` é só leitura e
 `rh_vaccine_requests` nunca é apagada. Sem visão nova
-(`webapp-visoes.sql` não muda). O `rh_requests` continua `sql-opcional`
-(era da parte c; com a divisão da §12, é da parte d).
+(`webapp-visoes.sql` não muda). O `rh_requests` (era da parte c; com a
+divisão da §12, é da parte d) passou a `drizzle`, por coluna, na etapa 6d
+([`porte-rh-parte-d.md`](porte-rh-parte-d.md) §8).
 
 Para o SELECT por coluna funcionar, a vacinação deixou de usar `SELECT *`
 (`src/modulos/rh/vacinas/servico.ts`: catálogo, uma vacina e os registros

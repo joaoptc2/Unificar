@@ -103,15 +103,32 @@ export const ContagemVacinasPainel = z.strictObject({
   funcionarios: z.number().int(),
 });
 
+// parte (c): início — os blocos da parte (c) (§12.2 de docs/porte-rh-parte-d.md)
+/** Uma fatia de "Candidatos por Status": o rótulo já como o PHP mostra (ucfirst, `_` → espaço). */
+export const CandidatosDoStatus = z.strictObject({
+  status: z.string(),
+  rotulo: z.string(),
+  total: z.number().int(),
+});
+/**
+ * Um aniversariante do mês (Employee::birthdaysInMonth): o nome, o dia e o
+ * setor — nunca o ano de nascimento (o valor vai para o cache comum).
+ */
+export const AniversarianteDoPainel = z.strictObject({
+  nome: z.string(),
+  dia: z.number().int().min(1).max(31),
+  departamento: z.string().nullable(),
+});
+// parte (c): fim
+
 /**
  * Os blocos que o usuário pode ver, pelo id do registro (DR303). Ausente: a
- * pessoa não tem a chave do bloco (ou a parte ainda não entrou). `vacinas`
- * null: o bloco está indisponível agora — as vagas das leituras pesadas
- * estavam lotadas (carga1-vc-01); a tela mostra o cartão com "Tentar de
- * novo", e o painel abre com os outros blocos. Os da parte
- * (c) — vagas_abertas, candidatos_por_status, aniversariantes e
- * denuncias_abertas — entram neste objeto na junção (§12 de
- * docs/porte-rh-parte-d.md), com o carregador e o teste deles.
+ * pessoa não tem a chave do bloco. `vacinas` null: o bloco está
+ * indisponível agora — as vagas das leituras pesadas estavam lotadas
+ * (carga1-vc-01); a tela mostra o cartão com "Tentar de novo", e o painel
+ * abre com os outros blocos. Os da parte (c) — vagas_abertas,
+ * candidatos_por_status, aniversariantes e denuncias_abertas — entraram na
+ * junção (§12.2 de docs/porte-rh-parte-d.md).
  */
 export const BlocosDoPainel = z.strictObject({
   contagem_por_status: ResumoPorStatus.optional(),
@@ -125,6 +142,12 @@ export const BlocosDoPainel = z.strictObject({
   compromissos_hoje: z.array(LinhaCompromissoHoje).optional(),
   admissoes_30_dias: z.number().int().optional(),
   notificacoes_nao_lidas: z.number().int().optional(),
+  // parte (c): início
+  vagas_abertas: z.number().int().optional(),
+  denuncias_abertas: z.number().int().optional(),
+  aniversariantes: z.array(AniversarianteDoPainel).max(10).optional(),
+  candidatos_por_status: z.array(CandidatosDoStatus).optional(),
+  // parte (c): fim
 });
 export type BlocosDoPainel = z.infer<typeof BlocosDoPainel>;
 
@@ -139,6 +162,9 @@ export const PainelResposta = z.strictObject({
     vencimentos: z.boolean(),
     agenda: z.boolean(),
     vacinas: z.boolean(),
+    // parte (c): início — o "Ver Todos" dos aniversariantes só com birthdays.view (XR313)
+    aniversariantes: z.boolean(),
+    // parte (c): fim
   }),
 });
 export type PainelResposta = z.infer<typeof PainelResposta>;

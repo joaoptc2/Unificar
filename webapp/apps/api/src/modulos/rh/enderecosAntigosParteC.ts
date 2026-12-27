@@ -123,9 +123,11 @@ export function destinoDaParteC(q: ConsultaAntiga, pagina: string, acao: string)
         exato: q.texto('protocol') === undefined && q.texto('key') === undefined,
       };
     case 'my':
+      // As leituras do portal. O resto da Minha Área (inclusive a aba
+      // `denuncias`, que desde a junção da etapa 6d é uma aba de verdade) é
+      // da parte (d): enderecosAntigosParteD.ts.
       if (acao === 'announcement' && i) return { caminho: `/rh/comunicados/${i}/ler`, exato: true };
       if (acao === 'survey' && i) return { caminho: `/rh/pesquisas/${i}/responder`, exato: true };
-      if (texto(q, 'tab') === 'denuncias') return { caminho: '/canal/denuncia', exato: false };
       return undefined;
     default:
       return undefined;

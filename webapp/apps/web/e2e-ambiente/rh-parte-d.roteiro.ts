@@ -37,6 +37,17 @@ const ASSUNTO_RH40 = 'Declaração de vínculo (teste)';
 const CANECA = { nome: 'Caneca do hospital (teste)', custo: 30, estoque: 2 };
 const SQUEEZE = { nome: 'Squeeze (teste)', custo: 10, estoque: 1 };
 const MOCHILA = { nome: 'Mochila (teste)', custo: 100 };
+/** As abas da Minha Área do funcionário fictício, na ordem do portal (com as da parte c). */
+const ABAS_DO_FUNCIONARIO = [
+  'Início',
+  'Férias',
+  'Solicitações',
+  'Comunicados',
+  'Pesquisas',
+  'Brindes',
+  'Vacinas',
+  'Denúncias',
+];
 
 /** PNG 1×1 válido: o comprovante "sem dado pessoal" do roteiro (a API confere o tipo real). */
 const IMAGEM = {
@@ -273,8 +284,9 @@ test('RH-37: Minha Área do funcionário — o RH abre direto nela, com as abas 
   const abas = (await page.getByRole('tablist', { name: 'Minha Área' }).getByRole('tab').allInnerTexts()).map(
     (t) => t.replace(/\d+\s*$/, '').trim(),
   );
-  // Comunicados, Pesquisas e Denúncias são da parte (c): entram na junção, nas posições do PHP.
-  expect(abas).toEqual(['Início', 'Férias', 'Solicitações', 'Brindes', 'Vacinas']);
+  // Com a parte (c) (junção): Comunicados, Pesquisas e Denúncias nas posições do PHP
+  // (V/my/index.php); o preset "funcionario" tem as três chaves.
+  expect(abas).toEqual(ABAS_DO_FUNCIONARIO);
   for (const nome of abas) await abaDaMinhaArea(page, nome);
   // O menu não mostra as telas do RH administrativo.
   const itens = (await menu(page).getByRole('link').allInnerTexts()).map((t) => t.trim());
@@ -529,11 +541,14 @@ test('RH-50: Minha Área no celular — sem rolagem para o lado; o comprovante p
   const vigia = vigiarRh(page);
   await cartaoRh(page);
   await expect(page).toHaveURL(/\/app\/rh\/minha-area$/);
-  for (const nome of ['Início', 'Férias', 'Solicitações', 'Brindes', 'Vacinas']) {
+  for (const nome of ABAS_DO_FUNCIONARIO) {
     await aba(page, nome).tap();
     await expect(aba(page, nome)).toHaveAttribute('aria-selected', 'true');
     await semRolagemHorizontal(page);
   }
+  // A última aba é a Denúncias (parte c): volta à Vacinas para o comprovante.
+  await aba(page, 'Vacinas').tap();
+  await expect(aba(page, 'Vacinas')).toHaveAttribute('aria-selected', 'true');
   const form = page.getByRole('form', { name: 'Enviar comprovante de vacina' });
   // O campo aceita foto (o celular oferece a câmera para image/*: jpg e png).
   await expect(form.getByLabel('Comprovante (foto do cartão ou PDF)')).toHaveAttribute('accept', /\.jpg/);

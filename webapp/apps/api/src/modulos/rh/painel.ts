@@ -7,7 +7,8 @@
  * ordem, a chave e a política de cache de cada bloco; `CARREGADORES_PAINEL`
  * diz como calcular os desta parte. A rota monta só os blocos registrados que
  * a pessoa pode ver. Os da parte (c) — vagas_abertas, candidatos_por_status,
- * aniversariantes, denuncias_abertas — entram no registro na junção (§12).
+ * aniversariantes, denuncias_abertas — entraram no registro na junção
+ * (painelParteC.ts, §12.2).
  *
  * Cache (DR308, padrão a confirmar pelo dono): no Redis, sob o keyPrefix da
  * instalação (que separa bancos que dividem o Redis), 300 s, por bloco:
@@ -51,6 +52,9 @@ import {
 import { LeituraPesadaRhLotada, comVagaDeLeituraPesadaRh } from './leiturasPesadas';
 import { pode } from './rotasFuncionarios';
 import { contagemDeVacinasEmAlerta } from './vacinas/servico';
+// parte (c): início
+import { CARREGADORES_PAINEL_PARTE_C } from './painelParteC';
+// parte (c): fim
 import { resumoDeVencimentos } from './vencimentos';
 
 /** O que cada carregador recebe. */
@@ -79,10 +83,13 @@ export function seisMesesAFrente(dia: string): { meses: string[]; fimExclusivo: 
 }
 
 /**
- * O registro dos blocos desta parte (DR303). A junção com a parte (c) põe
- * aqui, num bloco "parte (c)", os carregadores dela (§12).
+ * O registro dos blocos (DR303): os desta parte e, no bloco "parte (c)", os
+ * de vagas, candidatos, aniversariantes e denúncias (painelParteC.ts, §12.2).
  */
 export const CARREGADORES_PAINEL: Carregadores = {
+  // parte (c): início
+  ...CARREGADORES_PAINEL_PARTE_C,
+  // parte (c): fim
   /** Employee::countByStatus (todos, inclusive os anonimizados, como o PHP). */
   async contagem_por_status({ db }) {
     const l = linhas<{ status: string; total: number }>(
@@ -344,6 +351,8 @@ export const rotasDoPainel: FastifyPluginAsyncZod = async (app) => {
         vencimentos: await podeChave('expirations.view'),
         agenda: await podeChave('schedules.view'),
         vacinas: await podeChave('vaccines.view'),
+        // parte (c): o "Ver Todos" dos aniversariantes
+        aniversariantes: await podeChave('birthdays.view'),
       },
     } satisfies RH.PainelResposta;
   });

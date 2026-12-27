@@ -10,7 +10,7 @@ global (Ctrl+K), a Minha Área do funcionário (férias, solicitações, brindes
 vacinas pelo portal), as Solicitações ao RH e os Brindes. A parte (a) e a
 parte (b) estão em [`roteiro-rh.md`](roteiro-rh.md); a parte (c) (denúncias,
 comunicados, pesquisas, recrutamento, onboarding e aniversariantes) tem o seu
-roteiro próprio. A execução no ambiente de testes está em
+roteiro próprio, em [`roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md). A execução no ambiente de testes está em
 [`porte-rh-parte-d.md`, §17.3](porte-rh-parte-d.md#173-roteiro-dos-testadores-no-ambiente-de-testes).
 
 Para a equipe do RH, a CCIH e a TI. Não é preciso saber programar.
@@ -35,13 +35,15 @@ Para a equipe do RH, a CCIH e a TI. Não é preciso saber programar.
   pendente do Fábio, que o RH-16 da parte (b) registra. O RH-30 aprova as
   férias que o RH-38 pede; o RH-71 usa os brindes e os pontos do RH-70. Para
   repetir do zero, peça à TI para **zerar o ambiente**.
-- **Até a junção com a parte (c):** a Minha Área mostra as abas **Início**,
-  **Férias**, **Solicitações**, **Brindes** e **Vacinas**; as abas
-  **Comunicados**, **Pesquisas** e **Denúncias**, o quadro
-  **Aniversariantes** do Dashboard e os itens do menu da parte (c)
+- **Com a parte (c) (junção de 27/12/2026):** a Minha Área do funcionário
+  mostra as abas **Início**, **Férias**, **Solicitações**, **Comunicados**,
+  **Pesquisas**, **Brindes**, **Vacinas** e **Denúncias**, nas posições do
+  portal (cada aba com a sua permissão; o funcionário do ambiente tem todas);
+  o Dashboard tem o cartão **Vagas Abertas**, o quadro **Aniversariantes** e
+  o gráfico **Candidatos por Status**, e o menu, os itens da parte (c)
   (Aniversariantes, Processos Seletivos, Banco de Talentos, Comunicados,
-  Pesquisas, Onboarding) entram quando as duas partes se juntarem, nas
-  mesmas posições do portal.
+  Pesquisas, Onboarding). Os casos dessas telas estão em
+  [`roteiro-rh-parte-c.md`](roteiro-rh-parte-c.md).
 - **Endereços antigos:** os links das notificações continuam no formato do
   portal atual (`index.php?m=rh&...`); o sino do app leva cada um à tela nova
   (a solicitação nova abre **Solicitações** filtrada pelas pendentes; a
@@ -82,8 +84,9 @@ Contrato (Ativos)** e **Vencimentos nos Próximos 6 Meses**, a tabela
 **Vencimentos Próximos** (com o "ASO periódico" do João Protótipo Dias,
 "Em …d"), **Hoje** e **Indicadores**. O menu lateral tem, nesta ordem,
 Dashboard, Funcionários, Vencimentos, Férias, Escalas, Agenda, Treinamentos,
-Solicitações, Brindes e Vacinas (os itens da parte (c) entram na junção).
-**Não** aparecem **Denúncias** nem **Minha Área**.
+Aniversariantes, Processos Seletivos, Banco de Talentos, Comunicados,
+Pesquisas, Solicitações, Brindes, Onboarding e Vacinas. **Não** aparecem
+**Denúncias** nem **Minha Área**.
 
 > **◆ Diferente do portal atual** — o Dashboard tem o botão **Buscar**, que
 > abre a mesma janela do Ctrl+K (no portal, só o atalho). Os gráficos têm o
@@ -147,8 +150,8 @@ administrador.".
 **Passos**
 
 1. Entre como o Bruno e clique no cartão **RH**.
-2. Passe pelas abas **Início**, **Férias**, **Solicitações**, **Brindes** e
-   **Vacinas**.
+2. Passe pelas abas **Início**, **Férias**, **Solicitações**,
+   **Comunicados**, **Pesquisas**, **Brindes**, **Vacinas** e **Denúncias**.
 3. Confira o menu lateral.
 
 **Resultado esperado:** o RH abre direto na Minha Área, com o nome "Bruno
@@ -158,8 +161,7 @@ Vencimentos. Em **Vacinas**, a influenza aparece **Em dia** e as outras
 vacinas como pendentes.
 
 > **◆ Diferente do portal atual** — a Minha Área fica dentro do app (menu,
-> sino e cabeçalho do app), e não numa página à parte. Até a junção com a
-> parte (c), sem as abas Comunicados, Pesquisas e Denúncias.
+> sino e cabeçalho do app), e não numa página à parte.
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |

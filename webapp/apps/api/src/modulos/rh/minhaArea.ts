@@ -8,9 +8,10 @@
  * regra é reescrita aqui. Rotas sob {BASE_PATH}/api/rh.
  *
  * Registro de abas (DR302): `CARREGADORES_ABAS` mapeia o id da aba (da lista
- * canônica RH.ABAS_MINHA_AREA) ao carregador dela. A parte (c) acrescenta
- * `comunicados`, `pesquisas` e `denuncias` neste mapa na junção (§12): a rota
- * só monta as abas registradas e permitidas, na ordem da lista.
+ * canônica RH.ABAS_MINHA_AREA) ao carregador dela; as da parte (c)
+ * (`comunicados`, `pesquisas`, `denuncias`, minhaAreaParteC.ts) entraram na
+ * junção (§12.2): a rota só monta as abas registradas e permitidas, na ordem
+ * da lista.
  *
  * Sem vínculo (DR305, XR307): 200 com o aviso e nenhuma aba; nada
  * redireciona, então não há laço com a entrada do RH (RHD49). Nada aqui loga
@@ -44,6 +45,9 @@ import {
   veioArquivo,
 } from './arquivos';
 import { catalogoDoPortal, pontosDoFuncionario, resgatesDoFuncionario } from './brindes';
+// parte (c): início
+import { abaComunicados, abaDenuncias, abaPesquisas, pendenciasDoPortal } from './minhaAreaParteC';
+// parte (c): fim
 import { falhou, hoje, linhas, recusar, sucesso } from './comum';
 import { pedirFerias } from './ferias';
 import { funcionarioDoUsuario } from './parteB';
@@ -133,8 +137,8 @@ async function abaInicio(c: ContextoDaAba): Promise<AbaCarregada<NonNullable<RH.
         // XR312: dias de calendário (sem horas).
         dias: diasAte(p.expiry_date, c.hoje) ?? 0,
       })),
-      // O cartão "Pendências" (comunicados e pesquisas) é da parte (c): a junção preenche.
-      pendenciasDoPortal: null,
+      // parte (c): o cartão "Pendências" (comunicados não lidos + pesquisas abertas, §12.2)
+      pendenciasDoPortal: await pendenciasDoPortal(c),
     },
   };
 }
@@ -255,9 +259,8 @@ async function abaVacinas(c: ContextoDaAba): Promise<AbaCarregada<NonNullable<RH
 }
 
 /**
- * O registro das abas desta parte (DR302). A junção com a parte (c) põe aqui,
- * num bloco "parte (c)", os carregadores de comunicados, pesquisas e
- * denúncias (§12 de docs/porte-rh-parte-d.md).
+ * O registro das abas (DR302): as desta parte e, no bloco "parte (c)", as de
+ * comunicados, pesquisas e denúncias (§12.2 de docs/porte-rh-parte-d.md).
  */
 export const CARREGADORES_ABAS: Carregadores = {
   inicio: abaInicio,
@@ -265,6 +268,11 @@ export const CARREGADORES_ABAS: Carregadores = {
   solicitacoes: abaSolicitacoes,
   brindes: abaBrindes,
   vacinas: abaVacinas,
+  // parte (c): início
+  comunicados: abaComunicados,
+  pesquisas: abaPesquisas,
+  denuncias: abaDenuncias,
+  // parte (c): fim
 };
 
 /** As abas registradas e permitidas, na ordem canônica, com os selos e os dados (DR302). */

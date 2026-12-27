@@ -12,8 +12,8 @@
  *
  * Registro de grupos (DR309): a lista canônica (RH.GRUPOS_BUSCA_RH) dá a
  * ordem, o rótulo, o ícone e as chaves; `CONSULTAS_BUSCA` dá a consulta de
- * cada grupo desta parte. O grupo "Candidatos" da parte (c) entra no registro
- * na junção (§12). Sem nenhuma chave de grupo, 403 (XR322; o PHP devolvia
+ * cada grupo; o grupo "Candidatos" da parte (c) entrou no registro na junção
+ * (buscaParteC.ts, §12.2). Sem nenhuma chave de grupo, 403 (XR322; o PHP devolvia
  * grupos vazios a qualquer pessoa logada). Nada aqui loga o termo.
  */
 import { sql } from 'drizzle-orm';
@@ -24,12 +24,23 @@ import { RH, type PermKey } from '@unificar/shared';
 import { descricaoSemCid } from './agenda';
 import { formatarDataPhp, likeContendo, linhas, recusar } from './comum';
 import { pode } from './rotasFuncionarios';
+// parte (c): início
+import { buscarCandidatos } from './buscaParteC';
+// parte (c): fim
 
 const APP = RH.MENSAGENS_APP_RH_D;
 const POR_GRUPO = RH.LIMITES_BUSCA_RH.porGrupo;
 
-/** A consulta de um grupo: o termo como veio (aparado) e o LIKE literal (curingas escapados). */
-type ConsultaDoGrupo = (db: Db, termo: string, like: string) => Promise<RH.ItemBusca[]>;
+/**
+ * A consulta de um grupo: o termo como veio (aparado), o LIKE literal (curingas
+ * escapados) e as chaves da pessoa (o destino de um item pode depender delas).
+ */
+type ConsultaDoGrupo = (
+  db: Db,
+  termo: string,
+  like: string,
+  pode: (chave: string) => Promise<boolean>,
+) => Promise<RH.ItemBusca[]>;
 
 /** Sem acento e em minúsculas: a comparação aproximada da collation utf8mb4_unicode_ci. */
 const comparavel = (s: string) =>
@@ -39,11 +50,16 @@ const comparavel = (s: string) =>
     .toLowerCase();
 
 /**
- * O registro dos grupos desta parte. A junção com a parte (c) põe aqui, num
- * bloco "parte (c)", a consulta dos candidatos (nome; subtítulo vaga ·
- * status; sem e-mail no JSON nem como critério).
+ * O registro dos grupos: os desta parte e, no bloco "parte (c)", o dos
+ * candidatos (nome; subtítulo vaga · status; sem e-mail no JSON nem como
+ * critério; buscaParteC.ts, §12.2).
  */
 export const CONSULTAS_BUSCA: Partial<Record<string, ConsultaDoGrupo>> = {
+  // parte (c): início
+  async candidatos(db, _termo, like, podeChave) {
+    return buscarCandidatos(db, like, podeChave);
+  },
+  // parte (c): fim
   /** Funcionários (employees.view): pelo nome ou pelo CPF com os 11 dígitos; subtítulo cargo · setor. */
   async funcionarios(db, termo, like) {
     const digitos = termo.replace(/\D+/g, '');
@@ -156,7 +172,7 @@ export const rotasDaBusca: FastifyPluginAsyncZod = async (app) => {
       let pode1 = false;
       for (const p of g.perms) if (await pode(req, p)) pode1 = true;
       if (!pode1) continue;
-      const itens = await consulta(db, termo, like);
+      const itens = await consulta(db, termo, like, (chave) => pode(req, chave));
       if (itens.length > 0) grupos.push({ id: g.id, rotulo: g.rotulo, icone: g.icone, itens });
     }
     return { grupos, termo } satisfies RH.BuscaResposta;

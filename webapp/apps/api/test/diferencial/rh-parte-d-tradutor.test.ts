@@ -25,9 +25,18 @@ describe('endereços antigos do RH (parte d)', () => {
     ['m=rh&page=my&tab=BRINDES', '/app/rh/minha-area', true],
     ['m=rh&page=my&tab=bri-ndes', '/app/rh/minha-area#brindes', true],
     ['m=rh&page=my&tab=xyz', '/app/rh/minha-area', true],
-    // Parte (c) até a junção: a Minha Área, não exato.
-    ['m=rh&page=my&action=announcement&id=3', '/app/rh/minha-area', false],
-    ['m=rh&page=my&action=survey&id=3', '/app/rh/minha-area', false],
+    // As abas da parte (c), desde a junção da etapa 6d (§12.2).
+    ['m=rh&page=my&tab=comunicados', '/app/rh/minha-area#comunicados', true],
+    ['m=rh&page=my&tab=pesquisas', '/app/rh/minha-area#pesquisas', true],
+    ['m=rh&page=my&tab=denuncias', '/app/rh/minha-area#denuncias', true],
+    // As leituras do portal são da parte (c) (chamada antes): a tela de leitura.
+    ['m=rh&page=my&action=announcement&id=3', '/app/rh/comunicados/3/ler', true],
+    ['m=rh&page=my&action=survey&id=3', '/app/rh/pesquisas/3/responder', true],
+    // Sem id válido: a aba para onde o PHP mandava com "indisponível"
+    // (C/MyController.php:68-70, 85-87).
+    ['m=rh&page=my&action=announcement', '/app/rh/minha-area#comunicados', false],
+    ['m=rh&page=my&action=announcement&id=0', '/app/rh/minha-area#comunicados', false],
+    ['m=rh&page=my&action=survey&id=abc', '/app/rh/minha-area#pesquisas', false],
     ['m=rh&page=requests', '/app/rh/solicitacoes', true],
     ['m=rh&page=requests&status=pendente', '/app/rh/solicitacoes?status=pendente', true],
     [
@@ -69,6 +78,11 @@ describe('endereços antigos do RH (parte d)', () => {
       [L.resgatesPendentes]: '/app/rh/brindes?status=pendente',
       [L.meusBrindes]: '/app/rh/minha-area#brindes',
       'index.php?m=rh&page=my#ferias': '/app/rh/minha-area#ferias',
+      'index.php?m=rh&page=my#comunicados': '/app/rh/minha-area#comunicados',
+      'index.php?m=rh&page=my#pesquisas': '/app/rh/minha-area#pesquisas',
+      'index.php?m=rh&page=my#denuncias': '/app/rh/minha-area#denuncias',
+      'index.php?m=rh&page=my&action=announcement&id=7': '/app/rh/comunicados/7/ler',
+      'index.php?m=rh&page=my&action=survey&id=7': '/app/rh/pesquisas/7/responder',
     };
     for (const [link, caminho] of Object.entries(esperado)) {
       expect(destinoDoLink(link, DO_LINK)?.caminho, link).toBe(caminho);
@@ -89,6 +103,8 @@ describe('endereços antigos do RH (parte d)', () => {
       'action=edit&',
       'action=create&',
       'action=announcement&',
+      'action=survey&',
+      'tab=denuncias&',
       'status=',
       'type=',
       'id=',

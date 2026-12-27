@@ -326,6 +326,62 @@ export async function vagasAbertas(db: Db) {
   return ls.map(vagaPublica);
 }
 
+// Os números do painel do RH (parte d, docs/porte-rh-parte-d.md §12.2).
+/** Vagas abertas (o cartão e o indicador do painel: COUNT das `aberta`, C/DashboardController.php:57-59). */
+export async function contarVagasAbertas(db: Db): Promise<number> {
+  const [l] = linhas<{ n: number }>(
+    await db.execute(sql`SELECT COUNT(*) AS n FROM rh_recruitment_jobs WHERE status = 'aberta'`),
+  );
+  return Number(l?.n ?? 0);
+}
+
+/**
+ * Candidate::countByStatus (o gráfico "Candidatos por Status"): todos os
+ * candidatos por status, do maior para o menor; o rótulo é o do PHP
+ * (`ucfirst(str_replace('_', ' ', status))`, buildCharts). Empate pelo
+ * status (o PHP não desempata: a ordem dos empates é a que o banco der).
+ */
+export async function candidatosPorStatus(
+  db: Db,
+): Promise<{ status: string; rotulo: string; total: number }[]> {
+  const ls = linhas<{ status: string; total: number }>(
+    await db.execute(sql`
+      SELECT status, COUNT(*) AS total FROM rh_candidates GROUP BY status ORDER BY total DESC, status ASC`),
+  );
+  return ls.map((l) => ({ status: l.status, rotulo: rotuloDaSituacao(l.status), total: Number(l.total) }));
+}
+
+/**
+ * Os candidatos da busca global do RH (parte d, §12.2; C/SearchController.php:106-115):
+ * pelo NOME (o e-mail não é critério nem sai no resultado, XR309 da parte d), os
+ * mais recentes primeiro, até `teto`.
+ */
+export async function candidatosDaBusca(db: Db, like: string, teto: number) {
+  const ls = linhas<{
+    id: number;
+    full_name: string;
+    status: string;
+    job_id: number | null;
+    job_title: string | null;
+    in_talent_pool: number;
+  }>(
+    await db.execute(sql`
+      SELECT c.id, c.full_name, c.status, c.job_id, rj.title AS job_title, c.in_talent_pool
+        FROM rh_candidates c LEFT JOIN rh_recruitment_jobs rj ON c.job_id = rj.id
+       WHERE c.full_name LIKE ${like}
+       ORDER BY c.created_at DESC, c.id DESC
+       LIMIT ${teto}`),
+  );
+  return ls.map((l) => ({
+    id: Number(l.id),
+    nome: l.full_name,
+    status: l.status,
+    vagaId: l.job_id === null ? null : Number(l.job_id),
+    vaga: l.job_title,
+    noBanco: Number(l.in_talent_pool) === 1,
+  }));
+}
+
 export function vagaPublica(l: LinhaVaga) {
   return {
     id: Number(l.id),

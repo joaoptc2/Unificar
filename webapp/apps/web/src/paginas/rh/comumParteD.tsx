@@ -95,5 +95,8 @@ export function SeloDePrazo({
 /** "+N" / "N" (o sinal dos pontos do PHP: `($p >= 0 ? '+' : '') . $p`). */
 export const comSinal = (n: number): string => `${n >= 0 ? '+' : ''}${n}`;
 
-/** As chaves que liberam a busca global (C/SearchController.php; DR309, XR322). */
-export const CHAVES_DA_BUSCA = RH.GRUPOS_BUSCA_RH.filter((g) => g.parte === 'd').flatMap((g) => g.perms);
+/**
+ * As chaves que liberam a busca global (C/SearchController.php; DR309, XR322):
+ * as dos grupos das partes (d) e (c) — o grupo "Candidatos" entrou na junção.
+ */
+export const CHAVES_DA_BUSCA = RH.GRUPOS_BUSCA_RH.flatMap((g) => g.perms);
