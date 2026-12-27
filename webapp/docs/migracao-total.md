@@ -1179,6 +1179,23 @@ registro em `ia_uso`. O menu só mostra o item quando o assistente está
 ligado: o app precisa de menu que consulte a configuração, não só a
 permissão. Riscos: teto e registro atômicos; saída HTTPS liberada para a API.
 
+> **Etapa 8 (27/12/2026).** MEU1 a MEU4 e o N9 portados, revisados em duas
+> rodadas, verificados e fechados: [`porte-meu-espaco.md`](porte-meu-espaco.md)
+> (§13 a §19: servidor, telas, publicação preparada, revisões e conferência
+> final; §20: velocidade do porte). Dos riscos acima: toda rota filtra pela
+> pessoa no WHERE e é testada com duas pessoas (nem o administrador global
+> vê o de outra); o lembrete vira aviso no sino pela tarefa `meu-lembretes`
+> (DMS1, padrão a confirmar, §10 item 21); o pedido aceito e a tarefa nascem
+> na mesma transação, e o formulário já respondido fica congelado na mesma
+> trava do envio (PDMS6 fica no PHP); a caixa de e-mail conecta no IP já
+> conferido, com a senha só na sessão, cifrada com chave fora do Redis
+> (DMS3, DMS4), e o HTML sai sem imagens remotas; o Assistente nasce
+> desligado, com modelos e preços só da configuração (nenhum nome de modelo
+> no repositório: na virada, copiar a lista de `core/src/Assistente.php`,
+> função `modelos()`) e o teto e o registro atômicos sob `GET_LOCK` (DMS6,
+> DMS8); o menu consulta a configuração. E-mail pessoal e Assistente estão
+> atrás de interruptores (DMS2): o corte do §10, item 5, é só desligar.
+
 ### 3.7 Detalhe de Documentos, Intranet e Planejamento
 
 Valem para todos: (1) mapa de redirecionamento de todos os endereços
@@ -2936,6 +2953,25 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
 > (§16.6); e a cor do texto esmaecido do sino, com contraste de 3,29:1 no
 > topo escuro da marca padrão, igual no PHP (PDN17): manter ou escurecer
 > (etapa 4).
+
+> **Etapa 8 (27/12/2026).** As decisões do Meu espaço e do Assistente
+> ([`porte-meu-espaco.md`](porte-meu-espaco.md#4-decisões), §4, DMS1 a
+> DMS13) foram tomadas por padrão e já estão no app; as marcadas "padrão a
+> confirmar pelo dono" se trocam sem refazer o resto. Nos itens desta lista:
+> **item 5** — Assistente e e-mail pessoal portados inteiros, cada um atrás
+> de um interruptor (`ia.ativo`, desligado por padrão como no PHP;
+> `meu.email.ativo`, ligado como no PHP): o corte é desligar, e o item some
+> do menu (DMS2); **item 12** — o app aceita IMAP e SMTP de qualquer host
+> público, com a trava de SSRF ao salvar e ao conectar, a conexão no IP
+> conferido e só nas portas configuradas; o `deploy/vps` deixa a saída
+> fechada até `MEU_EMAIL_SAIDA=1` (DMS3); **item 21** — o lembrete vira
+> aviso no sino (sem e-mail) pela tarefa `meu-lembretes`, a cada 5 minutos,
+> sem repetir; trocar por "tirar o campo da tela" não mexe no resto (DMS1).
+> As outras: a senha da caixa só na sessão, cifrada com chave derivada da
+> `APP_KEY` (DMS4); os modelos e preços só da configuração, sem a lista o
+> Assistente fica indisponível com aviso ao administrador (DMS6); o teto
+> mensal reservado e registrado sob trava antes de cada chamada (DMS8); e
+> nada pessoal no cache do navegador (DMS11).
 
 ---
 

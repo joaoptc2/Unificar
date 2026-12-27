@@ -63,11 +63,11 @@ A senha das contas `teste.*` e do `admin` é `Teste@2026`.
 | MEU-09 | Notas                                                          | teste.rh                    |     |
 | MEU-10 | Solicitação recebida: aceitar, recusar, concluir               | teste.qualidade + teste.rh  |     |
 | MEU-11 | Pedir algo a outra pessoa                                      | teste.rh + teste.manutencao |     |
-| MEU-12 | Formulários de solicitação                                     | teste.qualidade + teste.rh  |     |
+| MEU-12 | Formulários de solicitação                                     | teste.qualidade + teste.rh  | ◆   |
 | MEU-13 | Caixa de e-mail pessoal                                        | teste.rh                    |     |
 | MEU-14 | Assistente desligado não aparece                               | teste.rh                    |     |
 | MEU-15 | As permissões do Meu espaço continuam depois de salvar a ficha | teste.rh + admin            |     |
-| MEU-16 | Não deve acontecer: ver o Meu espaço de outra pessoa pela URL  | admin                       | ◆   |
+| MEU-16 | Não deve acontecer: ver o Meu espaço de outra pessoa pela URL  | admin                       |     |
 | MEU-17 | Perfil sem módulo tem o próprio Meu espaço                     | teste.semacesso             |     |
 | MEU-18 | Funcionário com o próprio Meu espaço                           | Ana                         |     |
 | MEU-19 | Meu espaço no celular                                          | teste.rh                    |     |
@@ -324,7 +324,7 @@ ao recusar, "Resposta registrada."; passo 5, o Teste RH vê a recusa
 | :-: | :----: | ---------- |
 |  ☐  |   ☐    |            |
 
-### MEU-12 · Formulários de solicitação
+### MEU-12 · Formulários de solicitação ◆
 
 **Pré-condição:** `teste.qualidade` cria; `teste.rh` preenche.
 
@@ -343,11 +343,17 @@ ao recusar, "Resposta registrada."; passo 5, o Teste RH vê a recusa
    Qualidade (perfil fictício)**.
 4. Como `teste.qualidade`, abra **Solicitações** > **Recebidas**.
 
-**Resultado esperado:** passo 2, "Formulário salvo."; passo 3, primeiro o
-navegador pede a resposta (ou "Faltou responder: ...") e depois "Enviado para
-Teste Qualidade (perfil fictício)."; passo 4, o pedido chega como solicitação
+**Resultado esperado:** passo 2, "Formulário salvo."; passo 3, primeiro a
+tela marca a pergunta com "Esta pergunta é obrigatória." e põe o cursor nela,
+sem enviar, e depois "Enviado para Teste Qualidade (perfil fictício).";
+passo 4, o pedido chega como solicitação
 **Pendente** com o título do **Resumo do pedido** ("Pedido de luvas
 (teste)"), de Teste RH, e com as respostas.
+
+> **◆ Diferente do portal atual** — **Antes:** a pergunta obrigatória sem
+> resposta era avisada pelo balão do navegador. **Agora:** o formulário usa o
+> mesmo componente das pesquisas do RH, que escreve "Esta pergunta é
+> obrigatória." embaixo da pergunta e põe o cursor nela.
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |
@@ -426,7 +432,7 @@ a tarefa são criadas normalmente.
 
 ## O que não deve acontecer e outros perfis
 
-### MEU-16 · Não deve acontecer: ver o Meu espaço de outra pessoa pela URL ◆
+### MEU-16 · Não deve acontecer: ver o Meu espaço de outra pessoa pela URL
 
 **Pré-condição:** logado como `admin` (administrador global). O `teste.rh` tem
 a "Nota de teste" e o "Compromisso de teste".
@@ -439,13 +445,10 @@ a "Nota de teste" e o "Compromisso de teste".
    e `/app/meu/agenda?editar=<número>`.
 
 **Resultado esperado:** o `admin` vê só o próprio Meu espaço (vazio). No passo 2
-aparece "Nota não encontrada." e "Compromisso não encontrado."; nada da "Nota
-de teste" nem do "Compromisso de teste".
-
-> **◆ Diferente do portal atual** — **Antes:** o formulário abria vazio, sem
-> dizer nada. **Agora:** a tela diz que o registro não foi encontrado (o mesmo
-> que ela diz para um número que não existe), sem revelar que é de outra
-> pessoa.
+não aparece nada da "Nota de teste" nem do "Compromisso de teste": abre o
+formulário vazio de **Nova nota** e de **Novo compromisso**, como no portal
+atual (o número de outra pessoa é tratado como um número que não existe, sem
+revelar que é de alguém).
 
 | OK  | Falhou | Observação |
 | :-: | :----: | ---------- |
@@ -520,12 +523,12 @@ rotina dos lembretes ligada (a cada 5 minutos) ou a dispara à mão.
    com **Início** daqui a uns 35 minutos, **Local (opcional)** `Sala 3` e
    **Lembrete** "30 min antes".
 2. Espere uns 10 minutos (ou peça à TI para disparar a rotina) e confira o
-   sino.
+   sino; depois clique em **ver todas**, embaixo da lista do sino.
 3. Clique no aviso.
 
 **Resultado esperado:** passo 2, o sino tem "Lembrete: Lembrete de teste
-(sino)" com a hora e o local ("HH:MM · Sala 3"); passo 3, abre a **Semana** do
-dia, com o compromisso.
+(sino)" e, em **ver todas**, o aviso traz a hora e o local
+("HH:MM · Sala 3"); passo 3, abre a **Semana** do dia, com o compromisso.
 
 > **◆ Diferente do portal atual** — **Antes:** o portal guardava o lembrete
 > escolhido, mas nada o disparava: o aviso nunca chegava. **Agora:** a rotina
@@ -582,7 +585,8 @@ causa do CPF e do contexto de paciente; passo 4, o item some do menu.
 
 **Resultado esperado:** passos 1 e 2, "Servidor de e-mail inválido: informe um
 endereço público (não é permitido apontar para redes internas)."; passo 3,
-nada foi gravado (o campo volta vazio).
+nada foi gravado (o campo volta à sugestão `imap.zoho.com`, a mesma de quem
+ainda não configurou a caixa).
 
 > **◆ Diferente do portal atual** — o portal também recusa a rede interna,
 > mas aceita alguns endereços reservados (os de documentação e o 100.64/10) e

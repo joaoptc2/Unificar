@@ -1073,9 +1073,10 @@ mensagens é desenhado como nós do React, nunca HTML; o `img-src` da CSP ganhou
 as origens de imagem do chat (emojis públicos e a prévia dos anexos pela
 API).
 
-**Meu espaço e Assistente — etapa 8 da migração total; servidor entregue em
-26/12/2026** (`porte-meu-espaco.md`, §13; as telas são da etapa Web e o
-módulo segue com `semTelas`). Especificado em
+**Meu espaço e Assistente — etapa 8 da migração total; servidor, telas e
+publicação preparada em 26/12/2026, duas rodadas de revisão e a conferência
+final em 27/12/2026** (`porte-meu-espaco.md`, §13 a §19; a velocidade do
+porte na §20). Especificado em
 [`porte-meu-espaco.md`](porte-meu-espaco.md) (MS1–MS140, decisões DMS1–DMS13,
 divergências XMS1–XMS41, defeitos do PHP PDMS1–PDMS30; as revisões estão nas §16 a §18). As rotas de
 `/api/meu/...` (Hoje, agenda, notas, tarefas, solicitações, formulários, a
@@ -1098,6 +1099,11 @@ atomicamente sob `GET_LOCK` antes de cada chamada. O menu passou a poder
 consultar a configuração (`filtroDoMenu` do `defineModule`): o item do
 Assistente só aparece com ele ligado. A Administração › Assistente (IA)
 está em `apps/api/src/admin/assistente.ts` e `rotas/admin/assistente.ts`.
+As telas (`apps/web/src/paginas/meu/` e `paginas/admin/assistente/`) vêm em
+pedaços sob demanda (DMS12), fora do pacote principal que o service worker
+guarda; o construtor e o preenchimento dos formulários reaproveitam o
+componente de perguntas das pesquisas do RH (`componentes/perguntas/`,
+DMS9).
 
 ---
 

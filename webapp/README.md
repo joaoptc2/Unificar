@@ -312,7 +312,11 @@ pnpm build && pnpm --filter @unificar/web exec playwright test --project=rh e2e/
 ```
 
 O Meu espaço e o Assistente (`docs/porte-meu-espaco.md`, §14) estão na faixa
-`chromium`, em três arquivos: `meu-espaco.spec.ts` (o módulo no topo com o
+`chromium`, em três arquivos e nos das revisões (`meu-revisao1.spec.ts`,
+`meu-revisao2.spec.ts` e `meu-revisao3.spec.ts`, §16 a §18; os casos de
+contraste, que trocam o tema do portal, levam a marca `EXCLUSIVO_TAG` e rodam
+no fim, no projeto `exclusivos-marcados`): `meu-espaco.spec.ts` (o módulo no
+topo com o
 primeiro nome, o Hoje, a agenda nas três vistas com o "+" do dia e o plantão
 que passa da meia-noite, as notas com texto colado, as tarefas criadas com
 Enter, as permissões por negação e o celular com o service worker),
@@ -768,6 +772,41 @@ numa rodada local, `node apps/api/dist/contas.js` com `DB_NAME`,
 confere só a tela. ACESSO-29 a 31 pedem o Moodle de testes ligado no app
 (`AMBIENTE_MOODLE=1`, guia do ambiente §6) e o ACESSO-28, desligado: são duas
 rodadas. As esperas de 15 minutos das travas não são feitas.
+
+### Meu espaço e Assistente: roteiro, rotina e medição
+
+O roteiro (`e2e-ambiente/meu.roteiro.ts`, `docs/roteiro-meu-espaco.md`:
+MEU-01 a MEU-19 com os códigos do roteiro do portal e os casos novos MEU-20
+a MEU-22) roda como os outros, contra um app no banco do ambiente de testes
+recém-zerado, só por HTTP, na ordem do roteiro (os casos mudam os dados:
+semeie de novo antes de repetir). O MEU-20 (o lembrete no sino) usa
+`AMBIENTE_COMANDO_LEMBRETES`, o comando que dispara a tarefa `meu-lembretes`
+com o executor do Node (numa rodada local, `node apps/api/dist/tarefas.js
+meu-lembretes` com `cron.executor=node` no banco); sem ele, o caso espera o
+próprio agendador por até 6 minutos. O MEU-21 liga o Assistente com chave e
+modelos fictícios e para na prévia (nada é enviado).
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  AMBIENTE_COMANDO_LEMBRETES="<comando da tarefa meu-lembretes>" \
+  npx playwright test -c playwright.ambiente.config.ts meu.roteiro.ts
+```
+
+O diferencial da rotina no banco semeado
+(`test/diferencial/meu-lembretes-semeado.test.ts`: o cron do PHP não mexe em
+nada, a tarefa do Node grava os avisos, sem repetir nem disparar atrasado com
+o executor trocado no meio) e os de fluxo contra o PHP vivo (`meu-fluxos`,
+`meu-funcoes`, `meu-revisao2`) entram no `pnpm test`. A medição (as telas de
+uma pessoa no teto do app, os gestos que gravam e a rotina com 5 000
+lembretes; resultados em `docs/porte-meu-espaco.md`, §19.3) fica pulada no
+`pnpm test`:
+
+```bash
+cd apps/api && MEDIR_MEU=1 MEDIR_MEU_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> npx vitest run test/integracao/meu-medicoes.test.ts
+```
 
 ### E2E contra um servidor já no ar (ensaio do VPS)
 

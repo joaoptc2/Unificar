@@ -118,6 +118,8 @@ async function pelaMenu(page: Page, item: string): Promise<void> {
 }
 
 async function conferirMenu(page: Page, assistente = false): Promise<void> {
+  // Espera o menu chegar (a lista vem com o /me) antes de ler os itens.
+  await expect(menu(page).getByRole('link', { name: 'Hoje', exact: true })).toBeVisible();
   const itens = (await menu(page).getByRole('link').allInnerTexts()).map((t) => t.trim());
   for (const item of ITENS_MENU) expect(itens, `item ${item}`).toContain(item);
   if (assistente) expect(itens).toContain('Assistente');
@@ -127,7 +129,13 @@ async function conferirMenu(page: Page, assistente = false): Promise<void> {
 /** O cartão do Meu espaço no Início leva o primeiro nome de quem entrou. */
 async function peloCartao(page: Page, primeiroNome: string): Promise<void> {
   await page.goto('/app/');
-  await page.locator('.portal-module-card', { hasText: primeiroNome }).first().click();
+  // O nome do cartão exato: "Ana" também casaria com a descrição de outro
+  // módulo ("canais"), porque o hasText ignora maiúsculas e pega pedaços.
+  await page
+    .locator('.portal-module-card')
+    .filter({ has: page.locator('.fw-semibold').getByText(primeiroNome, { exact: true }) })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/app\/meu\/?$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     new RegExp(`^(Bom dia|Boa tarde|Boa noite), ${primeiroNome}\\.$`),
@@ -253,8 +261,12 @@ test('MEU-04: plantão noturno termina no dia seguinte (+1)', async ({ browser }
   await expect(page.getByText(Meu.MENSAGENS_MEU.fimViraDiaSeguinte)).toBeVisible();
   await novoCompromisso(page, { titulo: 'Plantão noturno de teste', dia, inicio: '19:00', fim: '07:00' });
   await page.goto(`/app/meu/agenda?vista=semana&ref=${dia}`);
-  const chip = page.locator('a.agenda-chip', { hasText: 'Plantão noturno de teste' });
-  await expect(chip.getByTitle('Termina no dia seguinte')).toHaveText(/\+1/);
+  // A semana mostra um bloco por dia (sem as pílulas da grade do mês); o
+  // plantão entra no dia em que começa e no seguinte, os dois com o "+1".
+  const dias = page
+    .getByRole('region', { name: /,\s*\d{2}\/\d{2}$/ })
+    .filter({ hasText: 'Plantão noturno de teste' });
+  await expect(dias.first().getByTitle('Termina no dia seguinte')).toHaveText(/\+1/);
   vigia.conferir();
   await page.context().close();
 });
@@ -346,6 +358,10 @@ test('MEU-08: tarefas — criar, concluir, reabrir, editar, excluir e sem texto'
   await page.getByRole('button', { name: `Reabrir ${tarefa}` }).click();
   await expect(page.getByRole('button', { name: `Concluir ${tarefa}` })).toBeVisible();
   await page.getByRole('link', { name: `Editar ${tarefa}` }).click();
+  // Como a testadora: só escreve depois que o formulário mostra a tarefa (o
+  // "Nova tarefa" continua na tela até o "Editar tarefa" chegar).
+  await expect(page.getByText('Editar tarefa')).toBeVisible();
+  await expect(page.getByLabel('O que precisa ser feito')).toHaveValue(tarefa);
   await page.getByLabel('O que precisa ser feito').fill(`${tarefa} (editada)`);
   await page.getByRole('button', { name: 'Salvar' }).click();
   await expect(aviso(page, Meu.MENSAGENS_MEU.tarefaAtualizada).last()).toBeVisible();
@@ -437,15 +453,25 @@ test('MEU-11: pedir algo a outra pessoa; para si mesmo não; o sino de quem rece
   await busca.press('Enter');
   await expect(r).toHaveURL(/q=Teste/);
   await expect(r.getByLabel('Para quem').locator('option', { hasText: RH })).toHaveCount(0);
-  await r.getByLabel('Buscar pessoa por nome ou setor').fill('manut');
-  await r.getByLabel('Buscar pessoa por nome ou setor').press('Enter');
-  await expect(r).toHaveURL(/q=manut/);
+  // A busca é um GET (como no PHP): o formulário renasce com o termo do
+  // endereço. Se a troca de tela da busca anterior ainda não terminou, o
+  // texto digitado volta ao termo antigo; a testadora digitaria de novo.
+  await expect(async () => {
+    await r.getByLabel('Buscar pessoa por nome ou setor').fill('manut');
+    await r.getByLabel('Buscar pessoa por nome ou setor').press('Enter');
+    await expect(r).toHaveURL(/q=manut/, { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   const para = r.getByLabel('Para quem');
-  const valor = await para.locator('option', { hasText: MANUTENCAO }).getAttribute('value');
-  await para.selectOption(valor);
-  await r.getByLabel('O que você precisa').fill(LAMPADA);
-  await r.getByLabel('Para quando').fill(somarDias(HOJE, 2));
-  await r.getByLabel('Prioridade').selectOption({ label: 'Normal' });
+  const valor = (await para.locator('option', { hasText: MANUTENCAO }).getAttribute('value'))!;
+  // Pelo mesmo motivo, confere o formulário preenchido antes de enviar.
+  await expect(async () => {
+    await para.selectOption(valor);
+    await r.getByLabel('O que você precisa').fill(LAMPADA);
+    await r.getByLabel('Para quando').fill(somarDias(HOJE, 2));
+    await r.getByLabel('Prioridade').selectOption({ label: 'Normal' });
+    await expect(para).toHaveValue(valor, { timeout: 1_000 });
+    await expect(r.getByLabel('O que você precisa')).toHaveValue(LAMPADA, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await r.getByRole('button', { name: 'Enviar' }).click();
   await expect(aviso(r, Meu.MENSAGENS_MEU.solicitacaoEnviada(MANUTENCAO)).last()).toBeVisible();
   vigia.conferir();
@@ -462,8 +488,10 @@ test('MEU-11: pedir algo a outra pessoa; para si mesmo não; o sino de quem rece
   await m.context().close();
 
   await r.goto('/app/meu/solicitacoes?aba=enviadas');
-  const mostrar = r.getByRole('link', { name: 'Mostrar encerradas' });
-  if (await mostrar.count()) await mostrar.click();
+  // O filtro está sempre na tela; espera a página carregar antes de clicar
+  // (a recusada é encerrada e some da lista padrão, a das abertas).
+  await r.getByRole('link', { name: 'Mostrar encerradas' }).click();
+  await expect(r).toHaveURL(/todas=1/);
   await expect(r.locator('.list-group-item', { hasText: LAMPADA })).toContainText('Recusada');
   await r.context().close();
 });
@@ -497,7 +525,12 @@ test('MEU-12: formulário de solicitação — montar, preencher (obrigatória) 
   const enviar = r.getByRole('button', { name: `Enviar para ${QUALIDADE}` });
   await enviar.click();
   const form = r.getByRole('form', { name: `Preencher ${FORMULARIO}` });
-  expect(await vazioObrigatorio(form.getByRole('textbox', { name: /Qual material\?/ }))).toBe(true);
+  // O componente das pesquisas do RH (DMS9, XMS22) avisa na própria pergunta,
+  // com o foco nela, em vez do balão do navegador do PHP; nada é enviado.
+  const pergunta = form.getByRole('group', { name: /Qual material\?/ });
+  await expect(pergunta.getByRole('alert')).toHaveText('Esta pergunta é obrigatória.');
+  await expect(pergunta.getByRole('textbox')).toBeFocused();
+  await expect(r).toHaveURL(/\/meu\/formularios\//);
   await form.getByRole('textbox', { name: /Qual material\?/ }).fill('Luvas M');
   await form.getByRole('spinbutton').fill('10');
   await enviar.click();
@@ -612,11 +645,15 @@ test('MEU-16: não deve acontecer — o admin abre o Meu espaço de outra pessoa
   await expect(a.getByText('Nota de teste')).toHaveCount(0);
   await a.goto(`/app/meu/agenda?vista=mes&ref=${AMANHA}`);
   await expect(a.getByText('Compromisso de teste')).toHaveCount(0);
+  // Como no PHP (meu_registro → null): o número de outra pessoa abre o
+  // formulário vazio do "novo", como um número que não existe.
   await a.goto(`/app/meu/notas?editar=${idNota}`);
-  await expect(a.getByText(Meu.NOVAS_MENSAGENS_MEU.notaNaoEncontrada).first()).toBeVisible();
+  await expect(a.getByRole('region', { name: 'Nova nota' })).toBeVisible();
+  await expect(a.getByLabel('Conteúdo')).toHaveValue('');
   await expect(a.getByText('Nota de teste')).toHaveCount(0);
   await a.goto(`/app/meu/agenda?vista=mes&ref=${AMANHA}&editar=${idEvento}`);
-  await expect(a.getByText(Meu.NOVAS_MENSAGENS_MEU.compromissoNaoEncontrado).first()).toBeVisible();
+  await expect(a.getByRole('region', { name: 'Novo compromisso' })).toBeVisible();
+  await expect(a.locator('#form-compromisso').getByLabel('Título')).toHaveValue('');
   await expect(a.getByText('Compromisso de teste')).toHaveCount(0);
   expect((await chamarApi(a, 'GET', `/meu/notas/${idNota}`)).status).toBe(404);
   vigia.conferir();
@@ -643,16 +680,17 @@ test('MEU-17: perfil sem módulo tem o próprio Meu espaço', async ({ browser }
 test('MEU-18: funcionária com o próprio Meu espaço (Ana)', async ({ browser }) => {
   const page = await (await browser.newContext()).newPage();
   await tentarEntrar(page, ANA, NASCIMENTO_ANA);
-  if (
-    await page
-      .getByLabel('Confirme a nova senha')
-      .isVisible({ timeout: 5_000 })
-      .catch(() => false)
-  ) {
+  // Banco recém-zerado: a data de nascimento leva à troca obrigatória. Se a
+  // senha já foi trocada (o roteiro rodado de novo), a data é recusada e entra
+  // com a nova. Espera um dos dois desfechos (o isVisible não espera).
+  const troca = page.getByLabel('Confirme a nova senha');
+  const recusa = page.getByRole('alert').filter({ hasText: 'Credenciais inválidas.' });
+  await expect(troca.or(recusa).first()).toBeVisible({ timeout: 15_000 });
+  if (await troca.isVisible()) {
     await page.getByLabel('Nova senha', { exact: true }).fill(NOVA_SENHA_ANA);
-    await page.getByLabel('Confirme a nova senha').fill(NOVA_SENHA_ANA);
+    await troca.fill(NOVA_SENHA_ANA);
     await page.getByRole('button', { name: 'Salvar nova senha' }).click();
-  } else if (!/\/app\/?$/.test(page.url())) {
+  } else {
     await tentarEntrar(page, ANA, NOVA_SENHA_ANA);
   }
   await expect(page).toHaveURL(/\/app\/?$/);
@@ -685,8 +723,10 @@ test('MEU-19: Meu espaço no celular — menu, agenda e tarefa', async ({ browse
   await page.goto('/app/meu');
   const botao = page.getByRole('button', { name: /menu/i }).first();
   await botao.click();
-  await expect(menu(page).getByRole('link', { name: 'Agenda', exact: true })).toBeVisible();
-  await menu(page).getByRole('link', { name: 'Agenda', exact: true }).click();
+  // No celular o menu do módulo abre como gaveta (um diálogo com o mesmo nome).
+  const gaveta = page.getByRole('dialog', { name: 'Menu: Meu espaço' });
+  await expect(gaveta.getByRole('link', { name: 'Agenda', exact: true })).toBeVisible();
+  await gaveta.getByRole('link', { name: 'Agenda', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/meu\/agenda/);
   await semRolagemHorizontal(page);
   await page.goto(`/app/meu/agenda?vista=semana&ref=${HOJE}`);
@@ -726,7 +766,8 @@ test('MEU-20: lembrete da agenda chega ao sino e leva à semana do compromisso',
   });
   const comando = process.env.AMBIENTE_COMANDO_LEMBRETES;
   const sino = page.getByRole('button', { name: /^Notificações/ });
-  const item = page.getByRole('button', { name: new RegExp(`Lembrete: ${titulo.replace(/[()]/g, '\\$&')}`) });
+  const doAviso = new RegExp(`Lembrete: ${titulo.replace(/[()]/g, '\\$&')}`);
+  const item = page.getByRole('button', { name: doAviso });
   const prazo = Date.now() + 6 * 60_000;
   let saida = '';
   for (;;) {
@@ -734,10 +775,12 @@ test('MEU-20: lembrete da agenda chega ao sino e leva à semana do compromisso',
     if (comando) saida += execSync(comando, { encoding: 'utf8' });
     await page.reload();
     await sino.click();
+    // O menu do sino carrega a lista ao abrir: espera um pouco por ela.
     if (
       await item
         .first()
-        .isVisible()
+        .waitFor({ state: 'visible', timeout: 5_000 })
+        .then(() => true)
         .catch(() => false)
     )
       break;
@@ -751,10 +794,20 @@ test('MEU-20: lembrete da agenda chega ao sino e leva à semana do compromisso',
       /\d{3}\.\d{3}\.\d{3}-\d{2}|@example\.com|Teste RH|teste\.rh|Lembrete do roteiro|Sala 3/,
     );
   }
-  await expect(item.first()).toContainText(`${inicio.hora} · Sala 3`);
-  await item.first().click();
+  // O menu do sino mostra só o título (como para todo módulo); a hora e o
+  // local estão na mensagem, que aparece no "ver todas" (/app/notificacoes).
+  await page.keyboard.press('Escape');
+  await page.goto('/app/notificacoes');
+  const naLista = page.locator('[data-teste="lista-de-notificacoes"]').getByRole('button', { name: doAviso });
+  await expect(naLista.first()).toContainText(`${inicio.hora} · Sala 3`);
+  await naLista.first().click();
   await expect(page).toHaveURL(new RegExp(`/app/meu/agenda\\?vista=semana&ref=${HOJE}`));
-  await expect(page.locator('a.agenda-chip', { hasText: titulo })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: /,\s*\d{2}\/\d{2}$/ })
+      .filter({ hasText: titulo })
+      .first(),
+  ).toBeVisible();
   vigia.conferir();
   await page.context().close();
 });
@@ -822,9 +875,13 @@ test('MEU-22: caixa de e-mail apontando para a rede interna é recusada; nada é
       page.getByText(/Servidor de e-mail inválido: informe um endereço público/).last(),
     ).toBeVisible();
   }
+  // Nada gravado: o campo volta à sugestão de quem ainda não configurou (a do
+  // PHP, imap.zoho.com) e a conta continua sem configuração.
   await page.goto('/app/meu/email');
-  await expect(page.getByLabel('Servidor de leitura (IMAP)')).toHaveValue('');
-  expect((await chamarApi(page, 'GET', '/meu/email/conta')).status).not.toBe(500);
+  await expect(page.getByLabel('Servidor de leitura (IMAP)')).toHaveValue('imap.zoho.com');
+  const conta = await chamarApi(page, 'GET', '/meu/email');
+  expect(conta.status).toBe(200);
+  expect((conta.json as { configurada: boolean }).configurada).toBe(false);
   await expect(page.getByText(SEM_PERMISSAO)).toHaveCount(0);
   vigia.conferir();
   await page.context().close();

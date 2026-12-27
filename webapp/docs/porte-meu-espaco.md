@@ -53,6 +53,8 @@ copiar (§12.4).
 16. [Revisão, rodada 1 (27/12/2026)](#16-revisão-rodada-1-27122026)
 17. [Revisão, rodada 2 (27/12/2026)](#17-revisão-rodada-2-27122026)
 18. [Revisão: correção das correções (27/12/2026)](#18-revisão-correção-das-correções-27122026)
+19. [Conferência final (27/12/2026)](#19-conferência-final-27122026)
+20. [Velocidade do porte](#20-velocidade-do-porte)
 
 ## 1. Escopo, fontes e o que já mudou no PHP
 
@@ -979,7 +981,7 @@ técnicas desta etapa.
 | XMS19 | O link do aviso (pedido, resposta, formulário, lembrete) é gravado relativo, `index.php?m=meu&…`, sem o host                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | o tradutor do sino lê o relativo; o host do PHP não existe no app (NC16)       | diferencial `meu-fluxos` (o link do PHP sem o host é igual ao do app)                                                                                                                                                                                                                                |
 | XMS20 | Quebra de linha e NUL no título do aviso viram espaço                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | o título do aviso é uma linha (o sino corta e mostra numa linha)               | integração `meu-organizacao` (título com quebra)                                                                                                                                                                                                                                                     |
 | XMS21 | Cabeçalho de e-mail com bytes de 8 bits crus (UTF-8 sem `=?…?=`, RFC 6532) é lido como UTF-8; o PHP descarta esses bytes ("Vírgula" vira "Vrgula")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | defeito corrigido (PDMS19)                                                     | diferencial `meu-funcoes` (corpus MIME, mensagem 3)                                                                                                                                                                                                                                                  |
-| XMS22 | Construtor e preenchimento dos formulários com o visual do componente das pesquisas do RH (cartões numerados, interruptor de obrigatória, escolha em lista de opções, Sim/Não em botões, nota em estrelas)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | DMS9 (reaproveitar, não reescrever)                                            | e2e `meu-pedidos` (montar com cinco tipos, preencher, receber)                                                                                                                                                                                                                                       |
+| XMS22 | Construtor e preenchimento dos formulários com o visual do componente das pesquisas do RH (cartões numerados, interruptor de obrigatória, escolha em lista de opções, Sim/Não em botões, nota em estrelas); a obrigatória sem resposta é avisada na própria pergunta ("Esta pergunta é obrigatória.", com o foco nela), não pelo balão do navegador do PHP                                                                                                                                                                                                                                                                                                                                                   | DMS9 (reaproveitar, não reescrever)                                            | e2e `meu-pedidos` (montar com cinco tipos, preencher, receber)                                                                                                                                                                                                                                       |
 | XMS23 | Host do e-mail em CGNAT (100.64.0.0/10), nas faixas de documentação (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) e de teste de rede (198.18.0.0/15) é recusado; o PHP grava                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | segurança (DMS3; a lista do núcleo)                                            | diferencial `meu-fluxos` (o PHP grava, o app recusa)                                                                                                                                                                                                                                                 |
 | XMS24 | IMAP com orçamento de bytes por resposta (1 MiB; 4 MiB na lista; 3 MiB na leitura), literal acima do orçamento recusado antes de ler, prazo total de 60 s, STARTTLS com prazo, 2 conversas por pessoa e 16 no processo (429); a leitura é parcial, sem o recuo do PHP                                                                                                                                                                                                                                                                                                                                                                                                                                        | disponibilidade (PDMS12; revisão 1 seg1-01, carga1-02/03/04)                   | unidade `meu-imap-tetos` (servidor hostil num processo filho com 256 MB)                                                                                                                                                                                                                             |
 | XMS25 | `htmlParaTexto` e o separador de endereço do leitor MIME em tempo linear, com a mesma saída das expressões do PHP; onde o PCRE do PHP desiste e devolve o HTML sem converter, o app converte                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | disponibilidade (PDMS22; revisão 1 carga1-01)                                  | unidade `meu-mime-linear` (2 MiB hostis abaixo de 200 ms; equivalência sorteada com as expressões antigas)                                                                                                                                                                                           |
@@ -1274,11 +1276,19 @@ o catálogo do `meu` (o catálogo não muda).
   nenhuma permissão nova.
 - Anonimizador: cobre o módulo (MS18). As chaves novas `ia.modelos` (lista
   de modelos e preços), `meu.email.ativo` e `meu.lembretes.ate` não são
-  pessoais; a etapa Integrar confere se `ia.modelos` entra na lista das
-  chaves mantidas (linha 585) ou se a cópia anonimizada nasce sem lista.
-- Roteiro: `docs/roteiro-de-testes/meu.md` (MEU-01..MEU-19) é reescrito para o
-  app na etapa Integrar, com os casos novos (lembrete, prévia do
-  Assistente, imagens bloqueadas).
+  pessoais. **Conferido no fechamento (§19.1):** a lista das chaves mantidas
+  (`scripts/anonimizar-copia.php`, linha 585) guarda só `ia.modelo` e
+  `ia.teto_centavos`; `ia.chave`, `ia.modelos`, `meu.email.ativo` e
+  `meu.lembretes.ate` saem, e a linha 1282 grava `ia.ativo = 0`. A cópia
+  anonimizada nasce com o Assistente desligado e indisponível (sem chave e
+  sem lista: DMS6), a caixa de e-mail ligada (a chave ausente vale o padrão
+  do PHP) e a rotina dos lembretes olhando só os últimos 5 minutos na
+  primeira rodada. Nada a mudar no anonimizador.
+- Roteiro: `docs/roteiro-de-testes/meu.md` (MEU-01..MEU-19) reescrito para o
+  app em `docs/roteiro-meu-espaco.md`, com os casos novos MEU-20 (lembrete no
+  sino), MEU-21 (prévia do Assistente) e MEU-22 (caixa na rede interna), e
+  executado inteiro no ambiente de testes no fechamento
+  (`e2e-ambiente/meu.roteiro.ts`, §19.2).
 
 ### 12.4 Para a virada (etapa 11)
 
@@ -1901,3 +1911,122 @@ o texto antigo.
   bloqueia esta etapa). E2e com 622 testes; `verificar:permkeys` igual (8
   módulos, 248 permissões); caracterização com os 7 alvos idênticos ao golden.
   O `deploy/vps` não mudou nesta revisão (sem ensaio).
+
+## 19. Conferência final (27/12/2026)
+
+### 19.1 O que foi conferido
+
+O PHP lido na §1.1 (cada tela, ação de POST, parâmetro de GET, mensagem,
+permissão, aviso, rotina) contra os requisitos MS1–MS140, o código, os
+testes e os documentos, com os itens de fechamento da §5 do plano
+([`migracao-total.md`](migracao-total.md), §5):
+
+- **tradutor**: todos os parâmetros de GET das páginas do PHP (`dia`,
+  `editar`, `ref`, `semana`, `vista`, `funcao`, `config`, `ver`, `id`,
+  `novo`, `arquivadas`, `aba`, `nova`, `q`, `todas`) estão na tabela da
+  §3.4, com teste (`meu-enderecos` e a linha `m=admin&a=assistente` do
+  `nucleo-tradutor`), e as telas leem cada um (o `semana` antigo vira a
+  vista da semana, como no `agenda.php:84`);
+- **roteiro dos testadores**: `docs/roteiro-meu-espaco.md` (MEU-01 a MEU-22)
+  executado inteiro no ambiente de testes (§19.2);
+- **colunas lidas e gravadas**: a §8 confere com o schema
+  (`schema-confere-meu`) e com o arquivo de privilégios
+  (`usuario-do-banco-meu`, que percorre o módulo só com os GRANT);
+- **rotina com diferencial**: a tarefa `meu-lembretes` contra o cron do PHP
+  no banco semeado, com o executor trocado no meio
+  (`meu-lembretes-semeado`), e a saída só com contagens.
+
+Também conferidos, sem lacuna: o valor inativo da contraparte de um pedido
+(decisão de 23/12/2026, MS19, e2e `meu-pedidos`); o anonimizador (§12.3:
+nada a mudar); as correções de produção da §1.2 (nenhuma além da U6 e das
+notas toca `modules/meu`); os testes que usavam `meu` como módulo "não
+portado" (§12.2, todos trocados pelo módulo fictício na etapa Web); a
+varredura do ramo (nenhum identificador de modelo de IA, caminho de
+rascunho, segredo, CPF fora do padrão fictício nem e-mail fora de
+`@example.com` nos arquivos; o único nome de modelo é o do rodapé dos
+commits).
+
+### 19.2 Lacunas achadas e corrigidas
+
+Nenhuma de comportamento do app: o roteiro, que nunca tinha rodado inteiro
+(a etapa Integrar parou no MEU-04, §16.4), uma medição que faltava e pontos
+de documentação.
+
+- **Roteiro executado.** Rodado contra o build de produção num banco do
+  ambiente de testes recém-semeado, com a rotina dos lembretes disparada pelo
+  comando (`AMBIENTE_COMANDO_LEMBRETES`): os 22 casos passaram, duas vezes
+  seguidas. Para chegar lá, o roteiro (não a tela) teve correções:
+  - MEU-04: a semana mostra um bloco por dia, sem as pílulas da grade do
+    mês; o "+1" do plantão é procurado no bloco do dia;
+  - MEU-08, MEU-11, MEU-14 e MEU-18: o teste lia a tela antes de ela chegar
+    (o `isVisible` com prazo não espera, a lista do menu vem com o `/me`, o
+    formulário da busca de pessoa renasce com o termo do endereço); agora
+    espera o que a testadora veria;
+  - MEU-12: a obrigatória sem resposta é avisada na própria pergunta (o
+    componente das pesquisas do RH, DMS9), não pelo balão do navegador do
+    PHP; o caso e o documento do roteiro dizem isso, e a XMS22 também;
+  - MEU-16: o documento prometia "Nota não encontrada." na tela, mas o app
+    abre o formulário vazio do "novo", como o PHP (`meu_registro` → null);
+    o caso voltou ao texto do roteiro do portal, sem a marca ◆;
+  - MEU-18: o cartão "Ana" casava com a descrição de outro módulo
+    ("canais"); o caso procura o nome exato do cartão;
+  - MEU-19: no celular, o menu do módulo abre como gaveta (um diálogo);
+  - MEU-20: o menu do sino mostra só o título, como para todo módulo; a hora
+    e o local estão em "ver todas" (o caso e o documento passaram a
+    conferir lá);
+  - MEU-22: o campo do servidor volta à sugestão `imap.zoho.com` de quem
+    ainda não configurou a caixa (a do PHP), não vazio.
+- **Medição.** A etapa Integrar deixou a medição pendente; ela está em
+  `test/integracao/meu-medicoes.test.ts` (só com `MEDIR_MEU=1`), §19.3.
+- **Documentos.** Este documento (o sumário parava na §18; a §12.3 ainda
+  dizia que a etapa Integrar ia conferir o anonimizador e reescrever o
+  roteiro); `arquitetura.md` (o parágrafo da etapa ainda dizia "o módulo
+  segue com `semTelas`"); `README.md` (a lista dos e2e do Meu espaço sem os
+  três das revisões e sem a seção do roteiro, da rotina e da medição);
+  `migracao-total.md` (nenhuma nota da etapa na §3.6, nos itens 5, 12 e 21
+  da §10 nem na §11; agora há as três notas e a medida da etapa, §11.7).
+
+### 19.3 Medições
+
+Numa cópia do banco de testes, no app novo (`fastify.inject` no mesmo
+processo), uma pessoa no teto: 20 000 compromissos num ano, 2 000 notas de
+2 KB, 5 000 tarefas (3 000 abertas), 11 000 pedidos recebidos (1 000 deles
+envios de formulário) e 2 000 enviados com mensagem de 1 KB, 50 formulários
+com os 8 tipos de pergunta; e, para a rotina, 2 000 outras contas (300
+desativadas) com 5 000 lembretes na janela. Tempo de 20 pedidos (10 na vista
+do ano) depois de dois de aquecimento:
+
+| Tela ou gesto                               | p50 | p95 | Consultas | Resposta |
+| ------------------------------------------- | --: | --: | --------: | -------: |
+| Hoje                                        |  10 |  12 |         8 |    13 KB |
+| Agenda, mês                                 |  13 |  15 |         4 |   354 KB |
+| Agenda, semana                              |   4 |   6 |         4 |    78 KB |
+| Agenda, ano (cortada em 2 000, XMS36)       |  50 |  53 |         5 |   408 KB |
+| Notas (primeira página por orçamento)       |   5 |   9 |         6 |   220 KB |
+| Tarefas abertas (primeira página)           |  11 |  14 |         7 |   158 KB |
+| Solicitações recebidas (abertas)            |  16 |  19 |         5 |    83 KB |
+| Solicitações recebidas, todas               |  26 |  30 |         5 |    83 KB |
+| Solicitações recebidas, página 50           |  29 |  34 |         5 |    84 KB |
+| Solicitações enviadas                       |   6 |   9 |         5 |    81 KB |
+| Meus formulários (contagem sem o índice)    |  72 |  76 |         5 |     7 KB |
+| Editar um formulário                        |   4 |   4 |         6 |     1 KB |
+| Preencher o formulário de outra pessoa      |   2 |   3 |         5 |     1 KB |
+| Buscar pessoa                               |   3 |   4 |         4 |     1 KB |
+| Criar compromisso no teto (422, sem gravar) |  24 |   — |         4 |        — |
+| Criar nota / tarefa                         |  24 |   — |         4 |        — |
+| Pedir algo a alguém (com o aviso)           |  23 |   — |        11 |        — |
+| Enviar um formulário (8 respostas)          |  28 |   — |        18 |        — |
+
+(Tempos em ms; os gestos que gravam, um pedido só.) Nenhum pedido passou de
+1,1 MB de memória do processo nem de 12 MB de heap. O que pesa é a contagem
+dos pedidos por formulário em "Meus formulários" (72 ms com 11 000 pedidos),
+que varre `meu_solicitacoes` até o índice da migração do D (PDMS30, §12.4).
+A rotina `meu-lembretes`, pelo comando compilado: 5 000 compromissos na
+janela, 4 100 avisos gravados (os 900 das contas desativadas ficam de fora)
+numa transação só, em 2,0 s, com pico de 179 MB do processo do comando; a
+rodada seguinte, 0 avisos. Como a janela é de no máximo 24 h e a tarefa roda
+a cada 5 minutos, o volume normal de uma rodada é de poucos avisos.
+
+### 19.4 Rodada limpa final
+
+(preenchida depois da rodada)
