@@ -895,6 +895,175 @@ webapp_cep_rede() {
     printf '# %s, de RH_CEP_URL (consulta de CEP do RH), resolvido no provisionamento.\nIPAddressAllow=%s\n' "$host" "$ips"
 }
 
+# ---- Meu espaço e Assistente (etapa 8, webapp/docs/porte-meu-espaco.md §15): início --
+#
+# A saída de rede que o Meu espaço e o Assistente pedem à API (padrão a
+# confirmar pelo dono, DMS3 e DMS15 do porte):
+#  - Assistente LIGADO (ia.ativo = '1' em settings; desligado por padrão):
+#    HTTPS ao host da API de IA, só os endereços dele (IA_REDES do
+#    webapp.env, fixadas pela TI, ou o host resolvido no provisionamento);
+#  - caixa de e-mail pessoal LIGADA (MEU_EMAIL_SAIDA=1 no webapp.env E o
+#    interruptor meu.email.ativo diferente de '0'): IMAP e SMTP para
+#    QUALQUER host público — o servidor que cada pessoa configurou. O
+#    systemd troca o "nega tudo" por "nega as redes internas e reservadas" e
+#    a regra nftables (nftables/unificar-saida-webapp.nft, carregada pela
+#    própria unit) prende essa saída nova às portas MEU_EMAIL_PORTAS_IMAP e
+#    MEU_EMAIL_PORTAS_SMTP. Os endereços já liberados um a um (SMTP e caixa
+#    das telas da Administração, CEP do RH, API de IA) seguem como antes.
+# Desligados: nada disso é aberto — a unit fica com o "IPAddressDeny=any" de
+# sempre e a tabela nftables é apagada. Mudou um interruptor (tela ou
+# webapp.env): rode 'provisionar.sh --somente webapp' de novo.
+
+# O host do ENDPOINT_DA_API (webapp/apps/api/src/nucleo/assistente/cliente.ts);
+# o teste implantacao-meu.test.ts confere que é o mesmo.
+WEBAPP_IA_HOST=api.anthropic.com
+# Onde o provisionar grava a regra nftables preenchida (só o root lê).
+: "${WEBAPP_NFT_SAIDA:=/etc/unificar/unificar-saida-webapp.nft}"
+# As redes que a saída da caixa pessoal NUNCA alcança (a trava de SSRF da API
+# já as recusa; aqui é a segunda camada): IPv4 e IPv6 internas, reservadas e
+# de documentação, e as faixas IPv6 que embutem IPv4 ou levam a túnel
+# (::/96, ::ffff:0:0:0/96, 64:ff9b:1::/48, 6to4 2002::/16, Teredo 2001::/32,
+# site-local fec0::/10, 3fff::/20 — etapa 8, revisão 1, seg1-04). A mesma
+# lista de REDES_NUNCA_*/REDES_INTERNAS_* de redeSegura.ts (o teste
+# meu-email-html-rede.test.ts confere). O loopback IPv4 fica de fora e o
+# ::1 (dentro de ::/96) passa: a unit libera localhost (IPAddressAllow vence).
+WEBAPP_REDES_INTERNAS='0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 ::/96 ::ffff:0:0/96 ::ffff:0:0:0/96 64:ff9b::/96 64:ff9b:1::/48 100::/64 2001::/32 2001:db8::/32 2002::/16 3fff::/20 fc00::/7 fe80::/10 fec0::/10 ff00::/8'
+
+# webapp_config_banco BANCO CHAVE — o setting_value de settings ("" sem a
+# linha, "NULL" com valor nulo). Banco fora do ar: sai com 2 (quem chama
+# trata como desligado — nada abre por engano).
+webapp_config_banco() {
+    local banco=$1 chave=$2 saida
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ && $chave =~ ^[a-z0-9._-]{1,64}$ ]] || erro "banco ou chave de settings inválidos"
+    saida=$(mariadb -N -B "$banco" -e "SELECT setting_value FROM settings WHERE setting_key = '$chave'" 2>/dev/null) || return 2
+    head -n1 <<<"$saida" | tr -d '[:space:]'
+}
+
+# webapp_ia_ligado BANCO — 0 com o Assistente ligado (ia.ativo = '1').
+webapp_ia_ligado() {
+    local v
+    v=$(webapp_config_banco "$1" ia.ativo) || return 1
+    [[ $v == 1 ]]
+}
+
+# webapp_email_pessoal_ligado WEBAPP_ENV BANCO — 0 quando a caixa de e-mail
+# pessoal pode sair: MEU_EMAIL_SAIDA=1 no webapp.env (a decisão da TI na
+# virada; padrão 0) e meu.email.ativo diferente de '0' (sem a linha = ligado,
+# como no PHP). Banco fora do ar: desligada.
+webapp_email_pessoal_ligado() {
+    local env=$1 banco=$2 v
+    [[ $(valor_env "$env" MEU_EMAIL_SAIDA) == 1 ]] || return 1
+    v=$(webapp_config_banco "$banco" meu.email.ativo) || return 1
+    [[ $v != 0 ]]
+}
+
+# webapp_portas_email_pessoal WEBAPP_ENV — as portas de MEU_EMAIL_PORTAS_IMAP
+# e MEU_EMAIL_PORTAS_SMTP (os padrões da API quando vazias: 993,143 e
+# 465,587), uma vez cada, separadas por ", " (o formato do nftables).
+webapp_portas_email_pessoal() {
+    local env=$1 imap smtp p lista=() saida="" visto=" "
+    imap=$(valor_env "$env" MEU_EMAIL_PORTAS_IMAP)
+    smtp=$(valor_env "$env" MEU_EMAIL_PORTAS_SMTP)
+    IFS=, read -r -a lista <<<"${imap:-993,143},${smtp:-465,587}"
+    for p in "${lista[@]}"; do
+        p=${p//[[:space:]]/}
+        if ! [[ $p =~ ^[0-9]{1,5}$ ]] || ((10#$p < 1 || 10#$p > 65535)); then
+            erro "MEU_EMAIL_PORTAS_IMAP/SMTP: '$p' não é uma porta"
+        fi
+        p=$((10#$p))
+        [[ $visto == *" $p "* ]] && continue
+        visto+="$p "
+        saida+="${saida:+, }$p"
+    done
+    printf '%s' "$saida"
+}
+
+# webapp_ia_rede WEBAPP_ENV BANCO — as linhas IPAddressAllow= do host da API
+# de IA, só com o Assistente ligado. IA_REDES (redes fixadas pela TI, em
+# CIDR) vale primeiro: o host fica atrás de CDN e troca de endereço — sem
+# IA_REDES, o Assistente passa a responder "indisponível" até o provisionar
+# rodar de novo. Sem resolver: nada liberado, só o comentário.
+webapp_ia_rede() {
+    local env=$1 banco=$2 redes ips r
+    if ! webapp_ia_ligado "$banco"; then
+        printf '# Assistente desligado (ia.ativo): nada liberado para a API de IA.\n'
+        return 0
+    fi
+    redes=$(valor_env "$env" IA_REDES)
+    if [[ -n $redes ]]; then
+        for r in $redes; do
+            [[ $r =~ ^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$ ]] || erro "IA_REDES: '$r' não é um endereço nem uma rede (CIDR)"
+        done
+        printf '# IA_REDES do webapp.env (Assistente, HTTPS à API de IA; redes fixadas pela TI).\nIPAddressAllow=%s\n' "$redes"
+        return 0
+    fi
+    ips=$(getent ahosts "$WEBAPP_IA_HOST" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
+    if [[ -z $ips ]]; then
+        printf '# %s (Assistente) não resolveu no provisionamento: nada liberado; o Assistente\n# responde que não conseguiu falar com o serviço.\n' "$WEBAPP_IA_HOST"
+        return 0
+    fi
+    printf '# %s (Assistente, HTTPS à API de IA), resolvido no provisionamento.\nIPAddressAllow=%s\n' "$WEBAPP_IA_HOST" "$ips"
+}
+
+# webapp_email_pessoal_rede — a negação das redes internas (no lugar do
+# "IPAddressDeny=any") e o ExecStartPre que carrega a regra das portas, com a
+# caixa de e-mail pessoal ligada.
+webapp_email_pessoal_rede() {
+    printf '%s\n' "# Caixa de e-mail pessoal ligada (MEU_EMAIL_SAIDA=1 e meu.email.ativo): a API" \
+        "# conecta no servidor IMAP/SMTP que cada pessoa configurou, sempre PÚBLICO (a" \
+        "# trava de SSRF recusa os internos e conecta no IP conferido). Em vez de negar" \
+        "# tudo, nega as redes internas e reservadas; as portas ficam presas às de" \
+        "# MEU_EMAIL_PORTAS_IMAP/SMTP pela regra nftables carregada antes da API subir." \
+        "IPAddressDeny=$WEBAPP_REDES_INTERNAS" \
+        "ExecStartPre=+/usr/sbin/nft -f $WEBAPP_NFT_SAIDA"
+}
+
+# webapp_nft_saida MODELO DESTINO UID WEBAPP_ENV REDE — preenche a regra
+# nftables (nftables/unificar-saida-webapp.nft): o UID do usuário do app
+# novo, as portas da caixa pessoal e os endereços que a seção REDE da unit já
+# libera um a um (linhas IPAddressAllow=, menos localhost), separados em IPv4
+# e IPv6 (conjunto vazio não existe no nftables: o loopback entra no lugar).
+webapp_nft_saida() {
+    local modelo=$1 destino=$2 uid=$3 env=$4 rede=$5 portas linha a partes v4="" v6=""
+    [[ $uid =~ ^[0-9]{1,10}$ ]] || erro "UID inválido para a regra nftables: $uid"
+    portas=$(webapp_portas_email_pessoal "$env") || exit 1
+    while IFS= read -r linha; do
+        read -r -a partes <<<"$linha"
+        for a in "${partes[@]}"; do
+            [[ $a == localhost ]] && continue
+            [[ $a =~ ^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$ ]] || erro "endereço inesperado na rede da unit: $a"
+            if [[ $a == *:* ]]; then v6+="${v6:+, }$a"; else v4+="${v4:+, }$a"; fi
+        done
+    done < <(sed -n 's/^IPAddressAllow=//p' <<<"$rede")
+    sed -e "s|@@UID@@|$uid|g" -e "s|@@PORTAS@@|$portas|g" \
+        -e "s|@@LIBERADOS4@@|${v4:-127.0.0.1}|g" -e "s|@@LIBERADOS6@@|${v6:-::1}|g" \
+        "$modelo" >"$destino"
+    ! grep -q '@@[A-Z0-9_]*@@' "$destino" || erro "marcador sem valor em $destino"
+}
+
+# webapp_saida_meu REDE WEBAPP_ENV USUARIO MODELO — aplica (ou apaga) a regra
+# nftables da caixa pessoal conforme a seção REDE da unit pede: com o
+# ExecStartPre, preenche WEBAPP_NFT_SAIDA (root 0600), confere com "nft -c"
+# e carrega; sem ele, apaga a tabela e o arquivo. Como root (provisionar).
+webapp_saida_meu() {
+    local rede=$1 env=$2 usuario=$3 modelo=$4 novo
+    if grep -qxF "ExecStartPre=+/usr/sbin/nft -f $WEBAPP_NFT_SAIDA" <<<"$rede"; then
+        novo=$(mktemp "${WEBAPP_NFT_SAIDA}.XXXXXX")
+        webapp_nft_saida "$modelo" "$novo" "$(id -u "$usuario")" "$env" "$rede"
+        nft -c -f "$novo" || { rm -f -- "$novo"; erro "a regra nftables da caixa pessoal não passou no 'nft -c' (nada mudou)"; }
+        chmod 0600 "$novo"
+        mv -f -- "$novo" "$WEBAPP_NFT_SAIDA"
+        nft -f "$WEBAPP_NFT_SAIDA"
+        ok "saída da caixa de e-mail pessoal: hosts públicos só nas portas $(webapp_portas_email_pessoal "$env") (nftables, $WEBAPP_NFT_SAIDA)"
+    else
+        if command -v nft >/dev/null 2>&1 && nft list table inet unificar_saida_webapp >/dev/null 2>&1; then
+            nft delete table inet unificar_saida_webapp
+        fi
+        rm -f -- "$WEBAPP_NFT_SAIDA"
+    fi
+}
+# ---- Meu espaço e Assistente: fim ----------------------------------------------------
+
 # webapp_rede_da_api WEBAPP_ENV BANCO [REDES_FIXAS] — a seção "Rede" da unit
 # da API: com o Moodle ligado, saída aberta (como antes); senão, só a
 # máquina, mais o servidor SMTP (o teste de entrega, o "Processar agora" da
@@ -915,11 +1084,22 @@ webapp_rede_da_api() {
         "# processo comprometido, ou um Chromium que escapasse do sandbox, não tem" \
         "# para onde mandar dados. Trocou o servidor de e-mail (aqui ou na tela)," \
         "# o RH_CEP_URL ou ligou o Moodle: rode 'provisionar.sh --somente webapp'" \
-        "# de novo." \
-        "IPAddressDeny=any" "IPAddressAllow=localhost"
+        "# de novo."
+    # Meu espaço e Assistente (etapa 8): início — a caixa de e-mail pessoal
+    # ligada troca a negação geral pela das redes internas (e carrega a regra
+    # das portas); o Assistente ligado libera o host da API de IA.
+    if webapp_email_pessoal_ligado "$env" "$banco"; then
+        webapp_email_pessoal_rede
+    else
+        printf 'IPAddressDeny=any\n'
+    fi
+    printf 'IPAddressAllow=localhost\n'
+    # Meu espaço e Assistente: fim
     webapp_smtp_rede "$env" "$banco" "$fixas"
     webapp_imap_rede "$banco"
     webapp_cep_rede "$env"
+    # Meu espaço e Assistente (etapa 8)
+    webapp_ia_rede "$env" "$banco"
 }
 
 # ---- Instalação nova (provisionar.sh --instalar) -----------------------------------

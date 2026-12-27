@@ -1,0 +1,61 @@
+#!/usr/sbin/nft -f
+# ============================================================================
+#  PLATAFORMA UNIFICADA — saída de rede do app novo com a caixa de e-mail
+#  pessoal ligada (Meu espaço, etapa 8: webapp/docs/porte-meu-espaco.md §15)
+#
+#  MODELO preenchido pelo provisionar.sh (lib/webapp.sh, webapp_saida_meu) SÓ
+#  quando a unit da API abre a saída para hosts públicos — MEU_EMAIL_SAIDA=1
+#  no webapp.env E o interruptor meu.email.ativo ligado — e gravado em
+#  /etc/unificar/unificar-saida-webapp.nft (root, 0600). A própria unit o
+#  carrega antes de a API subir (ExecStartPre=+/usr/sbin/nft -f ...), então
+#  vale também depois de um reboot. Com a caixa desligada, o provisionar apaga
+#  a tabela e o arquivo: a unit volta ao "IPAddressDeny=any" de sempre.
+#
+#  O que faz, só para os processos do usuário do app novo (@@UID@@; a API e
+#  as tarefas — o PHP e o resto da máquina não passam por aqui): a saída para
+#  fora da máquina só sai se for
+#   - para um dos endereços que a unit já libera um a um (o SMTP e a caixa de
+#     recebimento das telas da Administração, a consulta de CEP do RH, a API
+#     do Assistente): esses seguem como antes, em qualquer porta;
+#   - ou TCP para uma das portas da caixa pessoal (MEU_EMAIL_PORTAS_IMAP e
+#     MEU_EMAIL_PORTAS_SMTP do webapp.env): o servidor IMAP/SMTP que cada
+#     pessoa configurou, sempre público (a trava de SSRF da API recusa os
+#     internos; o systemd da unit nega as redes internas e reservadas).
+#  O resto é descartado e contado ("nft list table inet unificar_saida_webapp"
+#  mostra o contador). O DNS segue pelo resolvedor local (127.0.0.53), no
+#  loopback, como sempre.
+#
+#  Conferência: o provisionar roda "nft -c -f" no arquivo preenchido antes de
+#  carregar; uma regra que não passa não troca a que está valendo.
+# ============================================================================
+
+# Recria a tabela inteira (a primeira linha a cria vazia se ainda não existe,
+# para o "delete" nunca falhar), tudo numa transação só.
+table inet unificar_saida_webapp
+delete table inet unificar_saida_webapp
+
+table inet unificar_saida_webapp {
+    # Os endereços que a unit da API libera um a um (IPAddressAllow=, fora o
+    # localhost). Sem nenhum, o loopback ocupa o lugar (conjunto vazio não é
+    # aceito, e o loopback já passa pela regra do "lo").
+    set liberados4 {
+        type ipv4_addr
+        flags interval
+        elements = { @@LIBERADOS4@@ }
+    }
+    set liberados6 {
+        type ipv6_addr
+        flags interval
+        elements = { @@LIBERADOS6@@ }
+    }
+
+    chain saida {
+        type filter hook output priority filter; policy accept;
+        meta skuid != @@UID@@ accept
+        oifname "lo" accept
+        ip daddr @liberados4 accept
+        ip6 daddr @liberados6 accept
+        meta l4proto tcp tcp dport { @@PORTAS@@ } accept
+        counter drop
+    }
+}

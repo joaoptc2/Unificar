@@ -39,10 +39,13 @@ export const ACAO_E2E = 'e2e.auditoria.';
  * branch do chat trocou por "planejamento", que no principal já audita
  * (planos, quadros e diagramas): as linhas que os e2e do Planejamento deixam
  * entravam no filtro e no "Mais antigos" (junção da etapa 10,
- * docs/porte-chat.md §19.9). "meu" (Meu espaço, etapa 8) não tem tela no app;
- * quando tiver, trocar de novo.
+ * docs/porte-chat.md §19.9). Depois foi o "meu", até o Meu espaço ganhar
+ * telas e auditar (etapa 8, docs/porte-meu-espaco.md §12.2): como todo módulo
+ * do catálogo já tem tela, passou a um módulo fictício, só destes testes
+ * (nenhuma tela o audita; o filtro o mostra porque vem no endereço).
  */
-export const MODULO_AUDITORIA_E2E = 'meu';
+export const MODULO_FICTICIO_E2E = 'teste_nao_portado';
+export const MODULO_AUDITORIA_E2E = MODULO_FICTICIO_E2E;
 
 export async function idDaConta(pool: Pool, conta: NomeConta): Promise<number> {
   const [linhas] = (await pool.query('SELECT id FROM users WHERE username = ?', [

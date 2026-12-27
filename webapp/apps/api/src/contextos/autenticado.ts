@@ -40,6 +40,7 @@ import { rotasDaAparencia } from '../rotas/aparencia';
 import { rotasDaConta, rotasDoPerfil } from '../rotas/conta';
 import { rotasDeContasAdmin } from '../rotas/admin/contas';
 import { rotasDeEmailAdmin } from '../rotas/admin/email';
+import { rotasDoAssistenteAdmin } from '../rotas/admin/assistente'; // Meu espaço e Assistente (etapa 8)
 import { rotasDoSistemaAdmin } from '../rotas/admin/sistema';
 import { rotasDeAuditoria } from '../rotas/auditoria';
 import { rotasDeLayouts } from '../rotas/layouts';
@@ -330,6 +331,9 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   await app.register(rotasDeContasAdmin, { prefix: '/admin' });
   await app.register(rotasDoSistemaAdmin, { prefix: '/admin', modulos });
   await app.register(rotasDeEmailAdmin, { prefix: '/admin/email' });
+  // Meu espaço e Assistente (etapa 8): início — Administração › Assistente (IA), MS133–MS139.
+  await app.register(rotasDoAssistenteAdmin, { prefix: '/admin/assistente' });
+  // Meu espaço e Assistente (etapa 8): fim
   for (const m of modulos) {
     if (m.rotas) await app.register(rotasDoModulo(m), { prefix: `/${m.slug}` });
   }

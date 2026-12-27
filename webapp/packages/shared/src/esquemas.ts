@@ -74,6 +74,14 @@ export type SecaoMenu = z.infer<typeof SecaoMenu>;
 export const ModuloNoMenu = z.object({
   slug: z.string(),
   nome: z.string(),
+  // Meu espaço e Assistente (etapa 8): início
+  /**
+   * O nome do módulo quando `nome` é o nome por pessoa (o primeiro nome no
+   * Meu espaço, MS1): o menu lateral mostra este, como o `$manifest['name']`
+   * do core/views/layout.php:171-178. Ausente nos outros módulos.
+   */
+  nomeNoMenu: z.string().optional(),
+  // Meu espaço e Assistente (etapa 8): fim
   icone: z.string(),
   descricao: z.string(),
   /** Aparece na barra superior (modules.show_in_topbar). */

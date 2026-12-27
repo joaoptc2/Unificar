@@ -49,6 +49,8 @@ import { EXTERNO } from './apoio/externo';
 import { prepararManutencao } from './apoio/manutencao';
 import { prepararIndicadores } from './apoio/indicadores';
 import { limparNucleo } from './apoio/nucleo';
+// Meu espaço e Assistente (etapa 8)
+import { limparMeu } from './apoio/meu';
 import { prepararPlanejamento } from './apoio/planejamento';
 import { conferirConfigPhp } from './apoio/uploads';
 
@@ -105,6 +107,17 @@ export default async function preparar(): Promise<void> {
           );
         }
       }
+      // Meu espaço e Assistente (etapa 8): início — as negações (allowed = 0).
+      for (const [modulo, chaves] of Object.entries('negacoes' in conta ? (conta.negacoes ?? {}) : {})) {
+        for (const chave of chaves) {
+          await pool.query(
+            `INSERT INTO permission_grants (subject_type, subject_id, module_slug, perm_key, allowed)
+             VALUES ('user', ?, ?, ?, 0)`,
+            [id, modulo, chave],
+          );
+        }
+      }
+      // Meu espaço e Assistente (etapa 8): fim
     }
 
     // Restos dos e2e da Administração (apoio/administracao.ts): as contas e os
@@ -141,6 +154,9 @@ export default async function preparar(): Promise<void> {
     await prepararEnfermagem(pool);
     // Restos do e2e da Comunicação (apoio/chat.ts).
     await limparChat(pool);
+    // Meu espaço e Assistente (etapa 8): início — restos e configuração de fábrica (apoio/meu.ts).
+    await limparMeu(pool);
+    // Meu espaço e Assistente (etapa 8): fim
   } finally {
     await banco.encerrar();
   }

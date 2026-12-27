@@ -322,6 +322,7 @@ exit 0
         'unificar-tarefa@chat-retencao.timer',
         'unificar-tarefa@manutencao-rotina.timer',
         'unificar-tarefa@rh-rotina.timer',
+        'unificar-tarefa@meu-lembretes.timer', // Meu espaço e Assistente (etapa 8)
       ])
         copyFileSync(fileURLToPath(new URL(`systemd/${u}`, VPS)), join(units, u));
       // O complemento da retenção do chat como o provisionar.sh o escreve (a gravação só nos anexos).
@@ -385,6 +386,8 @@ exit 0
       // de 26 h da diária (fora do case, uma rotina horária parada passaria 26 h sem alerta).
       registro('manutencao-rotina', 4 * 60);
       registro('rh-rotina', 4 * 60);
+      // Meu espaço e Assistente (etapa 8): os lembretes rodam a cada 5 min, como a fila: 15 min.
+      registro('meu-lembretes', 40);
       const velho = smoke().stdout;
       expect(velho).toMatch(/FALHA.*tarefa fila-email: última execução ok, mas há 4\d min \(prazo 15 min\)/);
       expect(velho).toMatch(/FALHA.*tarefa limpeza: última execução ok, mas há \d+ min \(prazo 1560 min\)/);
@@ -398,6 +401,9 @@ exit 0
         /FALHA.*tarefa manutencao-rotina: última execução ok, mas há 24\d min \(prazo 180 min\)/,
       );
       expect(velho).toMatch(/FALHA.*tarefa rh-rotina: última execução ok, mas há 24\d min \(prazo 180 min\)/);
+      expect(velho).toMatch(
+        /FALHA.*tarefa meu-lembretes: última execução ok, mas há 4\d min \(prazo 15 min\)/,
+      );
       expect(velho).toContain('esta máquina (só --tarefas)');
       registro('fila-email', 2);
       registro('limpeza', 3 * 60);
@@ -405,6 +411,7 @@ exit 0
       registro('chat-retencao', 20 * 60);
       registro('manutencao-rotina', 70);
       registro('rh-rotina', 70);
+      registro('meu-lembretes', 2);
       const recente = smoke().stdout;
       expect(recente).toMatch(/ok.*tarefa fila-email: última execução ok, há [23] min \(prazo 15\)/);
       expect(recente).toMatch(/ok.*tarefa limpeza: última execução ok, há 18\d min \(prazo 1560\)/);
@@ -419,8 +426,10 @@ exit 0
       expect(recente).toMatch(/ok.*tarefa manutencao-rotina tem timer instalado \(\*-\*-\* \*:05:00\)/);
       expect(recente).toMatch(/ok.*tarefa rh-rotina: última execução ok, há 7\d min \(prazo 180\)/);
       expect(recente).toMatch(/ok.*tarefa rh-rotina tem timer instalado \(\*-\*-\* \*:05:00\)/);
+      expect(recente).toMatch(/ok.*tarefa meu-lembretes: última execução ok, há [23] min \(prazo 15\)/);
+      expect(recente).toMatch(/ok.*tarefa meu-lembretes tem timer instalado \(\*:0\/5\)/);
       expect(recente).not.toMatch(
-        /FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos|chat-retencao|manutencao-rotina|rh-rotina)/,
+        /FALHA.*tarefa (fila-email|limpeza|documentos-vencimentos|chat-retencao|manutencao-rotina|rh-rotina|meu-lembretes)/,
       );
       // carga2-02: a fila que parou na configuração do e-mail registra "retida", e o smoke reprova
       const v = JSON.stringify({

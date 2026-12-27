@@ -21,6 +21,7 @@ import {
   limparNucleo,
   linkAntigoDoDocumento,
   MARCA,
+  MODULO_FICTICIO_E2E,
   noSetorDoPop,
   notificarPeloNucleo,
   notificarPeloPhp,
@@ -67,13 +68,13 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
     mensagem: 'Vence em 5 dias.',
     link: linkAntigoDoDocumento(pop),
   });
-  // Um módulo ainda não portado (o "Minha área"): o RH (etapa 6a) e a Enfermagem
-  // (etapa 5) já têm endereços no app (junção da etapa 6a).
+  // Um módulo sem tela no app: o fictício (todo módulo do catálogo já tem
+  // telas desde o Meu espaço, etapa 8; apoio/nucleo.ts).
   const escala = await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    modulo: 'meu',
+    modulo: MODULO_FICTICIO_E2E,
     tipo: 'info',
     titulo: 'Escala publicada',
-    link: 'index.php?m=meu&page=escala&action=show&id=3#hoje',
+    link: 'index.php?m=teste_nao_portado&page=escala&action=show&id=3#hoje',
   });
 
   await entrar(page, 'nucleoLeitora');
@@ -89,7 +90,7 @@ test('sino: notificar() aparece no contador, na lista e num aviso de canto; abre
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
   const itens = listaDoSino(page).locator('.dropdown-item');
   await expect(itens).toHaveCount(2);
-  await expect(itens.nth(0)).toContainText(`meu`);
+  await expect(itens.nth(0)).toContainText(MODULO_FICTICIO_E2E);
   await expect(itens.nth(0)).toContainText(`Escala publicada ${MARCA}`);
   await expect(itens.nth(0)).toHaveClass(/fw-semibold/);
   await expect(itens.nth(1)).toContainText('documentos');
@@ -268,16 +269,15 @@ test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum 
       titulo: 'Vacina vencendo (PHP)',
       link: 'index.php?m=rh&page=employees&action=show&id=4#tabVacinas',
     },
-    // Um módulo ainda não portado (o "Minha área"; a Enfermagem já está no app
-    // desde a etapa 5): a tela geral.
+    // Um módulo sem tela no app (o fictício; apoio/nucleo.ts): a tela geral.
     {
-      modulo: 'meu',
+      modulo: MODULO_FICTICIO_E2E,
       titulo: 'Escala do plantão (PHP)',
-      link: 'index.php?m=meu&page=escala&action=show&id=4#hoje',
+      link: 'index.php?m=teste_nao_portado&page=escala&action=show&id=4#hoje',
     },
     // O core_module_url com o host de quem fez o pedido: outro host não é nosso.
     {
-      modulo: 'meu',
+      modulo: MODULO_FICTICIO_E2E,
       titulo: 'Host de fora (PHP)',
       link: `http://portal.invasor.example/index.php?m=documentos&url=documents%2Fview&id=${pop}`,
     },

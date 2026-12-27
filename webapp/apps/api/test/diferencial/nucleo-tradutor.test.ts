@@ -110,7 +110,7 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=admin&a=mail&tab=toString', '/app/admin/email', false],
     ['m=admin&a=mail&tab=hasOwnProperty', '/app/admin/email', false],
     ['m=admin&a=mailqueue', '/app/admin/email/fila', true],
-    // ações só de POST e o Assistente (etapa 8): sem destino
+    // ações só de POST: sem destino
     ['m=admin&a=user_save', null],
     ['m=admin&a=user_delete', null],
     ['m=admin&a=group_save', null],
@@ -120,7 +120,8 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=admin&a=mail_save', null],
     ['m=admin&a=backup_create', null],
     ['m=admin&a=theme_save', null],
-    ['m=admin&a=assistente', null],
+    // Assistente (IA), etapa 8 (porte-meu-espaco.md MS15)
+    ['m=admin&a=assistente', '/app/admin/assistente', true],
     // Aparência (etapa 4, docs/porte-aparencia.md §3.9): a tela e a galeria
     ['m=admin&a=appearance', '/app/admin/aparencia', true],
     ['m=admin&a=surfaces', '/app/admin/aparencia/galeria', true],

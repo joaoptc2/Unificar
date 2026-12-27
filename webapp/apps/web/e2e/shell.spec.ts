@@ -4,6 +4,7 @@
  * nada e que o service worker não guardou nenhuma resposta da API.
  */
 import { expect, test } from '@playwright/test';
+import { MODULO_FICTICIO_E2E } from './apoio/nucleo';
 
 test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   const recusasDeCsp: string[] = [];
@@ -28,13 +29,14 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
 
   // O Início e o topo mostram só os módulos que existem no app
   // (migracao-total.md, §6, item 2): o admin global alcança todos os do
-  // catálogo, mas Meu espaço etc. não aparecem; e nenhum link da tela
-  // aponta para o PHP. A Manutenção (parte a) tem as telas no app (etapa 7a),
+  // catálogo; e nenhum link da tela aponta para o PHP. O Meu espaço (etapa 8)
+  // aparece com o primeiro nome da pessoa ("Administrador", MS1). A Manutenção (parte a) tem as telas no app (etapa 7a),
   // e o Planejamento (etapa 9), a Enfermagem (etapa 5) e o RH (parte a,
   // etapa 6a, com o menu montado pelo módulo) também.
   const topo = page.getByRole('navigation', { name: 'Módulos' });
   const cartoes = await page.locator('.portal-module-card .fw-semibold').allInnerTexts();
   expect(cartoes.sort()).toEqual([
+    'Administrador',
     'Comunicação',
     'Documentos',
     'Enfermagem',
@@ -45,6 +47,7 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   ]);
   const noTopo = await topo.locator('.portal-module-nav .nav-link:not([target])').allInnerTexts();
   expect(noTopo.map((t) => t.trim()).sort()).toEqual([
+    'Administrador',
     'Comunicação',
     'Documentos',
     'Enfermagem',
@@ -55,10 +58,15 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   ]);
   for (const href of await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
     expect(href).not.toMatch(/index\.php/);
-  // Um módulo do catálogo ainda não portado: a página de não encontrado, sem
-  // falar em "migrar". Era o RH até a etapa 6a e a Enfermagem no ramo dela;
-  // na junção da etapa 6a os dois já estão no app e sobra o "Minha área".
+  // Um módulo sem tela no app: a página de não encontrado, sem falar em
+  // "migrar". Era o RH até a etapa 6a e a Enfermagem no ramo dela; depois o
+  // "Minha área", até o Meu espaço ganhar as telas (etapa 8): agora o Hoje, e
+  // o caso passa ao módulo fictício dos e2e (apoio/nucleo.ts).
   await page.goto('/app/meu');
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^(Bom dia|Boa tarde|Boa noite), Administrador\.$/ }),
+  ).toBeVisible();
+  await page.goto(`/app/${MODULO_FICTICIO_E2E}`);
   await expect(page.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
   await expect(page.getByText('O endereço não existe.')).toBeVisible();
   await page.goto('/app/');

@@ -15,6 +15,7 @@ import { MODULOS } from '../../src/modulos';
 import type { ModuloDefinido } from '../../src/nucleo/modulos';
 import { construirApp, type App, type OpcoesApp } from '../../src/servidor';
 import type { Dependencias } from '../../src/tipos';
+import type { DestinoIa } from '../../src/nucleo/assistente/cliente';
 
 export const ORIGEM_TESTE = 'http://localhost:5173';
 
@@ -55,10 +56,13 @@ export async function montarAmbiente(
     extra?: Record<string, string>;
     modulos?: readonly ModuloDefinido[];
     logger?: OpcoesApp['logger'];
+    /** Destino da API do Assistente (o servidor falso do teste; etapa 8). */
+    ia?: DestinoIa;
   } = {},
 ): Promise<AmbienteTeste> {
   const config = configDeTeste(opcoes.extra);
   const deps = criarDependencias(config);
+  if (opcoes.ia) deps.ia = opcoes.ia;
   const app = await construirApp(deps, {
     modulos: opcoes.modulos ?? MODULOS,
     ...(opcoes.logger ? { logger: opcoes.logger } : {}),

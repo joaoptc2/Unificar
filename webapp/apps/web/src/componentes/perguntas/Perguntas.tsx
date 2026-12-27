@@ -10,22 +10,40 @@
  * ("Esta pergunta é obrigatória.") e a escolha com menos de 2 opções no
  * construtor. As barras das estatísticas são as do PHP (dist-row), em CSS.
  */
-import { Fragment, useId, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { RH } from '@unificar/shared';
 import './perguntas.css';
 
 type Tipo = RH.TipoPergunta;
 const TIPOS_NA_TELA: Tipo[] = ['rating', 'scale', 'yes_no', 'choice', 'multiple', 'text', 'number', 'date'];
 
+// Meu espaço e Assistente (etapa 8): início — o construtor e o formulário de
+// resposta recebem, por propriedade, o conjunto de tipos, os rótulos, os
+// textos de apoio e os tetos de cada uso (docs/porte-meu-espaco.md DMS9). Sem
+// as propriedades, tudo continua como nas pesquisas do RH.
+/** Textos e tetos do construtor que mudam de um uso para outro. */
+export interface TextosDoConstrutor {
+  pergunta?: string;
+  apoio?: string;
+  opcoes?: string;
+  /** O aviso de perguntas travadas. */
+  congeladas?: ReactNode;
+  caracteresPergunta?: number;
+  caracteresApoio?: number;
+  /** O texto da pergunta é obrigatório no navegador (o Meu espaço ignora a linha sem texto, MS75). */
+  exigirTexto?: boolean;
+}
+// Meu espaço e Assistente (etapa 8): fim
+
 // ---------------------------------------------------------------------------
 // Construtor
 
 /** Uma pergunta como o construtor a edita (os campos do questions[i][...] do PHP). */
-export interface PerguntaEditada {
+export interface PerguntaEditada<T extends string = Tipo> {
   chave: string;
   id: number;
   question: string;
-  type: Tipo;
+  type: T;
   help_text: string;
   required: boolean;
   options: string;
@@ -36,7 +54,7 @@ export interface PerguntaEditada {
 }
 
 let sequencia = 0;
-export function novaPergunta(tipo: Tipo = 'rating'): PerguntaEditada {
+export function novaPergunta<T extends string = Tipo>(tipo: T = 'rating' as T): PerguntaEditada<T> {
   sequencia += 1;
   return {
     chave: `n${sequencia}`,
@@ -88,7 +106,7 @@ export function paraEnvio(p: PerguntaEditada): RH.PerguntaDoConstrutor {
 }
 
 /** A escolha precisa de 2 opções (o submit do construtor, RHC40). */
-export function escolhasIncompletas(lista: readonly PerguntaEditada[]): boolean {
+export function escolhasIncompletas(lista: readonly PerguntaEditada<string>[]): boolean {
   return lista.some(
     (p) =>
       (p.type === 'choice' || p.type === 'multiple') &&
@@ -96,18 +114,26 @@ export function escolhasIncompletas(lista: readonly PerguntaEditada[]): boolean 
   );
 }
 
-export function ConstrutorDePerguntas({
+export function ConstrutorDePerguntas<T extends string = Tipo>({
   perguntas,
   aoMudar,
   congeladas,
+  tipos = TIPOS_NA_TELA as unknown as readonly T[],
+  rotulos = RH.ROTULOS_TIPO_PERGUNTA as unknown as Record<T, string>,
+  textos = {},
 }: {
-  perguntas: PerguntaEditada[];
-  aoMudar: (lista: PerguntaEditada[]) => void;
+  perguntas: PerguntaEditada<T>[];
+  aoMudar: (lista: PerguntaEditada<T>[]) => void;
   congeladas: boolean;
+  /** Os tipos oferecidos, na ordem da tela (padrão: os das pesquisas do RH). */
+  tipos?: readonly T[];
+  rotulos?: Record<T, string>;
+  textos?: TextosDoConstrutor;
 }) {
-  const [tipoNovo, setTipoNovo] = useState<Tipo>('rating');
+  const [tipoNovo, setTipoNovo] = useState<T>(tipos[0]!);
   const base = useId();
-  const mudar = (i: number, campo: Partial<PerguntaEditada>) =>
+  const exigirTexto = textos.exigirTexto ?? true;
+  const mudar = (i: number, campo: Partial<PerguntaEditada<T>>) =>
     aoMudar(perguntas.map((p, j) => (j === i ? { ...p, ...campo } : p)));
   const mover = (i: number, d: -1 | 1) => {
     const j = i + d;
@@ -134,11 +160,11 @@ export function ConstrutorDePerguntas({
               id={`${base}-tipo`}
               className="form-select form-select-sm w-auto"
               value={tipoNovo}
-              onChange={(e) => setTipoNovo(e.target.value as Tipo)}
+              onChange={(e) => setTipoNovo(e.target.value as T)}
             >
-              {TIPOS_NA_TELA.map((t) => (
+              {tipos.map((t) => (
                 <option key={t} value={t}>
-                  {RH.ROTULOS_TIPO_PERGUNTA[t]}
+                  {rotulos[t]}
                 </option>
               ))}
             </select>
@@ -155,8 +181,9 @@ export function ConstrutorDePerguntas({
       <div className="card-body">
         {congeladas && (
           <div className="alert alert-warning small py-2">
-            <i className="bi bi-lock me-1" aria-hidden="true" /> Esta pesquisa já possui respostas: as
-            perguntas estão congeladas para preservar os resultados.
+            <i className="bi bi-lock me-1" aria-hidden="true" />{' '}
+            {textos.congeladas ??
+              'Esta pesquisa já possui respostas: as perguntas estão congeladas para preservar os resultados.'}
           </div>
         )}
         <ol className="list-unstyled mb-0">
@@ -205,9 +232,9 @@ export function ConstrutorDePerguntas({
                           id={`${id}-texto`}
                           type="text"
                           className="form-control form-control-sm"
-                          placeholder="Texto da pergunta"
-                          required
-                          maxLength={RH.LIMITES_PERGUNTAS.caracteresPergunta}
+                          placeholder={textos.pergunta ?? 'Texto da pergunta'}
+                          required={exigirTexto}
+                          maxLength={textos.caracteresPergunta ?? RH.LIMITES_PERGUNTAS.caracteresPergunta}
                           value={p.question}
                           onChange={(e) => mudar(i, { question: e.target.value })}
                         />
@@ -220,11 +247,11 @@ export function ConstrutorDePerguntas({
                           id={`${id}-tipo`}
                           className="form-select form-select-sm"
                           value={p.type}
-                          onChange={(e) => mudar(i, { type: e.target.value as Tipo })}
+                          onChange={(e) => mudar(i, { type: e.target.value as T })}
                         >
-                          {TIPOS_NA_TELA.map((t) => (
+                          {tipos.map((t) => (
                             <option key={t} value={t}>
-                              {RH.ROTULOS_TIPO_PERGUNTA[t]}
+                              {rotulos[t]}
                             </option>
                           ))}
                         </select>
@@ -237,8 +264,8 @@ export function ConstrutorDePerguntas({
                           id={`${id}-apoio`}
                           type="text"
                           className="form-control form-control-sm"
-                          placeholder="Texto de apoio (opcional)"
-                          maxLength={RH.LIMITES_PERGUNTAS.caracteresApoio}
+                          placeholder={textos.apoio ?? 'Texto de apoio (opcional)'}
+                          maxLength={textos.caracteresApoio ?? RH.LIMITES_PERGUNTAS.caracteresApoio}
                           value={p.help_text}
                           onChange={(e) => mudar(i, { help_text: e.target.value })}
                         />
@@ -280,7 +307,7 @@ export function ConstrutorDePerguntas({
                             id={`${id}-opcoes`}
                             className="form-control form-control-sm"
                             rows={3}
-                            placeholder="Uma opção por linha (mínimo 2)"
+                            placeholder={textos.opcoes ?? 'Uma opção por linha (mínimo 2)'}
                             value={p.options}
                             onChange={(e) => mudar(i, { options: e.target.value })}
                           />
@@ -344,16 +371,43 @@ function preenchida(v: string | string[] | undefined): boolean {
   return Array.isArray(v) ? v.length > 0 : v.trim() !== '';
 }
 
+// Meu espaço e Assistente (etapa 8): início — a pergunta como o formulário
+// de resposta a lê (a das pesquisas do RH e o campo do Meu espaço, DMS9).
+export interface PerguntaParaResponder {
+  id: number;
+  pergunta: string;
+  tipo: string;
+  apoio: string | null;
+  obrigatoria: boolean;
+  opcoes: RH.OpcoesPergunta | null;
+}
+// Meu espaço e Assistente (etapa 8): fim
+
 export function FormularioDeRespostas({
   perguntas,
   anonima,
   enviando,
   aoEnviar,
+  rotulo = 'Responder pesquisa',
+  textoEnviar = 'Enviar respostas',
+  antes,
+  depois,
+  textoCurtoEmLinha = false,
+  caracteresTexto = RH.LIMITES_PERGUNTAS.caracteresTexto,
 }: {
-  perguntas: readonly RH.PerguntaDaPesquisa[];
-  anonima: boolean;
+  perguntas: readonly PerguntaParaResponder[];
+  /** Pesquisa anônima ou identificada (o aviso do RH); ausente, sem aviso. */
+  anonima?: boolean;
   enviando: boolean;
   aoEnviar: (r: Respostas) => void;
+  /** Meu espaço (etapa 8): o nome do formulário, o botão e os campos antes e depois das perguntas. */
+  rotulo?: string;
+  textoEnviar?: string;
+  antes?: ReactNode;
+  depois?: ReactNode;
+  /** "Texto curto" numa linha (o 'text' do Meu espaço) e "Texto longo" ('textarea') na caixa. */
+  textoCurtoEmLinha?: boolean;
+  caracteresTexto?: number;
 }) {
   const [r, setR] = useState<Respostas>({});
   const [faltando, setFaltando] = useState<Set<number>>(new Set());
@@ -385,7 +439,8 @@ export function FormularioDeRespostas({
   }
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="Responder pesquisa">
+    <form onSubmit={enviar} noValidate aria-label={rotulo}>
+      {antes}
       {perguntas.map((q, n) => {
         const id = `${base}-${q.id}`;
         const erro = faltando.has(q.id);
@@ -573,11 +628,20 @@ export function FormularioDeRespostas({
                 value={typeof v === 'string' ? v : ''}
                 onChange={(e) => por(q.id, e.target.value)}
               />
+            ) : q.tipo === 'text' && textoCurtoEmLinha ? (
+              <input
+                type="text"
+                className="form-control"
+                maxLength={caracteresTexto}
+                aria-label={q.pergunta}
+                value={typeof v === 'string' ? v : ''}
+                onChange={(e) => por(q.id, e.target.value)}
+              />
             ) : (
               <textarea
                 className="form-control"
                 rows={3}
-                maxLength={RH.LIMITES_PERGUNTAS.caracteresTexto}
+                maxLength={caracteresTexto}
                 aria-label={q.pergunta}
                 value={typeof v === 'string' ? v : ''}
                 onChange={(e) => por(q.id, e.target.value)}
@@ -591,7 +655,8 @@ export function FormularioDeRespostas({
           </fieldset>
         );
       })}
-      {anonima ? (
+      {depois}
+      {anonima === undefined ? null : anonima ? (
         <p className="small text-muted">
           <i className="bi bi-incognito me-1" aria-hidden="true" />
           Pesquisa anônima: suas respostas não são vinculadas ao seu nome — apenas registramos que você
@@ -604,7 +669,7 @@ export function FormularioDeRespostas({
         </p>
       )}
       <button type="submit" className="btn btn-primary" disabled={enviando}>
-        <i className="bi bi-send me-1" aria-hidden="true" /> {enviando ? 'Enviando…' : 'Enviar respostas'}
+        <i className="bi bi-send me-1" aria-hidden="true" /> {enviando ? 'Enviando…' : textoEnviar}
       </button>
     </form>
   );

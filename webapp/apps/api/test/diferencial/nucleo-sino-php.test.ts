@@ -261,7 +261,8 @@ describe('o sino do app com as notificações que o PHP grava', () => {
 
     // Os outros formatos de NC16.
     expect(Object.fromEntries(porTitulo)).toMatchObject({
-      'Nova solicitação (fictícia)': null,
+      // Meu espaço com telas (etapa 8, MS14): o pedido abre no app.
+      'Nova solicitação (fictícia)': '/app/meu/solicitacoes?ver=5',
       'Plano atualizado (fictício)': null,
       'Documento pelo endereço absoluto': '/app/documentos/3',
       'Host de fora': null,

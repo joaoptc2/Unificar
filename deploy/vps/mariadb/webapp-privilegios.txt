@@ -538,3 +538,41 @@ unificar_webapp_fila_anonimizada SELECT,DELETE           visao
 # da abertura (protocolo, chave, relato, anexo) e de qualquer mensagem.
 rh_complaints             SELECT(id,protocol,key_hash,status,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,response,internal_notes,handled_by,responded_at,closed_at,created_at),INSERT(protocol,key_hash,category,subject,body,involved,occurred_at,location,contact,attachment_path,attachment_name,status,created_at,updated_at),UPDATE(status,internal_notes,response,handled_by,responded_at,closed_at,updated_at) drizzle
 rh_complaint_messages     SELECT(id,complaint_id,author,user_id,body,created_at),INSERT(id,complaint_id,author,user_id,body,created_at) drizzle
+# ---- Meu espaço e Assistente (etapa 8, webapp/docs/porte-meu-espaco.md §8) --
+# Meu espaço e Assistente: início (bloco próprio; a parte d do RH mexe neste
+# arquivo ao mesmo tempo). Desde a etapa Deploy as nove tabelas estão no
+# objeto `schema` do Drizzle (origem "drizzle": o usuario-do-banco.test.ts
+# confere cada coluna citada, e o usuario-do-banco-meu.test.ts roda o Meu
+# espaço inteiro, a administração do Assistente e a tarefa meu-lembretes com
+# SÓ estes GRANT). Tudo é pessoal (MS3): o escopo é o WHERE user_id = ? do
+# código, não o banco — o que a lista tira é reescrever autoria e apagar o
+# que o PHP nunca apaga:
+#  - nenhuma coluna de autoria no UPDATE (user_id, remetente_id,
+#    destinatario_id, formulario_id): a linha não muda de dono;
+#  - sem DELETE em meu_solicitacoes, meu_formulario_respostas e ia_uso (o
+#    PHP nunca apaga; as respostas só saem pela CASCADE do usuário);
+#  - meu_formulario_respostas só acrescenta (nem UPDATE: a resposta enviada
+#    é a que fica);
+#  - ia_uso: o registro de uso guarda só função, modelo, tokens, custo e
+#    tempo (nunca o texto); o UPDATE só alcança o resultado da reserva
+#    (DMS8: tokens, custo, ok, erro, ms) — função, modelo, pessoa,
+#    caracteres e data da linha não são reescritos; a tela da administração
+#    e o teto leem só as somas (milicentavos, tokens, ok, created_at);
+#  - meu_email_contas: nenhuma coluna de senha existe (DMS4, a senha vive só
+#    na sessão do Redis, cifrada); o upsert da configuração
+#    (INSERT ... ON DUPLICATE KEY UPDATE) pede UPDATE em todas as colunas do
+#    INSERT, inclusive user_id (regra do MariaDB, a mesma de modules), sem
+#    DELETE (o PHP não apaga a conta);
+#  - as chaves ia.* e meu.lembretes.ate de settings vão pela visão
+#    unificar_webapp_configuracoes (webapp-visoes.sql); meu.email.ativo, o
+#    interruptor da caixa pessoal, o Node só lê (SELECT de settings acima).
+meu_eventos               SELECT(id,user_id,titulo,descricao,local,inicio,fim,dia_inteiro,cor,lembrete_min,lembrete_em),INSERT(user_id,titulo,descricao,local,inicio,fim,dia_inteiro,cor,lembrete_min,lembrete_em),UPDATE(titulo,descricao,local,inicio,fim,dia_inteiro,cor,lembrete_min,lembrete_em),DELETE drizzle
+meu_notas                 SELECT(id,user_id,titulo,conteudo,cor,fixada,arquivada,updated_at),INSERT(user_id,titulo,conteudo,cor),UPDATE(titulo,conteudo,cor,fixada,arquivada),DELETE drizzle
+meu_tarefas               SELECT(id,user_id,titulo,detalhe,prazo,prioridade,situacao,concluida_em,origem,origem_id,ordem),INSERT(user_id,titulo,detalhe,prazo,prioridade,origem,origem_id),UPDATE(titulo,detalhe,prazo,prioridade,situacao,concluida_em),DELETE drizzle
+meu_solicitacoes          SELECT(id,remetente_id,destinatario_id,formulario_id,titulo,mensagem,prioridade,prazo,situacao,resposta,respondida_em,tarefa_id,created_at),INSERT(remetente_id,destinatario_id,formulario_id,titulo,mensagem,prioridade,prazo),UPDATE(situacao,resposta,respondida_em,tarefa_id) drizzle
+meu_formularios           SELECT(id,user_id,titulo,descricao,ativo),INSERT(user_id,titulo,descricao,ativo),UPDATE(titulo,descricao,ativo),DELETE drizzle
+meu_formulario_campos     SELECT(id,formulario_id,rotulo,tipo,opcoes,obrigatorio,ajuda,ordem),INSERT(formulario_id,rotulo,tipo,opcoes,obrigatorio,ajuda,ordem),DELETE drizzle
+meu_formulario_respostas  SELECT(solicitacao_id,campo_id,nota,resposta),INSERT(solicitacao_id,campo_id,nota,resposta) drizzle
+meu_email_contas          SELECT(user_id,host,porta,seguranca,usuario,caixa,smtp_host,smtp_porta,smtp_seg,ativo,ultimo_ok),INSERT(user_id,host,porta,seguranca,usuario,caixa,smtp_host,smtp_porta,smtp_seg,ativo),UPDATE(user_id,host,porta,seguranca,usuario,caixa,smtp_host,smtp_porta,smtp_seg,ativo,ultimo_ok) drizzle
+ia_uso                    SELECT(id,milicentavos,tokens_in,tokens_out,ok,created_at),INSERT(user_id,funcao,modelo,tokens_in,tokens_out,milicentavos,chars_enviados,ok,erro,ms),UPDATE(tokens_in,tokens_out,milicentavos,ok,erro,ms) drizzle
+# Meu espaço e Assistente: fim

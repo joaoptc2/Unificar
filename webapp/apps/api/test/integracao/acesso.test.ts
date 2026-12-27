@@ -13,6 +13,7 @@ import { MENSAGENS_ACESSO, autenticado } from '../../src/contextos/autenticado';
 import { CHAVE_EPOCA_BACKUP } from '../../src/nucleo/autenticacao';
 import { defineModule } from '../../src/nucleo/modulos';
 import { menuDaIntranet } from '../../src/modulos/intranet/modulo';
+import { criarModuloMeu } from '../../src/modulos/meu/modulo';
 import { QUALQUER_USUARIO } from '../../src/tipos';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -311,10 +312,11 @@ describe('/me', () => {
     const me = MeResposta.parse(r.json());
     expect(me.csrf).toBe(s.csrf);
     expect(me.permissoes.intranet?.sort()).toEqual(['documents.export', 'documents.view']);
-    // Só os módulos definidos no app (migracao-total.md, §6, item 2): o "Meu
-    // espaço" ('todos': todo mundo tem) ainda não foi portado e não aparece,
-    // embora as permissões dele venham no /me (servem às regras que olham o
-    // catálogo inteiro); o RH, a pessoa nem alcança.
+    // Só os módulos definidos no app (migracao-total.md, §6, item 2): neste
+    // ambiente só a Intranet está definida, então o "Meu espaço" ('todos':
+    // todo mundo tem) não aparece, embora as permissões dele venham no /me
+    // (servem às regras que olham o catálogo inteiro); o RH, a pessoa nem
+    // alcança. O módulo real do Meu espaço está no teste seguinte.
     expect(me.modulos.map((m) => m.slug)).toEqual(['intranet']);
     expect(me.permissoes.meu?.length).toBeGreaterThan(0);
     expect(me.permissoes.rh).toBeUndefined();
@@ -335,11 +337,10 @@ describe('/me', () => {
     expect(me.tela.versao).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  it('o nome por pessoa do "Meu espaço" (display_name) vale quando o módulo estiver no app', async () => {
-    // O módulo ainda não foi portado; um "Meu espaço" de teste, só com o menu,
-    // mostra que o registro continua aplicando o display_name do PHP.
-    const meuDeTeste = defineModule({ slug: 'meu', menu: () => [] });
-    const outro = await montarAmbiente({ modulos: [intranetComRotas, meuDeTeste] });
+  it('o nome por pessoa do "Meu espaço" (display_name) vale no módulo do app', async () => {
+    // O módulo real (etapa 8, com as telas): o registro aplica o display_name
+    // do PHP (o primeiro nome, MS1) e o menu sai das permissões do 'todos'.
+    const outro = await montarAmbiente({ modulos: [intranetComRotas, criarModuloMeu()] });
     try {
       await limparTentativas(outro.deps);
       const { sessao } = await entrar(outro.app, `${P}leitor`, SENHA);
@@ -347,7 +348,11 @@ describe('/me', () => {
       const r = await outro.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(sessao) });
       const me = MeResposta.parse(r.json());
       expect(me.modulos.map((m) => m.slug).sort()).toEqual(['intranet', 'meu']);
-      expect(me.modulos.find((m) => m.slug === 'meu')).toMatchObject({ nome: 'Joana', menu: [] });
+      const meu = me.modulos.find((m) => m.slug === 'meu')!;
+      expect(meu.nome).toBe('Joana');
+      expect(meu.menu.flatMap((s) => s.itens.map((i) => i.chave))).toEqual(
+        expect.arrayContaining(['hoje', 'agenda', 'tarefas', 'notas', 'solicitacoes', 'formularios']),
+      );
     } finally {
       await outro.encerrar();
     }

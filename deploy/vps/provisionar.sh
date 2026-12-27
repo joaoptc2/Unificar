@@ -244,6 +244,9 @@ etapa_firewall() {
     msg "Firewall (ufw): SSH $SSH_PORTA, 80 e 443"
     apt_instalar ufw
     ufw default deny incoming >/dev/null
+    # A saída fica aberta na máquina; quem a fecha é cada unit (IPAddressDeny=
+    # do systemd) e, para a caixa de e-mail pessoal do Meu espaço, a regra
+    # nftables por usuário (nftables/unificar-saida-webapp.nft; README §20).
     ufw default allow outgoing >/dev/null
     # "limit": mais de 6 conexões em 30 s do mesmo IP no SSH são recusadas.
     ufw limit "$SSH_PORTA/tcp" comment 'ssh' >/dev/null
@@ -663,6 +666,14 @@ webapp_unit() {
     # caminho inválido para o provisionar, pelo set -e).
     escrita_man=$(webapp_manutencao_escrita "$WEBAPP_ENV")
     escrita_rh=$(webapp_rh_escrita "$WEBAPP_ENV" api)
+    # Meu espaço e Assistente (etapa 8): início — com a caixa de e-mail
+    # pessoal ligada, a regra nftables das portas é gravada e carregada ANTES
+    # da unit nova (o ExecStartPre dela lê o arquivo). lib/webapp.sh.
+    if grep -qxF "ExecStartPre=+/usr/sbin/nft -f $WEBAPP_NFT_SAIDA" <<<"$rede"; then
+        command -v nft >/dev/null 2>&1 || apt_instalar nftables
+        webapp_saida_meu "$rede" "$WEBAPP_ENV" "$USUARIO_WEBAPP" "$AQUI/nftables/unificar-saida-webapp.nft"
+    fi
+    # Meu espaço e Assistente: fim
     if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
@@ -686,6 +697,13 @@ webapp_unit() {
     else
         lembrar "nenhuma versão do app novo publicada ainda: rode 'unificar-publicar' como $USUARIO_DEPLOY (ele constrói o webapp/ e sobe o serviço)."
     fi
+    # Meu espaço e Assistente (etapa 8): início — caixa pessoal desligada: a
+    # regra das portas sai só agora, depois que a API reiniciou com o
+    # "IPAddressDeny=any" de volta (nunca fica a saída aberta sem a regra).
+    if ! grep -qxF "ExecStartPre=+/usr/sbin/nft -f $WEBAPP_NFT_SAIDA" <<<"$rede"; then
+        webapp_saida_meu "$rede" "$WEBAPP_ENV" "$USUARIO_WEBAPP" "$AQUI/nftables/unificar-saida-webapp.nft"
+    fi
+    # Meu espaço e Assistente: fim
 }
 
 # Os timers das tarefas do Node instalados nesta máquina.

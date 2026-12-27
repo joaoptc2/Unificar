@@ -20,6 +20,7 @@ import {
   limparNucleo,
   linkAntigoDoDocumento,
   MARCA,
+  MODULO_FICTICIO_E2E,
   noSetorDoPop,
   notificarPeloNucleo,
 } from './apoio/nucleo';
@@ -187,11 +188,11 @@ test('web2-03: o foco fica na tela — "marcar todas" do sino, item sem endereç
   await page.goto('/app/notificacoes');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const semEndereco = await notificarPeloNucleo(banco, 'nucleoLeitora', {
-    // Um módulo ainda não portado: o RH (etapa 6a) e a Enfermagem (etapa 5) já
-    // têm endereços no app; sobra o "Minha área" (junção da etapa 6a).
-    modulo: 'meu',
+    // Um módulo sem tela no app: o fictício (todo módulo do catálogo já tem
+    // telas desde o Meu espaço, etapa 8; apoio/nucleo.ts).
+    modulo: MODULO_FICTICIO_E2E,
     titulo: 'Sem endereço',
-    link: 'index.php?m=meu&page=escala',
+    link: 'index.php?m=teste_nao_portado&page=escala',
   });
   await expect(contador(page)).toHaveText('1', { timeout: 30_000 });
   await sino(page).focus();

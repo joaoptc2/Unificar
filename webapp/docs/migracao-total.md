@@ -272,6 +272,19 @@ backup externo tem cópias recentes e um ensaio de restauração.
      PHP até a virada, com a descrição, a receita de reprodução e a
      gravidade guardadas em `porte-rh-parte-c.md` §6, e o app já o corrige
      (o XR de cada um).
+   - Os do Meu espaço e do Assistente
+     ([`porte-meu-espaco.md`](porte-meu-espaco.md#6-defeitos-do-php-achados),
+     §6), PDMS1 a PDMS30, também ficam no PHP até a virada; o app já nasce
+     sem eles, cada um com a divergência e o teste da §5 daquele documento
+     (o PDMS16, a porta SMTP vazia que o PHP grava como 1, no app vira
+     recusa ao salvar, sem nada gravado: a porta 1 fica fora da lista de
+     portas, XMS8).
+     Os de gravidade alta ou de perda de dado: **PDMS1** (a auditoria do
+     e-mail pessoal grava o endereço da caixa, o host e o destinatário;
+     LGPD), **PDMS2** (linha antiga com segurança "nenhuma" faz o login IMAP
+     em texto claro) e **PDMS6** (a trava das perguntas do formulário é lida
+     fora da transação: um pedido enviado nesse intervalo perde as
+     respostas). Por decisão do dono de 24/12/2026, o PHP não é corrigido.
    - O mesmo vale para os defeitos que as frentes seguintes acharem (RH,
      Meu espaço e etapa 11): ficam no PHP até a virada, com teste e
      divergência registrada no app (decisão de 24/12/2026).
@@ -1198,6 +1211,23 @@ registro em `ia_uso`. O menu só mostra o item quando o assistente está
 ligado: o app precisa de menu que consulte a configuração, não só a
 permissão. Riscos: teto e registro atômicos; saída HTTPS liberada para a API.
 
+> **Etapa 8 (27/12/2026).** MEU1 a MEU4 e o N9 portados, revisados em duas
+> rodadas, verificados e fechados: [`porte-meu-espaco.md`](porte-meu-espaco.md)
+> (§13 a §19: servidor, telas, publicação preparada, revisões e conferência
+> final; §20: velocidade do porte). Dos riscos acima: toda rota filtra pela
+> pessoa no WHERE e é testada com duas pessoas (nem o administrador global
+> vê o de outra); o lembrete vira aviso no sino pela tarefa `meu-lembretes`
+> (DMS1, padrão a confirmar, §10 item 21); o pedido aceito e a tarefa nascem
+> na mesma transação, e o formulário já respondido fica congelado na mesma
+> trava do envio (PDMS6 fica no PHP); a caixa de e-mail conecta no IP já
+> conferido, com a senha só na sessão, cifrada com chave fora do Redis
+> (DMS3, DMS4), e o HTML sai sem imagens remotas; o Assistente nasce
+> desligado, com modelos e preços só da configuração (nenhum nome de modelo
+> no repositório: na virada, copiar a lista de `core/src/Assistente.php`,
+> função `modelos()`) e o teto e o registro atômicos sob `GET_LOCK` (DMS6,
+> DMS8); o menu consulta a configuração. E-mail pessoal e Assistente estão
+> atrás de interruptores (DMS2): o corte do §10, item 5, é só desligar.
+
 ### 3.7 Detalhe de Documentos, Intranet e Planejamento
 
 Valem para todos: (1) mapa de redirecionamento de todos os endereços
@@ -1869,6 +1899,20 @@ virada: o modo "sem PHP" do `permissoes.sh` passa ao Node as subpastas
 (a) e (b), e o Nginx continua servindo de `uploads/rh/rewards` só imagem
 (png, jpg, gif e webp), também depois do PHP (`porte-rh-parte-d.md` §16.4).
 
+**Etapa 11: Meu espaço e Assistente (revisões da etapa 8, 27/12/2026).**
+Passos do dia D (`porte-meu-espaco.md` §12.4, onde estão também os passos
+da configuração do Assistente e da caixa de e-mail pessoal):
+
+- levar
+  `webapp/packages/db/migracoes-do-d/003_meu_solicitacoes_indice_do_formulario.sql`
+  (PDMS30: o índice `idx_meu_sol_form` em `meu_solicitacoes.formulario_id`;
+  idempotente) para `sql/migrations/node/`, na lista fechada das migrações
+  do D (§8.1), com o índice no schema Drizzle (`meuSolicitacoes`) e no
+  `schema-confere`, e o tempo medido no ensaio sobre o volume real (nível
+  3). Até lá ela fica onde está; sem ela, "Meus formulários" e abrir, salvar
+  ou excluir um formulário contam os pedidos varrendo a tabela (1,9 s com
+  400 mil pedidos, segurando o pool de 10 conexões).
+
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
 ainda serve ao R2 fica até D+1 e sai na limpeza (§8.13).
@@ -2133,7 +2177,12 @@ código PHP existir no repositório.
   etapa levá-la para `sql/migrations/node/` (as frentes de porte não
   escrevem fora de `webapp/` e `deploy/vps/`):
   `001_rh_cid_fora_do_historico_e_da_agenda.sql` (RH, `porte-rh.md` XR29:
-  tira o CID do histórico e da agenda gravados pelo PHP; idempotente). Cada
+  tira o CID do histórico e da agenda gravados pelo PHP; idempotente),
+  `002_rh_agenda_ligada_as_ferias.sql` (RH, `porte-rh.md` DR109: a coluna
+  `rh_schedules.vacation_id`; bloco "Etapa 11: RH parte (b)" da §5) e
+  `003_meu_solicitacoes_indice_do_formulario.sql` (Meu espaço,
+  `porte-meu-espaco.md` PDMS30: o índice de `meu_solicitacoes.formulario_id`;
+  bloco "Etapa 11: Meu espaço e Assistente" da §5). Cada
   uma
   com o tempo de cada uma medido no ensaio sobre o volume real (nível 3),
   rodadas com a mesma conta de DDL da produção, e o caminho do
@@ -2962,6 +3011,25 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
 > topo escuro da marca padrão, igual no PHP (PDN17): manter ou escurecer
 > (etapa 4).
 
+> **Etapa 8 (27/12/2026).** As decisões do Meu espaço e do Assistente
+> ([`porte-meu-espaco.md`](porte-meu-espaco.md#4-decisões), §4, DMS1 a
+> DMS13) foram tomadas por padrão e já estão no app; as marcadas "padrão a
+> confirmar pelo dono" se trocam sem refazer o resto. Nos itens desta lista:
+> **item 5** — Assistente e e-mail pessoal portados inteiros, cada um atrás
+> de um interruptor (`ia.ativo`, desligado por padrão como no PHP;
+> `meu.email.ativo`, ligado como no PHP): o corte é desligar, e o item some
+> do menu (DMS2); **item 12** — o app aceita IMAP e SMTP de qualquer host
+> público, com a trava de SSRF ao salvar e ao conectar, a conexão no IP
+> conferido e só nas portas configuradas; o `deploy/vps` deixa a saída
+> fechada até `MEU_EMAIL_SAIDA=1` (DMS3); **item 21** — o lembrete vira
+> aviso no sino (sem e-mail) pela tarefa `meu-lembretes`, a cada 5 minutos,
+> sem repetir; trocar por "tirar o campo da tela" não mexe no resto (DMS1).
+> As outras: a senha da caixa só na sessão, cifrada com chave derivada da
+> `APP_KEY` (DMS4); os modelos e preços só da configuração, sem a lista o
+> Assistente fica indisponível com aviso ao administrador (DMS6); o teto
+> mensal reservado e registrado sob trava antes de cada chamada (DMS8); e
+> nada pessoal no cache do navegador (DMS11).
+
 ---
 
 ## 11. Estimativa
@@ -3002,6 +3070,8 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 | Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)               |                              ~240 |
 | ... com a verificação independente e a correção das correções                                  |                              ~225 |
 | Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)      |                              ~250 |
+| Meu espaço e Assistente (etapa 8) no nível 1 (duas rodadas e fechamento)                       |                              ~195 |
+| ... com a verificação independente e a correção das correções                                  |                              ~170 |
 | RH (etapa 6 completa: partes (a), (b), (c) e (d) concluídas), parte (a) no nível 1             |                              ~370 |
 | ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
 | ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
@@ -3285,6 +3355,28 @@ e com uma contingência curta (até a manhã de D+1).
 > não pelo ritmo do bloco B. Para o resto do plano, juntar módulos pequenos
 > numa etapa só barateia mais que dividi-los. A recomendação da nota da etapa
 > 1 (~275 a 405 h para o resto) fica como está.
+
+> **Etapa 8 medida (27/12/2026).** O Meu espaço e o Assistente (MEU1 a MEU4
+> e N9) portaram 4 743 linhas de PHP (3 710 de código;
+> `porte-meu-espaco.md` §20) — 113% das 4 200 da §5, com o SQL e o cliente
+> IMAP com o leitor MIME, que a §11.1 punha no bloco C. Pelas datas dos
+> commits, a construção levou 11 h 15 (~420 linhas por hora), as duas
+> rodadas de revisão com as correções ~9,7 h, a verificação independente
+> com a correção das correções ~3,7 h e o fechamento ~3,5 h; relógio de
+> parede com as frentes em paralelo (a parte d do RH andou ao mesmo tempo).
+> No nível 1 (~24,5 h), ~195 linhas por hora, na ponta de baixo do bloco B
+> (190 a 310); no nível 2 (~28,1 h), ~170. Pelos blocos da §11.1, a etapa
+> daria ~11,6 a 15,7 h no nível 1; mediu 1,6 a 2,1 vezes isso. As revisões
+> confirmaram 54 achados (25 e 29; o crítico e os altos quase todos na caixa
+> de e-mail), a verificação reabriu 7 e o fechamento achou uma falha de
+> publicação (um 301 do Nginx que só o smoke completo do ensaio mostrou) e
+> dois testes que dependiam do ambiente. O
+> que isso muda na conta: as telas de organização pessoal andaram no ritmo
+> do bloco A, mas a caixa de e-mail (rede externa, servidor hostil) e o
+> Assistente (dinheiro e dado sensível) se comportaram como o bloco B, com
+> achados de carga do nível 3; módulo pequeno com rede externa ou dado
+> sensível deve ser contado no bloco B. A recomendação da nota da etapa 1
+> (~275 a 405 h para o resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 

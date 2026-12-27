@@ -90,6 +90,7 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
               permissoes: ctx.permissoes,
               usuario: { id: u.id, nome: u.name },
               definidos: modulos,
+              config, // Meu espaço e Assistente (etapa 8): o filtroDoMenu (MS112)
             }),
         lerMarca(db, ctx.sessao.hospitalId),
         // AD54/AD55: os painéis de módulo que a pessoa alcança (menu e cartões).

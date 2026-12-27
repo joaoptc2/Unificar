@@ -3,7 +3,7 @@
  * do admin do banco local (o hash é copiado dele). Os perfis seguem os
  * presets do modules/intranet/module.php e casos de borda das permissões.
  */
-import { RH, expandir } from '@unificar/shared';
+import { RH, chavesDoModulo, expandir } from '@unificar/shared';
 
 export const SENHA = 'Admin@12345';
 
@@ -12,6 +12,13 @@ interface Conta {
   nome: string;
   /** módulo → chaves concedidas ao usuário (permission_grants, allowed = 1). */
   concessoes: Record<string, string[]>;
+  // Meu espaço e Assistente (etapa 8): início
+  /**
+   * módulo → chaves NEGADAS ao usuário (permission_grants, allowed = 0): o
+   * Meu espaço é de todos ('todos', MS2), então tirar uma página é negar.
+   */
+  negacoes?: Record<string, string[]>;
+  // Meu espaço e Assistente (etapa 8): fim
   /** Setores de Documentos em que a pessoa está incluída (doc_user_sectors), pelo nome. */
   setoresDoc?: string[];
   /** Troca obrigatória de senha no primeiro acesso (force_password_change = 1). */
@@ -639,7 +646,45 @@ export const CONTAS = {
     usuario: 'e2e_sem_modulo',
     nome: 'Sílvio Sem Módulo',
     concessoes: {},
+    // Meu espaço (etapa 8): é de todos; sem nenhum módulo = tudo dele negado.
+    negacoes: { meu: chavesDoModulo('meu') },
   },
+  // Meu espaço e Assistente (etapa 8): início — e2e/meu-*.spec.ts.
+  /** Tudo do Meu espaço (o padrão de todos, sem concessão nenhuma). */
+  meuAna: {
+    usuario: 'e2e_meu_ana',
+    nome: 'Ana Meu Espaço (e2e)',
+    concessoes: {},
+    email: 'e2e_meu_ana@example.com',
+  },
+  /** A outra ponta das solicitações e dos formulários. */
+  meuBia: {
+    usuario: 'e2e_meu_bia',
+    nome: 'Bia Meu Espaço (e2e)',
+    concessoes: {},
+    email: 'e2e_meu_bia@example.com',
+  },
+  /** Só olha: as chaves de gravar, a caixa de e-mail e o Assistente negados. */
+  meuRestrita: {
+    usuario: 'e2e_meu_restrita',
+    nome: 'Rosa Restrita (e2e)',
+    concessoes: {},
+    negacoes: {
+      meu: [
+        'agenda.manage',
+        'notas.manage',
+        'tarefas.manage',
+        'solicitacoes.enviar',
+        'solicitacoes.responder',
+        'formularios.manage',
+        'email.view',
+        'email.manage',
+        'email.enviar',
+        'assistente.usar',
+      ],
+    },
+  },
+  // Meu espaço e Assistente (etapa 8): fim
 } satisfies Record<string, Conta>;
 
 export type NomeConta = keyof typeof CONTAS;

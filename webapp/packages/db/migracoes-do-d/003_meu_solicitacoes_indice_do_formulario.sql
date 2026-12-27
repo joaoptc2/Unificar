@@ -1,0 +1,26 @@
+-- ============================================================================
+--  003 (migração do D, Meu espaço): índice de meu_solicitacoes.formulario_id
+--
+--  Revisão 2 da etapa 8 (carga2-03; webapp/docs/porte-meu-espaco.md §17 e §18,
+--  PDMS30). "Meus formulários" conta os pedidos de cada formulário
+--  (formularios.php:89, lib.php:269: COUNT(*) WHERE formulario_id = f.id) e
+--  abrir, salvar e excluir um formulário contam de novo, dentro da transação
+--  que trava a linha. Sem índice em formulario_id, cada contagem varre a
+--  tabela inteira (400 mil pedidos: 1,9 s por abertura). No PHP cada worker
+--  do FPM tem a própria conexão; no Node o pool tem 10 para todos, e poucas
+--  aberturas simultâneas faziam outras rotas esperarem (4,7 s).
+--
+--  O PHP toleraria o índice (nenhuma consulta muda), mas ir antes do D pediria
+--  a migração em sql/migrations e o espelho em sql/modules/meu.sql, fora do
+--  webapp/ (as frentes de porte não escrevem lá; migracao-total.md §2, item 1,
+--  e §8.11). Espera aqui, em webapp/packages/db/migracoes-do-d/, até a etapa
+--  11 fechar a lista das migrações do D e levá-la para sql/migrations/node/,
+--  junto com o índice no schema Drizzle (meuSolicitacoes, `idx_meu_sol_form`)
+--  e no schema-confere. Antes da virada o app não atende ninguém, então não há
+--  janela em que o app novo rode sem o índice.
+--
+--  Idempotente: o índice só entra se faltar. Em 400 mil linhas, menos de 1 s
+--  (medir no nível 3 do ensaio, sobre o volume real).
+-- ============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_meu_sol_form ON meu_solicitacoes (formulario_id);

@@ -101,8 +101,12 @@ test('admin global: Visão geral com a atividade recente; log com filtro, "Mais 
   await expect(filtro.locator('option').first()).toHaveText('Todos os módulos');
   await expect(filtro.locator('option').nth(1)).toHaveText('core');
   await expect(filtro.locator('option').nth(2)).toHaveText('admin');
-  await filtro.selectOption(MODULO_AUDITORIA_E2E);
-  await expect(page).toHaveURL(new RegExp(`modulo=${MODULO_AUDITORIA_E2E}$`));
+  // O onchange com um módulo da lista; o fictício (que nenhuma tela audita, nem
+  // está no catálogo) entra no filtro pelo endereço, como o ?module= do PHP.
+  await filtro.selectOption('admin');
+  await expect(page).toHaveURL(/modulo=admin$/);
+  await page.goto(`/app/admin/auditoria?modulo=${MODULO_AUDITORIA_E2E}`);
+  await expect(filtro).toHaveValue(MODULO_AUDITORIA_E2E);
   const linhas = tabela.locator('tbody tr');
   await expect(linhas).toHaveCount(50);
   const primeira = linhas.first();

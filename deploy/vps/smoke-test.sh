@@ -40,9 +40,11 @@
 #                       com anexo e 1 MB no resto), o RH (partes a, b e d:
 #                       telas, API e downloads só com sessão e os limites
 #                       de corpo dele; na parte d, a busca global só por
-#                       POST, sem ecoar o termo), o service worker (a API
-#                       fora do cache) e, com --log-acesso, o canal sem
-#                       rastro e o termo da busca do RH fora do log.
+#                       POST, sem ecoar o termo), o Meu espaço e o
+#                       Assistente (telas, API só com sessão, 1 MB de
+#                       corpo), o service worker (a API fora do cache) e,
+#                       com --log-acesso, o canal sem rastro e o termo da
+#                       busca do RH fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
@@ -53,7 +55,7 @@
 #                       retenção do chat gravando só na pasta dos anexos), e
 #                       — com cron.executor = node — o registro da última
 #                       execução de cada tarefa sem falha E recente (fila-email
-#                       há até 15 min, manutencao-rotina,
+#                       e meu-lembretes há até 15 min, manutencao-rotina,
 #                       documentos-vencimentos e rh-rotina há até 3 h,
 #                       limpeza e chat-retencao há até 26 h) e o comprovante
 #                       do backup do dia. Só nomes, estados e contagens na
@@ -221,7 +223,7 @@ negado() {
 # entra na lista ao lado.
 prazo_da_tarefa() {
     case $1 in
-        fila-email) printf '15' ;;
+        fila-email | meu-lembretes) printf '15' ;; # meu-lembretes: a cada 5 min (etapa 8)
         manutencao-rotina | documentos-vencimentos | rh-rotina) printf '180' ;;
         limpeza | chat-retencao) printf '1560' ;;
         *) printf '1560' ;;
@@ -269,7 +271,7 @@ conferir_tarefas() {
     # modelo) e, no mínimo, as desta versão — um timer que faltou na
     # instalação (a rotina da Manutenção parada, sem aviso) reprova aqui.
     USUARIO_WEBAPP_T=${USUARIO_WEBAPP:-unificar-webapp}
-    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos chat-retencao rh-rotina)
+    esperadas_t=(fila-email limpeza manutencao-rotina documentos-vencimentos chat-retencao rh-rotina meu-lembretes)
     exec_t=$(sed -n 's/^ExecStart=//p' "$UNITS/unificar-tarefa@.service" 2>/dev/null | head -1)
     node_t=${exec_t%% *}
     js_t=$(grep -o '[^ ]*/dist/tarefas\.js' <<<"$exec_t" | head -1)
@@ -1324,10 +1326,44 @@ if [[ $APP -eq 1 ]]; then
         if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
     done
     rm -f "$TMP/2mb.bin"
+
+    # ---- Meu espaço e Assistente (etapa 8): início ------------------------
+    # As telas são do shell; a API (agenda, notas, tarefas, solicitações,
+    # formulários, a caixa de e-mail pessoal, o Assistente e a configuração
+    # dele na Administração) só com sessão — 401 em JSON, no-store, inclusive
+    # a leitura de mensagem da caixa pessoal; 1 MB de corpo em tudo (só JSON;
+    # nenhum arquivo entra nem sai por aqui) e o Assistente com 75 s de
+    # resposta no Nginx (a chamada à IA espera até 60 s).
+    for caminho in /app/meu/hoje /app/meu/agenda /app/meu/notas /app/meu/tarefas /app/meu/solicitacoes \
+                   /app/meu/formularios /app/meu/email /app/meu/assistente /app/admin/assistente; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/meu/hoje /app/api/meu/agenda /app/api/meu/notas /app/api/meu/tarefas \
+                   /app/api/meu/solicitacoes /app/api/meu/formularios /app/api/meu/pessoas /app/api/meu/email \
+                   /app/api/meu/email/mensagens /app/api/meu/email/mensagens/1 /app/api/meu/assistente \
+                   /app/api/admin/assistente; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    for alvo in "POST /app/api/meu/notas" "PUT /app/api/meu/email/conta" "POST /app/api/meu/email/mensagens/1/resposta" \
+                "POST /app/api/meu/assistente/envio" "PUT /app/api/admin/assistente"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]]; then ok "$alvo com 2 MB → 413 (1 MB, o limite da API)"; else falha "$alvo com 2 MB → HTTP $COD (esperado 413)"; fi
+    done
+    rm -f "$TMP/2mb.bin"
+    # Meu espaço e Assistente: fim
+
     # O service worker (vite-plugin-pwa) guarda só o shell e os estáticos: a
     # API passa direto à rede (NetworkOnly) e nenhum endereço da API está no
-    # precache — a Minha Área (pontos, férias, solicitações, vacinas) nunca
-    # fica no Cache Storage do navegador.
+    # precache — a Minha Área (pontos, férias, solicitações, vacinas) e o Meu
+    # espaço (agenda, notas, tarefas, e-mail pessoal, Assistente) nunca ficam
+    # no Cache Storage do navegador.
     buscar "$BASE/app/sw.js"
     if [[ $COD == 200 ]] && grep -Eq 'registerRoute\(/\^https\?:\\/\\/\[\^/\]\+\\/app\\/api\\//,new [A-Za-z_$]+\.NetworkOnly' "$TMP/corpo" \
         && ! grep -Eo 'url:"[^"]*"' "$TMP/corpo" | grep -q 'api/'; then

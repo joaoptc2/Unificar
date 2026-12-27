@@ -78,6 +78,13 @@ redis.call('PEXPIRE', KEYS[1], ARGV[3])
 return 1
 `;
 
+// Meu espaço (etapa 8): grava o campo extra só numa sessão viva (com 'dados').
+const SCRIPT_EXTRA_SE_VIVA = `
+if redis.call('HEXISTS', KEYS[1], 'dados') == 0 then return 0 end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+return 1
+`;
+
 type Persistido = Omit<DadosSessao, 'ultimaAtividade'>;
 
 function separar(s: DadosSessao): { dados: string; atividade: string } {
@@ -236,6 +243,40 @@ export class ArmazemSessoes {
     await m.exec();
     return derrubar.length;
   }
+
+  // ---- Meu espaço e Assistente (etapa 8): início -------------------------
+  // Um campo extra por sessão (docs/porte-meu-espaco.md §3.6, DMS4): a senha
+  // da caixa de e-mail pessoal, já cifrada por quem chama, no MESMO hash da
+  // sessão — morre com ela (logout, expiração, troca de senha que derruba as
+  // sessões). Gravado só com a sessão viva (o HSET num hash que não existe
+  // criaria uma chave sem prazo); não mexe no prazo nem na atividade.
+
+  private static readonly FORMATO_CAMPO_EXTRA = /^[a-z0-9_]{1,40}$/;
+
+  private chaveExtra(id: string, campo: string): { chave: string; campo: string } | null {
+    if (!FORMATO_ID.test(id) || !ArmazemSessoes.FORMATO_CAMPO_EXTRA.test(campo)) return null;
+    return { chave: `sess:${this.hash(id)}`, campo: `x:${campo}` };
+  }
+
+  /** Grava o campo extra se a sessão existe; devolve false quando não existe. */
+  async gravarExtra(id: string, campo: string, valor: string): Promise<boolean> {
+    const k = this.chaveExtra(id, campo);
+    if (!k) return false;
+    const r = await this.redis.eval(SCRIPT_EXTRA_SE_VIVA, 1, k.chave, k.campo, valor);
+    return Number(r) === 1;
+  }
+
+  async lerExtra(id: string, campo: string): Promise<string | null> {
+    const k = this.chaveExtra(id, campo);
+    if (!k) return null;
+    return this.redis.hget(k.chave, k.campo);
+  }
+
+  async apagarExtra(id: string, campo: string): Promise<void> {
+    const k = this.chaveExtra(id, campo);
+    if (k) await this.redis.hdel(k.chave, k.campo);
+  }
+  // ---- Meu espaço e Assistente (etapa 8): fim ----------------------------
 
   // ---- Login pela metade (senha certa, falta o segundo fator) ----------
   // No PHP isto vivia na própria sessão ($_SESSION['2fa_pending_user_id']).

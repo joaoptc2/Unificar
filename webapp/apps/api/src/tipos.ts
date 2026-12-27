@@ -11,6 +11,7 @@ import type { Permissoes } from './nucleo/permissoes';
 import type { RegistroAuditoria } from './nucleo/auditoria';
 import type { CargaDeDocumentos } from './nucleo/documentos/carga';
 import type { MotorPdf } from './nucleo/documentos/pdf/motor';
+import type { DestinoIa } from './nucleo/assistente/cliente'; // Meu espaço e Assistente (etapa 8)
 
 /**
  * Valor de config.perm para rotas que exigem login mas nenhuma permissão de
@@ -61,6 +62,14 @@ export interface Dependencias {
   banco: Banco;
   redis: Redis;
   sessoes: ArmazemSessoes;
+  // Meu espaço e Assistente (etapa 8): início
+  /**
+   * Destino da API de IA do Assistente. Ausente em produção: vale o endpoint
+   * fixo (nucleo/assistente/cliente.ts, DMS7). Só o código dos testes o
+   * preenche, com o servidor falso local — nunca por variável de ambiente.
+   */
+  ia?: DestinoIa;
+  // Meu espaço e Assistente (etapa 8): fim
 }
 
 export type Auditar = (

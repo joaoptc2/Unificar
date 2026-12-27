@@ -79,6 +79,8 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
     'Atualizações de banco',
     'Backup',
     'E-mail',
+    // Meu espaço e Assistente (etapa 8): entre E-mail e Auditoria, como no admin.php.
+    'Assistente (IA)',
     'Auditoria',
     'Layouts de documentos',
     'Documentos',

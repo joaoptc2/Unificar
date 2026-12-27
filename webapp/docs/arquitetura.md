@@ -86,14 +86,17 @@ webapp/
 │   │   │                         (dist/planejamento-recalcular.js; scripts/planejamento-recalcular.mjs)
 │   │   ├── migracoes.ts          atualizações de banco pela conta de DDL (dist/migracoes.js)
 │   │   ├── contas.ts             contas de administrador, só no servidor (dist/contas.js)
+│   │   ├── nucleo/assistente/    o Assistente de IA (configuração, cliente do SDK
+│   │   │                         oficial, custo, teto atômico, registro em ia_uso)
 │   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
-│   │                             documentos, manutencao, planejamento, enfermagem, chat, rh)
+│   │                             documentos, manutencao, planejamento, enfermagem, chat, rh, meu)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
     ├── arquitetura.md      este arquivo
     ├── piloto-intranet.md  especificação do piloto: requisitos, rotas, PDF, diferenciais
     ├── porte-chat.md       especificação e estado do porte da Comunicação (chat)
+    ├── porte-meu-espaco.md especificação e estado do porte do Meu espaço e do Assistente
     └── adr/                decisões curtas (TypeScript 6; segredo TOTP em claro)
 ```
 
@@ -1106,6 +1109,38 @@ configurações. As telas (`apps/web/src/paginas/chat` e
 mensagens é desenhado como nós do React, nunca HTML; o `img-src` da CSP ganhou
 as origens de imagem do chat (emojis públicos e a prévia dos anexos pela
 API).
+
+**Meu espaço e Assistente — etapa 8 da migração total; servidor, telas e
+publicação preparada em 26/12/2026, duas rodadas de revisão e a conferência
+final em 27/12/2026** (`porte-meu-espaco.md`, §13 a §19; a velocidade do
+porte na §20). Especificado em
+[`porte-meu-espaco.md`](porte-meu-espaco.md) (MS1–MS140, decisões DMS1–DMS13,
+divergências XMS1–XMS41, defeitos do PHP PDMS1–PDMS30; as revisões estão nas §16 a §18). As rotas de
+`/api/meu/...` (Hoje, agenda, notas, tarefas, solicitações, formulários, a
+caixa de e-mail pessoal e o Assistente) estão em `apps/api/src/modulos/meu/`;
+tudo é da própria pessoa — o registro de outra (e o inexistente) dá 404, nem
+o administrador global vê o de outra pessoa — e toda resposta sai com
+`Cache-Control: no-store`. Avisos só por `notificar()` (com o link relativo
+`index.php?...` que o sino traduz), auditoria só com ids. A rotina
+`meu-lembretes` (`jobs` do módulo, timer próprio a cada 5 minutos) manda o
+lembrete da agenda ao sino, com marca d'água na mesma transação dos avisos.
+A caixa de e-mail fala IMAP e SMTP direto (cliente IMAP e leitor MIME
+próprios, SMTP do núcleo), sempre no IP conferido pela trava de SSRF, com a
+senha só na sessão do Redis, cifrada com chave derivada da `APP_KEY`
+(campos extras do `ArmazemSessoes`). O Assistente (`nucleo/assistente/`)
+chama a API do fornecedor pelo SDK oficial com o construtor explícito
+(endpoint fixo, sem ler o ambiente do processo, 60 s, sem nova tentativa,
+sem log do SDK); a lista de modelos e preços vem só da configuração
+(`ia.modelos` ou `IA_MODELOS`), e o teto mensal é conferido e reservado
+atomicamente sob `GET_LOCK` antes de cada chamada. O menu passou a poder
+consultar a configuração (`filtroDoMenu` do `defineModule`): o item do
+Assistente só aparece com ele ligado. A Administração › Assistente (IA)
+está em `apps/api/src/admin/assistente.ts` e `rotas/admin/assistente.ts`.
+As telas (`apps/web/src/paginas/meu/` e `paginas/admin/assistente/`) vêm em
+pedaços sob demanda (DMS12), fora do pacote principal que o service worker
+guarda; o construtor e o preenchimento dos formulários reaproveitam o
+componente de perguntas das pesquisas do RH (`componentes/perguntas/`,
+DMS9).
 
 ---
 
