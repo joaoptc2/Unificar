@@ -56,6 +56,7 @@ import { abrirBanco } from './apoio/banco';
 import { acaoDaMensagem, criarCanal, idDe, limparChat } from './apoio/chat';
 import { abaixoDoMinimo, medirContraste } from './apoio/contraste';
 import type { NomeConta } from './apoio/contas';
+import { EXTERNO } from './apoio/externo';
 import { idDaCirurgia, PACIENTES } from './apoio/enfermagem';
 import { INDICADORES_SEMEADOS, idDoIndicador } from './apoio/indicadores';
 import { idDaOs, idDoEquipamento, MAN, TOKENS } from './apoio/manutencao';
@@ -67,6 +68,24 @@ test.describe.configure({ mode: 'serial' });
 
 const banco = abrirBanco();
 const TELA = { width: 1400, height: 1000 };
+
+/**
+ * A guarda da marca num servidor de fora (achado R8-01 da junção da etapa 8).
+ * No ensaio do VPS (E2E_URL) a API guarda a marca por MARCA_CACHE_MS (2 s no
+ * webapp.env), uma entrada por unidade, e este arquivo grava a marca direto
+ * no banco, por fora da trava que esquece a entrada: a primeira tela aberta
+ * logo depois ainda vinha com a paleta do caso anterior. Era a "corrida da
+ * guarda de 2 s" que derrubava um caso diferente a cada rodada do ensaio e,
+ * com o describe em série, todos os seguintes. Uma entrada lida antes da
+ * gravação vence no máximo MARCA_CACHE_MS depois dela: esperar isso basta, e
+ * a paleta de cada tela continua conferida. No e2e local a guarda é 0
+ * (playwright.config.ts) e nada espera.
+ */
+const GUARDA_DA_MARCA_MS = EXTERNO ? 2_000 + 250 : 0;
+async function gravarMarca(chave: string, valor: string | null): Promise<void> {
+  await gravarChaveDaMarca(banco.pool, chave, valor);
+  if (GUARDA_DA_MARCA_MS > 0) await new Promise((r) => setTimeout(r, GUARDA_DA_MARCA_MS));
+}
 
 /** OSs a mais (cópias da OS em andamento) para a lista ter duas páginas (20 por página, MA20). */
 const PREFIXO_OS = 'E2E-J4-';
@@ -273,7 +292,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'manGestor');
     const falhas: string[] = [];
     for (const caminho of await telasDaManutencao()) {
@@ -305,7 +324,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'manGestor');
     const falhas: string[] = [];
     for (const caminho of await telasDaManutencaoB()) {
@@ -329,7 +348,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'plaGestor');
     dados ??= await prepararPlanejamento(page);
     const falhas: string[] = [];
@@ -406,7 +425,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     await banco.pool.query('DELETE FROM mail_queue WHERE to_email = ?', [FILA_J3]);
     await banco.pool.query(
       `INSERT INTO mail_queue (to_email, subject, body_html, status, attempts, reserved_at, last_error, error_code)
@@ -480,6 +499,77 @@ for (const { modo, aparelho, esquema } of MODOS) {
 }
 
 /**
+ * Gravação de administrador bloqueada (achado R8-01 da junção da etapa 8):
+ * no ensaio do VPS as contas são gravadas pela visão (DB_CONTAS_PELA_VISAO=1),
+ * a API diz `gravacaoDeAdminBloqueada` e o interruptor "Administrador global"
+ * da conta nova vem desabilitado; o Bootstrap esmaece o rótulo dele (opacity
+ * .5), que a medida contava como texto (3,12:1 no tema claro) e, com o
+ * describe em série, derrubava o resto deste arquivo atrás do Nginx. O rótulo
+ * do controle desabilitado é do componente inativo (WCAG 1.4.3) e fica fora
+ * (apoio/contraste.ts); o rótulo do interruptor ligado, o aviso que explica o
+ * bloqueio e o aviso da conta de administrador continuam medidos. O e2e
+ * comum roda com o root do banco, que grava tudo: aqui o estado vem da
+ * resposta de verdade com o sinal trocado.
+ */
+for (const { modo, aparelho, esquema } of MODOS) {
+  test(`Conta e Administração com a gravação de administrador bloqueada no tema ${modo} (aparelho ${aparelho}): o rótulo do interruptor desabilitado fica fora da medida, os avisos são medidos`, async ({
+    browser,
+  }) => {
+    await gravarMarca('theme_mode', modo);
+    const [admins] = (await banco.pool.query("SELECT id FROM users WHERE username = 'admin'")) as unknown as [
+      { id: number }[],
+    ];
+    // O service worker atende os pedidos antes do page.route.
+    const contexto = await browser.newContext({
+      viewport: TELA,
+      colorScheme: aparelho,
+      deviceScaleFactor: 1,
+      serviceWorkers: 'block',
+    });
+    const vigia = vigiar(contexto);
+    const page = await contexto.newPage();
+    try {
+      await page.route(/\/app\/api\/admin\/usuarios\/(?:novo|\d+)$/, async (rota) => {
+        if (rota.request().method() !== 'GET') return rota.continue();
+        const resposta = await rota.fetch();
+        const corpo = (await resposta.json()) as Record<string, unknown>;
+        await rota.fulfill({ response: resposta, json: { ...corpo, gravacaoDeAdminBloqueada: true } });
+      });
+      await entrar(page, 'admin');
+      const falhas: string[] = [];
+
+      // Conta nova: só o interruptor de administrador desabilitado.
+      await page.goto('/app/admin/usuarios/novo');
+      await page.waitForLoadState('networkidle');
+      await expect(page.locator('#usuario-admin')).toBeDisabled();
+      await expect(page.locator('#usuario-ativo')).toBeEnabled();
+      await expect(page.locator('#usuario-admin-aviso')).toBeVisible();
+      // O rótulo esmaecido pelo Bootstrap: o que a medida contava antes.
+      expect(
+        await page.locator('label[for="usuario-admin"]').evaluate((e) => getComputedStyle(e).opacity),
+      ).toBe('0.5');
+      const novo = await medirContraste(page, 'main');
+      const onde = novo.map((m) => m.onde);
+      expect(onde.filter((o) => /Administrador global|\(todas as permissões/.test(o))).toEqual([]);
+      expect(onde).toContain('label.form-check-label "Ativo"');
+      expect(onde.some((o) => o.startsWith('div.form-text '))).toBe(true);
+      falhas.push(...abaixoDoMinimo(novo).map((m) => `/app/admin/usuarios/novo: ${m.onde} ${m.razao}:1`));
+      expect(await esquemaNaTela(page), 'paleta aplicada').toBe(esquema);
+
+      // A própria conta de administrador: o formulário inteiro desabilitado e o aviso no topo.
+      falhas.push(...(await medirTela(page, `/app/admin/usuarios/${admins[0]!.id}`, 'main')));
+      await expect(page.locator('main fieldset[disabled]')).toBeVisible();
+
+      expect(falhas, `textos abaixo do mínimo no tema ${modo}`).toEqual([]);
+      await page.unrouteAll({ behavior: 'wait' });
+      vigia.conferir();
+    } finally {
+      await contexto.close();
+    }
+  });
+}
+
+/**
  * Busca Fonada da CCIH (junção da etapa 5): painel, lista de pacientes, a
  * ficha com o alerta vermelho e a com os retornos de 60/90 dias, cadastro,
  * edição, relatório, roteiro, importação e listas, nos três modos do tema,
@@ -491,7 +581,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const vermelho = await idDaCirurgia(PACIENTES.vermelho);
     const protese = await idDaCirurgia(PACIENTES.protese);
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'enfCcih');
@@ -530,7 +620,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const qualidade = await idDoIndicador(banco.pool, INDICADORES_SEMEADOS.qualidade);
     const ccih = await idDoIndicador(banco.pool, INDICADORES_SEMEADOS.ccih);
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'indGestor');
@@ -579,7 +669,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'chatMod');
     page.on('dialog', (d) => void d.accept());
     const mod = await idDe(banco.pool, 'chatMod');
@@ -690,7 +780,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const ana = await idDaAna();
     const { contexto, vigia, page } = await abrir(browser, aparelho, 'rhCompleto');
     const falhas: string[] = [];
@@ -767,7 +857,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const ana = await idDaAna();
     const ids = await idsDaParteB();
     const mes = ids.hoje.slice(0, 7);
@@ -964,7 +1054,7 @@ for (const { modo, aparelho, esquema } of MODOS) {
     browser,
   }) => {
     test.slow();
-    await gravarChaveDaMarca(banco.pool, 'theme_mode', modo);
+    await gravarMarca('theme_mode', modo);
     const d = await gravarParteC(`${modo}${Date.now().toString(36)}`);
     const falhas: string[] = [];
     const medirTodas = async (page: Page, telas: readonly (readonly [string, string])[]) => {
@@ -1060,7 +1150,7 @@ test('burndown: a linha real, os pontos, os eixos e a legenda seguem coresDoTema
   browser,
 }) => {
   await marcaPadrao(banco.pool);
-  await gravarChaveDaMarca(banco.pool, 'theme_toggle', '1');
+  await gravarMarca('theme_toggle', '1');
   const { contexto, vigia, page } = await abrir(browser, 'light', 'plaGestor');
   dados ??= await prepararPlanejamento(page);
   await page.goto(`/app/planejamento/quadros/${dados.quadro}`);
@@ -1147,7 +1237,7 @@ test('gráficos dos Documentos (parte 2): desenham com coresDoTema, em contraste
   browser,
 }) => {
   await marcaPadrao(banco.pool);
-  await gravarChaveDaMarca(banco.pool, 'theme_mode', 'auto');
+  await gravarMarca('theme_mode', 'auto');
   const nome = INDICADORES_SEMEADOS.qualidade;
   const qualidade = await idDoIndicador(banco.pool, nome);
   const { contexto, vigia, page } = await abrir(browser, 'light', 'indAnalista');

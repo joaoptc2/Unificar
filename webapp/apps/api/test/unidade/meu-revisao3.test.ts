@@ -9,7 +9,9 @@
  *  - os documentos dizem o que o código e o porte dizem: as contagens de
  *    divergências e defeitos do PHP nos documentos-mãe (fid1-04), o PDMS16
  *    na migracao-total.md (fid2-05), a migração do D do Meu espaço nas listas
- *    da virada e o PDMS certo no cabeçalho dela (carga2-03).
+ *    da virada e o PDMS certo no cabeçalho dela (carga2-03); cada PDMS
+ *    citado por uma divergência da §5, com a exceção do PDMS30 (a migração
+ *    do dia D) dita no §6 e na migracao-total.md (junção da etapa 8, R8-03).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type Server, type TLSSocket } from 'node:tls';
@@ -132,5 +134,24 @@ describe('documentos da etapa 8 conferem com o porte', () => {
         expect(linha, `PDMS${n}`).toMatch(/formulario_id/);
       }
     }
+  });
+
+  it('R8-03 (junção): cada PDMS da §6 é citado por uma divergência da §5; o PDMS30 é a exceção do dia D, dita no §6 e na migracao-total.md', () => {
+    const s5 = /^## 5\. [^\n]*\n([^]*?)\n## 6\. /m.exec(porte)![1]!;
+    const xms = s5
+      .split('\n')
+      .filter((l) => /^\| XMS\d+ +\|/.test(l))
+      .join('\n');
+    const semXms: string[] = [];
+    for (let n = 1; n <= maior('PDMS'); n++)
+      if (!new RegExp(`\\bPDMS${n}\\b`).test(xms)) semXms.push(`PDMS${n}`);
+    expect(semXms).toEqual([]);
+    // a XMS do PDMS30 diz que ele só some com a migração do D
+    const x30 = xms.split('\n').find((l) => /\bPDMS30\b/.test(l)) ?? '';
+    expect(x30).toContain('003_meu_solicitacoes_indice_do_formulario.sql');
+    const s6 = /^## 6\. [^\n]*\n([^]*?)\n\| Id /m.exec(porte)![1]!.replace(/\s+/g, ' ');
+    expect(s6).toMatch(/\*\*PDMS30\*\* é a exceção[^]*?003_meu_solicitacoes_indice_do_formulario\.sql/);
+    const mae = doc('migracao-total.md').replace(/\s+/g, ' ');
+    expect(mae).toMatch(/A exceção é o \*\*PDMS30\*\*[^]*?003_meu_solicitacoes_indice_do_formulario\.sql/);
   });
 });

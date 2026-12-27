@@ -2151,13 +2151,14 @@ modelo (sem `ReadWritePaths`), o complemento da retenção do chat só com
 `uploads/chat/attachments` e um timer por tarefa válidos (`systemd-analyze
 verify`), um timer para cada tarefa que o `dist/tarefas.js` publicado
 declara (no mínimo `fila-email`, `limpeza`, `manutencao-rotina`,
-`documentos-vencimentos` e `chat-retencao`) e, com o executor `node`, o
+`documentos-vencimentos`, `chat-retencao`, `rh-rotina` e `meu-lembretes`,
+a lista `esperadas_t` do `smoke-test.sh`) e, com o executor `node`, o
 registro da última execução de cada tarefa sem falha **e recente**
-(fila-email e meu-lembretes, a cada 5 min, há até 15 min, manutencao-rotina
-e documentos-vencimentos, as duas de hora em hora, há até 3 h, limpeza e chat-retencao, diárias, há até
-26 h: um "ok" de dias
-atrás não prova que o timer roda — carga1-05) e o comprovante do backup do
-dia. Uma fila-email que parou numa falha de configuração (senha, servidor,
+(`prazo_da_tarefa`: fila-email e meu-lembretes, a cada 5 min, há até 15
+min; manutencao-rotina, documentos-vencimentos e rh-rotina, as três de hora
+em hora, há até 3 h; limpeza e chat-retencao, diárias, há até 26 h: um "ok"
+de dias atrás não prova que o timer roda — carga1-05) e o comprovante do
+backup do dia. Uma fila-email que parou numa falha de configuração (senha, servidor,
 DNS: as mensagens ficam "retidas", sem gastar tentativa) registra a
 situação `retida` e o smoke reprova com "RETIDA: a fila espera o conserto da
 configuração do e-mail" (achado carga2-02; antes a rodada registrava "ok" e

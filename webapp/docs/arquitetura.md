@@ -1115,7 +1115,7 @@ publicação preparada em 26/12/2026, duas rodadas de revisão e a conferência
 final em 27/12/2026** (`porte-meu-espaco.md`, §13 a §19; a velocidade do
 porte na §20). Especificado em
 [`porte-meu-espaco.md`](porte-meu-espaco.md) (MS1–MS140, decisões DMS1–DMS13,
-divergências XMS1–XMS41, defeitos do PHP PDMS1–PDMS30; as revisões estão nas §16 a §18). As rotas de
+divergências XMS1–XMS43 — a XMS42 e a XMS43 da junção da etapa 8 —, defeitos do PHP PDMS1–PDMS30; as revisões estão nas §16 a §18). As rotas de
 `/api/meu/...` (Hoje, agenda, notas, tarefas, solicitações, formulários, a
 caixa de e-mail pessoal e o Assistente) estão em `apps/api/src/modulos/meu/`;
 tudo é da própria pessoa — o registro de outra (e o inexistente) dá 404, nem

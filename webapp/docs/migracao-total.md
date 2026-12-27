@@ -278,7 +278,13 @@ backup externo tem cópias recentes e um ensaio de restauração.
      sem eles, cada um com a divergência e o teste da §5 daquele documento
      (o PDMS16, a porta SMTP vazia que o PHP grava como 1, no app vira
      recusa ao salvar, sem nada gravado: a porta 1 fica fora da lista de
-     portas, XMS8).
+     portas, XMS8). A exceção é o **PDMS30** (`meu_solicitacoes` sem índice
+     em `formulario_id`): só some do app com a migração do dia D
+     `003_meu_solicitacoes_indice_do_formulario.sql` (XMS43; §8.1 e o bloco
+     "Etapa 11: Meu espaço e Assistente"); até lá o app conta os pedidos de
+     cada formulário varrendo a tabela, como o PHP. O **PDMS24** é
+     observação sem reprodução no PHP; o app troca a senha também na falha
+     de abrir a caixa (XMS42).
      Os de gravidade alta ou de perda de dado: **PDMS1** (a auditoria do
      e-mail pessoal grava o endereço da caixa, o host e o destinatário;
      LGPD), **PDMS2** (linha antiga com segurança "nenhuma" faz o login IMAP

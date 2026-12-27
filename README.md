@@ -777,9 +777,9 @@ esgotado no meio da resposta, conexão cortada: a Anthropic cobra do mesmo
 jeito, e somar só o que deu certo deixaria o teto sempre abaixo do gasto real,
 que é exatamente o erro que ele existe para evitar. A estimativa usa a tabela
 pública de preços; a cobrança real é a do painel da Anthropic, e a tela diz
-isso. Preços por milhão de tokens (entrada/saída):
-Opus 5 US$ 5/25, Sonnet 5 US$ 2/10, Haiku 4.5 US$ 1/5. Uma anotação de meia
-página custa frações de centavo.
+isso. Os preços por milhão de tokens (entrada e saída) de cada modelo ficam
+só na lista do código (`core/src/Assistente.php`, `Assistente::modelos()`),
+não neste texto. Uma anotação de meia página custa frações de centavo.
 
 O item do menu só aparece quando o hospital ligou o assistente — um menu que
 leva a "não está ligado" é ruído para a organização inteira.

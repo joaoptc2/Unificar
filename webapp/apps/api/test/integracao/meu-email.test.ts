@@ -185,13 +185,21 @@ describe('configurar: SSRF, portas e formato', () => {
 });
 
 describe('abrir, ler, responder e trancar', () => {
-  it('senha errada não abre e não aparece na mensagem', async () => {
-    const r = await pedir(ana, 'POST', '/email/abrir', { senha: 'senha-errada-123' });
-    expect(r.statusCode).toBe(422);
-    expect(r.json<{ mensagem: string }>().mensagem).toMatch(
-      /^Não consegui abrir a caixa: Usuário ou senha recusados/,
-    );
-    expect(r.body).not.toContain('senha-errada-123');
+  it('senha errada não abre e não aparece na mensagem — nem quando o servidor a devolve na recusa (PDMS24, XMS42)', async () => {
+    // O IMAP falso ecoa a senha recebida no NO do LOGIN: o PHP põe o texto da
+    // exceção na tela sem trocar a senha (email.php:101); o app troca por
+    // "(senha omitida)" como no responder (MS106).
+    imap.ecoarSenhaNaRecusa = true;
+    try {
+      const r = await pedir(ana, 'POST', '/email/abrir', { senha: 'senha-errada-123' });
+      expect(r.statusCode).toBe(422);
+      const { mensagem } = r.json<{ mensagem: string }>();
+      expect(mensagem).toMatch(/^Não consegui abrir a caixa: Usuário ou senha recusados/);
+      expect(mensagem).toContain('Invalid credentials (recebida: (senha omitida))');
+      expect(r.body).not.toContain('senha-errada-123');
+    } finally {
+      imap.ecoarSenhaNaRecusa = false;
+    }
   });
 
   it('abre; a senha fica cifrada na sessão — nem no banco, nem no Redis em claro, nem na auditoria', async () => {

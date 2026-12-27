@@ -1,9 +1,10 @@
 /**
  * Contraste dos textos de uma tela: a mesma conta do aparencia-revisao3.spec.ts
  * (canvas para compor qualquer sintaxe de cor sobre as camadas de trás; fora o
- * que tem imagem ou gradiente atrás, o escondido, o desabilitado e a amostra
- * de cor da galeria), para as telas dos módulos que chegaram ao principal
- * antes do tema da marca (junção da etapa 4).
+ * que tem imagem ou gradiente atrás, o escondido, o desabilitado — com o
+ * rótulo do controle desabilitado — e a amostra de cor da galeria), para as
+ * telas dos módulos que chegaram ao principal antes do tema da marca (junção
+ * da etapa 4).
  *
  * O texto dentro de <svg> fica de fora: a cor dele é o `fill`, não o `color`
  * (os gráficos têm teste próprio).
@@ -88,6 +89,14 @@ export async function medirContraste(page: Page, escopo: string): Promise<Medida
       if (el.closest('.visually-hidden, [hidden], [aria-hidden="true"], .portal-amostra-cor')) continue;
       if (el.closest('button:disabled, fieldset:disabled, .disabled, [aria-disabled="true"]')) continue;
       if ((el as HTMLInputElement).disabled) continue;
+      // O rótulo de um controle desabilitado também é do componente inativo
+      // (WCAG 1.4.3): o Bootstrap o esmaece (`.form-check-input:disabled ~
+      // .form-check-label { opacity: .5 }`). Achado R8-01 da junção da etapa
+      // 8: no ensaio (contas gravadas pela visão) o interruptor "Administrador
+      // global" vem desabilitado e o rótulo dele dava 3,12:1.
+      const rotulo = el.closest('label');
+      if (rotulo?.control?.matches(':disabled')) continue;
+      if (el.closest('.form-check-input:disabled ~ .form-check-label')) continue;
       let invisivel = false;
       for (let e: Element | null = el; e; e = e.parentElement) {
         const cs = getComputedStyle(e);

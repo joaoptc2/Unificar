@@ -17,6 +17,12 @@ export interface MensagemFalsa {
 export class ImapFalso {
   readonly comandos: string[] = [];
   mensagens: MensagemFalsa[] = [];
+  /**
+   * O NO do LOGIN recusado devolve a senha recebida (PDMS24, XMS42): um
+   * servidor que ecoa a credencial no texto da recusa — o pior caso para a
+   * mensagem de erro que vai à tela.
+   */
+  ecoarSenhaNaRecusa = false;
 
   private constructor(
     private readonly servidor: Server,
@@ -54,7 +60,10 @@ export class ImapFalso {
           if (tirar(login[1]!) === this.usuario && tirar(login[2]!) === this.senha) {
             logado = true;
             ok('OK LOGIN completed');
-          } else s.write(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
+          } else {
+            const eco = this.ecoarSenhaNaRecusa ? ` (recebida: ${tirar(login[2]!)})` : '';
+            s.write(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials${eco}\r\n`);
+          }
           continue;
         }
         if (/^LOGOUT/i.test(cmd)) {
