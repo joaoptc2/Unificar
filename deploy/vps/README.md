@@ -2257,7 +2257,9 @@ novo.
 respostas dos formulários são campos, os anexos da caixa pessoal só são
 listados, nunca baixados nem enviados); o envio ao Assistente e o teste da
 administração esperam 75 s (a chamada à IA espera até 60 s), e a caixa de
-e-mail pessoal (`/app/api/meu/email/`) também (o IMAP tem prazo total de
+e-mail pessoal (`/app/api/meu/email/` e a própria `/app/api/meu/email`,
+numa location exata: sem ela o prefixo com a barra responde 301 e a tela
+da caixa não abre) também (o IMAP tem prazo total de
 60 s e o envio, 3 × 20 s; com os 60 s do bloco de fora a resposta do Node
 chegava logo depois do corte e virava o 503 "fora do ar"); a busca de
 pessoas (`?q=`, pedaço de nome) fica fora do error_log, e o access_log já

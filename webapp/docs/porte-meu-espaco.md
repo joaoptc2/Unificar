@@ -1948,9 +1948,24 @@ commits).
 
 ### 19.2 Lacunas achadas e corrigidas
 
-Nenhuma de comportamento do app: o roteiro, que nunca tinha rodado inteiro
-(a etapa Integrar parou no MEU-04, §16.4), uma medição que faltava e pontos
-de documentação.
+Uma de publicação, achada pelo ensaio desta conferência; nenhuma de
+comportamento do app. O resto: o roteiro, que nunca tinha rodado inteiro (a
+etapa Integrar parou no MEU-04, §16.4), uma medição que faltava e pontos de
+documentação.
+
+- **Nginx: a tela da caixa de e-mail não abria atrás do Nginx.** A revisão 2
+  (carga2-05) pôs `location /app/api/meu/email/` com 75 s; um prefixo
+  terminado em "/" com `proxy_pass` faz o Nginx responder **301** ao caminho
+  sem a barra, e `GET /app/api/meu/email` (a configuração da caixa, que a
+  tela lê ao abrir) passou a ir para `/app/api/meu/email/`, que não é rota.
+  O smoke do ensaio pegou ("/app/api/meu/email sem sessão → HTTP 301", 1 de
+  383); o ensaio da revisão 2 só tinha rodado o `webapp`, sem o smoke. Agora
+  há `location = /app/api/meu/email` com o mesmo destino, corpo e prazo
+  (`deploy/vps/nginx/unificar-app.conf`; nota no `deploy/vps/README.md`).
+  Teste novo em `implantacao-meu`: toda location de prefixo com a barra no
+  bloco do Meu espaço cujo caminho sem a barra é uma rota do módulo tem a sua
+  location exata, com o mesmo prazo; sem a correção, falha. O ensaio final
+  (§19.4) passou com o smoke inteiro.
 
 - **Roteiro executado.** Rodado contra o build de produção num banco do
   ambiente de testes recém-semeado, com a rotina dos lembretes disparada pelo

@@ -394,6 +394,39 @@ describe('Nginx do Meu espaço e do Assistente', () => {
     expect(email).toMatch(/client_max_body_size 1m;/);
   });
 
+  it('conferência final: nenhum prefixo com "/" no fim responde 301 a uma rota do módulo (a /app/api/meu/email tem location exata)', () => {
+    // Um prefixo terminado em "/" com proxy_pass faz o Nginx responder 301 ao caminho sem a
+    // barra. O carga2-05 pôs "location /app/api/meu/email/" e o GET /app/api/meu/email (a
+    // configuração da caixa, que a tela lê ao abrir) passou a dar 301 no ensaio.
+    const rotas = [
+      ...readdirSync(new URL('../../src/modulos/meu/', import.meta.url), { recursive: true })
+        .filter((f) => String(f).endsWith('.ts'))
+        .flatMap((f) => [
+          ...readFileSync(new URL(`../../src/modulos/meu/${String(f)}`, import.meta.url), 'utf8').matchAll(
+            /app\.(?:get|post|put|delete)\(\s*'([^']+)'/g,
+          ),
+        ])
+        .map((m) => `/app/api/meu${m[1]}`),
+    ];
+    expect(rotas).toContain('/app/api/meu/email');
+    const prefixos = [...bloco.matchAll(/location (\/app\/api\/meu\/\S+)\/ \{([\s\S]*?)\}/g)];
+    expect(prefixos.length).toBeGreaterThan(0);
+    for (const [, caminho, corpo] of prefixos) {
+      expect(corpo).toMatch(/proxy_pass/);
+      if (!rotas.includes(caminho!)) continue;
+      const exata = new RegExp(`location = ${caminho!.replace(/\//g, '\\/')} \\{([\\s\\S]*?)\\}`).exec(
+        bloco,
+      )?.[1];
+      expect(exata, `location = ${caminho}`).toBeDefined();
+      // o mesmo destino, corpo e prazo do prefixo
+      expect(exata).toMatch(/proxy_pass http:\/\/127\.0\.0\.1:@@WEBAPP_PORTA@@;/);
+      expect(exata).toMatch(/client_max_body_size 1m;/);
+      expect(/proxy_read_timeout (\d+)s;/.exec(exata!)?.[1]).toBe(
+        /proxy_read_timeout (\d+)s;/.exec(corpo!)?.[1],
+      );
+    }
+  });
+
   it('a configuração do Assistente na Administração (GET/PUT) também fica em 1 MB, sem esperar mais que o padrão', () => {
     const admin = /location = \/app\/api\/admin\/assistente \{([\s\S]*?)\}/.exec(conf)?.[1] ?? '';
     expect(admin).toMatch(/proxy_pass http:\/\/127\.0\.0\.1:@@WEBAPP_PORTA@@;/);
