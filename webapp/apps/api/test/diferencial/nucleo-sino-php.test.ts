@@ -11,15 +11,18 @@
  *    http_build_query, fragmento e página;
  *  - o Notifications::add com os outros formatos de NC16 (o absoluto do
  *    core_module_url do Meu espaço e do Planejamento, com o host do pedido —
- *    inclusive de outro host —, o do chat, o da Intranet) e o
- *    Complaint::notifyCommittee do canal de denúncias.
+ *    inclusive de outro host —, o do chat, o da Intranet, o de um módulo sem
+ *    tela no app) e o Complaint::notifyCommittee do canal de denúncias.
  *
  * Tudo vai para uma pessoa de teste, que entra no app: o feed do sino, a tela
- * geral e o abrir de cada uma devolvem o destino traduzido (o das
- * rotinas de Documentos, da Intranet, da Manutenção e do RH abre a tela do
- * app; o dos módulos não portados e o de outro host, nenhum), sempre `/app/...` sem esquema nem
- * `//`, e o link cru nunca sai do servidor. A do canal só aparece a partir
- * da hora cheia seguinte (XN4).
+ * geral e o abrir de cada uma devolvem o destino traduzido (o das rotinas de
+ * Documentos, da Manutenção e do RH, o da Intranet e o do Meu espaço abrem a
+ * tela do app; o de módulo sem tela no app e o de outro host, nenhum), sempre
+ * `/app/...` sem esquema nem `//`, e o link cru nunca sai do servidor. Como
+ * todo módulo do catálogo já tem telas desde o Meu espaço (etapa 8), o caso
+ * "módulo sem tela" usa um módulo fictício, só de teste (MODULO_SEM_TELA, o
+ * mesmo do apoio/nucleo.ts dos e2e). A do canal só aparece a partir da hora
+ * cheia seguinte (XN4).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,6 +89,15 @@ afterAll(async () => {
 });
 
 const ORIGEM = 'http://localhost:5173';
+/**
+ * Um módulo que o app não registra (nenhuma tela, nenhum mapa de endereços
+ * antigos): o caso "módulo sem tela no app → nenhum destino". Era o Meu
+ * espaço até ele ganhar telas (etapa 8); é o mesmo fictício dos e2e do
+ * núcleo (apps/web/e2e/apoio/nucleo.ts, MODULO_FICTICIO_E2E). O caso
+ * "página de módulo portado que não tem tela" (cai na entrada do módulo) é o
+ * page=scores do RH, no nucleo-tradutor.test.ts e no nucleo-rotas.test.ts.
+ */
+const MODULO_SEM_TELA = 'teste_nao_portado';
 
 /** Os outros formatos de NC16, gravados pelo Notifications::add do PHP. */
 function notificarPeloPhp(destinatario: number): void {
@@ -102,6 +114,17 @@ function notificarPeloPhp(destinatario: number): void {
     [
       // core_module_url do Meu espaço e do Planejamento: absoluto, com o host do pedido.
       add('meu', 'Nova solicitação (fictícia)', `${ORIGEM}/index.php?m=meu&page=solicitacoes&ver=5`),
+      // Módulo sem tela no app: absoluto do nosso host e relativo, nenhum destino.
+      add(
+        MODULO_SEM_TELA,
+        'Escala publicada (fictícia)',
+        `${ORIGEM}/index.php?m=${MODULO_SEM_TELA}&page=escala&action=show&id=3`,
+      ),
+      add(
+        MODULO_SEM_TELA,
+        'Escala pelo endereço relativo (fictícia)',
+        `index.php?m=${MODULO_SEM_TELA}&page=escala&action=show&id=4#hoje`,
+      ),
       add(
         'planejamento',
         'Plano atualizado (fictício)',
@@ -217,9 +240,10 @@ describe('o sino do app com as notificações que o PHP grava', () => {
     // As rotinas: Documentos abre a tela do documento; a Manutenção abre a OS (parte a), a
     // peça do estoque e a lista de calibrações na faixa do aviso (parte b, com o filtro do
     // equipamento quando o PHP o põe no link); o RH abre a ficha do funcionário (parte a,
-    // etapa 6a; a aba Vacinas pelo fragmento, parte b), o vencimento (parte b, etapa 6b) e
-    // os aniversariantes do mês (parte c, etapa 6c); o que ainda não tem tela (parte d) cai
-    // na entrada do módulo (porte-rh.md XR22, §29; porte-rh-parte-c.md §3.5).
+    // etapa 6a; a aba Vacinas pelo fragmento, parte b), o vencimento (parte b, etapa 6b), os
+    // aniversariantes do mês (parte c, etapa 6c) e a aba Vacinas da Minha Área (parte d,
+    // etapa 6d); uma página sem tela própria cai na entrada do módulo (porte-rh.md XR22,
+    // §29; porte-rh-parte-c.md §3.5).
     const destinosDoCron = itens.filter((i) => ['documentos', 'rh', 'manutencao'].includes(i.modulo));
     for (const i of destinosDoCron) {
       const link = gravadas.find((g) => Number(g.id) === i.id)!.link!;
@@ -246,13 +270,17 @@ describe('o sino do app com as notificações que o PHP grava', () => {
         const vencimento = /^index\.php\?m=rh&page=expirations&action=edit&id=(\d+)$/.exec(link);
         // check_birthdays.php: o mês sem zero à esquerda, (int)date('n')
         const aniversariantes = /^index\.php\?m=rh&page=birthdays&month=(\d{1,2})$/.exec(link);
+        // check_vaccines.php: o aviso da própria pessoa, na aba Vacinas da Minha Área
+        const minhaArea = link === 'index.php?m=rh&page=my&tab=vacinas';
         const esperado = ficha
           ? `/app/rh/funcionarios/${ficha[1]}${ficha[2] === 'tabVacinas' ? '#vacinas' : ''}`
           : vencimento
             ? `/app/rh/vencimentos/${vencimento[1]}`
             : aniversariantes
               ? `/app/rh/aniversariantes?mes=${aniversariantes[1]}`
-              : '/app/rh';
+              : minhaArea
+                ? '/app/rh/minha-area#vacinas'
+                : '/app/rh';
         expect(i.destino, link).toBe(esperado);
       }
     }
@@ -263,6 +291,11 @@ describe('o sino do app com as notificações que o PHP grava', () => {
     expect(Object.fromEntries(porTitulo)).toMatchObject({
       // Meu espaço com telas (etapa 8, MS14): o pedido abre no app.
       'Nova solicitação (fictícia)': '/app/meu/solicitacoes?ver=5',
+      // Módulo sem tela no app (MODULO_SEM_TELA): nenhum destino, absoluto ou relativo.
+      'Escala publicada (fictícia)': null,
+      'Escala pelo endereço relativo (fictícia)': null,
+      // O Planejamento tem telas, mas `plano` não é página do módulo no PHP (as dele são
+      // plans, boards, diagrams...): nenhum destino.
       'Plano atualizado (fictício)': null,
       'Documento pelo endereço absoluto': '/app/documentos/3',
       'Host de fora': null,
