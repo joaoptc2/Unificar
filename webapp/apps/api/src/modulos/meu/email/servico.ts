@@ -7,10 +7,16 @@
  * aparece para a pessoa sem a senha; nada disso vai a log ou auditoria.
  */
 import { sql } from 'drizzle-orm';
-import { parseFragment, serialize } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import type { Db } from '@unificar/db';
-import { sanitizarHtml } from '@unificar/documentos';
+import {
+  corpoDoDocumento,
+  estimarNos,
+  filtroRapido,
+  imagemComoImg,
+  percorrer,
+  serializarFilhos,
+} from '@unificar/documentos';
 import { Meu, emailValidoPhp, trimPhp } from '@unificar/shared';
 import { ehloDoEmail } from '../../../nucleo/email/config';
 import { conversarSmtp, ErroSmtp } from '../../../nucleo/email/smtp';
@@ -19,6 +25,7 @@ import { ClienteImap, ErroImap } from './imap';
 import { lerMensagem } from './mime';
 import { conferirHostPessoal, HostRecusado, type RedeEmailPessoal } from './rede';
 import { esquecerSenha, guardarSenha, lerSenha, type CofreDaSessao } from './senhaNaSessao';
+import type { LimiteDeTentativas } from './tentativas';
 
 const M = Meu.MENSAGENS_MEU;
 const N = Meu.NOVAS_MENSAGENS_MEU;
@@ -100,31 +107,41 @@ export async function salvarConta(
 }
 
 /**
- * Conversas IMAP abertas agora (revisão 1, carga1-03): no máximo
- * LE.conexoesImapPorPessoa por pessoa e LE.conexoesImapNoProcesso no
- * processo — com o orçamento de bytes de cada comando, a memória que a
- * caixa pessoal pode prender fica limitada. Acima disso, 429 sem tocar na
- * sessão (a senha guardada continua lá).
+ * Vagas de conversa com um servidor de e-mail: no máximo `porPessoa` por
+ * pessoa e `noProcesso` no processo; acima disso, 429 sem tocar na sessão
+ * (a senha guardada continua lá). Com o orçamento de bytes de cada conversa,
+ * a memória que a caixa pessoal pode prender fica limitada.
  */
-const abertasPorPessoa = new Map<number, number>();
-let abertasNoProcesso = 0;
-
-export async function comVagaNaCaixa<T>(eu: number, fazer: () => Promise<T>): Promise<T> {
-  const minhas = abertasPorPessoa.get(eu) ?? 0;
-  if (minhas >= LE.conexoesImapPorPessoa || abertasNoProcesso >= LE.conexoesImapNoProcesso) {
-    throw new RecusaMeu(429, 'ocupado', N.caixaOcupada);
-  }
-  abertasPorPessoa.set(eu, minhas + 1);
-  abertasNoProcesso++;
-  try {
-    return await fazer();
-  } finally {
-    abertasNoProcesso--;
-    const resto = (abertasPorPessoa.get(eu) ?? 1) - 1;
-    if (resto <= 0) abertasPorPessoa.delete(eu);
-    else abertasPorPessoa.set(eu, resto);
-  }
+function criarVagas(porPessoa: number, noProcesso: number, mensagem: string) {
+  const porId = new Map<number, number>();
+  let abertas = 0;
+  return async function comVaga<T>(eu: number, fazer: () => Promise<T>): Promise<T> {
+    const minhas = porId.get(eu) ?? 0;
+    if (minhas >= porPessoa || abertas >= noProcesso) throw new RecusaMeu(429, 'ocupado', mensagem);
+    porId.set(eu, minhas + 1);
+    abertas++;
+    try {
+      return await fazer();
+    } finally {
+      abertas--;
+      const resto = (porId.get(eu) ?? 1) - 1;
+      if (resto <= 0) porId.delete(eu);
+      else porId.set(eu, resto);
+    }
+  };
 }
+
+/** Conversas IMAP (revisão 1, carga1-03): 2 por pessoa, 16 no processo. */
+export const comVagaNaCaixa = criarVagas(LE.conexoesImapPorPessoa, LE.conexoesImapNoProcesso, N.caixaOcupada);
+
+/**
+ * Envios pelo SMTP pessoal (revisão 2, carga2-01; XMS35): o "Responder" não
+ * passava por teto nenhum, e centenas de envios simultâneos contra um SMTP
+ * calado prendiam a mensagem montada de cada um por até 3 × 20 s (1,6 GB com
+ * 600). Agora 1 por pessoa e 8 no processo; a mensagem só é montada depois
+ * de conseguir a vaga.
+ */
+export const comVagaNoEnvio = criarVagas(LE.enviosSmtpPorPessoa, LE.enviosSmtpNoProcesso, N.envioOcupado);
 
 /** meu_email_conectar: conferência de novo no uso (não só ao salvar), IP conferido, LOGIN. */
 async function conectar(rede: RedeEmailPessoal, c: LinhaConta, senha: string): Promise<ClienteImap> {
@@ -154,7 +171,22 @@ async function conectar(rede: RedeEmailPessoal, c: LinhaConta, senha: string): P
   }
 }
 
-/** Abrir a caixa (email.php:74-106). Devolve true se abriu (para a auditoria). */
+/**
+ * A conexão ou o LOGIN falhou ao abrir a caixa: a mesma resposta 422 de
+ * antes, numa classe própria para a rota auditar a falha (revisão 2,
+ * seg2-01: só o id e ok=false, XMS2/XMS33).
+ */
+export class FalhaAoAbrir extends RecusaMeu {
+  constructor(mensagem: string) {
+    super(422, 'invalido', mensagem);
+  }
+}
+
+/**
+ * Abrir a caixa (email.php:74-106). Antes de conectar, o teto de falhas
+ * por pessoa e por conta (revisão 2, seg2-01; XMS33): passou → 429 sem
+ * conectar. A falha conta; o sucesso zera.
+ */
 export async function abrir(
   db: Db,
   rede: RedeEmailPessoal,
@@ -162,10 +194,13 @@ export async function abrir(
   senha: string,
   requisicaoSegura: boolean,
   agora: string,
+  tentativas: LimiteDeTentativas,
 ): Promise<string> {
   if (!requisicaoSegura) throw invalido(M.senhaPorHttp);
   const c = await conta(db, cofre.userId);
   if (senha === '' || c === null) throw invalido(M.informeSenha);
+  const daConta = { usuario: c.usuario, host: c.host };
+  await tentativas.conferir(cofre.userId, daConta);
   await comVagaNaCaixa(cofre.userId, async () => {
     try {
       const cli = await conectar(rede, c, senha);
@@ -176,9 +211,11 @@ export async function abrir(
       }
     } catch (e) {
       await esquecerSenha(cofre);
-      throw invalido(M.naoAbriuCaixa(semSenha((e as Error).message, senha)));
+      await tentativas.falhou(cofre.userId, daConta);
+      throw new FalhaAoAbrir(M.naoAbriuCaixa(semSenha((e as Error).message, senha)));
     }
   });
+  await tentativas.abriu(cofre.userId, daConta);
   if (!(await guardarSenha(cofre, senha))) throw new RecusaMeu(401, 'sessao', 'Sessão expirada.');
   await db.execute(sql`UPDATE meu_email_contas SET ultimo_ok = ${agora} WHERE user_id = ${cofre.userId}`);
   return M.caixaAberta;
@@ -262,21 +299,113 @@ function temRecursoRemoto(html: string): boolean {
 }
 
 /**
- * Propriedades de estilo que tiram um pedaço do e-mail do lugar (revisão 1,
- * seg1-02: um remetente cobria a tela inteira do portal com position:fixed,
- * z-index alto e um link para fora). Saem do estilo do corpo da mensagem;
- * o contêiner da tela ainda prende o que sobrar (contain: paint).
+ * Propriedades de estilo que o HTML de um e-mail pode manter (revisão 2,
+ * seg2-05; XMS26). Antes (revisão 1, seg1-02) era uma lista NEGRA de
+ * posição, e um comentário CSS entre o nome e os dois-pontos (`position`,
+ * comentário, `:fixed`) passava. Agora é uma lista de PERMITIDAS:
+ * cor, fundo sem imagem, fonte e texto, margem e recuo não negativos, borda,
+ * tamanho, tabela e lista. Fica de fora tudo o que tira um pedaço do lugar
+ * (position, z-index, top/left…, inset, transform, translate, float…),
+ * prefixos de navegador e o resto.
  */
-const ESTILO_DE_POSICAO =
-  /^(position|z-index|top|right|bottom|left|inset(-.*)?|transform(-.*)?|translate|rotate|scale)$/i;
+const ESTILO_PERMITIDO = new Set([
+  'color',
+  'background',
+  'background-color',
+  'font',
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-weight',
+  'font-variant',
+  'line-height',
+  'letter-spacing',
+  'word-spacing',
+  'text-align',
+  'text-decoration',
+  'text-decoration-line',
+  'text-decoration-color',
+  'text-decoration-style',
+  'text-transform',
+  'text-indent',
+  'vertical-align',
+  'white-space',
+  'word-break',
+  'word-wrap',
+  'overflow-wrap',
+  'direction',
+  'unicode-bidi',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'padding',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'border',
+  'border-top',
+  'border-right',
+  'border-bottom',
+  'border-left',
+  'border-color',
+  'border-style',
+  'border-width',
+  'border-radius',
+  'border-collapse',
+  'border-spacing',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'border-top-style',
+  'border-right-style',
+  'border-bottom-style',
+  'border-left-style',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'width',
+  'min-width',
+  'max-width',
+  'height',
+  'min-height',
+  'max-height',
+  'display',
+  'table-layout',
+  'caption-side',
+  'empty-cells',
+  'list-style',
+  'list-style-type',
+  'list-style-position',
+  'opacity',
+  'visibility',
+  'box-sizing',
+  'overflow',
+  'overflow-x',
+  'overflow-y',
+  'text-overflow',
+]);
 
-/** O estilo sem as declarações de posição; declarações separadas por ";" fora de aspas e parênteses. */
-function estiloSemPosicao(estilo: string): string {
+/** Margem e recuo negativos puxam o conteúdo para fora da caixa da mensagem. */
+const SEM_VALOR_NEGATIVO = /^(margin(-top|-right|-bottom|-left)?|text-indent)$/;
+
+/**
+ * O estilo só com as declarações permitidas. Os comentários CSS viram
+ * espaço ANTES de separar (como o navegador faz: o comentário separa
+ * símbolos), e o nome é comparado sem espaços, em minúsculas; declarações
+ * separadas por ";" fora de aspas e parênteses.
+ */
+export function estiloPermitidoNoEmail(estilo: string): string {
+  const semComentarios = estilo.replace(/\/\*[\s\S]*?(\*\/|$)/g, ' ');
   const declaracoes: string[] = [];
   let atual = '';
   let aspas = '';
   let parenteses = 0;
-  for (const c of estilo) {
+  for (const c of semComentarios) {
     if (aspas !== '') {
       if (c === aspas) aspas = '';
     } else if (c === '"' || c === "'") aspas = c;
@@ -290,34 +419,49 @@ function estiloSemPosicao(estilo: string): string {
     atual += c;
   }
   declaracoes.push(atual);
-  return declaracoes
-    .filter((d) => {
-      const p = d.indexOf(':');
-      if (p === -1) return d.trim() !== '';
-      return !ESTILO_DE_POSICAO.test(d.slice(0, p).trim());
-    })
-    .map((d) => d.trim())
-    .filter((d) => d !== '')
-    .join('; ');
+  const mantidas: string[] = [];
+  for (const d of declaracoes) {
+    const p = d.indexOf(':');
+    if (p === -1) continue;
+    const nome = d.slice(0, p).trim().toLowerCase();
+    const valor = d.slice(p + 1).trim();
+    if (!ESTILO_PERMITIDO.has(nome) || valor === '') continue;
+    if (SEM_VALOR_NEGATIVO.test(nome) && /(^|[\s(,])-\s*[\d.]/.test(valor)) continue;
+    mantidas.push(`${nome}:${valor}`);
+  }
+  return mantidas.join('; ');
 }
 
+const MIDIA_EXTERNA = new Set(['img', 'source', 'image', 'input', 'video', 'audio', 'picture']);
+
 /**
- * O HTML sanitizado (MS98) com as imagens remotas bloqueadas (XMS7) e sem
- * estilo de posição (revisão 1, seg1-02): só <img> com imagem embutida fica;
- * estilo com url(...) perde o atributo; position/z-index/top/left/inset/
- * transform saem do estilo.
+ * O HTML sanitizado (MS98) com as imagens remotas bloqueadas (XMS7), só com
+ * os estilos permitidos e sem `class` (revisão 2, seg2-05: as utilidades do
+ * próprio app, como `position-fixed`, valiam dentro da mensagem). Numa
+ * árvore só (revisão 2, carga2-04): o sanitizador e este filtro andam na
+ * mesma árvore, sem serializar e analisar de novo; a caminhada é com pilha
+ * (sem recursão).
+ *
+ * O que cada camada garante: o servidor entrega o HTML sem `position`,
+ * `z-index`, deslocamentos, `transform`, margem negativa e `class`; a caixa
+ * da tela (`.meu-email-corpo`, `contain: layout paint`) ainda prende e
+ * recorta o que um navegador ler de outro jeito.
  */
 export function htmlSeguroSemImagens(html: string): { html: string; bloqueadas: boolean } {
   let bloqueadas = temRecursoRemoto(html);
-  const limpo = sanitizarHtml(html);
-  const frag = parseFragment(limpo);
-  const andar = (nos: No[]) => {
+  if (trimPhp(html) === '') return { html: '', bloqueadas };
+  const corpo = corpoDoDocumento(imagemComoImg(filtroRapido(html)));
+  percorrer(corpo);
+  const pilha: { childNodes: No[] }[] = [corpo];
+  while (pilha.length > 0) {
+    const pai = pilha.pop()!;
+    const nos = pai.childNodes;
     for (let i = nos.length - 1; i >= 0; i--) {
       const n = nos[i]!;
       if (!('tagName' in n)) continue;
       const el = n;
       const attr = (nome: string) => el.attrs.find((a) => a.name === nome)?.value ?? null;
-      if (['img', 'source', 'image', 'input', 'video', 'audio', 'picture'].includes(el.tagName)) {
+      if (MIDIA_EXTERNA.has(el.tagName)) {
         const fontes = ['src', 'srcset', 'href', 'xlink:href', 'poster'].map(attr).filter((v) => v !== null);
         if (fontes.some((v) => v.trim() !== '' && !imagemEmbutida(v)) || attr('srcset') !== null) {
           nos.splice(i, 1);
@@ -331,22 +475,29 @@ export function htmlSeguroSemImagens(html: string): { html: string; bloqueadas: 
           el.attrs = el.attrs.filter((a) => a.name !== 'style');
           bloqueadas = true;
         } else {
-          const novo = estiloSemPosicao(estilo);
+          const novo = estiloPermitidoNoEmail(estilo);
           el.attrs =
             novo === ''
               ? el.attrs.filter((a) => a.name !== 'style')
               : el.attrs.map((a) => (a.name === 'style' ? { ...a, value: novo } : a));
         }
       }
-      if (attr('background') !== null) {
-        el.attrs = el.attrs.filter((a) => a.name !== 'background');
-        bloqueadas = true;
-      }
-      andar(el.childNodes);
+      if (attr('background') !== null) bloqueadas = true;
+      el.attrs = el.attrs.filter((a) => a.name !== 'background' && a.name !== 'class');
+      pilha.push(el);
     }
-  };
-  andar(frag.childNodes);
-  return { html: serialize(frag), bloqueadas };
+  }
+  return { html: serializarFilhos(corpo), bloqueadas };
+}
+
+/**
+ * O HTML pode ser mostrado formatado? (revisão 2, carga2-04; XMS37). A
+ * sanitização é síncrona e roda no laço único do processo: um HTML denso de
+ * 2 MiB (meio milhão de nós) prendia todo mundo por mais de 1 s a cada
+ * abertura. A estimativa de nós é linear e não monta nada.
+ */
+export function htmlCabeNaTela(html: string): boolean {
+  return Buffer.byteLength(html, 'utf8') <= LE.bytesHtmlExibido && estimarNos(html) <= LE.nosHtmlExibido;
 }
 
 /** Ler uma mensagem (marca lida), com o assunto e a citação da resposta (MS96–MS100, MS104). */
@@ -375,7 +526,9 @@ export async function ler(
   });
   if (bruta === null) throw new RecusaMeu(404, 'nao_encontrado', 'Mensagem não encontrada.');
   const m = lerMensagem(bruta.bruto);
-  const seguro = m.html !== '' ? htmlSeguroSemImagens(m.html) : { html: null, bloqueadas: false };
+  const grandeDemais = m.html !== '' && !htmlCabeNaTela(m.html);
+  const seguro =
+    m.html !== '' && !grandeDemais ? htmlSeguroSemImagens(m.html) : { html: null, bloqueadas: false };
   const quando =
     m.data !== ''
       ? `${m.data.slice(8, 10)}/${m.data.slice(5, 7)}/${m.data.slice(0, 4)} às ${m.data.slice(11, 16)}`
@@ -390,6 +543,7 @@ export async function ler(
     texto: m.texto,
     html: seguro.html,
     imagensBloqueadas: seguro.bloqueadas,
+    htmlGrandeDemais: grandeDemais,
     truncada: bruta.truncada,
     anexos: m.anexos.slice(0, LE.anexosListados).map((a) => ({
       nome: Array.from(a.nome).slice(0, LE.caracteresNomeAnexo).join(''),
@@ -438,6 +592,18 @@ export async function responder(
   } catch {
     throw invalido(M.smtpInvalido);
   }
+  return comVagaNoEnvio(cofre.userId, () => enviarResposta(rede, c, senha, nome, entrada, corpo, ip));
+}
+
+async function enviarResposta(
+  rede: RedeEmailPessoal,
+  c: LinhaConta,
+  senha: string,
+  nome: string,
+  entrada: Meu.ResponderEmailEntrada,
+  corpo: string,
+  ip: string,
+): Promise<{ ok: boolean; mensagem: string }> {
   try {
     await conversarSmtp(
       {

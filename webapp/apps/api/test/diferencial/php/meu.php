@@ -97,6 +97,22 @@ foreach ($entrada['consultas'] as $c) {
             $m = Core\Mime::mensagem((string) base64_decode((string) $c['bruto64'], true));
             $saida[] = $m;
             break;
+        case 'mime_data':
+            // Revisão 2 (fid2-03): a data do cabeçalho pelo strtotime, no fuso do bootstrap.
+            $saida[] = Core\Mime::mensagem('Date: ' . (string) $c['cru'] . "\r\n\r\nx")['data'];
+            break;
+        case 'html_texto':
+            // Revisão 2 (fid2-06): o PCRE sem /u.
+            $saida[] = Core\Mime::htmlParaTexto((string) $c['html']);
+            break;
+        case 'assunto_lista':
+            // Revisão 2 (fid2-07): ImapCliente.php:159.
+            $saida[] = Core\Mime::decodeCabecalho((string) $c['cru']) ?: '(sem assunto)';
+            break;
+        case 'bytes':
+            // Revisão 2 (fid2-07): o tamanho do anexo (email.php:399).
+            $saida[] = Core\HealthCheck::bytes((int) $c['n']);
+            break;
         case 'eventos':
             meu_como((int) $c['user']);
             $saida[] = array_map(fn ($e) => (int) $e['id'], meu_eventos((string) $c['de'], (string) $c['ate']));

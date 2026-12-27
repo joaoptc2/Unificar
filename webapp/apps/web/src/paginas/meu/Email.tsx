@@ -17,37 +17,6 @@ import { HtmlSanitizado } from '../../componentes/HtmlSanitizado';
 import { useTituloDaTela } from '../../titulo';
 import { N, SemPermissao, textoDoErro, useGravar, useMeu } from './comum';
 
-/** A data do cabeçalho (já sem o dia da semana) no relógio de São Paulo: d/m H:i ou d/m/Y H:i (email.php). */
-function quando(data: string, completo: boolean): string {
-  const t = Date.parse(data);
-  if (Number.isNaN(t)) return '';
-  const p = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: Meu.FUSO_MEU,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(t));
-  const v = (tipo: string) => p.find((x) => x.type === tipo)?.value ?? '';
-  return completo
-    ? `${v('day')}/${v('month')}/${v('year')} ${v('hour')}:${v('minute')}`
-    : `${v('day')}/${v('month')} ${v('hour')}:${v('minute')}`;
-}
-
-/** Core\HealthCheck::bytes: B, KB, MB, GB com uma casa (vírgula). */
-function bytes(n: number): string {
-  const u = ['B', 'KB', 'MB', 'GB'];
-  let i = 0;
-  let v = n;
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${i === 0 ? v : v.toFixed(1).replace('.', ',')} ${u[i]}`;
-}
-
 export function Email() {
   useTituloDaTela('E-mail');
   const { pode } = useMeu();
@@ -196,7 +165,7 @@ function Configuracao({ conta }: { conta: Meu.ContaResposta }) {
             </div>
             <div className="col-6 col-md-2">
               <label className="form-label small fw-semibold" htmlFor="e_porta">
-                Porta
+                Porta <span className="visually-hidden">do IMAP</span>
               </label>
               <input
                 className="form-control form-control-sm"
@@ -210,7 +179,7 @@ function Configuracao({ conta }: { conta: Meu.ContaResposta }) {
             </div>
             <div className="col-6 col-md-2">
               <label className="form-label small fw-semibold" htmlFor="e_seg">
-                Cripto
+                Cripto <span className="visually-hidden">do IMAP</span>
               </label>
               <select
                 className="form-select form-select-sm"
@@ -236,7 +205,7 @@ function Configuracao({ conta }: { conta: Meu.ContaResposta }) {
             </div>
             <div className="col-6 col-md-2">
               <label className="form-label small fw-semibold" htmlFor="e_sporta">
-                Porta
+                Porta <span className="visually-hidden">do SMTP</span>
               </label>
               <input
                 className="form-control form-control-sm"
@@ -250,7 +219,7 @@ function Configuracao({ conta }: { conta: Meu.ContaResposta }) {
             </div>
             <div className="col-6 col-md-2">
               <label className="form-label small fw-semibold" htmlFor="e_sseg">
-                Cripto
+                Cripto <span className="visually-hidden">do SMTP</span>
               </label>
               <select
                 className="form-select form-select-sm"
@@ -413,7 +382,7 @@ function Caixa({ conta }: { conta: Meu.ContaResposta }) {
                   return (
                     <li key={m.uid} className={`list-group-item ${ativa ? 'active' : ''}`}>
                       <Link
-                        className={`text-decoration-none d-block ${ativa ? 'text-white' : ''}`}
+                        className={`text-decoration-none d-block meu-email-item ${ativa ? 'text-white' : ''}`}
                         to={`/meu/email?ver=${m.uid}`}
                         aria-current={ativa ? 'true' : undefined}
                       >
@@ -421,7 +390,9 @@ function Caixa({ conta }: { conta: Meu.ContaResposta }) {
                           <span className={`${m.lida ? '' : 'fw-bold'} text-truncate`}>
                             {m.de.nome || m.de.email}
                           </span>
-                          <small className="flex-shrink-0">{m.data ? quando(m.data, false) : ''}</small>
+                          <small className="flex-shrink-0">
+                            {m.data ? Meu.dataDaCaixa(m.data, false) : ''}
+                          </small>
                         </div>
                         <div
                           className={`small text-truncate ${m.lida ? (ativa ? '' : 'text-muted') : 'fw-semibold'}`}
@@ -467,7 +438,7 @@ function Mensagem({ uid }: { uid: number }) {
           {m.assunto}
         </h2>
         <div className="small text-muted text-break">
-          {m.de.nome || m.de.email} &lt;{m.de.email}&gt; · {m.data ? quando(m.data, true) : ''}
+          {m.de.nome || m.de.email} &lt;{m.de.email}&gt; · {m.data ? Meu.dataDaCaixa(m.data, true) : ''}
         </div>
       </div>
       <div className="card-body">
@@ -475,6 +446,12 @@ function Mensagem({ uid }: { uid: number }) {
           <div className="alert alert-secondary small py-1">
             <i className="bi bi-image me-1" aria-hidden="true" />
             {N.imagensBloqueadas}
+          </div>
+        )}
+        {m.htmlGrandeDemais && (
+          <div className="alert alert-secondary small py-1">
+            <i className="bi bi-file-text me-1" aria-hidden="true" />
+            {N.htmlGrandeDemais}
           </div>
         )}
         {m.html !== null ? (
@@ -494,7 +471,7 @@ function Mensagem({ uid }: { uid: number }) {
             <ul className="small mb-0">
               {m.anexos.map((a, i) => (
                 <li key={i} className="text-break">
-                  {a.nome || 'sem nome'} <span className="text-muted">({bytes(a.bytes)})</span>
+                  {a.nome || 'sem nome'} <span className="text-muted">({Meu.bytesComoPhp(a.bytes)})</span>
                 </li>
               ))}
             </ul>

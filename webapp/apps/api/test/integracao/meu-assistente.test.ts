@@ -535,7 +535,7 @@ describe('a chamada: método, caminho, cabeçalhos, corpo e resposta (MS120–MS
     });
   });
 
-  it('resposta vazia: recusa do modelo ou vazia; falha depois de sair custa a estimativa (MS122, MS127)', async () => {
+  it('resposta vazia: recusa do modelo ou vazia; o uso devolvido entra no custo (MS122, MS127; revisão 2, seg2-02)', async () => {
     const texto = 'x'.repeat(40);
     for (const [stop, msg] of [
       ['refusal', E.recusouResponder],
@@ -549,11 +549,25 @@ describe('a chamada: método, caminho, cabeçalhos, corpo e resposta (MS120–MS
       expect(u).toMatchObject({
         ok: 0,
         erro: msg,
-        tokens_in: 0,
-        tokens_out: 0,
-        milicentavos: Meu.custoMilicentavos(MODELOS[0]!, 10, 0),
+        tokens_in: 7,
+        tokens_out: 3,
+        milicentavos: Meu.custoMilicentavos(MODELOS[0]!, 7, 3),
       });
     }
+    // Sem o bloco usage: não se sabe o que foi cobrado, e a reserva do custo máximo fica.
+    falsa.programa = () => {
+      const { usage: _sem, ...corpo } = mensagemOk(null, undefined, 'refusal') as Record<string, unknown>;
+      return { corpo };
+    };
+    const r = await enviarComPrevia(s.ana, { funcao: 'organizar', texto });
+    expect(r.json()).toMatchObject({ mensagem: E.recusouResponder });
+    const [u] = (await usosDe(ids.ana)).slice(-1);
+    const entrada = Meu.tokensDeEntradaNoMaximo(Meu.DEFINICOES_FUNCOES.organizar.sistema, texto);
+    expect(u).toMatchObject({
+      ok: 0,
+      tokens_in: 0,
+      milicentavos: Meu.custoMilicentavos(MODELOS[0]!, entrada, Meu.MAX_TOKENS_FUNCOES),
+    });
   });
 
   it('erros HTTP com os textos do PHP; ia_uso só com a categoria, sem a mensagem da API (MS121, XMS11)', async () => {
@@ -581,14 +595,24 @@ describe('a chamada: método, caminho, cabeçalhos, corpo e resposta (MS120–MS
   });
 
   it('resposta que não é JSON (com e sem 200) e servidor fora do ar', async () => {
+    // seg2-02: com status de erro, a estimativa do PHP; sem saber se houve cobrança, a reserva inteira.
+    const estimativa = Meu.custoMilicentavos(MODELOS[0]!, Meu.tokensEstimados('algo'), 0);
+    const reserva = Meu.custoMilicentavos(
+      MODELOS[0]!,
+      Meu.tokensDeEntradaNoMaximo(Meu.DEFINICOES_FUNCOES.organizar.sistema, 'algo'),
+      Meu.MAX_TOKENS_FUNCOES,
+    );
+    const ultimoCusto = async () => (await usosDe(ids.ana)).slice(-1)[0]!.milicentavos;
     falsa.programa = () => ({ status: 502, corpo: '<html>proxy</html>' });
     expect((await enviarComPrevia(s.ana, { funcao: 'organizar', texto: 'algo' })).json()).toMatchObject({
       mensagem: E.naoJson(502),
     });
+    expect(await ultimoCusto()).toBe(estimativa);
     falsa.programa = () => ({ status: 200, corpo: '<html>ok</html>' });
     expect((await enviarComPrevia(s.ana, { funcao: 'organizar', texto: 'algo' })).json()).toMatchObject({
       mensagem: E.naoJson(200),
     });
+    expect(await ultimoCusto()).toBe(reserva);
     const fora = await IaFalsa.iniciar();
     const url = fora.baseURL;
     await fora.parar();
@@ -596,6 +620,7 @@ describe('a chamada: método, caminho, cabeçalhos, corpo e resposta (MS120–MS
     try {
       const r = await enviarComPrevia(s.ana, { funcao: 'organizar', texto: 'algo' });
       expect(r.json()).toMatchObject({ mensagem: E.semRede('falha de rede') });
+      expect(await ultimoCusto()).toBe(reserva);
     } finally {
       amb.deps.ia = { baseURL: falsa.baseURL };
     }
@@ -701,6 +726,35 @@ describe('teto mensal atômico (MS128, MS129, XMS13)', () => {
     const gasto = (await gastoDoMesAgora()) - g;
     expect(gasto).toBe(2 * Meu.custoMilicentavos(MODELOS[0]!, 6100, Meu.MAX_TOKENS_FUNCOES));
     expect(gasto).toBeLessThanOrEqual(saldo);
+    await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': '0' });
+  }, 60_000);
+
+  it('seg2-02: 60 envios com recusa (200 sem texto) e uso alto em CJK → o gasto gravado é o real e não passa do saldo', async () => {
+    const texto = '漢'.repeat(6000);
+    const prev = (await previa(s.ana, { funcao: 'organizar', texto })).json<Meu.PreviaResposta>();
+    const g = await gastoDoMesAgora();
+    const reserva = reservaDe('organizar', prev.texto);
+    const teto = Math.ceil((g + 3.5 * reserva) / 1000);
+    const saldo = teto * 1000 - g;
+    await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': String(teto) });
+    const uso = { input_tokens: 6100, output_tokens: 20 };
+    falsa.programa = () => ({ corpo: mensagemOk(null, uso, 'refusal') });
+    const antes = falsa.pedidos.length;
+    for (let i = 0; i < 60; i++) {
+      await pedir(s.ana, 'POST', '/meu/assistente/envio', {
+        funcao: 'organizar',
+        texto: prev.texto,
+        assinatura: prev.assinatura,
+        confirmo: '',
+      });
+    }
+    const chamadas = falsa.pedidos.length - antes;
+    const real = chamadas * Meu.custoMilicentavos(MODELOS[0]!, uso.input_tokens, uso.output_tokens);
+    const gasto = (await gastoDoMesAgora()) - g;
+    // antes: cada recusa gravava ceil(6000/4) tokens de entrada, e as chamadas pagas passavam do teto
+    expect(chamadas).toBeGreaterThan(0);
+    expect(gasto).toBe(real);
+    expect(real).toBeLessThanOrEqual(saldo);
     await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': '0' });
   }, 60_000);
 

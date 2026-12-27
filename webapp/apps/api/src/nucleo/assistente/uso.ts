@@ -18,7 +18,10 @@
  * quer dizer que o saldo exato do mês (teto × 1000 − gasto, em milésimos de
  * centavo) cobre a reserva inteira (revisão 1, carga1-06): o PHP só recusava
  * com saldo ≤ 0, e N chamadas grandes com pouco saldo passavam do teto. Na volta, a linha recebe o
- * custo real (ou a estimativa do PHP, na falha depois de sair). Uma queda no
+ * custo real — também na resposta 200 sem texto, que é cobrada (revisão 2,
+ * seg2-02) —, a reserva inteira quando não se sabe se houve cobrança (tempo
+ * esgotado, conexão caída) ou a estimativa do PHP quando a API recusou com
+ * status. Uma queda no
  * meio deixa a reserva: o teto fica conservador, nunca estourado. Sem a
  * trava em 5 s, recusa com o texto do teto.
  */

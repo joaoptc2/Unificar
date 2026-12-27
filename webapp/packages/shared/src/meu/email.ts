@@ -52,6 +52,28 @@ export const LIMITES_EMAIL = {
   /** Conversas IMAP ao mesmo tempo: por pessoa e no processo inteiro. */
   conexoesImapPorPessoa: 2,
   conexoesImapNoProcesso: 16,
+  /**
+   * Teto de falhas ao abrir a caixa (revisão 2, seg2-01; XMS33): o PHP não
+   * conta nada. Falhas numa janela fixa, por pessoa e por conta (usuário +
+   * servidor); acima disso, 429 sem conectar; o sucesso zera.
+   */
+  falhasAoAbrirCaixa: 5,
+  minutosJanelaFalhasCaixa: 15,
+  /**
+   * Envios pelo SMTP pessoal ao mesmo tempo (revisão 2, carga2-01; XMS35):
+   * por pessoa e no processo; acima disso, 429, e a mensagem só é montada
+   * depois de conseguir a vaga.
+   */
+  enviosSmtpPorPessoa: 1,
+  enviosSmtpNoProcesso: 8,
+  /**
+   * Teto para mostrar o HTML da mensagem formatado (revisão 2, carga2-04;
+   * XMS37): acima da estimativa de nós (ou dos bytes), a tela mostra o texto
+   * e avisa. A sanitização é síncrona no laço único do processo; com o teto,
+   * a pausa por abertura fica em dezenas de milissegundos.
+   */
+  nosHtmlExibido: 20_000,
+  bytesHtmlExibido: 512 * 1024,
 } as const;
 
 /** Portas permitidas por padrão (DMS3: as mesmas da regra de saída do firewall; configuráveis). */
@@ -202,6 +224,8 @@ export const MensagemLida = z.object({
   /** HTML já sanitizado e sem imagens remotas (XMS7); null sem parte HTML. */
   html: z.string().nullable(),
   imagensBloqueadas: z.boolean(),
+  /** O HTML passou do teto de exibição e não veio (html null; a tela mostra o texto e avisa; XMS37). */
+  htmlGrandeDemais: z.boolean(),
   truncada: z.boolean(),
   anexos: z.array(AnexoListado),
   /** Pronto para o formulário de resposta (MS104). */
@@ -217,3 +241,34 @@ export const ListaEmailResposta = z.object({
   trancou: z.boolean(),
 });
 export type ListaEmailResposta = z.infer<typeof ListaEmailResposta>;
+
+/**
+ * date('d/m H:i') ou date('d/m/Y H:i') de strtotime(data) (email.php:353 e
+ * :371), sobre a data que a API já entrega no relógio de São Paulo
+ * ('AAAA-MM-DD HH:MM:SS'). Por fatias, sem reinterpretar no navegador
+ * (revisão 2, fid2-01: o Date.parse lia o texto como hora LOCAL do aparelho,
+ * e a hora mudava fora de UTC−3). Formato inesperado → ''.
+ */
+export function dataDaCaixa(data: string, completo: boolean): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(data);
+  if (!m) return '';
+  return completo ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : `${m[3]}/${m[2]} ${m[4]}:${m[5]}`;
+}
+
+/**
+ * Core\HealthCheck::bytes (email.php:399): B, KB, MB, GB, TB; uma casa fora
+ * dos bytes; number_format com ',' decimal e '.' de milhar (revisão 2,
+ * fid2-07: faltava o separador de milhar).
+ */
+export function bytesComoPhp(n: number): string {
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  const [inteiro, frac] = v.toFixed(i === 0 ? 0 : 1).split('.') as [string, string | undefined];
+  const comMilhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${frac !== undefined ? `${comMilhar},${frac}` : comMilhar} ${u[i]}`;
+}

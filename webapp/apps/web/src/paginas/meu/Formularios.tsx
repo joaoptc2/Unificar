@@ -6,13 +6,14 @@
  * tipos e os textos do Meu espaço (DMS9); a regra (normalização, conferência)
  * é a do Meu espaço, no servidor.
  */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { Meu } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisar } from '../../avisos';
+import { useAvisoAoSair } from '../../componentes/avisoAoSair';
 import { Carregando, FalhaAoCarregar, PaginaDeErro } from '../../componentes/Estados';
 import {
   ConstrutorDePerguntas,
@@ -185,6 +186,17 @@ function Construtor({ f }: { f: Meu.FormularioResposta | null }) {
   );
   const [enviando, setEnviando] = useState(false);
   const congelado = f !== null && f.usos > 0;
+  // Sair com perguntas digitadas pergunta antes, como a pesquisa do RH com o mesmo componente (web2-10).
+  const [inicial] = useState(() => JSON.stringify({ titulo, descricao, ativo, perguntas }));
+  const aviso = useAvisoAoSair(() => JSON.stringify({ titulo, descricao, ativo, perguntas }) !== inicial);
+  // "Editar" no fim da lista abria o editor milhares de pixels acima, com o foco parado no link:
+  // leva a pessoa até ele e põe o foco no título (revisão 2, web2-05; como o detalhe das Solicitações).
+  const cartao = useRef<HTMLElement>(null);
+  const campoTitulo = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    cartao.current?.scrollIntoView({ block: 'start' });
+    campoTitulo.current?.focus({ preventScroll: true });
+  }, []);
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -208,19 +220,24 @@ function Construtor({ f }: { f: Meu.FormularioResposta | null }) {
       { rota: '/meu/formularios' },
     );
     setEnviando(false);
-    if (r) await navegar('/meu/formularios');
+    if (!r) return;
+    aviso.liberar();
+    await navegar('/meu/formularios');
   }
 
   async function excluir() {
     if (!f || !window.confirm('Excluir este formulário?')) return;
     await gravar(() => api.excluir(`/meu/formularios/${f.id}`, Meu.GravacaoMeuResposta), {
       rota: '/meu/formularios',
-      antesDeRecarregar: () => navegar('/meu/formularios', { flushSync: true }),
+      antesDeRecarregar: () => {
+        aviso.liberar();
+        return navegar('/meu/formularios', { flushSync: true });
+      },
     });
   }
 
   return (
-    <section className="card mb-3" aria-labelledby="editor-formulario">
+    <section className="card mb-3" aria-labelledby="editor-formulario" ref={cartao}>
       <div className="card-header" id="editor-formulario">
         {f ? 'Editar formulário' : 'Novo formulário'}
       </div>
@@ -241,6 +258,7 @@ function Construtor({ f }: { f: Meu.FormularioResposta | null }) {
                 Título
               </label>
               <input
+                ref={campoTitulo}
                 className="form-control"
                 id="f_titulo"
                 maxLength={200}

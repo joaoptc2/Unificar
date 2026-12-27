@@ -620,7 +620,9 @@ describe('leituras nos dois sentidos (lib.php × consultas do app, em cada cópi
         { tipo: 'formulario', user: ids.ana, id: form!.id, doDono: true },
       ]);
       const doApp = [
-        (await eventosDoPeriodo(db, ids.ana, '2026-11-01 00:00:00', '2029-01-01 00:00:00')).map((e) => e.id),
+        (await eventosDoPeriodo(db, ids.ana, '2026-11-01 00:00:00', '2029-01-01 00:00:00')).eventos.map(
+          (e) => e.id,
+        ),
         (await notasDaPessoa(db, ids.ana, false)).map((n) => n.id),
         (await notasDaPessoa(db, ids.ana, true)).map((n) => n.id),
         (await tarefasAbertas(db, ids.ana)).map((t) => t.id),

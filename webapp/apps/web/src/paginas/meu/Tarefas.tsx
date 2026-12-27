@@ -233,6 +233,26 @@ function TarefaAberta({ t, hoje, podeMexer }: { t: Meu.TarefaResposta; hoje: str
 
 function TarefaConcluida({ t, podeMexer }: { t: Meu.TarefaResposta; podeMexer: boolean }) {
   const gravar = useGravar();
+  /**
+   * Reabrir leva a tarefa de volta às abertas: o foco ia para o <body>. Vai
+   * para o "Concluir" dela na lista de abertas (ou o título da lista), e a
+   * região viva anuncia (revisão 2, web2-09; o padrão do web1-06).
+   */
+  async function reabrir() {
+    const r = await gravar(
+      () => api.put(`/meu/tarefas/${t.id}/situacao`, Meu.TarefaResposta, { situacao: 'aberta' }),
+      { silencioso: true },
+    );
+    if (!r) return;
+    requestAnimationFrame(() => {
+      const anuncio = document.getElementById('tarefas-anuncio');
+      if (anuncio) anuncio.textContent = `Tarefa reaberta: ${t.titulo}`;
+      const alvo =
+        document.querySelector<HTMLElement>(`[data-concluir="${t.id}"]`) ||
+        document.getElementById('tarefas-abertas');
+      alvo?.focus();
+    });
+  }
   return (
     <li className="list-group-item d-flex align-items-center gap-2 py-2">
       {podeMexer && (
@@ -241,14 +261,7 @@ function TarefaConcluida({ t, podeMexer }: { t: Meu.TarefaResposta; podeMexer: b
           className="btn btn-sm btn-link text-success p-0"
           title="Reabrir"
           aria-label={`Reabrir ${t.titulo}`}
-          onClick={() =>
-            void gravar(
-              () => api.put(`/meu/tarefas/${t.id}/situacao`, Meu.TarefaResposta, { situacao: 'aberta' }),
-              {
-                silencioso: true,
-              },
-            )
-          }
+          onClick={() => void reabrir()}
         >
           <i className="bi bi-check-square-fill" aria-hidden="true" />
         </button>

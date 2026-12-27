@@ -252,6 +252,8 @@ export const AgendaResposta = z.object({
   proximo: DataBanco,
   rotulo: z.string(),
   totalNoPeriodo: z.number().int().nonnegative(),
+  /** Mais compromissos do que o teto da resposta: vieram os primeiros (revisão 2, carga2-02; XMS36). */
+  cortado: z.boolean(),
   eventos: z.array(ItemAgenda),
   /** Ids dos compromissos de cada dia da faixa (MS24). */
   porDia: z.record(DataBanco, z.array(IdRegistro)),

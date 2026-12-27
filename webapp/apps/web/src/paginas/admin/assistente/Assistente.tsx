@@ -70,6 +70,16 @@ function Tela({ c }: { c: Meu.ConfiguracaoAssistenteResposta }) {
   const tetoNum = Math.max(0, Math.min(Meu.TETO_MAXIMO_CENTAVOS, Number.parseInt(teto, 10) || 0));
   const pct = c.tetoCentavos > 0 ? Math.min(100, Math.round((c.resumo.centavos * 100) / c.tetoCentavos)) : 0;
   const preenchidas = linhas.filter((l) => l.id.trim() !== '' || l.rotulo.trim() !== '');
+  /**
+   * As opções do "Modelo" acompanham a lista em edição (revisão 2, web2-13:
+   * vinham da lista gravada, e escolher um modelo novo pedia salvar duas
+   * vezes): cada linha com identificador e rótulo, sem repetir o
+   * identificador. O escolhido que saiu da lista continua na caixa, marcado.
+   */
+  const opcoes = linhas
+    .map((l) => ({ id: l.id.trim(), rotulo: l.rotulo.trim() }))
+    .filter((o, i, todas) => o.id !== '' && o.rotulo !== '' && todas.findIndex((x) => x.id === o.id) === i);
+  const escolhidoSaiu = modelo !== '' && !opcoes.some((o) => o.id === modelo);
   const mudarLinha = (k: number, campo: Partial<LinhaDoModelo>) =>
     setLinhas((ls) => ls.map((l) => (l.chave === k ? { ...l, ...campo } : l)));
 
@@ -256,13 +266,19 @@ function Tela({ c }: { c: Meu.ConfiguracaoAssistenteResposta }) {
                       aria-describedby="ia_modelo_ajuda"
                       onChange={(e) => setModelo(e.target.value)}
                     >
-                      {c.modelos.length === 0 && <option value="">(nenhum modelo configurado)</option>}
-                      {c.modelos.map((m) => (
+                      {opcoes.length === 0 && <option value="">(nenhum modelo configurado)</option>}
+                      {escolhidoSaiu && <option value={modelo}>{modelo} (fora da lista)</option>}
+                      {opcoes.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.rotulo}
                         </option>
                       ))}
                     </select>
+                    {escolhidoSaiu && (
+                      <div className="form-text small text-danger">
+                        O modelo escolhido não está mais na lista: escolha outro antes de salvar.
+                      </div>
+                    )}
                     <div className="form-text small" id="ia_modelo_ajuda">
                       {c.modelos
                         .map(

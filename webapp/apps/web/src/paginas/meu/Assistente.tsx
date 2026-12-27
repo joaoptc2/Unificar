@@ -5,7 +5,7 @@
  * das marcas sensíveis com a confirmação e a resposta ao lado. Nada do texto
  * fica guardado no navegador (DMS11): só na memória da tela.
  */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
@@ -48,8 +48,24 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
   const [saldo, setSaldo] = useState(tela.saldoCentavos);
   const [ocupado, setOcupado] = useState(false);
   const [semNada, setSemNada] = useState(false);
+  /**
+   * Pelo teclado (revisão 2, web2-07): o botão com o foco era desabilitado
+   * enquanto o pedido corria, e o foco caía no <body>. O botão fica
+   * habilitado (aria-disabled e aria-busy; o clique é ignorado enquanto
+   * ocupado) e, quando o pedido termina, o foco vai para a prévia (depois do
+   * "Revisar") ou para o título "Resposta" (depois do envio).
+   */
+  const [focar, setFocar] = useState<'previa' | 'resposta' | null>(null);
+  const refPrevia = useRef<HTMLPreElement>(null);
+  const refResposta = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const alvo = focar === 'previa' ? refPrevia.current : focar === 'resposta' ? refResposta.current : null;
+    if (!alvo) return;
+    alvo.focus();
+    setFocar(null);
+  }, [focar, previa, resposta]);
 
-  async function pedirPrevia(manterErro = false): Promise<void> {
+  async function pedirPrevia(manterErro = false): Promise<boolean> {
     setOcupado(true);
     if (!manterErro) setErro(null);
     setConfirmo(false);
@@ -61,10 +77,12 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
       });
       setPrevia(p);
       setSaldo(p.saldoCentavos);
+      return true;
     } catch (e) {
       setPrevia(null);
       if (!livre && e instanceof ErroDaApi && e.status === 422) setSemNada(true);
       else setErro(textoDoErro(e));
+      return false;
     } finally {
       setOcupado(false);
     }
@@ -78,9 +96,9 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (ocupado) return;
+    if (ocupado || semNada || (!livre && previa === null)) return;
     if (previa === null) {
-      await pedirPrevia();
+      if (await pedirPrevia()) setFocar('previa');
       return;
     }
     setOcupado(true);
@@ -97,6 +115,7 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
       setSaldo(r.saldoCentavos);
       setPrevia(null);
       setConfirmo(false);
+      setFocar('resposta');
       refazer = true;
     } catch (e2) {
       setErro(textoDoErro(e2));
@@ -210,6 +229,7 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
                       <Carregando texto="Montando o texto…" />
                     ) : (
                       <pre
+                        ref={refPrevia}
                         className="small bg-body-tertiary border rounded p-2 mb-0 meu-previa"
                         aria-labelledby="a_previa_rotulo"
                         tabIndex={0}
@@ -258,8 +278,9 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
                 )}
 
                 <button
-                  className="btn btn-primary btn-sm mt-2"
-                  disabled={ocupado || semNada || (!livre && previa === null)}
+                  className={`btn btn-primary btn-sm mt-2 ${ocupado || semNada || (!livre && previa === null) ? 'opacity-50' : ''}`}
+                  aria-disabled={ocupado || semNada || (!livre && previa === null) || undefined}
+                  aria-busy={ocupado || undefined}
                 >
                   <i className={`bi ${previa === null ? 'bi-eye' : 'bi-send'} me-1`} aria-hidden="true" />
                   {previa === null
@@ -275,7 +296,12 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
 
         <div className="col-12 col-lg-6">
           <section className="card h-100" aria-labelledby="assistente-resposta" aria-live="polite">
-            <h2 className="card-header h6 fw-normal mb-0" id="assistente-resposta">
+            <h2
+              className="card-header h6 fw-normal mb-0"
+              id="assistente-resposta"
+              ref={refResposta}
+              tabIndex={-1}
+            >
               Resposta
             </h2>
             <div className="card-body">

@@ -17,10 +17,11 @@
   font-size: 0.78rem;
 }
 
-/* Vista mensal */
+/* Vista mensal: a semana inteira cabe no celular, como no PHP (só
+   table-layout: fixed; revisão 2, web2-04 — com min-width: 560px, sexta,
+   sábado e domingo ficavam escondidos atrás de uma rolagem interna). */
 .agenda-mes {
   table-layout: fixed;
-  min-width: 560px;
 }
 .agenda-mes th {
   background: var(--bs-tertiary-bg, #f6f7f9);
@@ -178,10 +179,20 @@
 }
 
 /*
- * E-mail: o corpo da mensagem não estoura a coluna e nada dele sai da caixa.
- * O servidor já tira position/z-index/transform do estilo (seg1-02); aqui,
- * por garantia, a caixa é o bloco que contém até um position: fixed
+ * E-mail: nada do corpo da mensagem sai da caixa. O servidor entrega o HTML
+ * só com os estilos permitidos e sem class (revisão 2, seg2-05); aqui, por
+ * garantia, a caixa é o bloco que contém até um position: fixed
  * (contain: layout paint) e corta o que passar dela (revisão 1, seg1-02).
+ *
+ * Papel claro fixo em qualquer tema (revisão 2, web2-02): o HTML de um
+ * e-mail traz as próprias cores (texto escuro, células brancas), pensadas
+ * para fundo branco; no tema escuro o texto escuro sumia no cartão escuro e
+ * o texto claro do tema sumia nas células brancas.
+ *
+ * Boletim de largura fixa (revisão 2, web2-03): a tabela fica do tamanho que
+ * o remetente desenhou e a caixa rola para o lado; o texto não quebra no
+ * meio da palavra dentro dela (o overflow-wrap: anywhere e o max-width das
+ * tabelas espremiam a coluna de texto a poucos pixels, também no computador).
  */
 .meu-email-corpo {
   position: relative;
@@ -189,10 +200,36 @@
   contain: layout paint;
   overflow: auto;
   overflow-wrap: anywhere;
+  background: #fff;
+  color: #212529;
+  color-scheme: light;
+  padding: 0.75rem;
+  border-radius: var(--bs-border-radius, 0.375rem);
+  border: 1px solid var(--bs-border-color, #dee2e6);
 }
-.meu-email-corpo img,
 .meu-email-corpo table {
+  overflow-wrap: normal;
+}
+.meu-email-corpo img {
   max-width: 100%;
+  height: auto;
+}
+.meu-email-corpo td img,
+.meu-email-corpo th img {
+  max-width: none;
+}
+.portal-main .meu-modulo .meu-email-corpo a {
+  color: #0a58ca;
+}
+
+/* A prévia do Assistente (revisão 2, web2-01): o .bg-body-tertiary do
+   Bootstrap pinta pelo --bs-tertiary-bg-rgb, que a paleta da marca não
+   redefine (o app não usa data-bs-theme): no escuro o fundo ficava claro e o
+   texto claro do tema por cima (1,17:1). Fica a superfície da paleta com o
+   texto do fundo, como o RH fez (rh.css, web1-02). */
+.meu-modulo .bg-body-tertiary {
+  background-color: var(--portal-surface-2, #f8f9fa) !important;
+  color: var(--portal-camada-texto, var(--portal-text, #212529));
 }
 .meu-email-texto,
 .meu-pre {
@@ -237,4 +274,19 @@
 }
 .portal-main .meu-modulo a.meu-nota-cartao {
   color: var(--bs-body-color);
+}
+
+/* Revisão 2 (web2-12): a pílula marcada do Assistente e a mensagem aberta na
+   lista do e-mail seguem a regra dos selos da camada de contraste (portal.css,
+   como o RH e o Planejamento): texto preto ou branco conforme a luminância da
+   primária da paleta. No escuro a primária é clareada até 4:1 sobre o fundo,
+   e o texto claro fixo ficava em 3,9:1 e 3,75:1. */
+@supports (color: oklch(from red l c h)) {
+  .meu-modulo .nav-pills .nav-link.active {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-main .meu-modulo .list-group-item.active a.meu-email-item,
+  .meu-modulo .list-group-item.active a.meu-email-item * {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0) !important;
+  }
 }

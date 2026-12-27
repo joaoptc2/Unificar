@@ -82,6 +82,15 @@ export function citarImap(v: string): string {
     .replace(/[\r\n]/g, '')}"`;
 }
 
+/**
+ * O assunto na lista (ImapCliente.php:159, `decodeCabecalho(...) ?: '(sem
+ * assunto)'`): o `?:` do PHP trata '0' como vazio (MS7; revisão 2, fid2-07).
+ */
+export function assuntoDaLista(cru: string): string {
+  const assunto = decodeCabecalho(cru);
+  return Meu.vazioPhp(assunto) ? '(sem assunto)' : assunto;
+}
+
 export class ClienteImap {
   private sock: Socket | TLSSocket | null = null;
   /** O que já foi juntado para leitura; o que chegou depois espera em `pedacos` (sem cópia a cada pedaço). */
@@ -382,7 +391,7 @@ export class ClienteImap {
         seq: item.seq,
         lida: item.flags.includes('\\Seen'),
         de: endereco(cab.from ?? ''),
-        assunto: decodeCabecalho(cab.subject ?? '') || '(sem assunto)',
+        assunto: assuntoDaLista(cab.subject ?? ''),
         data: dataDoCabecalho(cab.date ?? ''),
       };
     });

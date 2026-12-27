@@ -110,18 +110,41 @@ const COLUNAS_TAREFA = sql.raw(
 
 // ---------------------------------------------------------------- consultas de lib.php
 
-/** meu_eventos: os compromissos que TOCAM o intervalo, dia inteiro primeiro (MS23). */
+/** O piso de `inicio` da consulta de um período (revisão 2, carga2-02). */
+function pisoDoInicio(de: string): string {
+  return `${Meu.somarMinutos(de, -L.diasAntesDoPeriodo * 24 * 60).slice(0, 10)} 00:00:00`;
+}
+
+/**
+ * meu_eventos: os compromissos que TOCAM o intervalo, dia inteiro primeiro
+ * (MS23). Revisão 2 (carga2-02; XMS36): no máximo
+ * L.compromissosPorResposta (`cortado` diz se havia mais) e com o piso de
+ * `inicio` (o compromisso dura no máximo um dia).
+ */
 export async function eventosDoPeriodo(
   db: Db,
   eu: number,
   de: string,
   ate: string,
-): Promise<Meu.ItemAgenda[]> {
+): Promise<{ eventos: Meu.ItemAgenda[]; cortado: boolean }> {
+  const teto = L.compromissosPorResposta;
   const r = await db.execute(sql`
     SELECT ${COLUNAS_ITEM_AGENDA} FROM meu_eventos
-     WHERE user_id = ${eu} AND inicio <= ${ate} AND fim >= ${de}
-     ORDER BY dia_inteiro DESC, inicio`);
-  return linhas<Omit<LinhaEvento, 'descricao'>>(r).map(itemAgendaDaLinha);
+     WHERE user_id = ${eu} AND inicio >= ${pisoDoInicio(de)} AND inicio <= ${ate} AND fim >= ${de}
+     ORDER BY dia_inteiro DESC, inicio, id
+     LIMIT ${sql.raw(String(teto + 1))}`);
+  const todas = linhas<Omit<LinhaEvento, 'descricao'>>(r);
+  return { eventos: todas.slice(0, teto).map(itemAgendaDaLinha), cortado: todas.length > teto };
+}
+
+/** Quantos compromissos tocam o intervalo (o total do período quando a lista foi cortada). */
+async function contarNoPeriodo(db: Db, eu: number, de: string, ate: string): Promise<number> {
+  const [c] = linhas<{ c: number }>(
+    await db.execute(sql`
+      SELECT COUNT(*) AS c FROM meu_eventos
+       WHERE user_id = ${eu} AND inicio >= ${pisoDoInicio(de)} AND inicio <= ${ate} AND fim >= ${de}`),
+  );
+  return Number(c?.c ?? 0);
 }
 
 /**
@@ -205,7 +228,7 @@ export async function hoje(
 
   let agenda: Meu.HojeResposta['agenda'] = null;
   if (pode.agenda) {
-    agenda = (await eventosDoPeriodo(db, eu.id, de, ate)).map((e) => ({
+    agenda = (await eventosDoPeriodo(db, eu.id, de, ate)).eventos.map((e) => ({
       ...e,
       agora: !e.diaInteiro && e.inicio <= agora.dataHora && e.fim >= agora.dataHora,
     }));
@@ -276,7 +299,12 @@ export async function agenda(
   hojeIso: string,
 ): Promise<Meu.AgendaResposta> {
   const p = Meu.periodoDaAgenda(consulta, hojeIso);
-  const eventos = await eventosDoPeriodo(db, eu, p.de, p.ate);
+  const { eventos, cortado } = await eventosDoPeriodo(db, eu, p.de, p.ate);
+  const total = !cortado
+    ? Meu.totalDoPeriodo(eventos, p)
+    : p.mesDe !== null && p.mesAte !== null
+      ? await contarNoPeriodo(db, eu, p.mesDe, p.mesAte)
+      : await contarNoPeriodo(db, eu, p.de, p.ate);
   return {
     vista: p.vista,
     base: p.base,
@@ -286,7 +314,8 @@ export async function agenda(
     anterior: p.anterior,
     proximo: p.proximo,
     rotulo: p.rotulo,
-    totalNoPeriodo: Meu.totalDoPeriodo(eventos, p),
+    totalNoPeriodo: total,
+    cortado,
     eventos,
     porDia: Meu.distribuirPorDia(eventos, p.de, p.ate),
   };
@@ -306,9 +335,15 @@ function eventoValido(entrada: Meu.EventoEntrada): Meu.EventoNormalizado {
   return r.valores;
 }
 
-/** Criar compromisso (agenda.php:23-56). */
+/** Criar compromisso (agenda.php:23-56), com o teto de compromissos por pessoa (revisão 2, carga2-02). */
 export async function criarEvento(db: Db, eu: number, entrada: Meu.EventoEntrada): Promise<number> {
   const v = eventoValido(entrada);
+  const [c] = linhas<{ c: number }>(
+    await db.execute(sql`SELECT COUNT(*) AS c FROM meu_eventos WHERE user_id = ${eu}`),
+  );
+  if (Number(c?.c ?? 0) >= L.compromissosPorPessoa) {
+    throw invalido(N.compromissosDemais(L.compromissosPorPessoa));
+  }
   const r = await db.execute(sql`
     INSERT INTO meu_eventos (user_id, titulo, descricao, local, inicio, fim, dia_inteiro, cor, lembrete_min, lembrete_em)
     VALUES (${eu}, ${v.titulo}, ${v.descricao}, ${v.local}, ${v.inicio}, ${v.fim}, ${v.diaInteiro}, ${v.cor},

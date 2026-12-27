@@ -6,7 +6,7 @@
  * desconhecido não derruba). Anexos só são medidos, nunca guardados.
  */
 import { semTagsPhp } from '@unificar/documentos';
-import { trimPhp } from '@unificar/shared';
+import { Meu, trimPhp } from '@unificar/shared';
 import { decodificarEntidadesPhp } from '../../../nucleo/email/mensagem';
 
 const PROFUNDIDADE_MAX = 8;
@@ -148,7 +148,14 @@ export function decodeCabecalho(v: string): string {
   return limpa(saida);
 }
 
-const ESPACO = /\s/;
+/**
+ * O \s do PCRE sem /u (o PHP do Mime.php não usa /u): espaço, \t, \n, \v,
+ * \f, \r. O \s do JavaScript também casa U+00A0, U+3000 e outros espaços
+ * Unicode — e, na cadeia latin1 dos bytes crus, o byte 0xA0 de um "à" em
+ * UTF-8 (revisão 2, fid2-06; XMS25).
+ */
+const S = '[ \\t\\n\\x0B\\f\\r]';
+const ESPACO = new RegExp(S);
 
 /**
  * O que `/^\s*(.*?)\s*<([^>]+)>\s*$/s` capturaria, numa passada só (revisão
@@ -183,9 +190,9 @@ export function endereco(v: string): { nome: string; email: string } {
 /** Mime::parametro: `; nome="valor"` ou `; nome=valor`. */
 export function parametro(cabecalho: string, nome: string): string {
   const q = nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const a = new RegExp(`;\\s*${q}\\s*=\\s*"([^"]*)"`, 'i').exec(cabecalho);
+  const a = new RegExp(`;${S}*${q}${S}*=${S}*"([^"]*)"`, 'i').exec(cabecalho);
   if (a) return a[1]!;
-  const b = new RegExp(`;\\s*${q}\\s*=\\s*([^;\\s]+)`, 'i').exec(cabecalho);
+  const b = new RegExp(`;${S}*${q}${S}*=${S}*([^; \\t\\n\\x0B\\f\\r]+)`, 'i').exec(cabecalho);
   return b ? b[1]!.replace(/^["']+|["']+$/g, '') : '';
 }
 
@@ -300,10 +307,12 @@ function trocarTags(html: string, nomes: readonly string[], fechar: boolean, tro
   return saida + html.slice(copiado);
 }
 
+const QUEBRA = new RegExp(`<br${S}*/?>`, 'gi');
+
 /** Mime::htmlParaTexto: o texto do HTML quando não há parte de texto. */
 export function htmlParaTexto(html: string): string {
   let t = trocarTags(html, ['script', 'style'], true, '');
-  t = t.replace(/<br\s*\/?>/gi, '\n');
+  t = t.replace(QUEBRA, '\n');
   t = t.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
   t = trocarTags(t, ['li'], false, '• ');
   t = semTagsPhp(t);
@@ -314,60 +323,149 @@ export function htmlParaTexto(html: string): string {
 
 const MESES: Record<string, number> = {
   jan: 0,
+  january: 0,
   feb: 1,
+  february: 1,
   mar: 2,
+  march: 2,
   apr: 3,
+  april: 3,
   may: 4,
   jun: 5,
+  june: 5,
   jul: 6,
+  july: 6,
   aug: 7,
+  august: 7,
   sep: 8,
+  sept: 8,
+  september: 8,
   oct: 9,
+  october: 9,
   nov: 10,
+  november: 10,
   dec: 11,
-};
-const ZONAS: Record<string, number> = {
-  ut: 0,
-  utc: 0,
-  gmt: 0,
-  z: 0,
-  est: -300,
-  edt: -240,
-  cst: -360,
-  cdt: -300,
-  mst: -420,
-  mdt: -360,
-  pst: -480,
-  pdt: -420,
+  december: 11,
 };
 
 /**
+ * As abreviações de fuso que o strtotime do PHP aceita, com o deslocamento
+ * em SEGUNDOS a leste de UTC (as horas locais médias antigas têm segundos) (a tabela do timelib, a mesma no 8.3 e no 8.4;
+ * conferida contra o PHP no diferencial `meu-funcoes`). "BRT", "BRST" e
+ * "UT" não estão nela: o PHP devolve false, e a data fica vazia nos dois.
+ */
+// prettier-ignore
+const ZONAS: Record<string, number> = {
+  acdt: 37800, acst: 34200, addt: -7200, adt: -10800, aedt: 39600, aest: 36000, ahdt: -32400,
+  ahst: -36000, akdt: -28800, akst: -32400, amt: -13840, apt: -10800, ast: -14400, awdt: 32400,
+  awst: 28800, awt: -10800, bdst: 7200, bdt: -36000, bmt: -14309, bst: 3600, cast: 34200, cat: 7200,
+  cddt: -14400, cdt: -18000, cemt: 10800, cest: 7200, cet: 3600, cmt: -15408, cpt: -18000, cst: -21600,
+  cwt: -18000, chst: 36000, dmt: -1521, eat: 10800, eddt: -10800, edt: -14400, eest: 10800, eet: 7200,
+  emt: -26248, ept: -14400, est: -18000, ewt: -14400, ffmt: -14660, fmt: -4056, gdt: 39600, gmt: 0,
+  gst: 36000, hdt: -34200, hkst: 32400, hkt: 28800, hmt: -19776, hpt: -34200, hst: -36000, hwt: -34200,
+  iddt: 14400, idt: 10800, imt: 25025, ist: 7200, jdt: 36000, jmt: 8440, jst: 32400, kdt: 36000,
+  kmt: 5736, kst: 30600, lst: 9394, mddt: -18000, mdst: 16279, mdt: -21600, mest: 7200, met: 3600,
+  mmt: 9017, mpt: -21600, msd: 14400, msk: 10800, mst: -25200, mwt: -21600, nddt: -5400, ndt: -9052,
+  npt: -9000, nst: -12600, nwt: -9000, nzdt: 46800, nzmt: 41400, nzst: 43200, pddt: -21600, pdt: -25200,
+  pkst: 21600, pkt: 18000, plmt: 25590, pmt: -13236, ppmt: -17340, ppt: -25200, pst: -28800, pwt: -25200,
+  qmt: -18840, rmt: 5794, sast: 7200, sdmt: -16800, sjmt: -20173, smt: -13884, sst: -39600, tbmt: 10751,
+  tmt: 12344, uct: 0, utc: 0, wast: 7200, wat: 3600, wemt: 7200, west: 3600, wet: 0, wib: 25200,
+  wita: 28800, wit: 32400, wmt: 5040, yddt: -25200, ydt: -28800, ypt: -28800, yst: -32400, ywt: -28800,
+  // fusos militares de uma letra (sem o J, que o PHP recusa)
+  a: 3600, b: 7200, c: 10800, d: 14400, e: 18000, f: 21600, g: 25200, h: 28800, i: 32400, k: 36000,
+  l: 39600, m: 43200, n: -3600, o: -7200, p: -10800, q: -14400, r: -18000, s: -21600, t: -25200,
+  u: -28800, v: -32400, w: -36000, x: -39600, y: -43200, z: 0,
+};
+
+/** O dia da semana na frente (Mime.php:164; o \s do PCRE sem /u). */
+const SEM_DIA_DA_SEMANA = new RegExp(`^${S}*[A-Za-z]{3,9},${S}*`);
+const DIA_MES_ANO = /^(\d{1,2})[ \t-]+([A-Za-z]{3,9})\.?[ \t-]+(\d{4}|\d{2})(?![\d])/;
+const MES_DIA_ANO = /^([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})[ \t,]+(\d{4})(?![\d])/;
+const ISO = /^(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])/;
+const HORA =
+  /^[ \t,]*T?(\d{1,2})[:.](\d{2})(?:[:.](\d{2})(?:[.,]\d+)?)?(?:[ \t]*([AaPp])\.?[Mm]\.?(?![A-Za-z]))?/;
+const DESLOCAMENTO = /^[ \t]*(?:GMT)?([+-])(\d{1,2})(?::?(\d{2}))?(?![\d])/i;
+const ABREVIACAO = /^[ \t]*([A-Za-z]{1,6})(?![A-Za-z0-9])/;
+/** Depois do fuso: um segundo deslocamento (o PHP o ignora), um comentário de uma palavra só de letras. */
+const RESTO = /^(?:[ \t]*[+-]\d{1,4})?[ \t]*(?:\([A-Za-z]+\)?)?[ \t]*$/;
+
+/**
  * A data do cabeçalho como o PHP a mostra: sem o dia da semana, pelo
- * strtotime (aqui: o formato do RFC 5322, "16 Dec 2026 15:30:00 -0300"), no
- * relógio de São Paulo (MS4, UTC−3 sem horário de verão). Fora do formato → ''.
+ * strtotime, em date('Y-m-d H:i:s') no fuso de São Paulo (Mime.php:157-171,
+ * ImapCliente.php:152-160). Revisão 2 (fid2-03; XMS39): o instante vai ao
+ * relógio de São Paulo pelo tzdata (America/Sao_Paulo), com o horário de
+ * verão histórico (até 2019), e não mais por UTC−3 fixo; aceitos os
+ * formatos que as mensagens usam e o strtotime lê — "16 Dec 2026 15:30:00",
+ * "Dec 16 2026", "2026-12-16 15:30", com "T" ou não, AM/PM, segundos com
+ * fração —, o deslocamento numérico (com ou sem ":", com ou sem "GMT"), as
+ * abreviações da tabela do PHP e um comentário de uma palavra; sem fuso, a
+ * hora é a de São Paulo. Fora disso → '' (formatos raros que o strtotime
+ * ainda leria ficam vazios: XMS39).
  */
 export function dataDoCabecalho(cru: string): string {
-  const d = trimPhp(cru).replace(/^\s*[A-Za-z]{3,9},\s*/, '');
-  const m =
-    /^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:([+-])(\d{2})(\d{2})|([A-Za-z]{1,5}))?/.exec(
-      d,
-    );
-  if (!m) return '';
-  const mes = MESES[m[2]!.toLowerCase()];
-  if (mes === undefined) return '';
-  let ano = Number(m[3]);
-  if (m[3]!.length === 2) ano += ano < 70 ? 2000 : 1900;
-  let deslocamento = 0;
-  if (m[7]) deslocamento = (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9]));
-  else if (m[10]) {
-    const z = ZONAS[m[10].toLowerCase()];
-    if (z === undefined) return '';
-    deslocamento = z;
+  let d = trimPhp(cru).replace(SEM_DIA_DA_SEMANA, '');
+  let ano: number;
+  let mes: number | undefined;
+  let dia: number;
+  let m: RegExpExecArray | null;
+  if ((m = ISO.exec(d))) {
+    ano = Number(m[1]);
+    mes = Number(m[2]) - 1;
+    dia = Number(m[3]);
+    if (mes < 0 || mes > 11) return '';
+  } else if ((m = DIA_MES_ANO.exec(d))) {
+    dia = Number(m[1]);
+    mes = MESES[m[2]!.toLowerCase()];
+    ano = Number(m[3]);
+    if (m[3]!.length === 2) ano += ano < 70 ? 2000 : 1900;
+  } else if ((m = MES_DIA_ANO.exec(d))) {
+    mes = MESES[m[1]!.toLowerCase()];
+    dia = Number(m[2]);
+    ano = Number(m[3]);
+  } else return '';
+  if (mes === undefined || dia > 31) return '';
+  d = d.slice(m[0].length);
+  let hora = 0;
+  let minuto = 0;
+  let segundo = 0;
+  const h = HORA.exec(d);
+  if (h) {
+    hora = Number(h[1]);
+    minuto = Number(h[2]);
+    segundo = Number(h[3] ?? 0);
+    if (minuto > 59 || segundo > 60) return '';
+    if (h[4]) {
+      if (hora < 1 || hora > 12) return '';
+      hora = (hora % 12) + (h[4].toLowerCase() === 'p' ? 12 : 0);
+    } else if (hora > 24) return '';
+    d = d.slice(h[0].length);
   }
-  const utc =
-    Date.UTC(ano, mes, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0)) - deslocamento * 60_000;
-  if (Number.isNaN(utc)) return '';
-  return new Date(utc - 3 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+  let deslocamento: number | null = null;
+  const n = DESLOCAMENTO.exec(d);
+  if (n) {
+    const hh = Number(n[2]);
+    const mm = Number(n[3] ?? 0);
+    if (hh > 24 || mm > 59) return '';
+    deslocamento = (n[1] === '-' ? -1 : 1) * (hh * 3600 + mm * 60);
+    d = d.slice(n[0].length);
+  } else {
+    const z = ABREVIACAO.exec(d);
+    if (z) {
+      const desl = ZONAS[z[1]!.toLowerCase()];
+      if (desl === undefined) return '';
+      deslocamento = desl;
+      d = d.slice(z[0].length);
+    }
+  }
+  if (!RESTO.test(d)) return '';
+  // Date.UTC rola o dia 0 e o 30 de fevereiro para o mês vizinho, como o strtotime.
+  const parede = Date.UTC(ano, mes, dia, hora, minuto, segundo);
+  if (Number.isNaN(parede)) return '';
+  const instante =
+    deslocamento !== null
+      ? parede - deslocamento * 1000
+      : Meu.instanteEmSaoPaulo(new Date(parede).toISOString().slice(0, 19).replace('T', ' '));
+  return Meu.dataHoraEmSaoPaulo(instante);
 }
 
 /** Mime::mensagem: cabeçalhos, partes, primeiro texto e primeiro HTML, anexos medidos. */

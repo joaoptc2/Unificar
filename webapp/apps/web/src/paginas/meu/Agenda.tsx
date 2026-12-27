@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -17,6 +17,7 @@ import {
   hojeEmSaoPaulo,
   hora,
   M,
+  N,
   SemPermissao,
   somarDias,
   useGravar,
@@ -46,18 +47,22 @@ export function Agenda() {
     if (v !== null) consulta.set(k, v.slice(0, 20));
   }
   const qs = consulta.toString();
-  const { data, error, isPending } = useQuery({
+  // Anterior, Próximo, Hoje e a troca de vista mantêm a tela (e o link com o foco) enquanto o
+  // período novo carrega; antes, a tela inteira virava "Carregando…" e o foco caía no <body>
+  // (revisão 2, web2-08). O rótulo do período fica na região viva, que existe antes da troca.
+  const { data, error, isPending, isPlaceholderData } = useQuery({
     queryKey: ['meu', 'agenda', qs],
     queryFn: () => api.get(`/meu/agenda${qs ? `?${qs}` : ''}`, Meu.AgendaResposta),
     enabled: pode('agenda.view'),
+    placeholderData: keepPreviousData,
   });
   if (!pode('agenda.view')) return <SemPermissao />;
   if (isPending) return <Carregando />;
   if (error) return <FalhaAoCarregar erro={error} />;
-  return <TelaDaAgenda a={data} />;
+  return <TelaDaAgenda a={data} carregando={isPlaceholderData} />;
 }
 
-function TelaDaAgenda({ a }: { a: Meu.AgendaResposta }) {
+function TelaDaAgenda({ a, carregando = false }: { a: Meu.AgendaResposta; carregando?: boolean }) {
   const { pode } = useMeu();
   const [params] = useSearchParams();
   const podeMexer = pode('agenda.manage');
@@ -102,11 +107,16 @@ function TelaDaAgenda({ a }: { a: Meu.AgendaResposta }) {
             <i className="bi bi-chevron-right" aria-hidden="true" />
           </Link>
         </div>
-        <span className="fw-semibold text-capitalize" aria-live="polite">
+        <span className="fw-semibold text-capitalize" aria-live="polite" aria-busy={carregando || undefined}>
           {a.rotulo}
         </span>
         <span className="text-muted small">{M.compromissos(a.totalNoPeriodo)}</span>
       </div>
+      {a.cortado && (
+        <div className="alert alert-warning small py-2" role="status">
+          {N.periodoCheio(a.eventos.length)}
+        </div>
+      )}
 
       <div className="row g-3">
         <div className={`col-12 ${podeMexer ? 'col-xl-8' : ''}`}>

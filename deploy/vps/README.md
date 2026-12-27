@@ -2185,8 +2185,11 @@ caixa pessoal **não** existe no banco (fica cifrada na sessão do Redis). As
 chaves de `settings` que as telas gravam (`ia.ativo`, `ia.chave` — cifrada
 com o `APP_KEY` —, `ia.modelo`, `ia.teto_centavos`, `ia.modelos`,
 `meu.lembretes.ate`) passam pela visão `unificar_webapp_configuracoes`; o
-interruptor `meu.email.ativo` **não** é gravável pelo Node (é da tela do
-PHP até a virada). Conferência: `usuario-do-banco-meu.test.ts`.
+interruptor `meu.email.ativo` **não** é gravável pelo Node e **nenhuma tela**
+o grava (nem a do PHP, que não tem a chave, nem a do app): ele é ligado ou
+desligado à mão no banco, pelo comando em "Ligar ou desligar" abaixo
+(revisão 2 do Meu espaço, carga2-06). Conferência:
+`usuario-do-banco-meu.test.ts`.
 
 **Lembretes da agenda** (`meu-lembretes`, a cada 5 min): o aviso no sino
 do dono de cada compromisso cujo horário de lembrete chegou desde a rodada
@@ -2232,16 +2235,31 @@ systemctl cat unificar-webapp.service | sed -n '/^IPAddress/p;/^ExecStartPre/p'
 sudo nft list table inet unificar_saida_webapp  # existe só com a caixa pessoal ligada
 ```
 
-Desligar é o mesmo caminho ao contrário (comente a linha ou desligue na
-tela, e rode o provisionar): a regra nftables só sai **depois** que a API
-reiniciou com o `IPAddressDeny=any` de volta. Trocou as portas ou o
-provedor de IA trocou de endereço: o provisionar de novo.
+Desligar a caixa pessoal (o corte "só desligar" do DMS2): o interruptor não
+tem tela, então é gravado à mão, como root, e o provisionar fecha a saída
+(as rotas da caixa respondem 404 e o item some do menu já com a linha
+gravada; o `provisionar.sh` só recalcula a rede da unit):
+
+```bash
+sudo mariadb <DB_NOME> -e "INSERT INTO settings (setting_key, setting_value) VALUES ('meu.email.ativo','0') ON DUPLICATE KEY UPDATE setting_value='0'"
+sudo ./provisionar.sh --somente webapp
+# religar: o mesmo INSERT com '1' (ou apagar a linha: ausente = ligado, como no PHP)
+```
+
+O Assistente se desliga na tela (Administração > Assistente) e com o mesmo
+provisionar. Desligar é o mesmo caminho ao contrário: a regra nftables só
+sai **depois** que a API reiniciou com o `IPAddressDeny=any` de volta.
+Trocou as portas ou o provedor de IA trocou de endereço: o provisionar de
+novo.
 
 **Nginx**: `/app/api/meu/` e a configuração do Assistente
 (`/app/api/admin/assistente`) só aceitam 1 MB de corpo (tudo é JSON: as
 respostas dos formulários são campos, os anexos da caixa pessoal só são
 listados, nunca baixados nem enviados); o envio ao Assistente e o teste da
-administração esperam 75 s (a chamada à IA espera até 60 s); a busca de
+administração esperam 75 s (a chamada à IA espera até 60 s), e a caixa de
+e-mail pessoal (`/app/api/meu/email/`) também (o IMAP tem prazo total de
+60 s e o envio, 3 × 20 s; com os 60 s do bloco de fora a resposta do Node
+chegava logo depois do corte e virava o 503 "fora do ar"); a busca de
 pessoas (`?q=`, pedaço de nome) fica fora do error_log, e o access_log já
 grava só o caminho (formato `unificar_sem_args`). O service worker não
 guarda nada da API (`NetworkOnly`) e as telas não usam armazenamento do

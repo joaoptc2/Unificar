@@ -15,14 +15,31 @@ import type { RedeEmailPessoal } from './email/rede';
 import type { CofreDaSessao } from './email/senhaNaSessao';
 import { esquecerSenha, lerSenha } from './email/senhaNaSessao';
 import * as E from './email/servico';
+import { limiteNoRedis, MuitasTentativas } from './email/tentativas';
 
 const M = Meu.MENSAGENS_MEU;
-const erros = { 400: ErroApi, 403: ErroApi, 404: ErroApi, 409: ErroApi, 422: ErroApi, 502: ErroApi };
+const erros = {
+  400: ErroApi,
+  403: ErroApi,
+  404: ErroApi,
+  409: ErroApi,
+  422: ErroApi,
+  429: ErroApi,
+  502: ErroApi,
+};
 const ParamUid = z.object({ uid: z.coerce.number().int().positive().max(4294967295) });
 const Aviso = Meu.MensagemResposta;
 
-/** Https::requestIsSecure() || Https::baseUrlIsLocal() (email.php:75). */
-function requisicaoSegura(protocolo: string, config: Pick<Config, 'APP_URL'>): boolean {
+/**
+ * A senha só entra por https (email.php:77, `Https::requestIsSecure() ||
+ * Https::baseUrlIsLocal()`). Divergência deliberada (revisão 2, fid2-04;
+ * XMS38): a exceção de endereço local vale só para a própria máquina
+ * (localhost, 127.0.0.1, [::1]); o baseUrlIsLocal do PHP aceita também
+ * qualquer 127.*, *.local, *.test e *.localhost por http — um `.local` do
+ * mDNS é outra máquina da rede, e a senha trafegaria em texto claro.
+ * Produção e ensaio são sempre https.
+ */
+export function requisicaoSegura(protocolo: string, config: Pick<Config, 'APP_URL'>): boolean {
   if (protocolo === 'https') return true;
   const host = new URL(config.APP_URL).hostname;
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
@@ -32,6 +49,7 @@ export function rotasDoEmail(relogio: Relogio, rede: RedeEmailPessoal): FastifyP
   return async (app) => {
     const { db } = app.deps.banco;
     const { config, sessoes } = app.deps;
+    const tentativas = limiteNoRedis(app.deps.redis, config.APP_KEY);
 
     app.addHook('preHandler', async (_req, reply) => {
       const ativo = (await lerConfiguracao(db, 'meu.email.ativo')) ?? '1';
@@ -82,8 +100,10 @@ export function rotasDoEmail(relogio: Relogio, rede: RedeEmailPessoal): FastifyP
         schema: { body: Meu.DestrancarEntrada, response: { 200: Aviso, ...erros } },
       },
       async (req, reply) => {
+        const cofre = cofreDe(req);
+        const auditar = (ok: boolean) =>
+          autenticado(req).auditar('meu.email.abrir', 'meu_email_contas', String(cofre.userId), { ok });
         try {
-          const cofre = cofreDe(req);
           const mensagem = await E.abrir(
             db,
             rede,
@@ -91,12 +111,14 @@ export function rotasDoEmail(relogio: Relogio, rede: RedeEmailPessoal): FastifyP
             req.body.senha,
             requisicaoSegura(req.protocol, config),
             agoraDe(relogio),
+            tentativas,
           );
-          await autenticado(req).auditar('meu.email.abrir', 'meu_email_contas', String(cofre.userId), {
-            ok: true,
-          });
+          await auditar(true);
           return { mensagem, tipo: 'sucesso' as const };
         } catch (e) {
+          // A falha de conexão ou de LOGIN também vai à auditoria, só com o id e ok=false (seg2-01).
+          if (e instanceof E.FalhaAoAbrir) await auditar(false);
+          if (e instanceof MuitasTentativas) reply.header('retry-after', String(e.segundos));
           return recusar(reply, e);
         }
       },

@@ -179,6 +179,9 @@ export function useGravar() {
       return r;
     } catch (e) {
       avisar('erro', textoDoErro(e));
+      // O aviso fica no topo da página: leva a pessoa até ele (revisão 2, web2-06;
+      // no celular e no construtor longo a recusa aparecia fora da tela).
+      window.scrollTo(0, 0);
       return null;
     }
   };

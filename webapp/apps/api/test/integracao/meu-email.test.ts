@@ -219,7 +219,9 @@ describe('abrir, ler, responder e trancar', () => {
       await amb.deps.banco.db.execute(sql`
       SELECT action, details FROM audit_log WHERE user_id = ${idAna} AND action LIKE 'meu.email.%'`)
     )[0] as unknown as { action: string; details: string }[];
+    // a senha errada do teste anterior também está lá, só com ok=false (revisão 2, seg2-01)
     expect(aud.map((a): unknown[] => [a.action, JSON.parse(a.details) as unknown])).toEqual([
+      ['meu.email.abrir', { ok: false }],
       ['meu.email.abrir', { ok: true }],
     ]);
   });

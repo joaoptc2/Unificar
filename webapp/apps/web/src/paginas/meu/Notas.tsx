@@ -6,7 +6,7 @@
  * A lista vem em páginas por orçamento de bytes, com "Ver mais" (revisão 1,
  * carga1-05 estendido).
  */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
@@ -64,10 +64,11 @@ export function Notas() {
   return (
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h1 className="h4 mb-0">
+        <h1 className="h4 mb-0" id="notas-titulo" tabIndex={-1}>
           <i className="bi bi-journal-text me-2" aria-hidden="true" />
           {arquivadas ? 'Notas arquivadas' : 'Notas'}
         </h1>
+        <div className="visually-hidden" aria-live="polite" id="notas-anuncio" />
         <div className="d-flex gap-2">
           {arquivadas ? (
             <Link className="btn btn-outline-secondary btn-sm" to="/meu/notas">
@@ -134,6 +135,28 @@ function CartaoDaNota({
   const titulo = n.titulo || M.semTitulo;
   const alternar = (acao: 'fixar' | 'arquivar') =>
     gravar(() => api.post(`/meu/notas/${n.id}/${acao}`, Meu.NotaResposta), { silencioso: true });
+  /**
+   * Arquivar (ou restaurar) tira a nota da lista: o foco ia para o <body>.
+   * Vai para o mesmo botão da nota seguinte (ou da anterior, ou o título da
+   * tela), e a região viva anuncia (revisão 2, web2-09; o padrão do web1-06).
+   */
+  async function arquivar(botao: HTMLButtonElement) {
+    const coluna = botao.closest('.col-12');
+    const vizinho = (
+      coluna?.nextElementSibling ?? coluna?.previousElementSibling
+    )?.querySelector<HTMLElement>('[data-arquivar]');
+    const proximo = vizinho?.dataset.arquivar ?? null;
+    const r = await alternar('arquivar');
+    if (!r) return;
+    requestAnimationFrame(() => {
+      const anuncio = document.getElementById('notas-anuncio');
+      if (anuncio) anuncio.textContent = `${arquivadas ? 'Nota restaurada' : 'Nota arquivada'}: ${titulo}`;
+      const alvo =
+        (proximo && document.querySelector<HTMLElement>(`[data-arquivar="${proximo}"]`)) ||
+        document.getElementById('notas-titulo');
+      alvo?.focus();
+    });
+  }
   async function excluir() {
     if (!window.confirm(M.confirmarExcluirNota)) return;
     // Excluir a nota que está aberta na edição: o formulário volta ao "Nova nota".
@@ -190,7 +213,8 @@ function CartaoDaNota({
               className="btn btn-sm btn-outline-secondary py-0 px-1"
               title={arquivadas ? 'Restaurar' : 'Arquivar'}
               aria-label={`${arquivadas ? 'Restaurar' : 'Arquivar'} ${titulo}`}
-              onClick={() => void alternar('arquivar')}
+              data-arquivar={n.id}
+              onClick={(e) => void arquivar(e.currentTarget)}
             >
               <i
                 className={`bi bi-${arquivadas ? 'arrow-counterclockwise' : 'archive'}`}
@@ -231,6 +255,15 @@ function Formulario({ nota }: { nota: Meu.NotaResposta | null }) {
   const [conteudo, setConteudo] = useState(nota ? decodificarEntidades(nota.conteudo ?? '') : '');
   const [cor, setCor] = useState(nota?.cor ?? '');
   const [enviando, setEnviando] = useState(false);
+  // "Editar" numa nota do fim da lista abria o formulário milhares de pixels acima, com o foco
+  // parado no link: leva a pessoa até ele e põe o foco no título (revisão 2, web2-05).
+  const cartao = useRef<HTMLElement>(null);
+  const campoTitulo = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!nota) return;
+    cartao.current?.scrollIntoView({ block: 'start' });
+    campoTitulo.current?.focus({ preventScroll: true });
+  }, [nota]);
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -256,7 +289,7 @@ function Formulario({ nota }: { nota: Meu.NotaResposta | null }) {
   }
 
   return (
-    <section className="card mb-3" aria-labelledby="form-nota-titulo">
+    <section className="card mb-3" aria-labelledby="form-nota-titulo" ref={cartao}>
       <div className="card-header" id="form-nota-titulo">
         {nota ? 'Editar nota' : 'Nova nota'}
       </div>
@@ -267,6 +300,7 @@ function Formulario({ nota }: { nota: Meu.NotaResposta | null }) {
               Título (opcional)
             </label>
             <input
+              ref={campoTitulo}
               className="form-control"
               id="n_titulo"
               maxLength={200}

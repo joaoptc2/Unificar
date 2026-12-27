@@ -425,7 +425,11 @@ function Detalhe({ id }: { id: number }) {
       api.post(`/meu/solicitacoes/${id}/resposta`, Meu.GravacaoMeuResposta, { situacao, resposta }),
     );
     setEnviando(false);
-    if (r) setResposta('');
+    if (!r) return;
+    setResposta('');
+    // Os botões de resposta somem com a situação nova: o foco vai ao título do pedido
+    // (não ao <body>), como ao abrir o detalhe (revisão 2, web2-09).
+    requestAnimationFrame(() => titulo.current?.focus({ preventScroll: true }));
   }
 
   async function cancelar() {
@@ -501,7 +505,7 @@ function Detalhe({ id }: { id: number }) {
                   <button
                     type="button"
                     className="btn btn-success btn-sm"
-                    disabled={enviando}
+                    aria-disabled={enviando || undefined}
                     onClick={() => void responder('aceita')}
                   >
                     <i className="bi bi-check2 me-1" aria-hidden="true" />
@@ -510,7 +514,7 @@ function Detalhe({ id }: { id: number }) {
                   <button
                     type="button"
                     className="btn btn-outline-secondary btn-sm"
-                    disabled={enviando}
+                    aria-disabled={enviando || undefined}
                     onClick={() => void responder('recusada')}
                   >
                     <i className="bi bi-x me-1" aria-hidden="true" />
@@ -521,7 +525,7 @@ function Detalhe({ id }: { id: number }) {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={enviando}
+                aria-disabled={enviando || undefined}
                 onClick={() => void responder('concluida')}
               >
                 <i className="bi bi-check2-all me-1" aria-hidden="true" />

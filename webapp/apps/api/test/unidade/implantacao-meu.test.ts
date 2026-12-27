@@ -339,6 +339,23 @@ describe('webapp.env.modelo do Meu espaço e do Assistente', () => {
   });
 });
 
+describe('carga2-06: o interruptor meu.email.ativo não tem tela', () => {
+  it('o README documenta o comando de desligar (INSERT como root + provisionar) e não cita tela que não existe', () => {
+    const readme = ler('README.md');
+    expect(readme).toContain(
+      "INSERT INTO settings (setting_key, setting_value) VALUES ('meu.email.ativo','0') ON DUPLICATE KEY UPDATE setting_value='0'",
+    );
+    expect(readme).not.toMatch(/é da tela do\s+PHP até a virada/);
+    const doc = readFileSync(new URL('../../../../docs/porte-meu-espaco.md', import.meta.url), 'utf8');
+    expect(doc).not.toContain("`meu.email.ativo = '0'` (pela tela)");
+    // e, de fato, nenhuma rota do app grava a chave (só a leem)
+    const fontes = readdirSync(new URL('../../src/', import.meta.url), { recursive: true })
+      .filter((f) => String(f).endsWith('.ts'))
+      .map((f) => readFileSync(new URL(`../../src/${String(f)}`, import.meta.url), 'utf8'));
+    for (const f of fontes) expect(f).not.toMatch(/INSERT[^;]*meu\.email\.ativo/);
+  });
+});
+
 describe('Nginx do Meu espaço e do Assistente', () => {
   const conf = ler('nginx/unificar-app.conf');
   const bloco = /\n {4}location \/app\/api\/meu\/ \{\n([\s\S]*?)\n {4}\}\n/.exec(conf)?.[1] ?? '';
@@ -364,6 +381,17 @@ describe('Nginx do Meu espaço e do Assistente', () => {
       expect(l).toMatch(/proxy_pass http:\/\/127\.0\.0\.1:@@WEBAPP_PORTA@@;/);
       expect(l).toMatch(/client_max_body_size 1m;/);
     }
+  });
+
+  it('carga2-05: a caixa de e-mail pessoal espera mais que os prazos do IMAP (60 s) e do envio (3 × 20 s)', () => {
+    const email = /location \/app\/api\/meu\/email\/ \{([\s\S]*?)\}/.exec(bloco)?.[1] ?? '';
+    const s = Number(/proxy_read_timeout (\d+)s;/.exec(email)?.[1]);
+    const LE = Meu.LIMITES_EMAIL;
+    // Antes: herdava os 60 s do bloco /app/, e a resposta do Node chegava logo depois do corte (503 "fora do ar").
+    expect(s).toBeGreaterThanOrEqual(LE.segundosTotaisImap + 10);
+    expect(s).toBeGreaterThanOrEqual(3 * LE.segundosImap + 10);
+    expect(email).toMatch(/proxy_pass http:\/\/127\.0\.0\.1:@@WEBAPP_PORTA@@;/);
+    expect(email).toMatch(/client_max_body_size 1m;/);
   });
 
   it('a configuração do Assistente na Administração (GET/PUT) também fica em 1 MB, sem esperar mais que o padrão', () => {

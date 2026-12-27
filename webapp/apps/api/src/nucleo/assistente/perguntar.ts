@@ -8,8 +8,11 @@
  * max_tokens — e a chamada só sai se o saldo do mês a cobrir (revisão 1,
  * carga1-06).
  *
- * Toda recusa grava uma linha em ia_uso (custo 0 antes de sair; a estimativa
- * ceil(caracteres/4) tokens de entrada depois de sair), como o $falhar do PHP.
+ * Toda recusa grava uma linha em ia_uso (custo 0 antes de sair), como o
+ * $falhar do PHP. Depois de sair (revisão 2, seg2-02; XMS40): resposta 200
+ * sem texto com o uso → o custo real; sem saber se houve cobrança (tempo
+ * esgotado, conexão caída) → a reserva do custo máximo fica; recusa da API
+ * com status → a estimativa ceil(caracteres/4) do PHP.
  * O texto e a resposta nunca vão a ia_uso, à auditoria nem ao log (MS125).
  */
 import { Meu, trimPhp } from '@unificar/shared';
@@ -79,6 +82,7 @@ export async function perguntar(
   const estimadoEntrada = Meu.tokensEstimados(chars);
   // A reserva é o custo MÁXIMO (carga1-06): entrada pelos bytes, saída pelo max_tokens.
   const entradaNoMaximo = Meu.tokensDeEntradaNoMaximo(p.sistema, chars);
+  const custoMaximo = Meu.custoMilicentavos(modelo, entradaNoMaximo, maxTokens);
   const reserva = await reservarChamada(banco, {
     tetoCentavos: estado.tetoCentavos,
     reserva: {
@@ -87,7 +91,7 @@ export async function perguntar(
       modelo: modelo.id,
       tokensIn: 0,
       tokensOut: 0,
-      milicentavos: Meu.custoMilicentavos(modelo, entradaNoMaximo, maxTokens),
+      milicentavos: custoMaximo,
       chars: nChars,
       ok: false,
       erro: ERRO_EM_ANDAMENTO,
@@ -104,11 +108,20 @@ export async function perguntar(
   );
   const duracao = ms();
   if (!r.ok) {
-    // Falha depois de sair: a estimativa do PHP entra no teto (Assistente.php:204-213).
+    // Falha depois de sair (revisão 2, seg2-02; XMS40). Com o uso devolvido (resposta 200
+    // sem texto), o custo real; sem saber se houve cobrança (tempo, conexão), a reserva do
+    // custo máximo fica; recusa da API com status (nada gerado), a estimativa do PHP
+    // (Assistente.php:204-213).
+    const uso = r.uso ?? { tokensIn: 0, tokensOut: 0 };
+    const milicentavos = r.uso
+      ? Meu.custoMilicentavos(modelo, r.uso.tokensIn, r.uso.tokensOut)
+      : r.incerta
+        ? custoMaximo
+        : Meu.custoMilicentavos(modelo, estimadoEntrada, 0);
     await fecharUso(banco, reserva.id, {
-      tokensIn: 0,
-      tokensOut: 0,
-      milicentavos: Meu.custoMilicentavos(modelo, estimadoEntrada, 0),
+      tokensIn: uso.tokensIn,
+      tokensOut: uso.tokensOut,
+      milicentavos,
       ok: false,
       erro: r.categoria,
       ms: duracao,

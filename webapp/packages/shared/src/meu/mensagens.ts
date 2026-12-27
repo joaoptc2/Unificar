@@ -141,4 +141,20 @@ export const NOVAS_MENSAGENS_MEU = {
   imapDadosDemais: 'O servidor de e-mail mandou dados demais para uma resposta; a conexão foi encerrada.',
   /** Revisão 1 (carga1-03): conversas IMAP simultâneas acima do teto. */
   caixaOcupada: 'A caixa de e-mail já está sendo consultada; tente de novo em instantes.',
+  /** Revisão 2 (seg2-01; XMS33): falhas seguidas ao abrir a caixa. */
+  muitasTentativasCaixa: (minutos: number) =>
+    `Muitas tentativas de abrir a caixa sem sucesso. Aguarde ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'} e tente de novo.`,
+  /** Revisão 2 (carga2-01; XMS35): envios simultâneos acima do teto. */
+  envioOcupado: 'Já há uma resposta sendo enviada por esta caixa; aguarde terminar e tente de novo.',
+  /** Revisão 2 (carga2-04; XMS37): HTML grande demais para mostrar formatado. */
+  htmlGrandeDemais:
+    'Esta mensagem é grande demais para mostrar formatada: segue só o texto. Para ver como foi enviada, abra pelo webmail.',
+  /** Revisão 2 (carga2-02; XMS36): o período tem mais compromissos do que a tela mostra. */
+  periodoCheio: (n: number) =>
+    `Este período tem compromissos demais para mostrar de uma vez: aparecem os ${n} primeiros. Use uma vista menor (mês ou semana).`,
+  /** Revisão 2 (carga2-02; XMS36): teto de compromissos por pessoa. */
+  compromissosDemais: (n: number) =>
+    `Você já tem ${n} compromissos na agenda, o máximo por pessoa. Exclua os antigos para criar outros.`,
+  /** Revisão 2 (fid2-02; XMS34): a mensagem não cabe no detalhe da tarefa que o aceite cria. */
+  mensagemLongaDemaisParaTarefa: 'A mensagem passou do tamanho que a tarefa aceita. Encurte o texto.',
 } as const;

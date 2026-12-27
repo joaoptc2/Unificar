@@ -25,6 +25,7 @@ import {
   naoEncontrado,
   type Eu,
 } from './comum';
+import { cortarEmBytes } from '../manutencao/comum';
 
 const M = Meu.MENSAGENS_MEU;
 const N = Meu.NOVAS_MENSAGENS_MEU;
@@ -208,6 +209,11 @@ export async function enviar(
   const r = Meu.normalizarSolicitacao(entrada, eu.id);
   if (!r.ok) throw invalido(r.erro);
   const v = r.valores;
+  // Revisão 2 (fid2-02; XMS34, PDMS27): o aceite copia a mensagem para o detalhe da tarefa
+  // ("Solicitação de NOME" + mensagem, TEXT); a que não cabe ali é recusada já ao pedir.
+  if (Meu.bytesUtf8(M.detalheDaTarefa(eu.nome, v.mensagem)) > L.bytesTexto) {
+    throw invalido(N.mensagemLongaDemaisParaTarefa);
+  }
   const id = await db.transaction(async (tx) => {
     const t = comoDb(tx);
     const novo = idInserido(
@@ -239,6 +245,17 @@ async function travar(t: Db, eu: number, id: number): Promise<LinhaSolicitacao> 
 }
 
 /**
+ * O detalhe da tarefa que o aceite cria (solicitacoes.php:96), cortado no
+ * teto do TEXT de meu_tarefas.detalhe (revisão 2, fid2-02): um pedido
+ * gravado pelo PHP (ou antes de o nome de quem pediu crescer) com a mensagem
+ * perto de 64 KiB dava erro do banco e nunca podia ser aceito. A mensagem
+ * inteira continua no pedido.
+ */
+function detalheQueCabe(nome: string, mensagem: string | null): string {
+  return cortarEmBytes(M.detalheDaTarefa(nome, mensagem), L.bytesTexto);
+}
+
+/**
  * Responder (solicitacoes.php:79-116): só o destinatário; aceitar cria UMA
  * tarefa para quem aceitou (se o pedido ainda não tem); transições do
  * XMS5; aviso ao remetente. Devolve o que a auditoria grava (só ids).
@@ -263,7 +280,7 @@ export async function responder(
         await t.execute(sql`
           INSERT INTO meu_tarefas (user_id, titulo, detalhe, prazo, prioridade, origem, origem_id)
           VALUES (${eu.id}, ${cortar(s.titulo, L.caracteresTitulo)},
-                  ${M.detalheDaTarefa(s.remetente_nome, s.mensagem)}, ${s.prazo}, ${s.prioridade},
+                  ${detalheQueCabe(s.remetente_nome, s.mensagem)}, ${s.prazo}, ${s.prioridade},
                   'solicitacao', ${id})`),
       );
     }

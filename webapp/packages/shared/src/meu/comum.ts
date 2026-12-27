@@ -107,6 +107,22 @@ export const LIMITES_MEU = {
   notasPorPagina: 100,
   tarefasPorPagina: 200,
   bytesPorPaginaDaLista: 4 * 1024 * 1024,
+  /**
+   * Agenda e Hoje (revisão 2, carga2-02; XMS36): o meu_eventos do PHP traz
+   * todos os compromissos do período sem LIMIT (a vista ano de quem tem 100 mil
+   * compromissos dava 57 MB por resposta, e 12 simultâneas estouravam o heap de
+   * 512 MB do processo de todos). Teto por resposta (com o aviso de período
+   * cheio e o total contado à parte) e teto de compromissos por pessoa ao criar.
+   */
+  compromissosPorResposta: 2_000,
+  compromissosPorPessoa: 20_000,
+  /**
+   * Piso da consulta: o compromisso dura no máximo um dia (normalizarEvento,
+   * como o agenda.php: o fim passa ao dia seguinte só no plantão), então quem
+   * toca o período começou no máximo um dia antes; dois dias de folga. Sem o
+   * piso, o Hoje percorria todo o histórico da pessoa no índice (user_id, inicio).
+   */
+  diasAntesDoPeriodo: 2,
   /** Busca de pessoas para pedir (meu_pessoas). */
   pessoasNaBusca: 20,
   caracteresBuscaPessoa: 100,

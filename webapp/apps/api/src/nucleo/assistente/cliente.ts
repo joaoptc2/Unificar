@@ -53,6 +53,17 @@ export type RespostaDoModelo =
       mensagem: string;
       /** O que vai a ia_uso.erro: o texto do PHP SEM a parte variável da API (XMS11). */
       categoria: string;
+      /**
+       * O uso cobrado, quando a API respondeu 200 sem texto (recusa, só
+       * raciocínio até o max_tokens): o fornecedor cobra esses tokens, e o
+       * teto conta o real (revisão 2, seg2-02; XMS40).
+       */
+      uso?: { tokensIn: number; tokensOut: number };
+      /**
+       * Não se sabe se houve cobrança (tempo esgotado, conexão caída, corpo
+       * 200 ilegível): o teto fica com a reserva do custo máximo (seg2-02).
+       */
+      incerta?: boolean;
     };
 
 const E = Meu.ERROS_ASSISTENTE;
@@ -117,13 +128,17 @@ export async function chamarModelo(pedido: PedidoAoModelo, destino: DestinoIa): 
       messages: [{ role: 'user', content: pedido.texto }],
     });
   } catch (erro) {
-    return { ok: false, ...traduzirErro(erro) };
+    // Erro com status da API (401, 429, 500...): a API recusou antes de gerar. Sem status, incerto.
+    const incerta = !(erro instanceof Anthropic.APIError && typeof erro.status === 'number');
+    return { ok: false, ...traduzirErro(erro), ...(incerta ? { incerta } : {}) };
   }
   // Corpo 200 que não é JSON: o SDK devolve o texto cru (o json_decode do PHP falharia).
   if (typeof resposta !== 'object' || resposta === null) {
     const m = E.naoJson(200);
-    return { ok: false, mensagem: m, categoria: m };
+    return { ok: false, mensagem: m, categoria: m, incerta: true };
   }
+  const tokensIn = Number(resposta.usage?.input_tokens ?? 0) || 0;
+  const tokensOut = Number(resposta.usage?.output_tokens ?? 0) || 0;
   // A resposta é uma LISTA de blocos; só os de texto interessam (Assistente.php:290-296).
   let texto = '';
   for (const bloco of Array.isArray(resposta.content) ? resposta.content : []) {
@@ -132,14 +147,12 @@ export async function chamarModelo(pedido: PedidoAoModelo, destino: DestinoIa): 
   const aparado = trimPhp(texto);
   if (aparado === '') {
     const m = resposta.stop_reason === 'refusal' ? E.recusouResponder : E.respostaVazia;
-    return { ok: false, mensagem: m, categoria: m };
+    // Sem o bloco usage, não se sabe o que foi cobrado: fica a reserva do custo máximo.
+    return resposta.usage
+      ? { ok: false, mensagem: m, categoria: m, uso: { tokensIn, tokensOut } }
+      : { ok: false, mensagem: m, categoria: m, incerta: true };
   }
-  return {
-    ok: true,
-    texto: aparado,
-    tokensIn: Number(resposta.usage?.input_tokens ?? 0) || 0,
-    tokensOut: Number(resposta.usage?.output_tokens ?? 0) || 0,
-  };
+  return { ok: true, texto: aparado, tokensIn, tokensOut };
 }
 
 /** O destino da chamada: o injetado pelo teste ou, em produção, o endpoint fixo. */
