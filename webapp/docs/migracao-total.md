@@ -2943,9 +2943,10 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     travadas); **DR308** — o cache do painel no Redis por bloco, 300 s
     (comum, próprio, por usuário; na junção, vagas e candidatos vão no comum
     e não são apagados por gravação, como no PHP); **DR309** — a busca por
-    `POST` com o termo fora da URL e do log, até 5 por grupo, sem e-mail nem
-    CPF parcial como critério; e **DR322** — na anonimização saem os avisos
-    do RH que a pessoa gerou, achados pela identidade.
+    `POST` com o termo fora da URL e do log, de 2–100 caracteres (422 fora
+    da faixa), até 5 por grupo, sem e-mail nem CPF parcial como critério; e
+    **DR322** — na anonimização saem os avisos do RH que a pessoa gerou,
+    achados pela identidade.
 
 > **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
 > (`porte-nucleo.md` §19.4): ~~no item 11, a fila a cada 5 min com as 3

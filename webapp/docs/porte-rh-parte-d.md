@@ -1007,6 +1007,21 @@ das faixas seguintes, que a falha impediu, rodaram depois em separado:
 `chromium-sozinho` 34 de 34, `exclusivos-marcados` 7 de 7, `modulo-desligado`
 sem teste fora dos exclusivos. Nada desta etapa toca a Enfermagem.
 
+> **Nota da junção com o branch principal (etapa 6d).** O nome da trava
+> acima é o da época: a parte (d) partiu de antes da junção da 6b. Desde
+> essa junção (`473e20f`), a importação da Enfermagem trava com o banco no
+> nome, `CONCAT('unificar:enfermagem:importacao', ':', LEFT(MD5(DATABASE()), 7))`
+> (`Nucleo.SQL_NOME_DA_TRAVA`, o mesmo das tarefas; ver
+> [`porte-rh.md`](porte-rh.md#329-pendências) §32.9), e os testes
+> `travas-com-o-banco` (unidade e integração) acusam qualquer `GET_LOCK` sem
+> o banco. Com isso, a importação de uma frente não barra mais a de outra no
+> mesmo servidor, e o `enfermagem-carga` entre frentes acabou. O caso
+> registrado aqui tinha a dona da trava no próprio banco do e2e, e esse o
+> nome novo não evita, porque a trava continua exclusiva dentro do mesmo
+> banco. Se voltar, ver quem a segura (`SELECT IS_USED_LOCK(...)` com o nome
+> completo e a conexão dona no `information_schema.PROCESSLIST`) antes de
+> concluir.
+
 ### 14.2 O que esta etapa acertou na especificação
 
 - A §7 apontava arquivos de teste que não existem; os títulos agora levam
