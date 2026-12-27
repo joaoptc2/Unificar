@@ -1409,6 +1409,27 @@ body.portal-bare .portal-bare-card a:not(.btn) {
     --bs-btn-hover-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
     --bs-btn-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
   }
+  /* Os contornados das cores de estado marcados (btn-check) ou sob o mouse:
+     o fundo vira a cor cheia, e o branco fixo (--portal-on-*) sobre o verde
+     do tema escuro ficava em 3,94:1 (o "Sim" marcado do componente de
+     perguntas; junção da etapa 8, e2e aparencia-meu). O preto ou o branco,
+     pela luminosidade da cor, como nos botões cheios abaixo. */
+  .portal-body .btn-outline-success {
+    --bs-btn-hover-color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .btn-outline-danger {
+    --bs-btn-hover-color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .btn-outline-warning {
+    --bs-btn-hover-color: oklch(from var(--portal-warning) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-warning) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .btn-outline-info {
+    --bs-btn-hover-color: oklch(from var(--portal-info) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-info) calc((0.564 - l) * 1000) 0 0);
+  }
   .portal-body .bg-primary-subtle.text-primary {
     color: oklch(from var(--portal-primary) min(l, 0.42) c h) !important;
   }

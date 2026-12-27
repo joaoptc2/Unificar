@@ -110,8 +110,13 @@
 .agenda-mini abbr {
   text-decoration: none;
 }
+/* Os dias de fora do mês: o PHP apaga com text-muted e opacity-25; com a
+   opacidade (0,35) o número ficava em 2,1:1 no claro e 2,69:1 no escuro
+   (junção da etapa 8, visual-01). Aqui vão na cor secundária da paleta, sem
+   opacidade, como o dia de fora do mês na vista mensal (.agenda-fora
+   .agenda-dianum): continuam distintos dos dias do mês e acima de 4,5:1. */
 .agenda-mini .agenda-mini-fora {
-  opacity: 0.35;
+  color: var(--bs-secondary-color, #6c757d);
 }
 /* O dia com compromisso: fundo suave da primária, contorno na primária e o
    número na cor do texto. Sobre a primária cheia o número não passava de
