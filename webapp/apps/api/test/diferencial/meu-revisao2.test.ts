@@ -4,8 +4,10 @@
  *
  *  - fid2-03: a data do cabeçalho do e-mail (Mime::mensagem, o strtotime no
  *    fuso de São Paulo) × dataDoCabecalho — horário de verão histórico,
- *    abreviações da tabela do PHP, ISO, AM/PM, comentário; o que fica de
- *    fora (XMS39) está listado e conferido;
+ *    abreviações da tabela do PHP, ISO, AM/PM; na revisão 3, o fuso entre
+ *    parênteses ("(UTC)", "(CET)", "(BRT)"), o segundo e o terceiro fuso,
+ *    os separadores, os minutos de um dígito e o "GMT" minúsculo; o que fica
+ *    de fora (XMS39) está listado e conferido;
  *  - fid2-06: Mime::htmlParaTexto × htmlParaTexto com espaços Unicode dentro
  *    da tag (o PCRE sem /u);
  *  - fid2-07: o assunto da lista (`?: '(sem assunto)'`) e HealthCheck::bytes.
@@ -131,6 +133,143 @@ describe('fid2-03: data do cabeçalho do e-mail = strtotime do PHP no fuso de S�
     ]);
   });
 
+  it('revisão 3: o fuso entre parênteses é fuso (não comentário), o segundo é ignorado e o terceiro recusa', () => {
+    // Antes: "(UTC)" sem outro fuso era lido como comentário e a hora ficava como de São
+    // Paulo (3 ou 4 h fora); "(BRT)" mostrava uma data onde o PHP devolve false.
+    const b = '21 Nov 2026 00:30:00 ';
+    compararDatas([
+      `${b}(UTC)`,
+      `${b}(CET)`,
+      `${b}(BRT)`,
+      ...[
+        '(utc)',
+        '(UTC',
+        'UTC)',
+        '( UTC )',
+        '(UTC) ',
+        '(Z)',
+        '(J)',
+        '(EST)',
+        '(GMT)',
+        '(x)',
+        '(A)',
+        '(MSK)',
+        '(WIB)',
+        '(WITA)',
+        '(CHST)',
+        '(PDT)',
+        '(BRST)',
+        '(UT)',
+        '(EST5EDT)',
+        '(CET',
+        '()',
+        '(abcdefg)',
+        '(GMT+1)',
+        '(Coordinated Universal Time)',
+        '(America/Sao_Paulo)',
+        '(UTC) (CET)',
+        '(UTC) +0100',
+        '(UTC)x',
+        '(UTC)(CET)',
+        '((EST))',
+        '(+0100)',
+        '+0000 (CET)',
+        'GMT (CET)',
+        'CET (UTC)',
+        'CEST(UTC)',
+        '+0000 +2500',
+        '+0000 +99',
+        '+0000 +12345',
+        '+0000 +01:00',
+        '+0000 GMT+1',
+        '(UTC) -0300',
+        'UTC +0100',
+        '+0000 Japan',
+        '+0000 (abcdefg)',
+        '+0000 +0100 (UTC)',
+        'UTC CET',
+        'UTC CET EST',
+        'UTC garbag',
+        'UTC garbage',
+        '+0000 x y',
+        '+01 (CET) x',
+        '+0000 +99 x',
+        '(GMT)+0100',
+        'GMT +0100',
+        'gmt+0100',
+        'Gmt+0100',
+        'GMT+01:00',
+        'GMT+01:00 (CET)',
+        '+01:00 (CET)',
+        '-03 (BRT)',
+        '+0000.',
+        '+0000,',
+        'UTC.',
+        ', +0000',
+        ' , UTC',
+        '+0000 , (UTC)',
+        '(UTC),',
+        '+0000 (UTC) .',
+        '+0000 ..',
+        '+0000 ;',
+        '+0000 -',
+        '+ 0000',
+        '+0000 (',
+        '+0000 )',
+        '+0000 ()',
+        'EST)',
+        '(EST',
+        'UTC\t',
+        'CET5',
+        'Iceland',
+        '+0000 Iceland',
+        'utc (Japan)',
+      ].map((z) => `${b}${z}`),
+      '21 Nov 2026 00:30:00(UTC)',
+      '21 Nov 2026 00:30:00  (UTC)',
+      '21 Nov 2026 00:30:00\t(UTC)',
+      '21 Nov 2026 00:30 (CEST)',
+      '21 Nov 2026 (UTC)',
+      '2026-11-21 00:30:00 (UTC)',
+      '2026-11-21T00:30:00 (UTC)',
+      '21 Nov 2026 3:30 PM (UTC)',
+      '21 Nov 2026 15:30:00\t+0000\t(UTC)',
+      '21 Nov 2026 15:30:00 +0000 (UTC),',
+      '21 Nov 2026 15:30:00 ,+0000',
+      '21 Nov 2026 15:30:00 .(UTC)',
+      '21 Nov 2026 15:30 (UTC).',
+      '21 Nov 2026 15:30:00 (z)',
+    ]);
+  });
+
+  it('revisão 3: minutos e segundos de um dígito (com AM/PM, o PHP quer dois)', () => {
+    compararDatas([
+      '21 Nov 2026 15:3 +0000',
+      '21 Nov 2026 15:3:5 +0000',
+      '21 Nov 2026 15.3 +0000',
+      '21 Nov 2026 15:03:5',
+      '21 Nov 2026 5:3',
+      '21 Nov 2026 15:30:5.5 +0000',
+      '21 Nov 2026 15:3 PM',
+      '21 Nov 2026 3:3 PM +0000',
+      '21 Nov 2026 3:30:5 PM +0000',
+      '21 Nov 2026 3:30:05 PM +0000',
+      '21 Nov 2026 3.30 PM',
+      '21 Nov 2026 15:3:05 +0000',
+      '21 Nov 2026 T15:3 +0000',
+      '21 Nov 2026 15:3 (UTC)',
+      '21 Nov 2026 15:3 UTC CET',
+      '2026-11-21T15:3:00',
+      '2026-11-21T15:3:5Z',
+      '2026-11-21 15:3',
+      '21 Nov 2026 15:60',
+      '21 Nov 2026 15:6:60',
+      '21 Nov 2026 15:6:61',
+      '21 Nov 2026 15.3.5',
+      '21 Nov 2026 15:75 +0000',
+    ]);
+  });
+
   it('cada abreviação de fuso (e as letras militares) com o deslocamento do PHP', () => {
     const nomes = [
       ...'acdt acst addt adt aedt aest ahdt ahst akdt akst amt apt ast awdt awst awt bdst bdt bmt bst cast cat cddt cdt cemt cest cet cmt cpt cst cwt chst dmt eat eddt edt eest eet emt ept est ewt ffmt fmt gdt gmt gst hdt hkst hkt hmt hpt hst hwt iddt idt imt ist jdt jmt jst kdt kmt kst lst mddt mdst mdt mest met mmt mpt msd msk mst mwt nddt ndt npt nst nwt nzdt nzmt nzst pddt pdt pkst pkt plmt pmt ppmt ppt pst pwt qmt rmt sast sdmt sjmt smt sst tbmt tmt uct utc wast wat wemt west wet wib wita wit wmt yddt ydt ypt yst ywt'.split(
@@ -147,11 +286,31 @@ describe('fid2-03: data do cabeçalho do e-mail = strtotime do PHP no fuso de S�
     );
   });
 
-  it('XMS39: o que o strtotime ainda lê e o app deixa vazio (hora sem minutos, com AM/PM)', () => {
-    const casos = ['16 Dec 2026 3 PM +0000', '16 Dec 2026 11 am'];
+  it('XMS39: o que o strtotime ainda lê e o app deixa vazio (e só isso)', () => {
+    const casos = [
+      // a hora sem minutos, com AM/PM
+      '16 Dec 2026 3 PM +0000',
+      '16 Dec 2026 11 am',
+      // o dia da semana com espaço antes da vírgula: o preg do PHP não o tira, e o strtotime
+      // empurra a data para aquele dia da semana (o defeito que o próprio Mime.php descreve)
+      'Wed , 16 Dec 2026 10:00 +0000',
+      'Fri , 17 Sept 2014 13:52:45',
+      // o nome de um fuso do banco de dados (até 6 letras, fora da tabela de abreviações)
+      '21 Nov 2026 00:30:00 Japan',
+      '21 Nov 2026 00:30:00 (Zulu)',
+      '21 Nov 2026 00:30:00 NZ',
+    ];
     const r = php<string>(casos.map((cru) => ({ tipo: 'mime_data', cru })));
-    expect(r).toEqual(['2026-12-16 12:00:00', '2026-12-16 11:00:00']);
-    expect(casos.map(dataDoCabecalho)).toEqual(['', '']);
+    expect(r).toEqual([
+      '2026-12-16 12:00:00',
+      '2026-12-16 11:00:00',
+      '2026-12-16 07:00:00',
+      '2014-09-19 13:52:45',
+      '2026-11-20 12:30:00',
+      '2026-11-20 21:30:00',
+      '2026-11-20 08:30:00',
+    ]);
+    expect(casos.map(dataDoCabecalho)).toEqual(casos.map(() => ''));
   });
 
   it('o horário de verão histórico de São Paulo: as trocas de 1985 a 2019 e 2 000 datas sorteadas', () => {
@@ -174,13 +333,36 @@ describe('fid2-03: data do cabeçalho do e-mail = strtotime do PHP no fuso de S�
       const h = String(Math.floor(s() * 24)).padStart(2, '0');
       const m = String(Math.floor(s() * 60)).padStart(2, '0');
       const sinal = s() < 0.5 ? '-' : '+';
+      const abrev = escolher(s, [
+        'GMT',
+        'UTC',
+        'EST',
+        'PDT',
+        'CET',
+        'CEST',
+        'JST',
+        'BST',
+        'IST',
+        'AEST',
+        'Z',
+        'BRT',
+        'x',
+      ]);
       const zona = escolher(s, [
         `${sinal}${String(Math.floor(s() * 13)).padStart(2, '0')}${escolher(s, ['00', '30', '45'])}`,
         escolher(s, ['GMT', 'UTC', 'EST', 'PDT', 'CET', 'CEST', 'JST', 'BST', 'IST', 'AEST', 'Z', '']),
         `${sinal}0300 (BRT)`,
+        // revisão 3: o fuso só entre parênteses, os dois fusos e o "GMT+hh:mm"
+        `(${abrev})`,
+        `${escolher(s, ['GMT', 'UTC', 'CET', 'cet'])} (${abrev})`,
+        `GMT${sinal}${String(Math.floor(s() * 13)).padStart(2, '0')}:${escolher(s, ['00', '30'])}`,
       ]);
       const semana = s() < 0.5 ? `${escolher(s, DIAS)}, ` : '';
       casos.push(`${semana}${dia} ${MESES[mes]} ${ano} ${h}:${m}:00 ${zona}`.trim());
+      // revisão 3: o minuto e o segundo de um dígito
+      casos.push(
+        `${dia} ${MESES[mes]} ${ano} ${Number(h)}:${Number(m)}:${Math.floor(s() * 10)} ${zona}`.trim(),
+      );
     }
     compararDatas(casos);
   });

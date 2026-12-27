@@ -290,3 +290,11 @@
     color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0) !important;
   }
 }
+
+/* Revisão 3 (web1-04): o cartão levado à vista por scrollIntoView (o detalhe
+   da solicitação, a nota e o formulário em edição) para abaixo do topo fixo,
+   como a âncora dos Documentos (telas.css, .doc-ancora). Sem isso, o título do
+   pedido — o que diz qual pedido está aberto — ficava atrás da barra. */
+.meu-rolar-ate {
+  scroll-margin-top: calc(var(--portal-topbar-h, 56px) + 1rem);
+}

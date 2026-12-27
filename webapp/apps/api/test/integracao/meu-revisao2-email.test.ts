@@ -4,9 +4,11 @@
  * 127.0.0.1 (certificado de teste; os nomes `.example` "resolvem" para IPs
  * públicos e a conexão vai ao servidor local):
  *
- *  - seg2-01: teto de falhas ao abrir (por pessoa e por conta), 429 sem
- *    LOGIN, auditoria da falha só com o id e ok=false, sucesso zera, a conta
- *    não aparece em claro nas chaves do Redis;
+ *  - seg2-01 e verif-seg-01 (revisão 3): teto de falhas ao abrir (por
+ *    pessoa na conta, por pessoa e por conta só para quem nunca abriu), 429
+ *    sem LOGIN, auditoria da falha só com o id e ok=false, sucesso zera, a
+ *    conta não aparece em claro nas chaves do Redis; as falhas de outra
+ *    pessoa não trancam o dono; erro de conexão não conta;
  *  - carga2-01: o "Responder" com teto de envios simultâneos (o SMTP calado
  *    vê no máximo 1 conversa da mesma pessoa);
  *  - carga2-04: a mensagem HTML densa de ~2 MiB não é sanitizada (vem o
@@ -81,9 +83,9 @@ async function auditoria(quem: string) {
   return r.map((a) => [a.action, JSON.parse(a.details) as unknown]);
 }
 
-async function apagarContadores() {
+async function apagarContadores(padrao = 'meu:email:falhas:*') {
   const prefixo = amb.deps.config.REDIS_PREFIX;
-  const chaves = await amb.deps.redis.keys(`${prefixo}meu:email:falhas:*`);
+  const chaves = await amb.deps.redis.keys(`${prefixo}${padrao}`);
   if (chaves.length > 0) await amb.deps.redis.del(...chaves.map((c) => c.slice(prefixo.length)));
 }
 
@@ -136,7 +138,7 @@ beforeAll(async () => {
   });
   const db = amb.deps.banco.db;
   await limparFixtures(db, P);
-  for (const nome of ['ana', 'bia', 'carla']) {
+  for (const nome of ['ana', 'bia', 'carla', 'dani', 'edu', 'fabi', 'gil', 'hel', 'ivo', 'nova']) {
     ids[nome] = await criarUsuario(db, {
       username: `${P}${nome}`,
       nome: `${nome} Revisão`,
@@ -149,6 +151,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await apagarContadores();
+  await apagarContadores('meu:email:abriu:*');
   await limparFixtures(amb.deps.banco.db, P);
   await amb.encerrar();
   await imap.encerrar();
@@ -198,19 +201,103 @@ describe('seg2-01: teto de falhas ao abrir a caixa', () => {
     // a conta não aparece em claro nas chaves nem nos valores do Redis
     const prefixo = amb.deps.config.REDIS_PREFIX;
     const chaves = await amb.deps.redis.keys(`${prefixo}meu:email:falhas:*`);
-    expect(chaves.length).toBe(2);
+    // por pessoa na conta, por pessoa e por conta (revisão 3)
+    expect(chaves.length).toBe(3);
     expect(chaves.join(' ')).not.toMatch(/vitima|provedor|example/);
   });
 
-  it('a mesma conta, por outra pessoa, também está barrada (o teto é por conta); outra conta não', async () => {
+  it('verif-seg-01: as falhas de outra pessoa na mesma conta não trancam o dono, que abre com a senha certa', async () => {
+    // Antes (revisão 2): o teto era só por conta, e a bia — dona da caixa — recebia 429 com a senha
+    // certa depois das 5 falhas da ana, sem chegar ao servidor.
     const bia = sessoes.bia!;
     expect((await pedir(bia, 'PUT', '/email/conta', conta(HOST_A))).statusCode).toBe(200);
     const antes = logins();
-    expect((await pedir(bia, 'POST', '/email/abrir', { senha: 'outro-chute' })).statusCode).toBe(429);
-    expect(logins()).toBe(antes);
-    expect((await pedir(bia, 'PUT', '/email/conta', conta(HOST_B))).statusCode).toBe(200);
-    expect((await pedir(bia, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(200);
+    const r = await pedir(bia, 'POST', '/email/abrir', { senha: SENHA_CAIXA });
+    expect(r.statusCode).toBe(200);
     expect(logins()).toBe(antes + 1);
+    // a ana continua barrada na mesma conta (as falhas dela), mesmo com a senha certa
+    expect((await pedir(sessoes.ana!, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(429);
+    expect(logins()).toBe(antes + 1);
+  });
+
+  it(`verif-seg-01: com ${LE.falhasNaContaParaQuemNuncaAbriu} falhas na conta, somando pessoas, só espera quem nunca a abriu`, async () => {
+    // a ana já tem 5 na conta; mais três pessoas com 5 cada → 20
+    for (const nome of ['dani', 'edu', 'fabi']) {
+      const s = sessoes[nome]!;
+      expect((await pedir(s, 'PUT', '/email/conta', conta(HOST_A))).statusCode).toBe(200);
+      for (let i = 0; i < LE.falhasAoAbrirCaixa; i++)
+        expect((await pedir(s, 'POST', '/email/abrir', { senha: `${nome}-chute-${i}` })).statusCode).toBe(
+          422,
+        );
+      expect((await pedir(s, 'POST', '/email/abrir', { senha: `${nome}-mais` })).statusCode).toBe(429);
+    }
+    const nova = sessoes.nova!;
+    expect((await pedir(nova, 'PUT', '/email/conta', conta(HOST_A))).statusCode).toBe(200);
+    const antes = logins();
+    const recusa = await pedir(nova, 'POST', '/email/abrir', { senha: 'qualquer-uma' });
+    expect(recusa.statusCode).toBe(429);
+    expect(Number(recusa.headers['retry-after'])).toBeGreaterThan(0);
+    expect(logins()).toBe(antes);
+    // a bia, que já abriu esta conta pelo portal, abre com a senha certa
+    expect((await pedir(sessoes.bia!, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(200);
+    expect(logins()).toBe(antes + 1);
+    // e erra sem ser barrada pelos outros: a falha dela conta só para ela
+    expect((await pedir(sessoes.bia!, 'POST', '/email/abrir', { senha: 'bia-errou' })).statusCode).toBe(422);
+    expect(logins()).toBe(antes + 2);
+  });
+
+  it(`verif-seg-01: quem troca de conta para seguir tentando para em ${LE.falhasAoAbrirCaixaPorPessoa} falhas`, async () => {
+    const gil = sessoes.gil!;
+    const contas = LE.falhasAoAbrirCaixaPorPessoa / LE.falhasAoAbrirCaixa;
+    const antes = logins();
+    for (let k = 0; k < contas; k++) {
+      expect(
+        (await pedir(gil, 'PUT', '/email/conta', conta(HOST_A, { usuario: `alvo${k}@example.com` })))
+          .statusCode,
+      ).toBe(200);
+      for (let i = 0; i < LE.falhasAoAbrirCaixa; i++)
+        expect((await pedir(gil, 'POST', '/email/abrir', { senha: `x${i}` })).statusCode).toBe(422);
+      // regravar a mesma conta não zera nada
+      expect(
+        (await pedir(gil, 'PUT', '/email/conta', conta(HOST_A, { usuario: `alvo${k}@example.com` })))
+          .statusCode,
+      ).toBe(200);
+      expect((await pedir(gil, 'POST', '/email/abrir', { senha: 'de-novo' })).statusCode).toBe(429);
+    }
+    expect(logins() - antes).toBe(LE.falhasAoAbrirCaixaPorPessoa);
+    expect(
+      (await pedir(gil, 'PUT', '/email/conta', conta(HOST_A, { usuario: 'mais-um@example.com' }))).statusCode,
+    ).toBe(200);
+    expect((await pedir(gil, 'POST', '/email/abrir', { senha: 'outro' })).statusCode).toBe(429);
+    expect(logins() - antes).toBe(LE.falhasAoAbrirCaixaPorPessoa);
+  });
+
+  it('verif-seg-01: porta errada não conta como falha; corrigida a porta, a senha certa abre', async () => {
+    const hel = sessoes.hel!;
+    // 993 está na lista de portas, e nada escuta nela em 127.0.0.1: a conexão é recusada
+    expect((await pedir(hel, 'PUT', '/email/conta', conta(HOST_B, { porta: '993' }))).statusCode).toBe(200);
+    const antes = logins();
+    for (let i = 0; i < LE.falhasAoAbrirCaixa + 2; i++) {
+      const r = await pedir(hel, 'POST', '/email/abrir', { senha: SENHA_CAIXA });
+      expect(r.statusCode).toBe(422);
+      expect(r.json<{ mensagem: string }>().mensagem).toMatch(/Não foi possível conectar/);
+    }
+    expect(logins()).toBe(antes);
+    expect((await pedir(hel, 'PUT', '/email/conta', conta(HOST_B))).statusCode).toBe(200);
+    expect((await pedir(hel, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(200);
+    expect(logins()).toBe(antes + 1);
+  });
+
+  it('verif-seg-01: usuário errado (credencial recusada) conta; corrigido o usuário, a senha certa abre', async () => {
+    const ivo = sessoes.ivo!;
+    expect(
+      (await pedir(ivo, 'PUT', '/email/conta', conta(HOST_B, { usuario: 'errado@example.com' }))).statusCode,
+    ).toBe(200);
+    for (let i = 0; i < LE.falhasAoAbrirCaixa; i++)
+      expect((await pedir(ivo, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(422);
+    expect((await pedir(ivo, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(429);
+    expect((await pedir(ivo, 'PUT', '/email/conta', conta(HOST_B))).statusCode).toBe(200);
+    expect((await pedir(ivo, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(200);
   });
 
   it('passada a janela, a senha certa abre e zera os contadores', async () => {
@@ -220,6 +307,8 @@ describe('seg2-01: teto de falhas ao abrir a caixa', () => {
     expect((await pedir(ana, 'POST', '/email/abrir', { senha: SENHA_CAIXA })).statusCode).toBe(200);
     const prefixo = amb.deps.config.REDIS_PREFIX;
     expect(await amb.deps.redis.keys(`${prefixo}meu:email:falhas:p:${ids.ana!}`)).toEqual([]);
+    expect(await amb.deps.redis.keys(`${prefixo}meu:email:falhas:pc:${ids.ana!}:*`)).toEqual([]);
+    expect(await amb.deps.redis.keys(`${prefixo}meu:email:abriu:${ids.ana!}:*`)).toHaveLength(1);
     expect((await auditoria('ana')).slice(-2)).toEqual([
       ['meu.email.abrir', { ok: false }],
       ['meu.email.abrir', { ok: true }],

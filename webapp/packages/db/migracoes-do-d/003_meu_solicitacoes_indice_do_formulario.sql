@@ -1,8 +1,8 @@
 -- ============================================================================
 --  003 (migração do D, Meu espaço): índice de meu_solicitacoes.formulario_id
 --
---  Revisão 2 da etapa 8 (carga2-03; webapp/docs/porte-meu-espaco.md §17,
---  PDMS28). "Meus formulários" conta os pedidos de cada formulário
+--  Revisão 2 da etapa 8 (carga2-03; webapp/docs/porte-meu-espaco.md §17 e §18,
+--  PDMS30). "Meus formulários" conta os pedidos de cada formulário
 --  (formularios.php:89, lib.php:269: COUNT(*) WHERE formulario_id = f.id) e
 --  abrir, salvar e excluir um formulário contam de novo, dentro da transação
 --  que trava a linha. Sem índice em formulario_id, cada contagem varre a

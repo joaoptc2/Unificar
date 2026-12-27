@@ -289,7 +289,7 @@ function Formulario({ nota }: { nota: Meu.NotaResposta | null }) {
   }
 
   return (
-    <section className="card mb-3" aria-labelledby="form-nota-titulo" ref={cartao}>
+    <section className="card mb-3 meu-rolar-ate" aria-labelledby="form-nota-titulo" ref={cartao}>
       <div className="card-header" id="form-nota-titulo">
         {nota ? 'Editar nota' : 'Nova nota'}
       </div>

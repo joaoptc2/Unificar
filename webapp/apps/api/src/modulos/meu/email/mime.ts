@@ -382,12 +382,18 @@ const SEM_DIA_DA_SEMANA = new RegExp(`^${S}*[A-Za-z]{3,9},${S}*`);
 const DIA_MES_ANO = /^(\d{1,2})[ \t-]+([A-Za-z]{3,9})\.?[ \t-]+(\d{4}|\d{2})(?![\d])/;
 const MES_DIA_ANO = /^([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})[ \t,]+(\d{4})(?![\d])/;
 const ISO = /^(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])/;
+/** A hora: minutos e segundos com 1 ou 2 dígitos (com AM/PM, só 2: a conferência é no código). */
 const HORA =
-  /^[ \t,]*T?(\d{1,2})[:.](\d{2})(?:[:.](\d{2})(?:[.,]\d+)?)?(?:[ \t]*([AaPp])\.?[Mm]\.?(?![A-Za-z]))?/;
-const DESLOCAMENTO = /^[ \t]*(?:GMT)?([+-])(\d{1,2})(?::?(\d{2}))?(?![\d])/i;
-const ABREVIACAO = /^[ \t]*([A-Za-z]{1,6})(?![A-Za-z0-9])/;
-/** Depois do fuso: um segundo deslocamento (o PHP o ignora), um comentário de uma palavra só de letras. */
-const RESTO = /^(?:[ \t]*[+-]\d{1,4})?[ \t]*(?:\([A-Za-z]+\)?)?[ \t]*$/;
+  /^[ \t,]*T?(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2})(?:[.,]\d+)?)?(?:[ \t]*([AaPp])\.?[Mm]\.?(?![A-Za-z]))?/;
+/** O que o timelib pula entre os pedaços depois da hora: espaço, tab, vírgula e ponto. */
+const SEP = '[ \\t.,]*';
+/** O primeiro fuso numérico: "+0100", "-03", "+01:00", "GMT+1" (o "GMT" só em maiúsculas, como no timelib). */
+const DESLOCAMENTO = new RegExp(`^${SEP}(?:GMT)?([+-])(\\d{1,2})(?::?(\\d{2}))?(?![\\d])`);
+/** O segundo fuso numérico, que o timelib só reconhece (a regra `tzcorrection`) e ignora. */
+const OUTRO_DESLOCAMENTO = new RegExp(`^${SEP}(?:GMT)?[+-](?:2[0-4]|[01]?[0-9]):?(?:[0-5]?[0-9])?`);
+/** A regra `tz` do timelib: até 6 letras, com um parêntese logo antes e um logo depois, ou sem. */
+const ABREVIACAO = new RegExp(`^${SEP}\\(?([A-Za-z]{1,6})\\)?`);
+const FIM = new RegExp(`^${SEP}$`);
 
 /**
  * A data do cabeçalho como o PHP a mostra: sem o dia da semana, pelo
@@ -435,29 +441,36 @@ export function dataDoCabecalho(cru: string): string {
     segundo = Number(h[3] ?? 0);
     if (minuto > 59 || segundo > 60) return '';
     if (h[4]) {
-      if (hora < 1 || hora > 12) return '';
+      // Com AM/PM, o timelib quer minutos e segundos com 2 dígitos ("3:3 PM" é false).
+      if (hora < 1 || hora > 12 || h[2]!.length < 2 || (h[3] !== undefined && h[3].length < 2)) return '';
       hora = (hora % 12) + (h[4].toLowerCase() === 'p' ? 12 : 0);
     } else if (hora > 24) return '';
     d = d.slice(h[0].length);
   }
+  // Os fusos, como o timelib: o primeiro vale (numérico ou da tabela; fora dela → ''), o segundo
+  // só é reconhecido e ignorado ("Double timezone specification" é aviso), o terceiro é erro.
+  // O "(UTC)" é um fuso, não um comentário (revisão 3, fid2-03): antes, a hora sem outro fuso
+  // ficava como se fosse de São Paulo, 3 ou 4 horas fora.
   let deslocamento: number | null = null;
-  const n = DESLOCAMENTO.exec(d);
-  if (n) {
-    const hh = Number(n[2]);
-    const mm = Number(n[3] ?? 0);
-    if (hh > 24 || mm > 59) return '';
-    deslocamento = (n[1] === '-' ? -1 : 1) * (hh * 3600 + mm * 60);
-    d = d.slice(n[0].length);
-  } else {
-    const z = ABREVIACAO.exec(d);
-    if (z) {
-      const desl = ZONAS[z[1]!.toLowerCase()];
+  for (let fusos = 0; ; fusos++) {
+    const n = (fusos === 0 ? DESLOCAMENTO : OUTRO_DESLOCAMENTO).exec(d);
+    const z = n ? null : ABREVIACAO.exec(d);
+    const achado = n ?? z;
+    if (!achado) break;
+    if (fusos === 2) return '';
+    if (fusos === 0 && n) {
+      const hh = Number(n[2]);
+      const mm = Number(n[3] ?? 0);
+      if (hh > 24 || mm > 59) return '';
+      deslocamento = (n[1] === '-' ? -1 : 1) * (hh * 3600 + mm * 60);
+    } else if (fusos === 0) {
+      const desl = ZONAS[z![1]!.toLowerCase()];
       if (desl === undefined) return '';
       deslocamento = desl;
-      d = d.slice(z[0].length);
     }
+    d = d.slice(achado[0].length);
   }
-  if (!RESTO.test(d)) return '';
+  if (!FIM.test(d)) return '';
   // Date.UTC rola o dia 0 e o 30 de fevereiro para o mês vizinho, como o strtotime.
   const parede = Date.UTC(ano, mes, dia, hora, minuto, segundo);
   if (Number.isNaN(parede)) return '';

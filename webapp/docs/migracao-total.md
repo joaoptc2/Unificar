@@ -273,10 +273,11 @@ backup externo tem cópias recentes e um ensaio de restauração.
      (o XR de cada um).
    - Os do Meu espaço e do Assistente
      ([`porte-meu-espaco.md`](porte-meu-espaco.md#6-defeitos-do-php-achados),
-     §6), PDMS1 a PDMS25, também ficam no PHP até a virada; o app já nasce
+     §6), PDMS1 a PDMS30, também ficam no PHP até a virada; o app já nasce
      sem eles, cada um com a divergência e o teste da §5 daquele documento
-     (menos o PDMS16, a porta SMTP vazia gravada como 1: o app grava igual
-     e não conecta nela).
+     (o PDMS16, a porta SMTP vazia que o PHP grava como 1, no app vira
+     recusa ao salvar, sem nada gravado: a porta 1 fica fora da lista de
+     portas, XMS8).
      Os de gravidade alta ou de perda de dado: **PDMS1** (a auditoria do
      e-mail pessoal grava o endereço da caixa, o host e o destinatário;
      LGPD), **PDMS2** (linha antiga com segurança "nenhuma" faz o login IMAP
@@ -1841,6 +1842,20 @@ preparação e do dia da virada (`porte-rh-parte-c.md` §16 e §21;
 - o backup leva as denúncias em claro (DR218): cópia fora do VPS sempre
   cifrada e retenção curta, a confirmar pelo dono.
 
+**Etapa 11: Meu espaço e Assistente (revisões da etapa 8, 27/12/2026).**
+Passos do dia D (`porte-meu-espaco.md` §12.4, onde estão também os passos
+da configuração do Assistente e da caixa de e-mail pessoal):
+
+- levar
+  `webapp/packages/db/migracoes-do-d/003_meu_solicitacoes_indice_do_formulario.sql`
+  (PDMS30: o índice `idx_meu_sol_form` em `meu_solicitacoes.formulario_id`;
+  idempotente) para `sql/migrations/node/`, na lista fechada das migrações
+  do D (§8.1), com o índice no schema Drizzle (`meuSolicitacoes`) e no
+  `schema-confere`, e o tempo medido no ensaio sobre o volume real (nível
+  3). Até lá ela fica onde está; sem ela, "Meus formulários" e abrir, salvar
+  ou excluir um formulário contam os pedidos varrendo a tabela (1,9 s com
+  400 mil pedidos, segurando o pool de 10 conexões).
+
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
 ainda serve ao R2 fica até D+1 e sai na limpeza (§8.13).
@@ -2105,7 +2120,12 @@ código PHP existir no repositório.
   etapa levá-la para `sql/migrations/node/` (as frentes de porte não
   escrevem fora de `webapp/` e `deploy/vps/`):
   `001_rh_cid_fora_do_historico_e_da_agenda.sql` (RH, `porte-rh.md` XR29:
-  tira o CID do histórico e da agenda gravados pelo PHP; idempotente). Cada
+  tira o CID do histórico e da agenda gravados pelo PHP; idempotente),
+  `002_rh_agenda_ligada_as_ferias.sql` (RH, `porte-rh.md` DR109: a coluna
+  `rh_schedules.vacation_id`; bloco "Etapa 11: RH parte (b)" da §5) e
+  `003_meu_solicitacoes_indice_do_formulario.sql` (Meu espaço,
+  `porte-meu-espaco.md` PDMS30: o índice de `meu_solicitacoes.formulario_id`;
+  bloco "Etapa 11: Meu espaço e Assistente" da §5). Cada
   uma
   com o tempo de cada uma medido no ensaio sobre o volume real (nível 3),
   rodadas com a mesma conta de DDL da produção, e o caminho do

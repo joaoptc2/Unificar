@@ -237,7 +237,7 @@ function Construtor({ f }: { f: Meu.FormularioResposta | null }) {
   }
 
   return (
-    <section className="card mb-3" aria-labelledby="editor-formulario" ref={cartao}>
+    <section className="card mb-3 meu-rolar-ate" aria-labelledby="editor-formulario" ref={cartao}>
       <div className="card-header" id="editor-formulario">
         {f ? 'Editar formulário' : 'Novo formulário'}
       </div>

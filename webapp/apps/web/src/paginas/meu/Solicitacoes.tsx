@@ -375,6 +375,7 @@ function Detalhe({ id }: { id: number }) {
   const [resposta, setResposta] = useState('');
   const [enviando, setEnviando] = useState(false);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const cartao = useRef<HTMLElement>(null);
   const {
     data: s,
     error,
@@ -386,10 +387,12 @@ function Detalhe({ id }: { id: number }) {
   });
   const carregado = s !== undefined;
   // O detalhe abre acima da lista: no celular ficava fora da tela. Leva a
-  // pessoa até ele e põe o foco no título (revisão 1, web1-04).
+  // pessoa até ele e põe o foco no título (revisão 1, web1-04). Rola o cartão,
+  // que para abaixo do topo fixo (.meu-rolar-ate): rolar o título o deixava
+  // atrás da barra (revisão 3).
   useEffect(() => {
     if (!carregado || !titulo.current) return;
-    titulo.current.scrollIntoView({ block: 'start' });
+    (cartao.current ?? titulo.current).scrollIntoView({ block: 'start' });
     titulo.current.focus({ preventScroll: true });
   }, [carregado]);
 
@@ -438,7 +441,7 @@ function Detalhe({ id }: { id: number }) {
   }
 
   return (
-    <section className="card mb-3" aria-labelledby={`solicitacao-${id}`}>
+    <section className="card mb-3 meu-rolar-ate" aria-labelledby={`solicitacao-${id}`} ref={cartao}>
       <div className="card-header d-flex justify-content-between align-items-center gap-2">
         <h2 className="h6 fw-normal mb-0 text-break" id={`solicitacao-${id}`} ref={titulo} tabIndex={-1}>
           <i className="bi bi-file-text me-2" aria-hidden="true" />

@@ -120,9 +120,14 @@ describe('fid2-02: pedido com mensagem perto de 64 KiB', () => {
   });
 
   it('o pedido gravado com a mensagem no limite do TEXT (como o PHP grava) é aceito, com o detalhe cortado', async () => {
+    // Revisão 3 (fid2-02): a mensagem de antes (65 000 bytes) mais o prefixo cabia
+    // no TEXT e nunca precisava de corte; agora prefixo + mensagem passam de 65 535.
+    const mensagem = 'é'.repeat(32_760);
+    expect(Buffer.byteLength(mensagem, 'utf8')).toBe(65_520);
+    expect(prefixo + Buffer.byteLength(mensagem, 'utf8')).toBeGreaterThan(L.bytesTexto);
     await amb.deps.banco.db.execute(sql`
       INSERT INTO meu_solicitacoes (remetente_id, destinatario_id, titulo, mensagem)
-      VALUES (${ids.ana}, ${ids.bia}, 'Pedido antigo', ${'ã'.repeat(32_000) + 'b'.repeat(1_000)})`);
+      VALUES (${ids.ana}, ${ids.bia}, 'Pedido antigo', ${mensagem})`);
     const id = (
       await q<{ id: number }>(
         sql`SELECT MAX(id) AS id FROM meu_solicitacoes WHERE titulo = 'Pedido antigo' AND remetente_id = ${ids.ana}`,
@@ -140,8 +145,14 @@ describe('fid2-02: pedido com mensagem perto de 64 KiB', () => {
     const [t] = await q<{ b: number; detalhe: string }>(
       sql`SELECT OCTET_LENGTH(detalhe) AS b, detalhe FROM meu_tarefas WHERE id = ${linha!.tarefa_id}`,
     );
+    // cortado de fato: cabe no TEXT, perto do teto (o corte não parte o 'é' de 2 bytes)
     expect(Number(t!.b)).toBeLessThanOrEqual(L.bytesTexto);
-    expect(t!.detalhe.startsWith('Solicitação de Ana Rev\n\nããã')).toBe(true);
+    expect(Number(t!.b)).toBeGreaterThan(L.bytesTexto - 2);
+    expect(t!.detalhe.startsWith('Solicitação de Ana Rev\n\néé')).toBe(true);
+    expect(t!.detalhe.length).toBeLessThan(Meu.MENSAGENS_MEU.detalheDaTarefa('Ana Rev', mensagem).length);
+    expect(t!.detalhe).toBe(
+      Meu.MENSAGENS_MEU.detalheDaTarefa('Ana Rev', 'é'.repeat((L.bytesTexto - prefixo) >> 1)),
+    );
     expect(t!.detalhe).not.toContain('\uFFFD');
   });
 });

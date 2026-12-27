@@ -21,7 +21,7 @@ import { Meu, emailValidoPhp, trimPhp } from '@unificar/shared';
 import { ehloDoEmail } from '../../../nucleo/email/config';
 import { conversarSmtp, ErroSmtp } from '../../../nucleo/email/smtp';
 import { RecusaMeu, invalido, linhas } from '../comum';
-import { ClienteImap, ErroImap } from './imap';
+import { ClienteImap, CredencialRecusada, ErroImap } from './imap';
 import { lerMensagem } from './mime';
 import { conferirHostPessoal, HostRecusado, type RedeEmailPessoal } from './rede';
 import { esquecerSenha, guardarSenha, lerSenha, type CofreDaSessao } from './senhaNaSessao';
@@ -184,8 +184,9 @@ export class FalhaAoAbrir extends RecusaMeu {
 
 /**
  * Abrir a caixa (email.php:74-106). Antes de conectar, o teto de falhas
- * por pessoa e por conta (revisão 2, seg2-01; XMS33): passou → 429 sem
- * conectar. A falha conta; o sucesso zera.
+ * (revisão 2, seg2-01; revisão 3, verif-seg-01; XMS33): passou → 429 sem
+ * conectar. Só a credencial recusada pelo servidor conta (erro de conexão,
+ * de TLS ou de porta, não); o sucesso zera os contadores da pessoa.
  */
 export async function abrir(
   db: Db,
@@ -211,7 +212,7 @@ export async function abrir(
       }
     } catch (e) {
       await esquecerSenha(cofre);
-      await tentativas.falhou(cofre.userId, daConta);
+      if (e instanceof CredencialRecusada) await tentativas.falhou(cofre.userId, daConta);
       throw new FalhaAoAbrir(M.naoAbriuCaixa(semSenha((e as Error).message, senha)));
     }
   });

@@ -43,6 +43,17 @@ const ORCAMENTO_PADRAO: Orcamento = { bytes: LE.bytesRespostaImap, guardarLitera
 
 export class ErroImap extends Error {}
 
+/** O servidor respondeu ao comando com a etiqueta, mas sem OK (NO ou BAD). */
+export class RespostaSemOk extends ErroImap {}
+
+/**
+ * O LOGIN chegou ao servidor e foi recusado (NO ou BAD na etiqueta do
+ * LOGIN). Só essa falha conta no teto de tentativas ao abrir a caixa (revisão
+ * 3, verif-seg-01): conexão, TLS, porta fechada ou servidor fora do ar não
+ * dizem nada sobre a senha.
+ */
+export class CredencialRecusada extends ErroImap {}
+
 export interface AlvoImap {
   /** O nome do servidor (SNI e certificado). */
   host: string;
@@ -249,7 +260,7 @@ export class ClienteImap {
       }
       if (l.startsWith(`${tag} `)) {
         const resto = trimPhp(l.slice(tag.length + 1));
-        if (!resto.toUpperCase().startsWith('OK')) throw new ErroImap(resto);
+        if (!resto.toUpperCase().startsWith('OK')) throw new RespostaSemOk(resto);
         return linhas;
       }
       linhas.push(l);
@@ -323,10 +334,12 @@ export class ClienteImap {
     try {
       await this.comando(`LOGIN ${citarImap(usuario)} ${citarImap(senha)}`);
     } catch (e) {
-      throw new ErroImap(
+      // O texto é o do PHP para qualquer falha do LOGIN (ImapCliente.php:97); a classe diz se o
+      // servidor recusou a credencial ou se a conversa caiu antes da resposta.
+      const mensagem =
         'Usuário ou senha recusados pelo servidor. No Zoho, use uma SENHA DE APLICATIVO — a senha normal da conta é recusada ' +
-          `quando há verificação em duas etapas. (${(e as Error).message})`,
-      );
+        `quando há verificação em duas etapas. (${(e as Error).message})`;
+      throw e instanceof RespostaSemOk ? new CredencialRecusada(mensagem) : new ErroImap(mensagem);
     }
   }
 

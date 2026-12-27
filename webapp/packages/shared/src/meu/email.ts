@@ -53,12 +53,23 @@ export const LIMITES_EMAIL = {
   conexoesImapPorPessoa: 2,
   conexoesImapNoProcesso: 16,
   /**
-   * Teto de falhas ao abrir a caixa (revisão 2, seg2-01; XMS33): o PHP não
-   * conta nada. Falhas numa janela fixa, por pessoa e por conta (usuário +
-   * servidor); acima disso, 429 sem conectar; o sucesso zera.
+   * Teto de falhas ao abrir a caixa (revisão 2, seg2-01; revisão 3,
+   * verif-seg-01; XMS33): o PHP não conta nada. Só conta a credencial
+   * recusada pelo servidor (NO/BAD ao LOGIN), numa janela fixa:
+   *  - `falhasAoAbrirCaixa` por pessoa NA conta (usuário + servidor): a
+   *    falha de uma pessoa não barra outra;
+   *  - `falhasAoAbrirCaixaPorPessoa` por pessoa em todas as contas (quem
+   *    troca de conta para seguir tentando);
+   *  - `falhasNaContaParaQuemNuncaAbriu` na conta, somando todo mundo: acima
+   *    disso, só quem nunca abriu aquela conta pelo portal (nos últimos
+   *    `diasLembrarCaixaAberta` dias) espera; quem já abriu — o dono — abre.
+   * Acima de um teto, 429 sem conectar; abrir zera os dois primeiros.
    */
   falhasAoAbrirCaixa: 5,
+  falhasAoAbrirCaixaPorPessoa: 15,
+  falhasNaContaParaQuemNuncaAbriu: 20,
   minutosJanelaFalhasCaixa: 15,
+  diasLembrarCaixaAberta: 90,
   /**
    * Envios pelo SMTP pessoal ao mesmo tempo (revisão 2, carga2-01; XMS35):
    * por pessoa e no processo; acima disso, 429, e a mensagem só é montada
