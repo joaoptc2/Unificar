@@ -12,6 +12,7 @@
  *    da tag (o PCRE sem /u);
  *  - fid2-07: o assunto da lista (`?: '(sem assunto)'`) e HealthCheck::bytes.
  */
+import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -301,14 +302,24 @@ describe('fid2-03: data do cabeçalho do e-mail = strtotime do PHP no fuso de S�
       '21 Nov 2026 00:30:00 NZ',
     ];
     const r = php<string>(casos.map((cru) => ({ tipo: 'mime_data', cru })));
+    // Os nomes do banco de fusos ("Japan", "Zulu", "NZ") são ligações antigas do tzdata:
+    // o PHP só os lê se o banco de fusos dele as tiver (o timezonedb embutido do 8.4 tem;
+    // o 8.3 do contêiner usa o tzdata do sistema, que no Ubuntu 24.04 as deixou no
+    // pacote tzdata-legacy). A expectativa vem do próprio PHP que roda o teste.
+    const conhece = execFileSync(
+      process.env.PHP_BIN ?? 'php',
+      ['-r', 'foreach (["Japan","Zulu","NZ"] as $z) echo @timezone_open($z) ? 1 : 0;'],
+      { encoding: 'utf8' },
+    );
+    const peloBanco = (i: number, data: string) => (conhece[i] === '1' ? data : '');
     expect(r).toEqual([
       '2026-12-16 12:00:00',
       '2026-12-16 11:00:00',
       '2026-12-16 07:00:00',
       '2014-09-19 13:52:45',
-      '2026-11-20 12:30:00',
-      '2026-11-20 21:30:00',
-      '2026-11-20 08:30:00',
+      peloBanco(0, '2026-11-20 12:30:00'),
+      peloBanco(1, '2026-11-20 21:30:00'),
+      peloBanco(2, '2026-11-20 08:30:00'),
     ]);
     expect(casos.map(dataDoCabecalho)).toEqual(casos.map(() => ''));
   });
