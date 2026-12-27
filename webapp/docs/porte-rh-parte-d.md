@@ -1249,7 +1249,15 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   escuro e automático). Desde a revisão da junção com a parte (c), cada
   medida prova que o que importa entrou nela (não só o estado vazio) e cada
   tela confere a paleta aplicada (`--portal-esquema`: `escuro` nos modos
-  escuro e automático, `claro` no claro), como o `aparencia-juncao`. Os
+  escuro e automático, `claro` no claro), como o `aparencia-juncao`. A
+  paleta é esperada por condição antes da medida (`esperarPaleta`: a tela é
+  recarregada até a folha da marca trazer a paleta do modo): no
+  `webapp-testar` do ensaio, a API guarda a marca por `MARCA_CACHE_MS` (2 s
+  no `webapp.env` da produção; 0 no e2e local), e a primeira tela aberta logo
+  depois do `theme_mode` gravado no banco vinha com a paleta do caso anterior
+  (rodada completa da junção, parte 2: o caso escuro falhou no ensaio com
+  "esperado escuro, recebido claro"; com a marca guardada por 5 s numa API de
+  fora, o spec antigo falha sempre e o novo passa nos três modos). Os
   dados de cada caso são gravados para o setor da funcionária do portal e
   apagados no fim: um comunicado não lido e fixo ("Novo", "Fixo", "Ler") e
   um lido com anexo; uma pesquisa aberta identificada ("Aguardando
@@ -1311,6 +1319,32 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   RH-50, que agora volta à aba Vacinas depois de passar pela Denúncias), no
   banco do ambiente de testes recém-zerado contra o build da junção: 16 de
   16 casos; o log da API terminou vazio.
+- Rodada completa da junção, parte 2 (27/12/2026, e2e e ensaio sobre
+  `8dd6a4d`): `pnpm e2e` inteiro, 606 casos, 605 passaram; o que falhou é da
+  parte (c) e já falhava no principal (`f106b89`): o
+  `aparencia-rh-parte-c` no modo automático recebe "O canal está recebendo
+  muitos envios agora" ao pedir o bilhete, porque a conta `func` da (c) pede
+  mais de 12 bilhetes na mesma hora cheia (UTC) somando os specs do canal
+  (`RH_CANAL_BILHETES_POR_CONTA`, 12; a cota fica na memória da API, que o
+  e2e sobe uma vez). Só aparece quando o e2e inteiro cabe numa hora cheia;
+  rodando só os specs que abrem o canal com essa conta, falha igual nos dois
+  lados (165 casos no principal, 168 aqui, um falho em cada). Registrado sem
+  correção nesta junção. Pacote: `index-*.js` com 2 041 011 bytes no
+  `sw.js` (teto 2 097 152; principal 2 052 384). Roteiro dos testadores da
+  parte (d): 16 de 16, log da API vazio. Ensaio pelo `ensaio.sh` (clone do
+  HEAD em `/var/tmp`, 0755, apagado no fim): `subir`, `validar`, `webapp` e
+  `tarefas` com 0, `smoke --app` com 392 conferências e `smoke --tarefas`
+  com 102; no `webapp-testar`, 437 passaram e 16 falharam: os 8 envios de
+  arquivo do RH (os 6 das partes a, b e c e os 2 desta parte, todos com 500
+  por `EACCES` nas raízes do RH, §16.3) e 8 da Aparência. Destes, o
+  `aparencia-rh-parte-d` escuro era a corrida da paleta (corrigida acima);
+  os outros 7 são os da Aparência até a etapa 11, mas o `seg1-01` do
+  `aparencia-revisao1` e a galeria escura do `aparencia-visual` falharam no
+  lugar do `web1-01` e da tela de Aparência (os mesmos arquivos, em série:
+  depois de uma falha os seguintes não rodam), pela mesma guarda de 2 s da
+  marca (gravam `brand.*` no banco e abrem a página em seguida); numa
+  segunda passada do ensaio só com esses arquivos, os dois passaram e
+  falharam o `web1-01` e a tela de Aparência, como antes.
 
 ### 15.6 Pendências desta etapa
 

@@ -66,6 +66,28 @@ const MODOS = [
 const esquemaNaTela = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--portal-esquema').trim());
 
+/**
+ * A paleta do modo recém-gravado, esperada por condição antes da medida. Num
+ * servidor de fora (o webapp-testar do ensaio do VPS, E2E_URL), a API guarda
+ * a marca por MARCA_CACHE_MS (2 s no webapp.env da produção; 0 no e2e local),
+ * e a primeira tela aberta logo depois do theme_mode gravado no banco ainda
+ * vinha com a paleta do caso anterior (o modo escuro medido no claro). A
+ * página é recarregada até a folha da marca trazer a paleta do modo; no e2e
+ * local, a primeira carga já traz e nada é recarregado.
+ */
+async function esperarPaleta(page: Page, esquema: string, onde: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const atual = await esquemaNaTela(page);
+        if (atual !== esquema) await page.reload();
+        return atual;
+      },
+      { message: `${onde}: paleta aplicada`, timeout: 15_000 },
+    )
+    .toBe(esquema);
+}
+
 /** Uma peça que tem de estar entre as medidas (o "onde" traz as classes e o começo do texto). */
 function provar(medidas: Medida[], provas: readonly string[], onde: string): void {
   for (const p of provas) {
@@ -84,6 +106,7 @@ async function medir(
   provas: readonly string[] = [],
 ): Promise<string[]> {
   await page.goto(caminho);
+  await esperarPaleta(page, esquema, caminho);
   await page.waitForLoadState('networkidle');
   await expect(page.locator(espera).first()).toBeVisible();
   const medidas = await medirContraste(page, 'main');
@@ -99,6 +122,7 @@ async function medir(
  */
 async function medirBusca(page: Page, esquema: string, candidata: string): Promise<string[]> {
   await page.goto('/app/rh/painel');
+  await esperarPaleta(page, esquema, 'busca');
   await expect(page.locator('main .stat-card').first()).toBeVisible();
   await page.keyboard.press('Control+k');
   const janela = page.getByRole('dialog', { name: 'Busca global do RH' });
