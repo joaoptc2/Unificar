@@ -626,12 +626,22 @@ describe('teto mensal atômico (MS128, MS129, XMS13)', () => {
     expect((await pedir(s.ana, 'GET', '/meu/assistente')).json()).toMatchObject({ saldoCentavos: 50 });
   });
 
+  /** A reserva de uma chamada (carga1-06): entrada pelos bytes do sistema e do texto, saída pelo max_tokens. */
+  function reservaDe(funcao: Meu.FuncaoAssistente, texto: string): number {
+    const entrada = Meu.tokensDeEntradaNoMaximo(Meu.DEFINICOES_FUNCOES[funcao].sistema, texto);
+    return Meu.custoMilicentavos(MODELOS[0]!, entrada, Meu.MAX_TOKENS_FUNCOES);
+  }
+
   it('20 chamadas simultâneas com saldo para 3: só 3 saem, 17 recusadas com o texto do teto', async () => {
-    // Texto de 400 caracteres: 100 tokens estimados × 1000 + 1500 × 600 = 1 000 000 → 1 000 milicentavos (1 centavo) reservados.
     const texto = 'r'.repeat(400);
     const prev = (await previa(s.ana, { funcao: 'organizar', texto })).json<Meu.PreviaResposta>();
     const g = await gastoDoMesAgora();
-    await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': String(Math.floor(g / 1000) + 3) });
+    // Saldo exato entre 3 e 4 reservas (a reserva passa de 1 centavo, então o arredondamento não dá a 4ª).
+    const reserva = reservaDe('organizar', prev.texto);
+    expect(reserva).toBeGreaterThan(1000);
+    const teto = Math.ceil((g + 3 * reserva) / 1000);
+    expect(teto * 1000 - g).toBeLessThan(4 * reserva);
+    await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': String(teto) });
     falsa.programa = () => ({ corpo: mensagemOk('ok'), atraso: 300 });
     const antes = falsa.pedidos.length;
     const usosAntes = (await usosDe(ids.ana)).length;
@@ -657,6 +667,41 @@ describe('teto mensal atômico (MS128, MS129, XMS13)', () => {
     expect(novos.filter((u) => u.erro === E.teto && u.milicentavos === 0)).toHaveLength(17);
     expect(novos.some((u) => u.erro === 'Em andamento')).toBe(false);
     expect((await gastoDoMesAgora()) - g).toBe(3 * Meu.custoMilicentavos(MODELOS[0]!, 10, 5));
+  }, 60_000);
+
+  it('carga1-06: 20 chamadas simultâneas em CJK com uso alto → o gasto real nunca passa do saldo', async () => {
+    // 6 000 caracteres CJK: o ceil(caracteres/4) do PHP estimava 1 500 tokens; o fornecedor conta ~1 por caractere.
+    const texto = '語'.repeat(6000);
+    const prev = (await previa(s.ana, { funcao: 'organizar', texto })).json<Meu.PreviaResposta>();
+    const g = await gastoDoMesAgora();
+    // Saldo para duas reservas e meia: a reserva é o teto do que a chamada pode custar.
+    const reserva = reservaDe('organizar', prev.texto);
+    const teto = Math.ceil((g + 2.5 * reserva) / 1000);
+    const saldo = teto * 1000 - g;
+    await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': String(teto) });
+    falsa.programa = () => ({
+      corpo: mensagemOk('ok', { input_tokens: 6100, output_tokens: Meu.MAX_TOKENS_FUNCOES }),
+      atraso: 300,
+    });
+    const antes = falsa.pedidos.length;
+    const respostas = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        pedir(s.ana, 'POST', '/meu/assistente/envio', {
+          funcao: 'organizar',
+          texto: prev.texto,
+          assinatura: prev.assinatura,
+          confirmo: '',
+        }),
+      ),
+    );
+    const saiu = respostas.filter((r) => r.statusCode === 200).length;
+    expect(saiu).toBe(2);
+    expect(respostas.filter((r) => r.statusCode === 409)).toHaveLength(18);
+    expect(falsa.pedidos.length - antes).toBe(2);
+    const gasto = (await gastoDoMesAgora()) - g;
+    expect(gasto).toBe(2 * Meu.custoMilicentavos(MODELOS[0]!, 6100, Meu.MAX_TOKENS_FUNCOES));
+    expect(gasto).toBeLessThanOrEqual(saldo);
+    await definirSettings(amb.deps.banco.db, { 'ia.teto_centavos': '0' });
   }, 60_000);
 
   it('teto atingido: recusa antes de sair, grava a recusa com custo 0', async () => {

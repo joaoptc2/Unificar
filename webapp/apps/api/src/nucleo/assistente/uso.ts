@@ -13,8 +13,11 @@
  * com o mesmo saldo e estouram o teto. No app, a conferência e a reserva são
  * atômicas: GET_LOCK('unificar:ia-teto:<banco>', 5) numa conexão própria do
  * pool, soma do mês, e, cabendo, uma linha de RESERVA com o custo MÁXIMO da
- * chamada (entrada estimada pelo texto + max_tokens de saída, ok = 0, erro
- * "Em andamento"); a trava sai antes da chamada. Na volta, a linha recebe o
+ * chamada (entrada pelos bytes UTF-8 do sistema e do texto + max_tokens de
+ * saída, ok = 0, erro "Em andamento"); a trava sai antes da chamada. "Cabendo"
+ * quer dizer que o saldo exato do mês (teto × 1000 − gasto, em milésimos de
+ * centavo) cobre a reserva inteira (revisão 1, carga1-06): o PHP só recusava
+ * com saldo ≤ 0, e N chamadas grandes com pouco saldo passavam do teto. Na volta, a linha recebe o
  * custo real (ou a estimativa do PHP, na falha depois de sair). Uma queda no
  * meio deixa a reserva: o teto fica conservador, nunca estourado. Sem a
  * trava em 5 s, recusa com o texto do teto.
@@ -146,8 +149,9 @@ export type ResultadoDaReserva = { reservado: true; id: number } | { reservado: 
 
 /**
  * Confere o teto e reserva o custo máximo de uma chamada, atomicamente
- * (DMS8). Sem teto (0), só grava a reserva. Recusada (saldo ≤ 0 ou trava
- * ocupada), grava a recusa com custo 0 e o texto do teto, como o PHP.
+ * (DMS8). Sem teto (0), só grava a reserva. Recusada (saldo ≤ 0, saldo que
+ * não cobre a reserva — carga1-06 — ou trava ocupada), grava a recusa com
+ * custo 0 e o texto do teto, como o PHP.
  */
 export async function reservarChamada(
   banco: Banco,
@@ -181,7 +185,8 @@ export async function reservarChamada(
     }
     try {
       const gasto = await gastoPela(q, inicioDoMes(args.agora));
-      if (Meu.saldoCentavos(args.tetoCentavos, gasto) <= 0) {
+      const saldoExato = args.tetoCentavos * 1000 - gasto;
+      if (Meu.saldoCentavos(args.tetoCentavos, gasto) <= 0 || saldoExato < args.reserva.milicentavos) {
         const [r] = (await q(INSERIR, valores(recusa))) as [{ insertId: number }];
         return { reservado: false, id: Number(r.insertId) };
       }

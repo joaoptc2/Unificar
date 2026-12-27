@@ -65,6 +65,8 @@ function Tela({ c }: { c: Meu.ConfiguracaoAssistenteResposta }) {
   );
   const [enviando, setEnviando] = useState(false);
   const [teste, setTeste] = useState<Meu.TesteAssistenteResposta | null>(null);
+  /** A chamada de teste pode levar segundos: o botão trava e diz que está testando (web1-03). */
+  const [testando, setTestando] = useState(false);
   const tetoNum = Math.max(0, Math.min(Meu.TETO_MAXIMO_CENTAVOS, Number.parseInt(teto, 10) || 0));
   const pct = c.tetoCentavos > 0 ? Math.min(100, Math.round((c.resumo.centavos * 100) / c.tetoCentavos)) : 0;
   const preenchidas = linhas.filter((l) => l.id.trim() !== '' || l.rotulo.trim() !== '');
@@ -86,6 +88,8 @@ function Tela({ c }: { c: Meu.ConfiguracaoAssistenteResposta }) {
         'erro',
         'Confira a lista de modelos: cada um precisa de identificador (letras, números, ponto, hífen, dois-pontos ou sublinhado), rótulo e preços inteiros, sem identificador repetido.',
       );
+      // O aviso fica no topo da página: leva a pessoa até ele (revisão 1, web1-02).
+      window.scrollTo(0, 0);
       return;
     }
     setEnviando(true);
@@ -108,15 +112,21 @@ function Tela({ c }: { c: Meu.ConfiguracaoAssistenteResposta }) {
       avisar('erro', textoDoErro(erro));
     } finally {
       setEnviando(false);
+      // Como as outras telas da Administração: o aviso aparece no topo (web1-02).
+      window.scrollTo(0, 0);
     }
   }
 
   async function testar() {
+    if (testando) return;
     setTeste(null);
+    setTestando(true);
     try {
       setTeste(await api.post('/admin/assistente/teste', Meu.TesteAssistenteResposta));
     } catch (erro) {
       setTeste({ ok: false, mensagem: textoDoErro(erro) });
+    } finally {
+      setTestando(false);
     }
     await cliente.invalidateQueries({ queryKey: ['admin', 'assistente'] });
   }
@@ -382,10 +392,16 @@ function Tela({ c }: { c: Meu.ConfiguracaoAssistenteResposta }) {
                   <button
                     type="button"
                     className="btn btn-outline-secondary btn-sm"
+                    disabled={testando}
+                    aria-busy={testando}
                     onClick={() => void testar()}
                   >
-                    <i className="bi bi-plug me-1" aria-hidden="true" />
-                    Testar a conexão
+                    {testando ? (
+                      <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                    ) : (
+                      <i className="bi bi-plug me-1" aria-hidden="true" />
+                    )}
+                    {testando ? 'Testando a conexão…' : 'Testar a conexão'}
                   </button>
                   <span className="form-text small ms-2">Gasta alguns centésimos de centavo.</span>
                   {teste && (

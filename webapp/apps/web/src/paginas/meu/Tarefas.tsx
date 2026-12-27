@@ -1,11 +1,13 @@
 /**
  * Tarefas pessoais (modules/meu/pages/tarefas.php; MS46–MS53): o formulário
  * à direita (embaixo no celular), as abertas na ordem do PHP com o selo do
- * prazo e as 20 concluídas mais recentes com "Reabrir".
+ * prazo e as 20 concluídas mais recentes com "Reabrir". As abertas vêm em
+ * páginas por orçamento de bytes, com "Ver mais" (revisão 1, carga1-05
+ * estendido).
  */
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -32,14 +34,32 @@ export function Tarefas() {
   useTituloDaTela('Tarefas');
   const { pode } = useMeu();
   const [params] = useSearchParams();
-  const { data, error, isPending } = useQuery({
+  const {
+    data: paginas,
+    error,
+    isPending,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: ['meu', 'tarefas'],
-    queryFn: () => api.get('/meu/tarefas', Meu.ListaTarefasResposta),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api.get(`/meu/tarefas${pageParam > 0 ? `?inicio=${pageParam}` : ''}`, Meu.ListaTarefasResposta),
+    getNextPageParam: (ultima) => (ultima.temMais ? ultima.proximo : undefined),
     enabled: pode('tarefas.view'),
   });
   if (!pode('tarefas.view')) return <SemPermissao />;
   if (isPending) return <Carregando />;
   if (error) return <FalhaAoCarregar erro={error} />;
+  const primeira = paginas.pages[0]!;
+  const vistas = new Set<number>();
+  const data = {
+    totalAbertas: primeira.totalAbertas,
+    concluidas: primeira.concluidas,
+    // Uma tarefa que mudou de lugar entre duas páginas não aparece duas vezes.
+    abertas: paginas.pages.flatMap((p) => p.abertas).filter((t) => !vistas.has(t.id) && vistas.add(t.id)),
+  };
   const podeMexer = pode('tarefas.manage');
   const editar = /^\d{1,10}$/.test(params.get('editar') ?? '') ? Number(params.get('editar')) : null;
   const hoje = hojeEmSaoPaulo();
@@ -50,7 +70,7 @@ export function Tarefas() {
           <i className="bi bi-check2-square me-2" aria-hidden="true" />
           Tarefas
         </h1>
-        <span className="text-muted small">{M.emAberto(data.abertas.length)}</span>
+        <span className="text-muted small">{M.emAberto(data.totalAbertas)}</span>
       </div>
       <div className="row g-3">
         {podeMexer && (
@@ -60,9 +80,10 @@ export function Tarefas() {
         )}
         <div className={`col-12 ${podeMexer ? 'col-lg-8 order-lg-1' : ''}`}>
           <section className="card" aria-labelledby="tarefas-abertas">
-            <h2 className="card-header h6 fw-normal mb-0" id="tarefas-abertas">
+            <h2 className="card-header h6 fw-normal mb-0" id="tarefas-abertas" tabIndex={-1}>
               Em aberto
             </h2>
+            <div className="visually-hidden" aria-live="polite" id="tarefas-anuncio" />
             {data.abertas.length === 0 ? (
               <div className="card-body text-center text-muted py-5">
                 <i className="bi bi-check2-circle fs-2 d-block mb-2 opacity-50" aria-hidden="true" />
@@ -74,6 +95,18 @@ export function Tarefas() {
                   <TarefaAberta key={t.id} t={t} hoje={hoje} podeMexer={podeMexer} />
                 ))}
               </ul>
+            )}
+            {hasNextPage && (
+              <div className="card-footer text-center">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm"
+                  disabled={isFetchingNextPage}
+                  onClick={() => void fetchNextPage()}
+                >
+                  {isFetchingNextPage ? 'Carregando…' : 'Ver mais'}
+                </button>
+              </div>
             )}
           </section>
           {data.concluidas.length > 0 && (
@@ -103,6 +136,31 @@ function TarefaAberta({ t, hoje, podeMexer }: { t: Meu.TarefaResposta; hoje: str
   const [params] = useSearchParams();
   const estado = Meu.estadoDoPrazo(t.prazo, hoje);
   const selo = SELO[estado];
+  /**
+   * Concluir tira a tarefa da lista: o foco ia para o <body>. Vai para o
+   * "Concluir" da tarefa seguinte (ou da anterior, ou o título da lista), e
+   * a região viva anuncia a conclusão (revisão 1, web1-06).
+   */
+  async function concluir(botao: HTMLButtonElement) {
+    const item = botao.closest('li');
+    const vizinho = (item?.nextElementSibling ?? item?.previousElementSibling)?.querySelector<HTMLElement>(
+      '[data-concluir]',
+    );
+    const proximo = vizinho?.dataset.concluir ?? null;
+    const r = await gravar(
+      () => api.put(`/meu/tarefas/${t.id}/situacao`, Meu.TarefaResposta, { situacao: 'concluida' }),
+      { silencioso: true },
+    );
+    if (!r) return;
+    requestAnimationFrame(() => {
+      const anuncio = document.getElementById('tarefas-anuncio');
+      if (anuncio) anuncio.textContent = `Tarefa concluída: ${t.titulo}`;
+      const alvo =
+        (proximo && document.querySelector<HTMLElement>(`[data-concluir="${proximo}"]`)) ||
+        document.getElementById('tarefas-abertas');
+      alvo?.focus();
+    });
+  }
   async function excluir() {
     if (!window.confirm(`Excluir a tarefa "${t.titulo}"?`)) return;
     // Excluir a tarefa que está aberta na edição: o formulário volta ao "Nova tarefa".
@@ -119,12 +177,8 @@ function TarefaAberta({ t, hoje, podeMexer }: { t: Meu.TarefaResposta; hoje: str
           className="btn btn-sm btn-outline-secondary py-0 px-1 mt-1"
           title="Concluir"
           aria-label={`Concluir ${t.titulo}`}
-          onClick={() =>
-            void gravar(
-              () => api.put(`/meu/tarefas/${t.id}/situacao`, Meu.TarefaResposta, { situacao: 'concluida' }),
-              { silencioso: true },
-            )
-          }
+          data-concluir={t.id}
+          onClick={(e) => void concluir(e.currentTarget)}
         >
           <i className="bi bi-square" aria-hidden="true" />
         </button>

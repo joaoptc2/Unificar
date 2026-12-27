@@ -50,6 +50,7 @@ copiar (§12.4).
 13. [Estado na etapa API (servidor), 26/12/2026](#13-estado-na-etapa-api-servidor-26122026)
 14. [Estado na etapa Web (telas), 26/12/2026](#14-estado-na-etapa-web-telas-26122026)
 15. [Estado na etapa Deploy (servidor), 26/12/2026](#15-estado-na-etapa-deploy-servidor-26122026)
+16. [Revisão, rodada 1 (27/12/2026)](#16-revisão-rodada-1-27122026)
 
 ## 1. Escopo, fontes e o que já mudou no PHP
 
@@ -137,7 +138,9 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   nota "0" vira nulo, observação "0" vira nula). Contrato: `vazioPhp`,
   `CampoAparado`, `cortarOuNulo`.
 - **MS8** — Permissões por ação: GET da tela exige o `view` do assunto;
-  gravar exige o `manage` (agenda `agenda.php:17`, notas `notas.php:20`,
+  gravar exige o `view` **e** a ação — o `core_require` do `view` no topo
+  de cada página vale também para o POST (revisão 1, fid1-01) — e a ação é
+  o `manage` (agenda `agenda.php:17`, notas `notas.php:20`,
   tarefas, formulários `formularios.php:23`, conta de e-mail
   `email.php:32`); pedir exige `solicitacoes.enviar`
   (`solicitacoes.php:32`, e também para enviar formulário,
@@ -169,8 +172,8 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   texto sem tags (`hoje.php:146`), "Sem título", marca de fixada.
 - **MS14** — **Tradutor de endereços antigos** `index.php?m=meu&page=…`
   (§3.4): toda página conhecida tem destino no app, com os parâmetros que a
-  tela usa (`vista`, `ref`, `semana`, `editar`, `arquivadas`, `aba`,
-  `todas`, `ver`, `nova`, `q`, `id`, `config`, `funcao`); os links que o PHP
+  tela usa (`vista`, `ref`, `semana`, `dia`, `editar`, `arquivadas`, `aba`,
+  `todas`, `ver`, `nova`, `novo`, `q`, `id`, `config`, `funcao`); os links que o PHP
   grava nos avisos (`page=solicitacoes&ver=N` e `&aba=enviadas&ver=N`)
   abrem o pedido no app. Nenhum destino fora do domínio.
 - **MS15** — Tradutor da administração: `m=admin&a=assistente` →
@@ -228,7 +231,9 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
 - **MS23** — Consulta por **interseção** (o compromisso começa até o fim do
   período e termina depois do início dele: `inicio<=fim_do_periodo` e
   `fim>=inicio_do_periodo`), ordem `dia_inteiro DESC, inicio`
-  (`lib.php:38-46`): o plantão que vira a noite aparece nos dois dias.
+  (`lib.php:38-46`): o plantão que vira a noite aparece nos dois dias. A
+  lista (agenda e Hoje) não lê a descrição, que não mostra; o formulário de
+  edição lê o compromisso pelo id (revisão 1, carga1-05 estendido; XMS32).
 - **MS24** — Distribuição por dia: cada compromisso entra em todos os dias
   que toca (`agenda.php:132-140`).
 - **MS25** — Rótulo do período: semana "d/m/Y a d/m/Y", ano "AAAA", mês
@@ -255,7 +260,11 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   `Meu.normalizarEvento` (XMS3 para as formas que o `strtotime` aceitava).
 - **MS32** — Lembrete: só 0, 10, 30, 60 ou 1440 minutos (outro → 0);
   `lembrete_min` nulo quando 0; `lembrete_em = início − minutos`
-  (`agenda.php:45-47`).
+  (`agenda.php:45-47`), contado como o PHP conta: um **instante** no fuso
+  de São Paulo (`date(strtotime(início) − minutos × 60)`), e o fim do
+  plantão por `strtotime(fim . ' +1 day')` — nos dias de troca do horário
+  de verão (datas antigas, ou se ele voltar) a hora sai igual à do PHP
+  (revisão 1, fid1-02; `Meu.lembreteEmComoPhp`, `Meu.diaSeguinteComoPhp`).
 - **MS33** — **O lembrete dispara** (novo; o PHP grava e nunca lê,
   PDMS7): a tarefa `meu-lembretes` manda um aviso no sino ao dono quando
   `lembrete_em` chega (DMS1, XMS15). Título "Lembrete: TÍTULO" (corte U6),
@@ -276,7 +285,9 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   `notas.manage` (`notas.php:20`).
 - **MS37** — Conteúdo cortado em 200 000 caracteres **antes** do
   sanitizador de HTML do núcleo (`notas.php:30`); título cortado em 200,
-  "0"/vazio → nulo. No app: `sanitizarHtml` de `packages/documentos` (o
+  "0"/vazio → nulo. O conteúdo é MEDIUMTEXT (16 MiB): nota de 70 KB grava
+  como no PHP; só acima do MEDIUMTEXT o app recusa (revisão 1, carga1-07 —
+  antes o app usava o teto do TEXT e recusava a nota que o PHP grava). No app: `sanitizarHtml` de `packages/documentos` (o
   porte do HtmlSanitizer, já com diferencial).
 - **MS38** — Título vazio e texto sem tags vazio → "A nota está vazia."
   (`notas.php:31-34`).
@@ -284,7 +295,9 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   `#fae8ff`, `#ffe4e6`; fora dela → sem cor (`notas.php:12`, `35-36`).
 - **MS40** — Lista: fixadas primeiro, depois as mexidas mais recentemente
   (`ORDER BY fixada DESC, updated_at DESC`, `lib.php:62-71`); o banco
-  atualiza `updated_at` em toda gravação (ON UPDATE).
+  atualiza `updated_at` em toda gravação (ON UPDATE). Em páginas por
+  orçamento de bytes, com o id no fim da ordem e "Ver mais" (revisão 1,
+  carga1-05 estendido; XMS32).
 - **MS41** — Fixar e arquivar alternam (`1 - fixada`, `1 - arquivada`) sem
   aviso (`notas.php:54-57`).
 - **MS42** — Vista das arquivadas com o contador "Arquivadas (N)"
@@ -309,8 +322,10 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   "Vencida", "Hoje", "Em breve · d/m", senão d/m/Y.
 - **MS49** — Situação aberta, fazendo ou concluída; concluir grava
   `concluida_em` = agora; reabrir limpa (`tarefas.php:49-55`).
-- **MS50** — Listas: abertas na ordem do MS12, sem limite; concluídas, as 20
-  últimas por `concluida_em DESC` (`tarefas.php:62-68`).
+- **MS50** — Listas: abertas na ordem do MS12 (o PHP, sem limite; o app, em
+  páginas por orçamento de bytes com "Ver mais" e o total no "N em aberto",
+  revisão 1, carga1-05 estendido; XMS32); concluídas, as 20 últimas por
+  `concluida_em DESC` (`tarefas.php:62-68`).
 - **MS51** — Excluir só a própria; "Tarefa excluída." (`tarefas.php:56-59`).
 - **MS52** — "N em aberto"; vazio "Nada pendente. Aproveite."; botão
   "Reabrir" nas concluídas.
@@ -325,7 +340,10 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
   abertas (pendente ou aceita); "Mostrar encerradas"/"Só as abertas"
   (`solicitacoes.php:128-133`, `lib.php:174-193`).
 - **MS56** — Ordem: pendente, aceita, concluída, recusada, cancelada; sem
-  prazo por último; prazo; mais novas primeiro (`lib.php:188-190`).
+  prazo por último; prazo; mais novas primeiro (`lib.php:188-190`). No app
+  a lista vem em páginas de 200 ("Ver mais"), sem a mensagem e a resposta
+  (só o detalhe as traz), com o id por último na ordem para a página ser
+  estável (revisão 1, carga1-05; XMS28).
 - **MS57** — A lista mostra o nome da outra ponta; selo de pendentes
   recebidas (`meu_solicitacoes_pendentes`, `lib.php:195-205`).
 - **MS58** — Pedido novo (com `solicitacoes.enviar`): busca de pessoas ativas
@@ -442,7 +460,8 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
 - **MS87** — **SSRF**: os dois hosts têm de resolver só para endereços
   públicos — um único IP interno, reservado, loopback ou link-local reprova;
   nome que não resolve reprova; IP literal confere o próprio IP
-  (`meu_email_host_publico`, `lib.php:419-460`); "Servidor de e-mail
+  (`meu_email_host_publico`, `lib.php:419-460`); no app também as faixas
+  especiais do IPv6 (XMS27); "Servidor de e-mail
   inválido: informe um endereço público (não é permitido apontar para redes
   internas).". No app: `conferidorDeDestino` do núcleo
   (`nucleo/email/redeSegura.ts`), ao salvar **e** ao conectar.
@@ -478,7 +497,7 @@ Também: `core/controllers/admin.php` (ações `assistente`, `assistente_save`,
 - **MS96** — Ler (`mensagem`, `ImapCliente.php:175-219`): `UID FETCH
 BODY.PEEK[]`, corte em 2 MiB com aviso "truncada", marca `\Seen` depois.
   No app a busca é parcial (`BODY.PEEK[]<0.2097152>`), sem o recuo que
-  dessincroniza a conexão (PDMS12).
+  dessincroniza a conexão (PDMS12; XMS24).
 - **MS97** — MIME (`Mime.php`): separa cabeçalho e corpo (`\r\n\r\n` ou
   `\n\n`); cabeçalhos com continuação, primeiro vence, chaves minúsculas;
   `=?…?=` decodificado; endereços; partes até 8 níveis, fronteira com a
@@ -489,7 +508,13 @@ BODY.PEEK[]`, corte em 2 MiB com aviso "truncada", marca `\Seen` depois.
   `Meu.MensagemLida`.
 - **MS98** — HTML exibido **sanitizado** (`email.php:381`,
   `HtmlSanitizer::clean`); no app, além disso, imagens remotas bloqueadas
-  com aviso (XMS7).
+  com aviso (XMS7) — só fica imagem `data:image/…`; qualquer outra forma
+  (com barra invertida, sem as barras, com tab ou quebra no meio) é
+  bloqueada, e o aviso aparece também quando o filtro tira `url(…)`,
+  `background`, `poster` ou `srcset` — e o `style` perde `position`,
+  `z-index`, `top`/`right`/`bottom`/`left`, `inset` e `transform`; a caixa
+  da tela contém até um `position: fixed` (revisão 1, seg1-02, seg1-03,
+  web1-07; XMS26).
 - **MS99** — Sem HTML, o texto com quebras; mensagem cortada mostra o aviso.
 - **MS100** — Anexos **só listados** (nome, tamanho) com "baixe pelo
   webmail"; nunca baixados nem guardados. Teto do app: 50 listados, nome em 255.
@@ -518,7 +543,14 @@ BODY.PEEK[]`, corte em 2 MiB com aviso "truncada", marca `\Seen` depois.
 - **MS109** — Tetos do cliente IMAP: 20 s por operação
   (`meu_email_conectar`), prazo renovado por comando, literais `{n}` lidos
   por tamanho com teto, resposta com mais de 20 000 linhas recusada
-  (`ImapCliente.php:227-275`).
+  (`ImapCliente.php:227-275`). No app, além disso (revisão 1, seg1-01,
+  carga1-02, carga1-03, carga1-04; XMS24): orçamento de **bytes** por
+  resposta contado na chegada (1 MiB por comando, 4 MiB na lista com 128 KiB
+  de cabeçalhos guardados, 3 MiB na leitura), literal acima do orçamento
+  recusado antes de ler, prazo total de 60 s por conversa, STARTTLS com o
+  mesmo prazo, e no máximo 2 conversas por pessoa e 16 no processo (429
+  "A caixa de e-mail já está sendo consultada; tente de novo em
+  instantes.").
 - **MS110** — No app, cliente IMAP e leitor MIME próprios, portados do PHP
   (DMS5).
 
@@ -586,7 +618,11 @@ BODY.PEEK[]`, corte em 2 MiB com aviso "truncada", marca `\Seen` depois.
   negativo (`Assistente.php:114-145`); saldo ≤ 0 recusa antes de sair.
 - **MS129** — No app, conferir o teto e reservar o custo são **atômicos**
   (trava com `Nucleo.SQL_NOME_DA_TRAVA` e linha de reserva antes de sair;
-  DMS8, XMS13); teste de corrida (§7.3).
+  DMS8, XMS13); teste de corrida (§7.3). A reserva é o custo **máximo** da
+  chamada — entrada pelos bytes UTF-8 do sistema e do texto mais 64 tokens
+  de envelope (um token nunca cobre menos de um byte), saída pelo
+  `max_tokens` — e a chamada só sai se o saldo exato do mês (teto × 1000 −
+  gasto) cobrir a reserva (revisão 1, carga1-06; XMS29).
 - **MS130** — `ia_uso`: user_id, função (40), modelo (60), tokens de entrada e
   de saída, milicentavos, caracteres enviados, ok, erro (255), ms
   (`Assistente.php:331-345`). No app o erro guarda só a categoria fixa
@@ -725,20 +761,20 @@ com contagens — nunca título, local ou nome (decisão de 23/12, teste no
 
 ### 3.4 Tradutor de endereços antigos
 
-| Endereço antigo (`index.php?…`)                          | Destino no app                      |
-| -------------------------------------------------------- | ----------------------------------- |
-| `m=meu` ou `m=meu&page=hoje`                             | `/meu`                              |
-| `m=meu&page=agenda[&vista][&ref][&semana][&editar]`      | `/meu/agenda?…` (mesmos parâmetros) |
-| `m=meu&page=tarefas[&editar]`                            | `/meu/tarefas?…`                    |
-| `m=meu&page=notas[&arquivadas][&editar]`                 | `/meu/notas?…`                      |
-| `m=meu&page=solicitacoes[&aba][&todas][&ver][&nova][&q]` | `/meu/solicitacoes?…`               |
-| `m=meu&page=formularios[&editar]`                        | `/meu/formularios?…`                |
-| `m=meu&page=formulario&id=N`                             | `/meu/formularios/N/responder`      |
-| `m=meu&page=email[&config][&ver]`                        | `/meu/email?…`                      |
-| `m=meu&page=assistente[&funcao]`                         | `/meu/assistente?…`                 |
-| `m=admin&a=assistente`                                   | `/admin/assistente`                 |
-| `m=admin&a=assistente_save` / `assistente_test`          | sem destino (só POST)               |
-| `m=meu&page=<outra>`                                     | sem destino (o PHP dá 404; DMS13)   |
+| Endereço antigo (`index.php?…`)                           | Destino no app                      |
+| --------------------------------------------------------- | ----------------------------------- |
+| `m=meu` ou `m=meu&page=hoje`                              | `/meu`                              |
+| `m=meu&page=agenda[&vista][&ref][&semana][&dia][&editar]` | `/meu/agenda?…` (mesmos parâmetros) |
+| `m=meu&page=tarefas[&editar]`                             | `/meu/tarefas?…`                    |
+| `m=meu&page=notas[&arquivadas][&editar]`                  | `/meu/notas?…`                      |
+| `m=meu&page=solicitacoes[&aba][&todas][&ver][&nova][&q]`  | `/meu/solicitacoes?…`               |
+| `m=meu&page=formularios[&editar][&novo]`                  | `/meu/formularios?…`                |
+| `m=meu&page=formulario&id=N`                              | `/meu/formularios/N/responder`      |
+| `m=meu&page=email[&config][&ver]`                         | `/meu/email?…`                      |
+| `m=meu&page=assistente[&funcao]`                          | `/meu/assistente?…`                 |
+| `m=admin&a=assistente`                                    | `/admin/assistente`                 |
+| `m=admin&a=assistente_save` / `assistente_test`           | sem destino (só POST)               |
+| `m=meu&page=<outra>`                                      | sem destino (o PHP dá 404; DMS13)   |
 
 Os parâmetros são copiados só quando batem o formato (números, datas
 AAAA-MM-DD, valores da lista); o resto é descartado. Teste no
@@ -788,9 +824,11 @@ técnicas desta etapa.
   compromissos com `lembrete_em` em (marca d'água, agora] — com a janela
   limitada às últimas 24 h depois de uma parada — manda um aviso por
   compromisso e grava a nova marca d'água **na mesma transação** dos avisos:
-  sem disparo repetido, nem depois de uma queda no meio. Lembrete que já
-  passou quando o compromisso foi salvo não dispara (como hoje: nada
-  dispara). Sem coluna nova no banco. **Troca:** "tirar o campo da tela" =
+  sem disparo repetido, nem depois de uma queda no meio. Lembrete cujo
+  horário já tinha passado quando o compromisso foi salvo **dispara** na
+  rodada seguinte se ainda estiver depois da marca d'água (a rodada
+  anterior, até 5 minutos atrás), e não dispara se for anterior a ela
+  (revisão 1, fid1-03; teste em `meu-lembretes`). Sem coluna nova no banco. **Troca:** "tirar o campo da tela" =
   não instalar o timer e esconder o campo Lembrete (o dado gravado fica).
 - **DMS2 — Cortes (padrão a confirmar pelo dono).** O Assistente e a caixa
   de e-mail pessoal são portados inteiros, cada um atrás de um interruptor:
@@ -899,58 +937,78 @@ técnicas desta etapa.
 
 ## 5. Divergências deliberadas
 
-| Id    | O que muda                                                                                                                                                                                                 | Motivo                                                                   | Teste que prova                                                          |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| XMS1  | Contraparte inativa aparece com "(inativo)"; pedir a inativo e formulário de dono inativo continuam recusados                                                                                              | decisão de 23/12                                                         | integração `meu-solicitacoes` (inativo gravado aceito, novo recusado)    |
-| XMS2  | Auditoria de abrir/responder e-mail sem endereço, host ou destinatário (só ids e ok)                                                                                                                       | LGPD (PDMS1)                                                             | integração `meu-email` lê `audit_log` e procura o endereço               |
-| XMS3  | Dia e prazo só AAAA-MM-DD de calendário real; hora só HH:MM; data da resposta idem                                                                                                                         | defeito corrigido (PDMS13) e impossibilidade técnica (o `strtotime`)     | `shared/test/meu.test.ts` e diferencial do evento (datas válidas iguais) |
-| XMS4  | Texto acima de 65 535 bytes, número fora do INT e construtor acima de 200 perguntas → 422 com aviso                                                                                                        | defeito corrigido (PDMS14: erro do banco)                                | integração (422 e nada gravado)                                          |
-| XMS5  | Resposta só nas transições válidas; tarefa e pedido gravados numa transação                                                                                                                                | integridade (PDMS4, PDMS5; MEU2)                                         | integração com POST forjado e corrida de dois "aceitar"                  |
-| XMS6  | Trava das perguntas conferida dentro da transação com a linha do formulário travada                                                                                                                        | perda de dado (PDMS6)                                                    | integração de corrida: salvar perguntas × enviar formulário              |
-| XMS7  | HTML do e-mail sem imagens remotas (aviso "imagens bloqueadas")                                                                                                                                            | privacidade (PDMS8)                                                      | integração com mensagem de corpus e e2e (nenhuma requisição externa)     |
-| XMS8  | 'nenhuma' não conecta; conexão no IP conferido; só portas da lista                                                                                                                                         | segurança (PDMS2, PDMS3; DMS3)                                           | integração com resolvedor falso (troca de DNS) e servidor IMAP falso     |
-| XMS9  | Prévia assinada: sai exatamente o texto mostrado (o PHP recalculava o resumo e não mostrava a intenção)                                                                                                    | transparência (PDMS10; MEU4)                                             | integração: pedido muda entre prévia e envio, o enviado é o da prévia    |
-| XMS10 | Corte de 24 000 caracteres antes da prévia, com aviso                                                                                                                                                      | transparência (PDMS10)                                                   | integração com 24 001 caracteres                                         |
-| XMS11 | `ia_uso.erro` só com a categoria fixa (sem a mensagem da API); nada do texto no log do Node                                                                                                                | N9, LGPD (PDMS11)                                                        | integração com servidor falso devolvendo 400 com texto; captura do log   |
-| XMS12 | Lista de modelos e preços da configuração; fora da lista → primeiro da lista; sem lista → indisponível                                                                                                     | regra do projeto (nenhum identificador versionado)                       | integração com lista fictícia; varredura do repositório no Integrar      |
-| XMS13 | Teto mensal reservado antes de sair (atômico)                                                                                                                                                              | defeito corrigido (PDMS9)                                                | corrida: 20 chamadas simultâneas com saldo para 3                        |
-| XMS14 | Senha da caixa cifrada na sessão do Redis, morre com a sessão                                                                                                                                              | segurança (DMS4)                                                         | integração: lê o hash da sessão e não acha a senha; logout apaga         |
-| XMS15 | Lembrete da agenda dispara (aviso no sino)                                                                                                                                                                 | defeito corrigido (PDMS7; DMS1)                                          | integração da tarefa `meu-lembretes` (§7.2)                              |
-| XMS16 | Hoje: "agora" compara data e hora completas; "tarefas com prazo vencido" conta todas as abertas                                                                                                            | defeito corrigido (PDMS15)                                               | integração `meu-hoje` com plantão e 9 vencidas                           |
-| XMS17 | Editar/excluir id de outra pessoa ou inexistente → 404 (o PHP ignorava em silêncio)                                                                                                                        | API precisa de resposta                                                  | matriz de dois usuários (§7.3)                                           |
-| XMS18 | Chamada à API de IA com o `anthropic-version` e o cabeçalho da chave do SDK (`Authorization: Bearer`), não os do PHP (`2023-06-01`, `x-api-key`); corpo igual                                              | impossibilidade técnica (o SDK oficial fixa os dois; DMS7)               | integração: o servidor falso confere método, caminho, cabeçalhos e corpo |
-| XMS19 | O link do aviso (pedido, resposta, formulário, lembrete) é gravado relativo, `index.php?m=meu&…`, sem o host                                                                                               | o tradutor do sino lê o relativo; o host do PHP não existe no app (NC16) | diferencial `meu-fluxos` (o link do PHP sem o host é igual ao do app)    |
-| XMS20 | Quebra de linha e NUL no título do aviso viram espaço                                                                                                                                                      | o título do aviso é uma linha (o sino corta e mostra numa linha)         | integração `meu-organizacao` (título com quebra)                         |
-| XMS21 | Cabeçalho de e-mail com bytes de 8 bits crus (UTF-8 sem `=?…?=`, RFC 6532) é lido como UTF-8; o PHP descarta esses bytes ("Vírgula" vira "Vrgula")                                                         | defeito corrigido (PDMS19)                                               | diferencial `meu-funcoes` (corpus MIME, mensagem 3)                      |
-| XMS22 | Construtor e preenchimento dos formulários com o visual do componente das pesquisas do RH (cartões numerados, interruptor de obrigatória, escolha em lista de opções, Sim/Não em botões, nota em estrelas) | DMS9 (reaproveitar, não reescrever)                                      | e2e `meu-pedidos` (montar com cinco tipos, preencher, receber)           |
+| Id    | O que muda                                                                                                                                                                                                                                                                                               | Motivo                                                                   | Teste que prova                                                                                                                                                        |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| XMS1  | Contraparte inativa aparece com "(inativo)"; pedir a inativo e formulário de dono inativo continuam recusados                                                                                                                                                                                            | decisão de 23/12                                                         | integração `meu-solicitacoes` (inativo gravado aceito, novo recusado)                                                                                                  |
+| XMS2  | Auditoria de abrir/responder e-mail sem endereço, host ou destinatário (só ids e ok)                                                                                                                                                                                                                     | LGPD (PDMS1)                                                             | integração `meu-email` lê `audit_log` e procura o endereço                                                                                                             |
+| XMS3  | Dia e prazo só AAAA-MM-DD de calendário real; hora só HH:MM; data da resposta idem                                                                                                                                                                                                                       | defeito corrigido (PDMS13) e impossibilidade técnica (o `strtotime`)     | `shared/test/meu.test.ts` e diferencial do evento (datas válidas iguais)                                                                                               |
+| XMS4  | Texto acima de 65 535 bytes (menos o conteúdo da nota, que é MEDIUMTEXT, MS37), resposta de formulário acima do TEXT (também a de múltipla escolha, revisão 1 seg1-05: antes 500), número fora do INT e construtor acima de 200 perguntas → 422 com aviso                                                | defeito corrigido (PDMS14: erro do banco)                                | integração (422 e nada gravado; `meu-organizacao`: seg1-05 e carga1-07)                                                                                                |
+| XMS5  | Resposta só nas transições válidas; tarefa e pedido gravados numa transação                                                                                                                                                                                                                              | integridade (PDMS4, PDMS5; MEU2)                                         | integração com POST forjado e corrida de dois "aceitar"                                                                                                                |
+| XMS6  | Trava das perguntas conferida dentro da transação com a linha do formulário travada                                                                                                                                                                                                                      | perda de dado (PDMS6)                                                    | integração de corrida: salvar perguntas × enviar formulário                                                                                                            |
+| XMS7  | HTML do e-mail sem imagens remotas (aviso "imagens bloqueadas")                                                                                                                                                                                                                                          | privacidade (PDMS8)                                                      | integração com mensagem de corpus e e2e (nenhuma requisição externa)                                                                                                   |
+| XMS8  | 'nenhuma' não conecta; conexão no IP conferido; só portas da lista                                                                                                                                                                                                                                       | segurança (PDMS2, PDMS3; DMS3)                                           | integração com resolvedor falso (troca de DNS) e servidor IMAP falso                                                                                                   |
+| XMS9  | Prévia assinada: sai exatamente o texto mostrado (o PHP recalculava o resumo e não mostrava a intenção)                                                                                                                                                                                                  | transparência (PDMS10; MEU4)                                             | integração: pedido muda entre prévia e envio, o enviado é o da prévia                                                                                                  |
+| XMS10 | Corte de 24 000 caracteres antes da prévia, com aviso                                                                                                                                                                                                                                                    | transparência (PDMS10)                                                   | integração com 24 001 caracteres                                                                                                                                       |
+| XMS11 | `ia_uso.erro` só com a categoria fixa (sem a mensagem da API); nada do texto no log do Node                                                                                                                                                                                                              | N9, LGPD (PDMS11)                                                        | integração com servidor falso devolvendo 400 com texto; captura do log                                                                                                 |
+| XMS12 | Lista de modelos e preços da configuração; fora da lista → primeiro da lista; sem lista → indisponível                                                                                                                                                                                                   | regra do projeto (nenhum identificador versionado)                       | integração com lista fictícia; varredura do repositório no Integrar                                                                                                    |
+| XMS13 | Teto mensal reservado antes de sair (atômico)                                                                                                                                                                                                                                                            | defeito corrigido (PDMS9)                                                | corrida: 20 chamadas simultâneas com saldo para 3                                                                                                                      |
+| XMS14 | Senha da caixa cifrada na sessão do Redis, morre com a sessão                                                                                                                                                                                                                                            | segurança (DMS4)                                                         | integração: lê o hash da sessão e não acha a senha; logout apaga                                                                                                       |
+| XMS15 | Lembrete da agenda dispara (aviso no sino)                                                                                                                                                                                                                                                               | defeito corrigido (PDMS7; DMS1)                                          | integração da tarefa `meu-lembretes` (§7.2)                                                                                                                            |
+| XMS16 | Hoje: "agora" compara data e hora completas; "tarefas com prazo vencido" conta todas as abertas                                                                                                                                                                                                          | defeito corrigido (PDMS15)                                               | integração `meu-hoje` com plantão e 9 vencidas                                                                                                                         |
+| XMS17 | Editar/excluir id de outra pessoa ou inexistente → 404 (o PHP ignorava em silêncio)                                                                                                                                                                                                                      | API precisa de resposta                                                  | matriz de dois usuários (§7.3)                                                                                                                                         |
+| XMS18 | Chamada à API de IA com o `anthropic-version` e o cabeçalho da chave do SDK (`Authorization: Bearer`), não os do PHP (`2023-06-01`, `x-api-key`); corpo igual                                                                                                                                            | impossibilidade técnica (o SDK oficial fixa os dois; DMS7)               | integração: o servidor falso confere método, caminho, cabeçalhos e corpo                                                                                               |
+| XMS19 | O link do aviso (pedido, resposta, formulário, lembrete) é gravado relativo, `index.php?m=meu&…`, sem o host                                                                                                                                                                                             | o tradutor do sino lê o relativo; o host do PHP não existe no app (NC16) | diferencial `meu-fluxos` (o link do PHP sem o host é igual ao do app)                                                                                                  |
+| XMS20 | Quebra de linha e NUL no título do aviso viram espaço                                                                                                                                                                                                                                                    | o título do aviso é uma linha (o sino corta e mostra numa linha)         | integração `meu-organizacao` (título com quebra)                                                                                                                       |
+| XMS21 | Cabeçalho de e-mail com bytes de 8 bits crus (UTF-8 sem `=?…?=`, RFC 6532) é lido como UTF-8; o PHP descarta esses bytes ("Vírgula" vira "Vrgula")                                                                                                                                                       | defeito corrigido (PDMS19)                                               | diferencial `meu-funcoes` (corpus MIME, mensagem 3)                                                                                                                    |
+| XMS22 | Construtor e preenchimento dos formulários com o visual do componente das pesquisas do RH (cartões numerados, interruptor de obrigatória, escolha em lista de opções, Sim/Não em botões, nota em estrelas)                                                                                               | DMS9 (reaproveitar, não reescrever)                                      | e2e `meu-pedidos` (montar com cinco tipos, preencher, receber)                                                                                                         |
+| XMS23 | Host do e-mail em CGNAT (100.64.0.0/10), nas faixas de documentação (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) e de teste de rede (198.18.0.0/15) é recusado; o PHP grava                                                                                                                           | segurança (DMS3; a lista do núcleo)                                      | diferencial `meu-fluxos` (o PHP grava, o app recusa)                                                                                                                   |
+| XMS24 | IMAP com orçamento de bytes por resposta (1 MiB; 4 MiB na lista; 3 MiB na leitura), literal acima do orçamento recusado antes de ler, prazo total de 60 s, STARTTLS com prazo, 2 conversas por pessoa e 16 no processo (429); a leitura é parcial, sem o recuo do PHP                                    | disponibilidade (PDMS12; revisão 1 seg1-01, carga1-02/03/04)             | unidade `meu-imap-tetos` (servidor hostil num processo filho com 256 MB)                                                                                               |
+| XMS25 | `htmlParaTexto` e o separador de endereço do leitor MIME em tempo linear, com a mesma saída das expressões do PHP; onde o PCRE do PHP desiste e devolve o HTML sem converter, o app converte                                                                                                             | disponibilidade (PDMS22; revisão 1 carga1-01)                            | unidade `meu-mime-linear` (2 MiB hostis abaixo de 200 ms; equivalência sorteada com as expressões antigas)                                                             |
+| XMS26 | HTML do e-mail sem `position`, `z-index`, `top`/`right`/`bottom`/`left`, `inset` e `transform` no `style`; imagem só `data:image/…` (outras formas bloqueadas); "imagens bloqueadas" também quando o filtro tira `url(…)`, `background`, `poster`, `srcset`; a caixa da tela contém um `position: fixed` | segurança (PDMS20; revisão 1 seg1-02, seg1-03, web1-07)                  | unidade `meu-email-html-rede` e e2e `meu-revisao1`                                                                                                                     |
+| XMS27 | Faixas especiais do IPv6 recusadas na trava de SSRF (::/96, ::ffff:0:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, 2001::/32, 2001:db8::/32, 2002::/16, 3fff::/20, fe80::/10, fec0::/10, ff00::/8; fc00::/7 interna) e na lista de redes internas do systemd                                           | segurança (PDMS21; revisão 1 seg1-04, núcleo)                            | unidade `meu-email-html-rede` (cada faixa, a exceção e a lista do deploy)                                                                                              |
+| XMS28 | Lista de solicitações em páginas de 200 ("Ver mais"), sem a mensagem e a resposta; empate da ordem pelo id                                                                                                                                                                                               | disponibilidade (PDMS23; revisão 1 carga1-05)                            | integração `meu-organizacao` (3 500 pedidos de 60 KB: página abaixo de 1 MB)                                                                                           |
+| XMS29 | Reserva do teto pelo custo máximo (bytes UTF-8 do sistema e do texto + `max_tokens`); recusa quando o saldo exato não cobre a reserva (o PHP recusa só com saldo ≤ 0)                                                                                                                                    | defeito corrigido (PDMS9; revisão 1 carga1-06)                           | integração `meu-assistente` (20 simultâneas em CJK com uso alto: gasto ≤ saldo)                                                                                        |
+| XMS30 | A estimativa da falha depois de sair e os caracteres enviados contam o texto já cortado em 24 000                                                                                                                                                                                                        | defeito corrigido (PDMS17)                                               | integração `meu-assistente` (24 001 caracteres: `chars_enviados` = 24 000)                                                                                             |
+| XMS31 | A tela da caixa oferece só as seguranças que a gravação aceita (IMAP: SSL/TLS e STARTTLS; SMTP: SSL e TLS), sem "Nenhuma"                                                                                                                                                                                | defeito corrigido (PDMS18)                                               | a lista de opções da tela (`Email.tsx`); a gravação recusa o resto (`Meu.normalizarConta`, diferencial da conta)                                                       |
+| XMS32 | Notas e tarefas abertas em páginas por orçamento de bytes (até 100 notas ou 200 tarefas e 4 MiB de texto por página; o primeiro item vai sempre) com "Ver mais"; o "N em aberto" conta todas; a agenda e o Hoje sem a descrição do compromisso (o formulário lê pelo id)                                 | disponibilidade (PDMS25; revisão 1 carga1-05 estendido)                  | integração `meu-organizacao` (300 notas de 200 000 caracteres, 300 tarefas e 300 compromissos de 60 KB: cada resposta abaixo do teto); e2e `meu-revisao1` ("Ver mais") |
 
 ## 6. Defeitos do PHP achados
 
-**Ficam no PHP até a virada** (decisão de 24/12); o app já nasce sem eles
-(§5). Os três primeiros — LGPD, segurança e perda de dado — vão destacados
-no topo do relatório desta etapa.
+**Ficam no PHP até a virada** (decisão de 24/12); o app já nasce sem eles,
+cada um com a divergência da §5 (o XMS que cita o PDMS), menos o
+**PDMS16**: a porta SMTP vazia continua gravando 1, como no PHP (o dado da
+conta é o mesmo nos dois), mas no app a porta 1 está fora da lista de
+portas da saída e a conexão é recusada (XMS8). Os três primeiros — LGPD,
+segurança e perda de dado — vão destacados no topo do relatório desta
+etapa. Os PDMS20–PDMS25 vieram da revisão 1 (§16).
 
-| Id     | Gravidade               | Defeito e onde                                                                                                                                                                                             | Reprodução                                                                                                          |
-| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| PDMS1  | alta (LGPD)             | Auditoria grava o e-mail da caixa e o host (`email.php:98-99`) e remetente/destinatário da resposta (`:152-153`)                                                                                           | abrir a caixa e responder; `SELECT details FROM audit_log WHERE action LIKE 'meu.email.%'`                          |
-| PDMS2  | alta (segurança)        | Linha antiga com `seguranca='nenhuma'` faz LOGIN em texto claro (`ImapCliente.php:56`, `tcp://` sem STARTTLS); idem `smtp_seg='nenhuma'`                                                                   | `UPDATE meu_email_contas SET seguranca='nenhuma'`; abrir a caixa contra um IMAP de teste sem TLS e capturar o LOGIN |
-| PDMS3  | média (segurança)       | A trava de SSRF confere o nome e a conexão resolve de novo (`lib.php:419-480`, `ImapCliente.php:65`): DNS que muda entre as duas passa                                                                     | resolvedor de teste que responde IP público e depois 127.0.0.1                                                      |
-| PDMS4  | média (integridade)     | Responder não confere a situação: POST forjado reabre recusada, cancelada ou concluída (`solicitacoes.php:79-114`)                                                                                         | cancelar um pedido; o destinatário manda `op=responder&situacao=aceita` com o token da tela                         |
-| PDMS5  | baixa                   | Aceitar cria a tarefa e atualiza o pedido fora de transação (`solicitacoes.php:91-105`): falha no meio deixa tarefa órfã ou dois "aceitar" criam duas                                                      | dois POST de "aceitar" simultâneos                                                                                  |
-| PDMS6  | média (perda de dado)   | Trava das perguntas lida antes da transação (`formularios.php:36-66`): pedido enviado nesse intervalo perde as respostas (DELETE dos campos em CASCADE)                                                    | salvar perguntas e enviar o formulário ao mesmo tempo (atraso artificial entre a leitura e o DELETE)                |
-| PDMS7  | média (funcional)       | Lembrete da agenda gravado e nunca lido (`agenda.php:45-47`; nenhuma rotina usa `lembrete_em`)                                                                                                             | criar compromisso com lembrete; nada chega                                                                          |
-| PDMS8  | média (privacidade)     | Imagens remotas do e-mail carregam no navegador (`email.php:381`; o sanitizador mantém `img src` externo)                                                                                                  | mensagem com `<img src="https://…">` aberta na tela                                                                 |
-| PDMS9  | baixa                   | Teto do Assistente confere antes e registra depois (`Assistente.php:228-231`, `306-310`): chamadas simultâneas passam do teto                                                                              | teto quase no fim e várias chamadas ao mesmo tempo                                                                  |
-| PDMS10 | baixa (transparência)   | O texto mostrado não é o que sai: o resumo é recalculado no envio, a intenção do "responder" não aparece e o corte em 24 000 é silencioso (`assistente.php:94-133`, `184`; `Assistente.php:243`)           | marca sensível no resumo, novo pedido chega, confirmar                                                              |
-| PDMS11 | baixa                   | `ia_uso.erro` guarda a mensagem devolvida pela API (`Assistente.php:327`, `340`)                                                                                                                           | chave inválida com mensagem da API; `SELECT erro FROM ia_uso`                                                       |
-| PDMS12 | baixa (disponibilidade) | Mensagem com literal acima do limite: o recuo manda outro comando no mesmo socket com os bytes pendentes (`ImapCliente.php:179-187`, `248`)                                                                | servidor IMAP de teste com literal grande                                                                           |
-| PDMS13 | baixa                   | Hora da agenda concatenada sem conferir (`agenda.php:27-35`): "25:99" ou texto vira erro do banco ou data inválida                                                                                         | POST com `hora_inicio=abc`                                                                                          |
-| PDMS14 | baixa                   | TEXT acima de 64 KiB (observação, mensagem, detalhe, resposta) e número fora do INT na resposta do formulário dão erro do banco                                                                            | POST com 70 000 bytes; resposta numérica "99999999999"                                                              |
-| PDMS15 | baixa                   | Hoje: "agora" compara só a hora (plantão que passa da meia-noite nunca fica "agora"); "tarefas vencidas" conta só entre as 8 carregadas (`hoje.php:20`, `50-53`, `72-74`)                                  | plantão 19:00–07:00 às 20:00; 9 tarefas vencidas mostram 8                                                          |
-| PDMS16 | baixa                   | Porta SMTP vazia grava 1 (`email.php:63`)                                                                                                                                                                  | salvar com a porta SMTP em branco                                                                                   |
-| PDMS17 | baixa                   | Estimativa da falha usa o texto antes do corte de 24 000 (`Assistente.php:204-213`)                                                                                                                        | texto de 100 000 caracteres com chave recusada; `chars_enviados` e custo acima do enviado                           |
-| PDMS18 | baixa (tela)            | A tela oferece "Nenhuma" na segurança IMAP e SMTP (`email.php:256`, `272`), mas a gravação troca por ssl em silêncio                                                                                       | escolher "Nenhuma" e salvar                                                                                         |
-| PDMS19 | baixa (tela)            | O `iconv_mime_decode` do `Mime::decodeCabecalho` (`Mime.php:96`) descarta os bytes de 8 bits crus de um cabeçalho (nome do remetente ou assunto em UTF-8 sem `=?…?=`, comum hoje): "Vírgula" vira "Vrgula" | mensagem com `From: "Nome, Com Vírgula" <x@example.com>` (bytes UTF-8 crus); a lista mostra "Vrgula"                |
+| Id     | Gravidade                           | Defeito e onde                                                                                                                                                                                                                                                                          | Reprodução                                                                                                          |
+| ------ | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| PDMS1  | alta (LGPD)                         | Auditoria grava o e-mail da caixa e o host (`email.php:98-99`) e remetente/destinatário da resposta (`:152-153`)                                                                                                                                                                        | abrir a caixa e responder; `SELECT details FROM audit_log WHERE action LIKE 'meu.email.%'`                          |
+| PDMS2  | alta (segurança)                    | Linha antiga com `seguranca='nenhuma'` faz LOGIN em texto claro (`ImapCliente.php:56`, `tcp://` sem STARTTLS); idem `smtp_seg='nenhuma'`                                                                                                                                                | `UPDATE meu_email_contas SET seguranca='nenhuma'`; abrir a caixa contra um IMAP de teste sem TLS e capturar o LOGIN |
+| PDMS3  | média (segurança)                   | A trava de SSRF confere o nome e a conexão resolve de novo (`lib.php:419-480`, `ImapCliente.php:65`): DNS que muda entre as duas passa                                                                                                                                                  | resolvedor de teste que responde IP público e depois 127.0.0.1                                                      |
+| PDMS4  | média (integridade)                 | Responder não confere a situação: POST forjado reabre recusada, cancelada ou concluída (`solicitacoes.php:79-114`)                                                                                                                                                                      | cancelar um pedido; o destinatário manda `op=responder&situacao=aceita` com o token da tela                         |
+| PDMS5  | baixa                               | Aceitar cria a tarefa e atualiza o pedido fora de transação (`solicitacoes.php:91-105`): falha no meio deixa tarefa órfã ou dois "aceitar" criam duas                                                                                                                                   | dois POST de "aceitar" simultâneos                                                                                  |
+| PDMS6  | média (perda de dado)               | Trava das perguntas lida antes da transação (`formularios.php:36-66`): pedido enviado nesse intervalo perde as respostas (DELETE dos campos em CASCADE)                                                                                                                                 | salvar perguntas e enviar o formulário ao mesmo tempo (atraso artificial entre a leitura e o DELETE)                |
+| PDMS7  | média (funcional)                   | Lembrete da agenda gravado e nunca lido (`agenda.php:45-47`; nenhuma rotina usa `lembrete_em`)                                                                                                                                                                                          | criar compromisso com lembrete; nada chega                                                                          |
+| PDMS8  | média (privacidade)                 | Imagens remotas do e-mail carregam no navegador (`email.php:381`; o sanitizador mantém `img src` externo)                                                                                                                                                                               | mensagem com `<img src="https://…">` aberta na tela                                                                 |
+| PDMS9  | baixa                               | Teto do Assistente confere antes e registra depois (`Assistente.php:228-231`, `306-310`): chamadas simultâneas passam do teto                                                                                                                                                           | teto quase no fim e várias chamadas ao mesmo tempo                                                                  |
+| PDMS10 | baixa (transparência)               | O texto mostrado não é o que sai: o resumo é recalculado no envio, a intenção do "responder" não aparece e o corte em 24 000 é silencioso (`assistente.php:94-133`, `184`; `Assistente.php:243`)                                                                                        | marca sensível no resumo, novo pedido chega, confirmar                                                              |
+| PDMS11 | baixa                               | `ia_uso.erro` guarda a mensagem devolvida pela API (`Assistente.php:327`, `340`)                                                                                                                                                                                                        | chave inválida com mensagem da API; `SELECT erro FROM ia_uso`                                                       |
+| PDMS12 | baixa (disponibilidade)             | Mensagem com literal acima do limite: o recuo manda outro comando no mesmo socket com os bytes pendentes (`ImapCliente.php:179-187`, `248`)                                                                                                                                             | servidor IMAP de teste com literal grande                                                                           |
+| PDMS13 | baixa                               | Hora da agenda concatenada sem conferir (`agenda.php:27-35`): "25:99" ou texto vira erro do banco ou data inválida                                                                                                                                                                      | POST com `hora_inicio=abc`                                                                                          |
+| PDMS14 | baixa                               | TEXT acima de 64 KiB (observação, mensagem, detalhe, resposta) e número fora do INT na resposta do formulário dão erro do banco                                                                                                                                                         | POST com 70 000 bytes; resposta numérica "99999999999"                                                              |
+| PDMS15 | baixa                               | Hoje: "agora" compara só a hora (plantão que passa da meia-noite nunca fica "agora"); "tarefas vencidas" conta só entre as 8 carregadas (`hoje.php:20`, `50-53`, `72-74`)                                                                                                               | plantão 19:00–07:00 às 20:00; 9 tarefas vencidas mostram 8                                                          |
+| PDMS16 | baixa                               | Porta SMTP vazia grava 1 (`email.php:63`)                                                                                                                                                                                                                                               | salvar com a porta SMTP em branco                                                                                   |
+| PDMS17 | baixa                               | Estimativa da falha usa o texto antes do corte de 24 000 (`Assistente.php:204-213`)                                                                                                                                                                                                     | texto de 100 000 caracteres com chave recusada; `chars_enviados` e custo acima do enviado                           |
+| PDMS18 | baixa (tela)                        | A tela oferece "Nenhuma" na segurança IMAP e SMTP (`email.php:256`, `272`), mas a gravação troca por ssl em silêncio                                                                                                                                                                    | escolher "Nenhuma" e salvar                                                                                         |
+| PDMS19 | baixa (tela)                        | O `iconv_mime_decode` do `Mime::decodeCabecalho` (`Mime.php:96`) descarta os bytes de 8 bits crus de um cabeçalho (nome do remetente ou assunto em UTF-8 sem `=?…?=`, comum hoje): "Vírgula" vira "Vrgula"                                                                              | mensagem com `From: "Nome, Com Vírgula" <x@example.com>` (bytes UTF-8 crus); a lista mostra "Vrgula"                |
+| PDMS20 | média (segurança)                   | O `HtmlSanitizer` deixa passar `position: fixed`, `z-index` e `inset` no `style`, e a página não tem CSP: o HTML de um e-mail cobre a tela inteira com um conteúdo falso (um "entre de novo" por cima do portal) (`email.php:381`)                                                      | mensagem com `<div style="position:fixed;inset:0;z-index:99999;background:#fff">…</div>`; abrir na caixa            |
+| PDMS21 | média (segurança)                   | A trava de SSRF do PHP (8.4, `filter_var` com `FILTER_FLAG_NO_PRIV_RANGE \| FILTER_FLAG_NO_RES_RANGE`) aceita endereços IPv6 especiais: `::7f00:1` (IPv4 compatível), `2002::` (6to4), `fec0::` (site-local) e `64:ff9b:1::` (tradução local); recusa `::127.0.0.1` (`lib.php:419-460`) | servidor IMAP com o IP literal `::7f00:1` ou um AAAA nessas faixas; salvar                                          |
+| PDMS22 | média (disponibilidade)             | As expressões do `Mime` (`Mime.php:116` e `:338`) retrocedem em tempo quadrático: 560 KB de HTML hostil prendem um worker por 14 s; quando o PCRE desiste (limite de retrocesso), o `?? $html` devolve o HTML sem converter                                                             | mensagem com 560 KB de `<style` sem fechar (ou `From` com milhares de `<`); abrir na caixa                          |
+| PDMS23 | baixa (disponibilidade)             | `meu_solicitacoes` faz `SELECT s.*` sem `LIMIT` (`lib.php:174-191`): a lista traz todos os pedidos, com a mensagem e a resposta (TEXT); 3 500 pedidos de 60 KB dão uns 200 MB por página                                                                                                | 3 500 pedidos com mensagem de 60 KB para a mesma pessoa; abrir Solicitações com "Mostrar encerradas"                |
+| PDMS24 | baixa (observação, não reproduzido) | Abrir a caixa monta "Não consegui abrir a caixa: " com o `getMessage()` da exceção sem trocar a senha por "(senha omitida)", como o responder faz (`email.php:101`; `:157-165`): se uma exceção trouxer a senha no texto, ela vai à tela                                                | não reproduzido: nenhuma exceção do `ImapCliente` lida traz a senha; fica como observação                           |
+| PDMS25 | baixa (disponibilidade)             | `meu_notas`, `meu_tarefas_abertas` e `meu_eventos` (`lib.php:38-71`) trazem todas as linhas com o texto inteiro (nota MEDIUMTEXT de até 200 000 caracteres; detalhe e descrição TEXT), sem `LIMIT`: o `memory_limit` derruba o pedido de quem tem centenas de notas grandes             | 300 notas de 200 000 caracteres da mesma pessoa; abrir Notas                                                        |
 
 ## 7. Plano de testes
 
@@ -1487,3 +1545,108 @@ apagar a variável e deixar só `meu.email.ativo` decidir.
   testes.
 - Integrar: as do §13 (diferencial da conta de e-mail, roteiro
   MEU-01..19 reescrito para o app).
+
+## 16. Revisão, rodada 1 (27/12/2026)
+
+Correção dos achados confirmados da revisão (segurança, carga, fidelidade
+ao PHP e telas). Cada um tem um teste que falhava antes e passa depois: o
+defeito foi reintroduzido para ver o teste pegar, e desfeito. A exceção é o
+fid1-03, que é de texto (o código já fazia o certo): o teste fixa o
+comportamento que o texto novo descreve.
+
+### 16.1 O que mudou, achado a achado
+
+| Achado                        | O que mudou                                                                                                                                                                                                                                                                                                                                                   | Teste                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| seg1-01, carga1-02, carga1-03 | Cliente IMAP com orçamento de bytes por resposta contado na chegada (o socket cai ao passar), literal lido em fluxo com o que se guarda limitado, literal acima do orçamento recusado antes de ler, pedaços sem `Buffer.concat` repetido, prazo total de 60 s; no máximo 2 conversas por pessoa e 16 no processo (429)                                        | unidade `meu-imap-tetos`: servidor hostil (700 literais de 1 MiB, 2 × 20 000 linhas, lista de 30 × 512 KiB) contra um processo filho com 256 MB de heap; limites por pessoa e no processo |
+| carga1-04                     | STARTTLS com prazo: o aperto de mão que não termina derruba os dois sockets com "Tempo esgotado na criptografia (STARTTLS) com o servidor de e-mail."                                                                                                                                                                                                         | unidade `meu-imap-tetos` (servidor calado depois do "OK Begin TLS")                                                                                                                       |
+| carga1-01                     | `htmlParaTexto` (script/style e `<li>`) e o separador de endereço trocados por varreduras lineares, com a mesma saída das expressões                                                                                                                                                                                                                          | unidade `meu-mime-linear`: 2 MiB hostis em menos de 200 ms; 4 000 HTML e 6 000 endereços sorteados iguais às expressões antigas                                                           |
+| seg1-02                       | O servidor tira `position`, `z-index`, `top`/`right`/`bottom`/`left`, `inset*`, `transform*`, `translate`, `rotate` e `scale` do `style`; a caixa da tela (`.meu-email-corpo`) é o bloco que contém um `position: fixed` (`contain: layout paint`, `isolation`, `overflow`)                                                                                   | unidade `meu-email-html-rede` (estilos de sobreposição); e2e `meu-revisao1` (o fixed fica dentro da caixa e o "Responder" recebe o clique)                                                |
+| seg1-03, web1-07              | Imagem só `data:image/…` (tab, CR e LF tirados de qualquer lugar e controles das pontas, como o navegador faz); `src`, `srcset`, `poster`, `href` e `xlink:href` de fora removem o elemento; `style` com `url(` sai; "imagens bloqueadas" também quando o filtro tira `url(…)`, `image-set(`, `background`, `poster`, `srcset`, `@import`, `lowsrc`, `dynsrc` | unidade `meu-email-html-rede` (variantes com barra invertida e sem barras; o aviso em cada sinal)                                                                                         |
+| seg1-04 (núcleo)              | `nucleo/email/redeSegura.ts`: as faixas especiais do IPv6 (XMS27); `deploy/vps/lib/webapp.sh`: a mesma lista em `WEBAPP_REDES_INTERNAS` (o ::1 dentro de ::/96 continua liberado pelo localhost do systemd)                                                                                                                                                   | unidade `meu-email-html-rede` (cada faixa com e sem a exceção; a lista do deploy contém todas as do núcleo)                                                                               |
+| seg1-05                       | Resposta de múltipla escolha acima do TEXT → 422 "texto longo demais", nada gravado (antes: 500 do banco)                                                                                                                                                                                                                                                     | integração `meu-organizacao` (20 000 marcadas → 422; 10 000 → 200)                                                                                                                        |
+| fid1-01                       | Toda rota de escrita exige o `view` do assunto **e** a ação (`{ todas: [view, ação] }`), como o `core_require` do topo de cada página do PHP                                                                                                                                                                                                                  | integração `meu-organizacao` (ações concedidas e views negadas: 22 rotas de escrita → 403 e nada gravado)                                                                                 |
+| fid1-02                       | `lembrete_em` e o fim do plantão contados como o PHP: instante no fuso de São Paulo (hora que não existe usa o deslocamento de antes do salto; hora repetida fica com a primeira)                                                                                                                                                                             | diferencial `meu-funcoes` (mais de 15 000 casos contra o PHP: todos os dias de fevereiro, março, outubro e novembro de 1985 a 2019 e 3 000 datas sorteadas de 1900 a 2100)                |
+| fid1-03                       | Texto do DMS1 corrigido: lembrete que já tinha passado ao salvar dispara se ainda estiver depois da marca d'água                                                                                                                                                                                                                                              | integração `meu-lembretes` (10:21 dispara, 10:19 não)                                                                                                                                     |
+| fid1-04                       | Documentos: XMS23 fechado na §5; XMS das PDMS12, PDMS17 e PDMS18 (XMS24, XMS30, XMS31) e a frase da §6 sobre o PDMS16; `dia` e `novo` no MS14 e na §3.4; as contagens em `arquitetura.md` e `migracao-total.md`                                                                                                                                               | —                                                                                                                                                                                         |
+| carga1-05                     | A lista de solicitações não traz a mensagem nem a resposta, vem de 200 em 200 com `pagina` e `temMais` ("Ver mais" na tela); o resumo do Assistente lê página a página só até passar do corte de 24 000                                                                                                                                                       | integração `meu-organizacao` (3 500 pedidos de 60 KB: cada página abaixo de 1 MB, as 18 páginas cobrem todos sem repetir; antes, 220 MB)                                                  |
+| carga1-05 (estendido)         | Como a correção sugerida pedia: notas (MEDIUMTEXT desde o carga1-07) e tarefas abertas em páginas por orçamento de bytes (100 notas ou 200 tarefas, 4 MiB de texto; o primeiro item sempre; `inicio` e `proximo`), "Ver mais" nas duas telas e o total de abertas no topo; agenda e Hoje sem a descrição                                                      | integração `meu-organizacao` (300 notas de 200 000 caracteres: 60 MB numa resposta antes; 300 tarefas e 300 compromissos de 60 KB: 19 e 18 MB antes); e2e `meu-revisao1` ("Ver mais")     |
+| carga1-06                     | Reserva do teto pelo custo máximo (bytes UTF-8 + `max_tokens`) e recusa quando o saldo exato não cobre a reserva                                                                                                                                                                                                                                              | integração `meu-assistente` (20 simultâneas em CJK com o uso alto devolvido pelo servidor falso: 2 saem, gasto ≤ saldo; antes, as 20 saíam)                                               |
+| carga1-07                     | Conteúdo da nota com o teto do MEDIUMTEXT (antes, o do TEXT)                                                                                                                                                                                                                                                                                                  | integração `meu-organizacao` (nota de 70 KB grava; a de 100 KB gravada pelo PHP aceita a troca de cor)                                                                                    |
+| web1-01                       | "Resumir": depois do envio e da prévia vencida (409) a tela pede outra prévia (antes ficava em "Montando o texto…")                                                                                                                                                                                                                                           | e2e `meu-revisao1`                                                                                                                                                                        |
+| web1-02                       | Administração › Assistente: depois do "Salvar" (e da lista de modelos recusada) a página volta ao topo, onde está o aviso                                                                                                                                                                                                                                     | e2e `meu-revisao1` (390 px: o aviso na tela)                                                                                                                                              |
+| web1-03                       | "Testar a conexão" trava e mostra "Testando a conexão…" enquanto a chamada não volta                                                                                                                                                                                                                                                                          | e2e `meu-revisao1` (um pedido só, botão travado)                                                                                                                                          |
+| web1-04                       | Solicitações: o detalhe rola até a vista e o foco vai para o título (`tabIndex=-1`); o "Fechar o pedido" devolve o foco ao pedido da lista                                                                                                                                                                                                                    | e2e `meu-revisao1` (390 px, 25 pedidos)                                                                                                                                                   |
+| web1-05                       | E-mail: o resultado do "Responder" fica junto do formulário (`role=status`/`alert`) e o corpo enviado sai do campo                                                                                                                                                                                                                                            | e2e `meu-revisao1` (390 px)                                                                                                                                                               |
+| web1-06                       | Tarefas: depois do "Concluir" o foco vai para o "Concluir" da seguinte (ou da anterior, ou o título da lista) e a região viva anuncia "Tarefa concluída: …"                                                                                                                                                                                                   | e2e `meu-revisao1`                                                                                                                                                                        |
+| web1-08                       | Nota colorida: `--bs-body-color-rgb` e `--bs-emphasis-color(-rgb)` escuros no cartão (o título usa `.text-body`)                                                                                                                                                                                                                                              | e2e `meu-revisao1` (exclusivo: claro, escuro e automático com aparelho escuro, acima de 4,5:1)                                                                                            |
+| web1-09                       | Visão do ano: o dia com compromisso com fundo suave da primária, contorno na primária e o número na cor do texto (sobre a primária cheia, a primária clareada do escuro fica onde nem o branco, 3,75:1, nem o escuro da paleta, 3,9:1, passam)                                                                                                                | e2e `meu-revisao1` (os mesmos três temas)                                                                                                                                                 |
+
+### 16.2 Estado final dos requisitos afetados
+
+- **MS8** — gravar exige o `view` e a ação (paridade com o PHP).
+- **MS14** e **§3.4** — com `dia` (agenda) e `novo` (formulários).
+- **MS32** — `lembrete_em` e o fim do plantão iguais aos do PHP também nos
+  dias de troca do horário de verão.
+- **MS37**, **XMS4**, **PDMS14** — o conteúdo da nota é MEDIUMTEXT e grava
+  como no PHP; o teto do TEXT vale para o resto (e para a múltipla escolha).
+- **MS56** — ordem do PHP, em páginas de 200, com o id no fim (XMS28).
+- **MS23**, **MS40**, **MS50** — agenda e Hoje sem a descrição; notas e
+  tarefas abertas em páginas por orçamento de bytes (XMS32).
+- **MS87** — com as faixas especiais do IPv6 (XMS27).
+- **MS96**, **MS109** — orçamentos de bytes, prazo total, STARTTLS com
+  prazo e limite de conversas (XMS24).
+- **MS97** — o leitor MIME em tempo linear (XMS25).
+- **MS98** — filtro de estilo e de imagem (XMS26).
+- **MS129** — reserva pelo custo máximo, recusa quando não cabe (XMS29).
+- **DMS1** — o texto do lembrete atrasado corrigido.
+
+### 16.3 Divergências e defeitos novos
+
+- Divergências: **XMS23** (fechada na §5; já tinha teste), **XMS24** a
+  **XMS32**.
+- Defeitos do PHP: **PDMS20** (sobreposição no HTML do e-mail), **PDMS21**
+  (IPv6 especial na trava de SSRF), **PDMS22** (retrocesso quadrático do
+  `Mime`), **PDMS23** (lista de solicitações sem `LIMIT`), **PDMS25**
+  (notas, tarefas e compromissos sem `LIMIT`, com o texto) e **PDMS24**
+  (observação: o erro de abrir a caixa sem a troca da senha). Ficam no PHP
+  até a virada, por decisão do dono de 24/12/2026; o app já nasce sem eles.
+
+### 16.4 Outros ajustes da rodada
+
+- `roteiro-meu-espaco.md` apontava a execução dos testadores para uma
+  seção deste documento que a etapa Integrar não chegou a escrever (o
+  `docs-ancoras` acusava a âncora quebrada desde o commit de base da
+  revisão). O link passa a citar a pendência (§12.3); o registro da
+  execução no ambiente de testes continua pendente da etapa Integrar.
+- O `medir-documentos.test.ts` (Documentos) recusa, por desenho, banco cujo
+  nome não tenha um segmento de teste (`teste`, `test`, `e2e`...): a rodada
+  completa desta revisão usou um banco `unificar_meu8_…_teste`.
+- O e2e da agenda (`meu-espaco.spec.ts`) contava o plantão duas vezes na
+  semana de hoje e falhava aos domingos: a semana vai de segunda a domingo
+  (`strtotime('monday this week')`, como o PHP), e o dia seguinte de um
+  domingo já é a semana que vem. O teste passa a conferir uma vez em cada
+  semana quando hoje é domingo (a tela estava certa).
+- As referências do teste visual da Aparência (`aparencia-visual`: galeria
+  clara e escura e a tela de Aparência) regravadas num banco recriado, com o
+  que esta etapa acrescentou ao shell: o Meu espaço no topo (com o nome da
+  pessoa) e "Assistente (IA)" no menu da Administração. Só o topo e o menu
+  lateral mudaram (conferido imagem a imagem). A tolerância de 0,3% escondia
+  as duas diferenças num banco limpo; num banco já usado pela integração (a
+  ordem dos módulos mexida) a soma passava dela. Por isso a rodada completa
+  recria o banco do e2e antes do e2e.
+- O e2e sobe a API com `RH_CANAL_BILHETES_POR_CONTA=200`: a cota de bilhetes
+  do canal de denúncias (12 por conta na hora cheia) contava a execução
+  inteira, e o terceiro tema do contraste do canal (`aparencia-rh-parte-c`)
+  ficava sem bilhete quando os testes do canal tinham rodado na mesma hora
+  (falha intermitente, de relógio, sem relação com o Meu espaço). A cota
+  continua testada na integração (`rh-parte-c-revisao1`/`revisao2`).
+- Rodadas completas da revisão: na primeira, duas falhas de tempo em
+  testes de outros módulos, que este porte não toca, passaram ao rodar de
+  novo (`rh-revisao1`, carga1-01/XR36: os seis CSV simultâneos às vezes
+  terminam antes de encher as vagas e a fila, e nenhum recebe o 503
+  esperado; `enfermagem-revisao1`, web1-02: a importação grava antes de o
+  teste ver "Gravando a importação…"; a falha da faixa `chromium` impede as
+  faixas seguintes, que passaram depois com `--no-deps`). Ficam relatadas
+  para as frentes donas desses testes. A rodada final, depois da extensão
+  do carga1-05, passou inteira (test, e2e com 605 testes, caracterização).

@@ -35,6 +35,23 @@ export const LIMITES_EMAIL = {
   caracteresNomeAnexo: 255,
   /** Profundidade de partes MIME (Mime::PROFUNDIDADE_MAX). */
   profundidadeMime: 8,
+  /**
+   * Tetos de memória do cliente IMAP (revisão 1, seg1-01/carga1-02/03): o
+   * PHP só tinha o memory_limit, que derruba o pedido; no Node, um processo
+   * atende todos. Bytes recebidos por comando (soma de linhas e literais).
+   */
+  bytesRespostaImap: 1024 * 1024,
+  /** Bytes recebidos pela lista (cabeçalhos das 25 mais recentes). */
+  bytesListaImap: 4 * 1024 * 1024,
+  /** Bytes de um bloco de cabeçalhos guardados por mensagem na lista (o resto é lido e descartado). */
+  bytesCabecalhosGuardados: 128 * 1024,
+  /** Bytes recebidos na leitura de uma mensagem (a busca parcial devolve até bytesMensagem). */
+  bytesLeituraImap: 3 * 1024 * 1024,
+  /** Prazo total de uma conversa IMAP (da conexão ao LOGOUT), além dos 20 s por operação. */
+  segundosTotaisImap: 60,
+  /** Conversas IMAP ao mesmo tempo: por pessoa e no processo inteiro. */
+  conexoesImapPorPessoa: 2,
+  conexoesImapNoProcesso: 16,
 } as const;
 
 /** Portas permitidas por padrão (DMS3: as mesmas da regra de saída do firewall; configuráveis). */

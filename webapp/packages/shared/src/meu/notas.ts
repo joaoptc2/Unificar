@@ -46,6 +46,8 @@ export function prepararNota(n: NotaEntrada): {
 /** Lista: fixadas primeiro, depois as mexidas mais recentemente (meu_notas). */
 export const ConsultaNotas = z.object({
   arquivadas: z.string().max(5).optional(),
+  /** Onde começa a página (revisão 1; `inicioDaLista`). */
+  inicio: z.string().max(20).optional(),
 });
 
 export const NotaResposta = z.object({
@@ -63,5 +65,12 @@ export type NotaResposta = z.infer<typeof NotaResposta>;
 export const ListaNotasResposta = z.object({
   notas: z.array(NotaResposta),
   totalArquivadas: z.number().int().nonnegative(),
+  /**
+   * A lista vem em páginas por orçamento de bytes (revisão 1, carga1-05
+   * estendido; LIMITES_MEU.notasPorPagina e bytesPorPaginaDaLista): há mais
+   * depois desta? E onde começa a próxima.
+   */
+  temMais: z.boolean(),
+  proximo: z.number().int().nonnegative(),
 });
 export type ListaNotasResposta = z.infer<typeof ListaNotasResposta>;

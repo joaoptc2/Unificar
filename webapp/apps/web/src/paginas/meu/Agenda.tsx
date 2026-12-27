@@ -33,7 +33,7 @@ const VISTAS: [Meu.VisaoAgenda, string][] = [
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 const urlRef = (v: string, dia: string) => `/meu/agenda?vista=${v}&ref=${dia}`;
-const corDoEvento = (e: Meu.EventoResposta) =>
+const corDoEvento = (e: Meu.ItemAgenda) =>
   ({ '--meu-cor': e.cor ?? 'var(--portal-primary)' }) as CSSProperties;
 
 export function Agenda() {
@@ -64,7 +64,7 @@ function TelaDaAgenda({ a }: { a: Meu.AgendaResposta }) {
   const hoje = hojeEmSaoPaulo();
   const porId = new Map(a.eventos.map((e) => [e.id, e]));
   const doDia = (dia: string) =>
-    (a.porDia[dia] ?? []).map((id) => porId.get(id)).filter((e): e is Meu.EventoResposta => !!e);
+    (a.porDia[dia] ?? []).map((id) => porId.get(id)).filter((e): e is Meu.ItemAgenda => !!e);
   const urlEditar = (id: number) => `/meu/agenda?vista=${a.vista}&ref=${a.ref}&editar=${id}`;
   const editar = /^\d{1,10}$/.test(params.get('editar') ?? '') ? Number(params.get('editar')) : null;
   const diaPedido = params.get('dia') ?? '';
@@ -137,7 +137,7 @@ function TelaDaAgenda({ a }: { a: Meu.AgendaResposta }) {
 interface PropsDaVista {
   a: Meu.AgendaResposta;
   hoje: string;
-  doDia: (dia: string) => Meu.EventoResposta[];
+  doDia: (dia: string) => Meu.ItemAgenda[];
   podeMexer: boolean;
   urlEditar: (id: number) => string;
 }

@@ -49,9 +49,9 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
   const [ocupado, setOcupado] = useState(false);
   const [semNada, setSemNada] = useState(false);
 
-  async function pedirPrevia(): Promise<void> {
+  async function pedirPrevia(manterErro = false): Promise<void> {
     setOcupado(true);
-    setErro(null);
+    if (!manterErro) setErro(null);
     setConfirmo(false);
     try {
       const p = await api.post('/meu/assistente/previa', Meu.PreviaResposta, {
@@ -85,6 +85,7 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
     }
     setOcupado(true);
     setErro(null);
+    let refazer = false;
     try {
       const r = await api.post('/meu/assistente/envio', Meu.EnvioResposta, {
         funcao: previa.funcao,
@@ -96,13 +97,20 @@ function TelaDoAssistente({ tela, funcao }: { tela: Meu.AssistenteTela; funcao: 
       setSaldo(r.saldoCentavos);
       setPrevia(null);
       setConfirmo(false);
+      refazer = true;
     } catch (e2) {
       setErro(textoDoErro(e2));
       // A prévia venceu ou o texto mudou: a pessoa revê o que vai sair.
-      if (e2 instanceof ErroDaApi && e2.codigo === 'previa_vencida') setPrevia(null);
+      if (e2 instanceof ErroDaApi && e2.codigo === 'previa_vencida') {
+        setPrevia(null);
+        refazer = true;
+      }
     } finally {
       setOcupado(false);
     }
+    // "Resumir" monta o texto no servidor: sem prévia, pede outra, senão a tela
+    // ficava em "Montando o texto…" para sempre (revisão 1, web1-01).
+    if (refazer && !livre) await pedirPrevia(true);
   }
 
   const marcas = previa?.marcas ?? [];

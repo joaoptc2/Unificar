@@ -76,7 +76,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/agenda/eventos',
       {
-        config: { perm: 'meu:agenda.manage' },
+        config: { perm: { todas: ['meu:agenda.view', 'meu:agenda.manage'] } },
         schema: { body: Meu.EventoEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -91,7 +91,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.put(
       '/agenda/eventos/:id',
       {
-        config: { perm: 'meu:agenda.manage' },
+        config: { perm: { todas: ['meu:agenda.view', 'meu:agenda.manage'] } },
         schema: { params: ParamId, body: Meu.EventoEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -106,7 +106,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.delete(
       '/agenda/eventos/:id',
       {
-        config: { perm: 'meu:agenda.manage' },
+        config: { perm: { todas: ['meu:agenda.view', 'meu:agenda.manage'] } },
         schema: { params: ParamId, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -127,7 +127,14 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
         schema: { querystring: Meu.ConsultaNotas, response: { 200: Meu.ListaNotasResposta, ...erros } },
       },
       // `!empty($_GET['arquivadas'])`: qualquer valor não vazio e diferente de "0".
-      async (req) => O.listaDeNotas(db, euDe(req).id, !Meu.vazioPhp(req.query.arquivadas ?? '')),
+      // Em páginas por orçamento de bytes (revisão 1, carga1-05 estendido).
+      async (req) =>
+        O.listaDeNotas(
+          db,
+          euDe(req).id,
+          !Meu.vazioPhp(req.query.arquivadas ?? ''),
+          Meu.inicioDaLista(req.query.inicio),
+        ),
     );
     app.get(
       '/notas/:id',
@@ -146,7 +153,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/notas',
       {
-        config: { perm: 'meu:notas.manage' },
+        config: { perm: { todas: ['meu:notas.view', 'meu:notas.manage'] } },
         schema: { body: Meu.NotaEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -161,7 +168,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.put(
       '/notas/:id',
       {
-        config: { perm: 'meu:notas.manage' },
+        config: { perm: { todas: ['meu:notas.view', 'meu:notas.manage'] } },
         schema: { params: ParamId, body: Meu.NotaEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -180,7 +187,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
       app.post(
         `/notas/:id/${acao}`,
         {
-          config: { perm: 'meu:notas.manage' },
+          config: { perm: { todas: ['meu:notas.view', 'meu:notas.manage'] } },
           schema: { params: ParamId, response: { 200: Meu.NotaResposta, ...erros } },
         },
         async (req, reply) => {
@@ -197,7 +204,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.delete(
       '/notas/:id',
       {
-        config: { perm: 'meu:notas.manage' },
+        config: { perm: { todas: ['meu:notas.view', 'meu:notas.manage'] } },
         schema: { params: ParamId, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -215,9 +222,10 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
       '/tarefas',
       {
         config: { perm: 'meu:tarefas.view' },
-        schema: { response: { 200: Meu.ListaTarefasResposta, ...erros } },
+        schema: { querystring: Meu.ConsultaTarefas, response: { 200: Meu.ListaTarefasResposta, ...erros } },
       },
-      async (req) => O.listaDeTarefas(db, euDe(req).id),
+      // As abertas em páginas por orçamento de bytes (revisão 1, carga1-05 estendido).
+      async (req) => O.listaDeTarefas(db, euDe(req).id, Meu.inicioDaLista(req.query.inicio)),
     );
     app.get(
       '/tarefas/:id',
@@ -236,7 +244,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/tarefas',
       {
-        config: { perm: 'meu:tarefas.manage' },
+        config: { perm: { todas: ['meu:tarefas.view', 'meu:tarefas.manage'] } },
         schema: { body: Meu.TarefaEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -251,7 +259,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.put(
       '/tarefas/:id',
       {
-        config: { perm: 'meu:tarefas.manage' },
+        config: { perm: { todas: ['meu:tarefas.view', 'meu:tarefas.manage'] } },
         schema: { params: ParamId, body: Meu.TarefaEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -266,7 +274,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.put(
       '/tarefas/:id/situacao',
       {
-        config: { perm: 'meu:tarefas.manage' },
+        config: { perm: { todas: ['meu:tarefas.view', 'meu:tarefas.manage'] } },
         schema: {
           params: ParamId,
           body: Meu.SituacaoTarefaEntrada,
@@ -286,7 +294,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.delete(
       '/tarefas/:id',
       {
-        config: { perm: 'meu:tarefas.manage' },
+        config: { perm: { todas: ['meu:tarefas.view', 'meu:tarefas.manage'] } },
         schema: { params: ParamId, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -313,11 +321,15 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
         const eu = euDe(req).id;
         const aba: Meu.AbaSolicitacoes = req.query.aba === 'enviadas' ? 'enviadas' : 'recebidas';
         const todas = !Meu.vazioPhp(req.query.todas ?? '');
+        const pagina = Meu.paginaDaLista(req.query.pagina);
+        const { itens, temMais } = await S.listar(db, eu, aba, todas, pagina);
         return {
           aba,
           todas,
           pendentesRecebidas: await O.pendentesRecebidas(db, eu),
-          itens: await S.listar(db, eu, aba, todas),
+          pagina,
+          temMais,
+          itens,
         };
       },
     );
@@ -338,7 +350,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.get(
       '/pessoas',
       {
-        config: { perm: 'meu:solicitacoes.enviar' },
+        config: { perm: { todas: ['meu:solicitacoes.view', 'meu:solicitacoes.enviar'] } },
         schema: {
           querystring: Meu.ConsultaPessoas,
           response: { 200: z.array(Meu.PessoaResposta), ...erros },
@@ -349,7 +361,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/solicitacoes',
       {
-        config: { perm: 'meu:solicitacoes.enviar' },
+        config: { perm: { todas: ['meu:solicitacoes.view', 'meu:solicitacoes.enviar'] } },
         schema: { body: Meu.SolicitacaoEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -364,7 +376,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/solicitacoes/:id/resposta',
       {
-        config: { perm: 'meu:solicitacoes.responder' },
+        config: { perm: { todas: ['meu:solicitacoes.view', 'meu:solicitacoes.responder'] } },
         schema: { params: ParamId, body: Meu.RespostaEntrada, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -381,7 +393,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/solicitacoes/:id/cancelar',
       {
-        config: { perm: 'meu:solicitacoes.enviar' },
+        config: { perm: { todas: ['meu:solicitacoes.view', 'meu:solicitacoes.enviar'] } },
         schema: { params: ParamId, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {
@@ -426,7 +438,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.post(
       '/formularios',
       {
-        config: { perm: 'meu:formularios.manage' },
+        config: { perm: { todas: ['meu:formularios.view', 'meu:formularios.manage'] } },
         schema: { body: Meu.FormularioEntrada, response: { 200: SalvoFormulario, ...erros } },
       },
       async (req, reply) => {
@@ -441,7 +453,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.put(
       '/formularios/:id',
       {
-        config: { perm: 'meu:formularios.manage' },
+        config: { perm: { todas: ['meu:formularios.view', 'meu:formularios.manage'] } },
         schema: {
           params: ParamId,
           body: Meu.FormularioEntrada,
@@ -460,7 +472,7 @@ export function rotasDaOrganizacao(relogio: Relogio): FastifyPluginAsyncZod {
     app.delete(
       '/formularios/:id',
       {
-        config: { perm: 'meu:formularios.manage' },
+        config: { perm: { todas: ['meu:formularios.view', 'meu:formularios.manage'] } },
         schema: { params: ParamId, response: { 200: Gravacao, ...erros } },
       },
       async (req, reply) => {

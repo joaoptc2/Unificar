@@ -1077,7 +1077,7 @@ API).
 26/12/2026** (`porte-meu-espaco.md`, §13; as telas são da etapa Web e o
 módulo segue com `semTelas`). Especificado em
 [`porte-meu-espaco.md`](porte-meu-espaco.md) (MS1–MS140, decisões DMS1–DMS13,
-divergências XMS1–XMS21, defeitos do PHP PDMS1–PDMS19). As rotas de
+divergências XMS1–XMS32, defeitos do PHP PDMS1–PDMS25; a revisão 1 está na §16). As rotas de
 `/api/meu/...` (Hoje, agenda, notas, tarefas, solicitações, formulários, a
 caixa de e-mail pessoal e o Assistente) estão em `apps/api/src/modulos/meu/`;
 tudo é da própria pessoa — o registro de outra (e o inexistente) dá 404, nem

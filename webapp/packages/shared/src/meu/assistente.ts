@@ -14,6 +14,7 @@ import {
   CampoMarcadoMeu,
   CampoMeu,
   DataHoraBanco,
+  bytesUtf8,
   cortarCaracteres,
   tamanhoEmCaracteresMeu,
 } from './comum';
@@ -162,6 +163,21 @@ export function custoMilicentavos(
 /** Estimativa de uma falha depois de sair: ceil(caracteres / 4) tokens de entrada, 0 de saída. */
 export function tokensEstimados(texto: string): number {
   return Math.ceil(tamanhoEmCaracteresMeu(texto) / 4);
+}
+
+/** Folga de tokens para o envelope da chamada (papéis e separadores do sistema e da mensagem). */
+export const FOLGA_TOKENS_ENVELOPE = 64;
+
+/**
+ * Teto dos tokens de entrada de uma chamada, para a RESERVA do teto mensal
+ * (revisão 1, carga1-06): um token nunca cobre menos de um byte do texto,
+ * então os bytes UTF-8 do sistema e do texto, mais a folga do envelope,
+ * ficam acima do que o fornecedor conta. O ceil(caracteres / 4) do PHP
+ * (que continua sendo a estimativa da falha depois de sair) subestima texto
+ * em CJK, que gasta perto de um token por caractere.
+ */
+export function tokensDeEntradaNoMaximo(sistema: string, texto: string): number {
+  return bytesUtf8(sistema) + bytesUtf8(texto) + FOLGA_TOKENS_ENVELOPE;
 }
 
 /** Assistente::saldo em centavos: sem teto (≤ 0) → infinito; senão teto − floor(gasto / 1000), nunca negativo. */

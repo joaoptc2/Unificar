@@ -2314,9 +2314,10 @@ rede_meu() {
     (umask 077; grep -vE '^(MEU_EMAIL_SAIDA|MEU_EMAIL_PORTAS_IMAP|MEU_EMAIL_PORTAS_SMTP|IA_REDES)=' "$ETC/webapp.env" >"$env_meu"
         printf 'MEU_EMAIL_SAIDA=1\nMEU_EMAIL_PORTAS_IMAP=993\nMEU_EMAIL_PORTAS_SMTP=465,587\nIA_REDES=198.51.100.7/32\n' >>"$env_meu")
     rede=$(webapp_rede_da_api "$env_meu" "$DB" "")
-    if [[ $rede != *'IPAddressDeny=any'* && $rede == *$'\nIPAddressDeny=0.0.0.0/8 10.0.0.0/8 '*'192.168.0.0/16 '*'fc00::/7 fe80::/10 ff00::/8'$'\n'* \
+    # (revisão 1, seg1-04: as faixas especiais do IPv6 da trava de SSRF também na negação)
+    if [[ $rede != *'IPAddressDeny=any'* && $rede == *$'\nIPAddressDeny=0.0.0.0/8 10.0.0.0/8 '*'192.168.0.0/16 '*'::ffff:0:0:0/96 64:ff9b::/96 64:ff9b:1::/48 '*'2002::/16 3fff::/20 fc00::/7 fe80::/10 fec0::/10 ff00::/8'$'\n'* \
         && $rede == *$'\nExecStartPre=+/usr/sbin/nft -f '"$WEBAPP_NFT_SAIDA"$'\n'* && $rede == *'Assistente desligado'* ]]; then
-        ok "MEU_EMAIL_SAIDA=1 e meu.email.ativo sem linha (= ligado): nega só as redes internas e reservadas e carrega a regra nftables antes da API"
+        ok "MEU_EMAIL_SAIDA=1 e meu.email.ativo sem linha (= ligado): nega só as redes internas e reservadas (com as especiais do IPv6) e carrega a regra nftables antes da API"
     else
         aviso "rede com a caixa pessoal ligada: ${rede//$'\n'/ | }"; rc=1
     fi

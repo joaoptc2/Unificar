@@ -30,17 +30,15 @@ const M = Meu.MENSAGENS_MEU;
 const N = Meu.NOVAS_MENSAGENS_MEU;
 const L = Meu.LIMITES_MEU;
 
-interface LinhaSolicitacao {
+interface LinhaDaLista {
   id: number;
   remetente_id: number;
   destinatario_id: number;
   formulario_id: number | null;
   titulo: string;
-  mensagem: string | null;
   prioridade: Meu.Prioridade;
   prazo: string | null;
   situacao: Meu.SituacaoSolicitacao;
-  resposta: string | null;
   respondida_em: string | null;
   tarefa_id: number | null;
   created_at: string;
@@ -51,18 +49,27 @@ interface LinhaSolicitacao {
   formulario_titulo: string | null;
 }
 
-const SELECAO = sql.raw(`
-  SELECT s.id, s.remetente_id, s.destinatario_id, s.formulario_id, s.titulo, s.mensagem, s.prioridade,
-         s.prazo, s.situacao, s.resposta, s.respondida_em, s.tarefa_id, s.created_at,
+interface LinhaSolicitacao extends LinhaDaLista {
+  mensagem: string | null;
+  resposta: string | null;
+}
+
+const COLUNAS_LISTA = `s.id, s.remetente_id, s.destinatario_id, s.formulario_id, s.titulo, s.prioridade,
+         s.prazo, s.situacao, s.respondida_em, s.tarefa_id, s.created_at,
          r.name AS remetente_nome, r.active AS remetente_ativo,
          d.name AS destinatario_nome, d.active AS destinatario_ativo,
-         f.titulo AS formulario_titulo
+         f.titulo AS formulario_titulo`;
+const JUNCOES = `
     FROM meu_solicitacoes s
     JOIN users r ON r.id = s.remetente_id
     JOIN users d ON d.id = s.destinatario_id
-    LEFT JOIN meu_formularios f ON f.id = s.formulario_id`);
+    LEFT JOIN meu_formularios f ON f.id = s.formulario_id`;
+/** O detalhe leva a mensagem e a resposta (TEXT). */
+const SELECAO = sql.raw(`SELECT ${COLUNAS_LISTA}, s.mensagem, s.resposta${JUNCOES}`);
+/** A lista não leva os TEXT (revisão 1, carga1-05: 3 500 pedidos de 60 KB davam 400 MB). */
+const SELECAO_LISTA = sql.raw(`SELECT ${COLUNAS_LISTA}${JUNCOES}`);
 
-function daLinha(l: LinhaSolicitacao, eu: number): Meu.SolicitacaoResposta {
+function daLinhaDaLista(l: LinhaDaLista, eu: number): Meu.ItemSolicitacao {
   const enviada = Number(l.remetente_id) === eu;
   const remAtivo = Number(l.remetente_ativo) === 1;
   const destAtivo = Number(l.destinatario_ativo) === 1;
@@ -80,26 +87,44 @@ function daLinha(l: LinhaSolicitacao, eu: number): Meu.SolicitacaoResposta {
     formularioId: l.formulario_id === null ? null : Number(l.formulario_id),
     formularioTitulo: l.formulario_titulo,
     titulo: l.titulo,
-    mensagem: l.mensagem,
     prioridade: l.prioridade,
     prazo: l.prazo,
     situacao: l.situacao,
-    resposta: l.resposta,
     respondidaEm: l.respondida_em,
     tarefaId: l.tarefa_id === null ? null : Number(l.tarefa_id),
     criadaEm: l.created_at,
   };
 }
 
-/** meu_solicitacoes: recebidas ou enviadas, por padrão só as abertas (MS55, MS56). */
-export async function listar(db: Db, eu: number, aba: Meu.AbaSolicitacoes, todas: boolean) {
+function daLinha(l: LinhaSolicitacao, eu: number): Meu.SolicitacaoResposta {
+  return { ...daLinhaDaLista(l, eu), mensagem: l.mensagem, resposta: l.resposta };
+}
+
+/**
+ * meu_solicitacoes: recebidas ou enviadas, por padrão só as abertas (MS55,
+ * MS56), na ordem do PHP com o id por último para a página ser estável; 200
+ * por página, sem os TEXT (revisão 1, carga1-05).
+ */
+export async function listar(
+  db: Db,
+  eu: number,
+  aba: Meu.AbaSolicitacoes,
+  todas: boolean,
+  pagina = 1,
+): Promise<{ itens: Meu.ItemSolicitacao[]; temMais: boolean }> {
   const campo = sql.raw(aba === 'enviadas' ? 's.remetente_id' : 's.destinatario_id');
   const filtro = sql.raw(todas ? '' : " AND s.situacao IN ('pendente','aceita')");
-  const r = await db.execute(sql`${SELECAO}
+  const porPagina = L.solicitacoesPorPagina;
+  const r = await db.execute(sql`${SELECAO_LISTA}
      WHERE ${campo} = ${eu}${filtro}
      ORDER BY FIELD(s.situacao,'pendente','aceita','concluida','recusada','cancelada'),
-              (s.prazo IS NULL), s.prazo, s.created_at DESC`);
-  return linhas<LinhaSolicitacao>(r).map((l) => daLinha(l, eu));
+              (s.prazo IS NULL), s.prazo, s.created_at DESC, s.id DESC
+     LIMIT ${sql.raw(String(porPagina + 1))} OFFSET ${sql.raw(String((pagina - 1) * porPagina))}`);
+  const todasAsLinhas = linhas<LinhaDaLista>(r);
+  return {
+    itens: todasAsLinhas.slice(0, porPagina).map((l) => daLinhaDaLista(l, eu)),
+    temMais: todasAsLinhas.length > porPagina,
+  };
 }
 
 /** meu_solicitacao: só se a pessoa for uma das pontas (MS65), com as respostas do formulário (MS66). */

@@ -161,4 +161,25 @@ describe('meu-lembretes', () => {
     expect(r).toEqual({ avisos: 1, compromissos: 1 });
     expect((await avisosDe(ana)).at(-1)?.title).toBe('Lembrete: Recente');
   });
+
+  it('fid1-03: lembrete que já tinha passado quando o compromisso foi salvo dispara se ainda estiver depois da última rodada; antes dela, não', async () => {
+    relogio = new Date(Date.UTC(2026, 11, 19, 13, 20, 0)); // 10:20: rodada, marca em 10:20
+    expect(await rodarLembretes(banco.db, { agora: relogio, simular: false, tabela: 'settings' })).toEqual({
+      avisos: 0,
+      compromissos: 0,
+    });
+    // Salvos às 10:22, os dois com o horário do lembrete já passado: 10:21 (depois da marca) e 10:19 (antes).
+    await banco.db.execute(sql`
+      INSERT INTO meu_eventos (user_id, titulo, inicio, fim, dia_inteiro, lembrete_min, lembrete_em) VALUES
+        (${ana}, 'Salvo atrasado na janela', '2026-12-19 10:31:00', '2026-12-19 11:00:00', 0, 10, '2026-12-19 10:21:00'),
+        (${ana}, 'Salvo atrasado antes da marca', '2026-12-19 10:29:00', '2026-12-19 11:00:00', 0, 10, '2026-12-19 10:19:00')`);
+    relogio = new Date(Date.UTC(2026, 11, 19, 13, 25, 0)); // 10:25: próxima rodada
+    const antes = (await avisosDe(ana)).length;
+    expect(await rodarLembretes(banco.db, { agora: relogio, simular: false, tabela: 'settings' })).toEqual({
+      avisos: 1,
+      compromissos: 1,
+    });
+    const novos = (await avisosDe(ana)).slice(antes).map((a) => a.title);
+    expect(novos).toEqual(['Lembrete: Salvo atrasado na janela']);
+  });
 });

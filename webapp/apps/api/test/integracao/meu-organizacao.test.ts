@@ -262,6 +262,77 @@ describe('matriz de permissões, CSRF e cabeçalhos', () => {
       DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ${ids.bia} AND module_slug = 'meu'`);
   });
 
+  it('fid1-01: view negado com a ação concedida → toda rota de escrita responde 403 e nada é gravado (como o core_require do view no topo de cada página do PHP)', async () => {
+    const db = amb.deps.banco.db;
+    // Cada ação concedida à Bia; o view de cada assunto, negado (o "perfil do defeito" do PM1).
+    const acoes = [
+      'agenda.manage',
+      'notas.manage',
+      'tarefas.manage',
+      'solicitacoes.enviar',
+      'solicitacoes.responder',
+      'formularios.manage',
+      'email.manage',
+      'email.enviar',
+    ];
+    await conceder(db, 'user', ids.bia, 'meu', acoes, true);
+    await conceder(
+      db,
+      'user',
+      ids.bia,
+      'meu',
+      ['agenda.view', 'notas.view', 'tarefas.view', 'solicitacoes.view', 'formularios.view', 'email.view'],
+      false,
+    );
+    const contar = async () =>
+      (
+        await q<{ n: number }>(sql`
+          SELECT (SELECT COUNT(*) FROM meu_eventos WHERE user_id = ${ids.bia})
+               + (SELECT COUNT(*) FROM meu_notas WHERE user_id = ${ids.bia})
+               + (SELECT COUNT(*) FROM meu_tarefas WHERE user_id = ${ids.bia})
+               + (SELECT COUNT(*) FROM meu_solicitacoes WHERE remetente_id = ${ids.bia} OR destinatario_id = ${ids.bia})
+               + (SELECT COUNT(*) FROM meu_formularios WHERE user_id = ${ids.bia})
+               + (SELECT COUNT(*) FROM meu_email_contas WHERE user_id = ${ids.bia}) AS n`)
+      )[0]!.n;
+    const antes = Number(await contar());
+    const rotas: [Metodo, string, unknown?][] = [
+      ['POST', '/agenda/eventos', { titulo: 'x', data: '2026-12-20' }],
+      ['PUT', '/agenda/eventos/999999', { titulo: 'x', data: '2026-12-20' }],
+      ['DELETE', '/agenda/eventos/999999'],
+      ['POST', '/notas', { titulo: 'x', conteudo: 'x' }],
+      ['PUT', '/notas/999999', { titulo: 'x', conteudo: 'x' }],
+      ['DELETE', '/notas/999999'],
+      ['POST', '/notas/999999/fixar', {}],
+      ['POST', '/notas/999999/arquivar', {}],
+      ['POST', '/tarefas', { titulo: 'x' }],
+      ['PUT', '/tarefas/999999', { titulo: 'x' }],
+      ['PUT', '/tarefas/999999/situacao', { situacao: 'feita' }],
+      ['DELETE', '/tarefas/999999'],
+      ['GET', '/pessoas?q=Ana'],
+      ['POST', '/solicitacoes', { para: ids.ana, titulo: 'x', mensagem: 'x' }],
+      ['POST', '/solicitacoes/999999/resposta', { acao: 'aceitar' }],
+      ['POST', '/solicitacoes/999999/cancelar', {}],
+      ['POST', '/formularios', { titulo: 'x', campos: [] }],
+      ['PUT', '/formularios/999999', { titulo: 'x', campos: [] }],
+      ['DELETE', '/formularios/999999'],
+      ['PUT', '/email/conta', { usuario: 'x@example.com', host: '8.8.8.8' }],
+      ['POST', '/email/mensagens/1/resposta', { para: 'x@example.com', assunto: 'x', corpo: 'x' }],
+    ];
+    for (const [metodo, url, corpo] of rotas) {
+      const r = await pedir(s.bia, metodo, url, corpo);
+      expect(r.statusCode, `${metodo} ${url}`).toBe(403);
+    }
+    expect(Number(await contar())).toBe(antes);
+    // Controle: com o view de volta (só as ações concedidas), a mesma gravação passa.
+    await db.execute(sql`
+      DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ${ids.bia} AND module_slug = 'meu' AND allowed = 0`);
+    const ok = await pedir(s.bia, 'POST', '/tarefas', { titulo: 'Controle fid1-01' });
+    expect(ok.statusCode).toBe(200);
+    await db.execute(sql`DELETE FROM meu_tarefas WHERE user_id = ${ids.bia} AND titulo = 'Controle fid1-01'`);
+    await db.execute(sql`
+      DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ${ids.bia} AND module_slug = 'meu'`);
+  });
+
   it('Cache-Control: no-store em toda resposta do módulo (DMS11)', async () => {
     for (const url of ['/hoje', '/agenda', '/notas', '/tarefas', '/solicitacoes', '/formularios']) {
       expect((await pedir(s.ana, 'GET', url)).headers['cache-control']).toBe('no-store');
@@ -378,6 +449,35 @@ describe('notas e tarefas', () => {
         .json<Meu.ListaNotasResposta>()
         .notas.map((x) => x.id),
     ).toEqual([id]);
+  });
+
+  it('carga1-07: nota de 70 KB grava (MEDIUMTEXT, como no PHP) e a de 100 KB gravada pelo PHP aceita a troca de cor', async () => {
+    const db = amb.deps.banco.db;
+    const grande = `<p>${'a'.repeat(70_000)}</p>`;
+    const r = await pedir(s.bia, 'POST', '/notas', { titulo: 'Grande', conteudo: grande });
+    expect(r.statusCode).toBe(200);
+    const id = r.json<{ id: number }>().id;
+    expect((await pedir(s.bia, 'GET', `/notas/${id}`)).json<Meu.NotaResposta>().conteudo).toBe(grande);
+    // Como o PHP grava (até 200 000 caracteres antes do sanitizador), direto no banco.
+    const doPhp = `<p>${'b'.repeat(100_000)}</p>`;
+    await db.execute(sql`UPDATE meu_notas SET conteudo = ${doPhp} WHERE id = ${id}`);
+    const cor = await pedir(s.bia, 'PUT', `/notas/${id}`, {
+      titulo: 'Grande',
+      conteudo: doPhp,
+      cor: '#dcffe4',
+    });
+    expect(cor.statusCode).toBe(200);
+    const n = (await pedir(s.bia, 'GET', `/notas/${id}`)).json<Meu.NotaResposta>();
+    expect(n.cor).toBe('#dcffe4');
+    expect(n.conteudo).toBe(doPhp);
+    // O corte de 200 000 caracteres antes do sanitizador (MS37) continua.
+    const muito = await pedir(s.bia, 'POST', '/notas', { titulo: 'Corte', conteudo: 'c'.repeat(250_000) });
+    expect(muito.statusCode).toBe(200);
+    const cortada = (
+      await pedir(s.bia, 'GET', `/notas/${muito.json<{ id: number }>().id}`)
+    ).json<Meu.NotaResposta>();
+    expect(cortada.conteudo!.length).toBe(200_000);
+    await db.execute(sql`DELETE FROM meu_notas WHERE user_id = ${ids.bia} AND titulo IN ('Grande', 'Corte')`);
   });
 
   it('concluir grava a hora de São Paulo; reabrir limpa; detalhe "0" fica', async () => {
@@ -505,6 +605,64 @@ describe('solicitações', () => {
     ).toBe(200);
   });
 
+  it('carga1-05: 3 500 pedidos de 60 KB → a lista vem sem os TEXT, 200 por página, abaixo de 1 MB; o detalhe traz a mensagem', async () => {
+    const db = amb.deps.banco.db;
+    const car = await criarUsuario(db, {
+      username: `${P}car`,
+      nome: 'Car Teste',
+      email: `${P}car@example.com`,
+      senha: SENHA,
+    });
+    const sCar = (await entrar(amb.app, `${P}car`, SENHA)).sessao!;
+    // Gerado no próprio banco (60 KB × 3 500 ≈ 210 MB não passam pelo cliente).
+    await db.execute(sql`
+      INSERT INTO meu_solicitacoes (remetente_id, destinatario_id, titulo, mensagem, resposta, prioridade, situacao, prazo, created_at)
+      SELECT ${ids.ana}, ${car}, CONCAT('Carga ', n), REPEAT('m', 61440), REPEAT('r', 1024), 'normal',
+             IF(n % 2 = 0, 'pendente', 'aceita'), IF(n % 3 = 0, NULL, '2026-12-20'), '2026-12-10 08:00:00'
+        FROM (SELECT a.d + b.d * 10 + c.d * 100 + e.d * 1000 + 1 AS n
+                FROM (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                      UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) a,
+                     (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                      UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) b,
+                     (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                      UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) c,
+                     (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3) e) numeros
+       WHERE n <= 3500`);
+    try {
+      const r = await pedir(sCar, 'GET', '/solicitacoes');
+      expect(r.statusCode).toBe(200);
+      expect(r.rawPayload.length).toBeLessThan(1024 * 1024);
+      const p1 = r.json<Meu.ListaSolicitacoesResposta & { itens: Record<string, unknown>[] }>();
+      expect(p1).toMatchObject({ pagina: 1, temMais: true, pendentesRecebidas: 1750 });
+      expect(p1.itens).toHaveLength(Meu.LIMITES_MEU.solicitacoesPorPagina);
+      expect(p1.itens[0]).not.toHaveProperty('mensagem');
+      expect(p1.itens[0]).not.toHaveProperty('resposta');
+      // Ordem do PHP: pendentes antes das aceitas, com prazo antes de sem prazo.
+      expect(p1.itens[0]).toMatchObject({ situacao: 'pendente', prazo: '2026-12-20' });
+      // As páginas cobrem todos, sem repetir, e a última diz que acabou.
+      const vistos = new Set<number>();
+      let ultima = p1;
+      for (let pagina = 1; ; pagina++) {
+        const rp = await pedir(sCar, 'GET', `/solicitacoes?pagina=${pagina}`);
+        expect(rp.rawPayload.length).toBeLessThan(1024 * 1024);
+        ultima = rp.json();
+        for (const i of ultima.itens) vistos.add(i.id);
+        if (!ultima.temMais) break;
+      }
+      expect(ultima).toMatchObject({ pagina: 18 });
+      expect(ultima.itens).toHaveLength(100);
+      expect(vistos.size).toBe(3500);
+      // Página fora do padrão vale 1.
+      expect((await pedir(sCar, 'GET', '/solicitacoes?pagina=abc')).json()).toMatchObject({ pagina: 1 });
+      const d = (
+        await pedir(sCar, 'GET', `/solicitacoes/${p1.itens[0]!.id}`)
+      ).json<Meu.SolicitacaoResposta>();
+      expect(d.mensagem).toHaveLength(61440);
+    } finally {
+      await db.execute(sql`DELETE FROM meu_solicitacoes WHERE destinatario_id = ${car}`);
+    }
+  }, 120_000);
+
   it('busca de pessoas: só ativas, sem a própria, curinga escapado', async () => {
     const todas = (await pedir(s.ana, 'GET', `/pessoas?q=${encodeURIComponent(P)}`)).json<{ id: number }[]>();
     expect(todas.map((p) => p.id)).not.toContain(ids.ana);
@@ -557,6 +715,35 @@ describe('formulários (XMS6)', () => {
     });
   });
 
+  it('seg1-05: múltipla escolha com 20 000 marcadas passa do TEXT da resposta → 422, nada gravado (antes: 500)', async () => {
+    const fid = (
+      await pedir(s.ana, 'POST', '/formularios', {
+        titulo: 'Múltipla grande',
+        ativo: '1',
+        campos: [{ rotulo: 'Cores', tipo: 'multiple', opcoes: 'A\nB' }],
+      })
+    ).json<{ id: number }>().id;
+    const campo = (await pedir(s.bia, 'GET', `/formularios/${fid}/responder`)).json<Meu.FormularioResposta>()
+      .campos[0]!;
+    const antes = await q<{ n: number }>(
+      sql`SELECT COUNT(*) AS n FROM meu_solicitacoes WHERE formulario_id = ${fid}`,
+    );
+    const grande = await pedir(s.bia, 'POST', `/formularios/${fid}/envios`, {
+      campo: { [campo.id]: Array(20_000).fill('A') },
+    });
+    expect(grande.statusCode).toBe(422);
+    expect(grande.json()).toMatchObject({ mensagem: Meu.NOVAS_MENSAGENS_MEU.textoLongoDemais });
+    const depois = await q<{ n: number }>(
+      sql`SELECT COUNT(*) AS n FROM meu_solicitacoes WHERE formulario_id = ${fid}`,
+    );
+    expect(Number(depois[0]!.n)).toBe(Number(antes[0]!.n));
+    // Controle: 10 000 marcadas cabem (como no PHP, repetição mantida).
+    const cabe = await pedir(s.bia, 'POST', `/formularios/${fid}/envios`, {
+      campo: { [campo.id]: Array(10_000).fill('A') },
+    });
+    expect(cabe.statusCode).toBe(200);
+  });
+
   it('corrida salvar perguntas × enviar: as respostas nunca ficam órfãs', async () => {
     const fid = (
       await pedir(s.ana, 'POST', '/formularios', {
@@ -582,4 +769,162 @@ describe('formulários (XMS6)', () => {
        WHERE s.formulario_id = ${fid} AND c.id IS NULL`);
     expect(Number(orfas[0]!.c)).toBe(0);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Revisão 1, carga1-05 estendido (XMS32): as outras listas pessoais com
+// texto longo — notas (MEDIUMTEXT, até 200 000 caracteres desde o carga1-07),
+// tarefas abertas (detalhe TEXT) e compromissos (descrição TEXT) — também
+// tinham resposta sem teto, e uma pessoa derrubava o processo com os
+// próprios dados.
+describe('carga1-05 estendido: notas, tarefas e agenda com teto por resposta', () => {
+  const NUMEROS = `(SELECT a.d + b.d * 10 + c.d * 100 + 1 AS n
+      FROM (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+            UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) a,
+           (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+            UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) b,
+           (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3) c) numeros`;
+  const TETO = Meu.LIMITES_MEU.bytesPorPaginaDaLista * 2;
+  let dono = 0;
+  let sDono: Sessao;
+
+  beforeAll(async () => {
+    dono = await criarUsuario(amb.deps.banco.db, {
+      username: `${P}gde`,
+      nome: 'Gde Teste',
+      email: `${P}gde@example.com`,
+      senha: SENHA,
+    });
+    sDono = (await entrar(amb.app, `${P}gde`, SENHA)).sessao!;
+  }, 60_000);
+
+  it('300 notas de 200 000 caracteres (60 MB) → páginas abaixo do teto, que cobrem todas sem repetir', async () => {
+    const db = amb.deps.banco.db;
+    // Gerado no próprio banco, como o PHP grava (60 MB não passam pelo cliente).
+    await db.execute(
+      sql.raw(`INSERT INTO meu_notas (user_id, titulo, conteudo, fixada, updated_at)
+               SELECT ${dono}, CONCAT('Grande ', n), REPEAT('g', 200000), IF(n <= 5, 1, 0),
+                      DATE_ADD('2026-12-01 08:00:00', INTERVAL n MINUTE)
+                 FROM ${NUMEROS} WHERE n <= 300`),
+    );
+    try {
+      const r = await pedir(sDono, 'GET', '/notas');
+      expect(r.statusCode).toBe(200);
+      expect(r.rawPayload.length).toBeLessThan(TETO);
+      const p1 = r.json<Meu.ListaNotasResposta>();
+      expect(p1.temMais).toBe(true);
+      // As fixadas primeiro, depois as mexidas mais recentemente (MS40).
+      expect(p1.notas.slice(0, 5).every((n) => n.fixada)).toBe(true);
+      expect(p1.notas[5]!.titulo).toBe('Grande 300');
+      expect(p1.notas[0]!.conteudo).toHaveLength(200_000);
+      const vistas = new Set<number>();
+      let ultima = p1;
+      let inicio = 0;
+      for (let i = 0; i < 100; i++) {
+        const rp = await pedir(sDono, 'GET', `/notas${inicio > 0 ? `?inicio=${inicio}` : ''}`);
+        expect(rp.rawPayload.length).toBeLessThan(TETO);
+        ultima = rp.json<Meu.ListaNotasResposta>();
+        for (const n of ultima.notas) {
+          expect(vistas.has(n.id)).toBe(false);
+          vistas.add(n.id);
+        }
+        if (!ultima.temMais) break;
+        expect(ultima.proximo).toBe(inicio + ultima.notas.length);
+        inicio = ultima.proximo;
+      }
+      expect(vistas.size).toBe(300);
+      // Início fora do padrão vale o começo.
+      expect(
+        (await pedir(sDono, 'GET', '/notas?inicio=abc')).json<Meu.ListaNotasResposta>().notas[0]!.id,
+      ).toBe(p1.notas[0]!.id);
+      // Notas pequenas: o teto é o número por página.
+      await db.execute(sql`DELETE FROM meu_notas WHERE user_id = ${dono}`);
+      await db.execute(
+        sql.raw(`INSERT INTO meu_notas (user_id, titulo, conteudo)
+                 SELECT ${dono}, CONCAT('Pequena ', n), 'p' FROM ${NUMEROS} WHERE n <= 150`),
+      );
+      const pequenas = (await pedir(sDono, 'GET', '/notas')).json<Meu.ListaNotasResposta>();
+      expect(pequenas.notas).toHaveLength(Meu.LIMITES_MEU.notasPorPagina);
+      expect(pequenas).toMatchObject({ temMais: true, proximo: Meu.LIMITES_MEU.notasPorPagina });
+      const resto = (
+        await pedir(sDono, 'GET', `/notas?inicio=${pequenas.proximo}`)
+      ).json<Meu.ListaNotasResposta>();
+      expect(resto.notas).toHaveLength(50);
+      expect(resto.temMais).toBe(false);
+      // A outra pessoa não vê nada disso (MS3).
+      expect((await pedir(s.bia, 'GET', `/notas?inicio=0`)).json<Meu.ListaNotasResposta>().notas.length).toBe(
+        0,
+      );
+    } finally {
+      await db.execute(sql`DELETE FROM meu_notas WHERE user_id = ${dono}`);
+    }
+  }, 120_000);
+
+  it('300 tarefas abertas com 60 KB de detalhe → páginas abaixo do teto; total e concluídas na primeira', async () => {
+    const db = amb.deps.banco.db;
+    await db.execute(
+      sql.raw(`INSERT INTO meu_tarefas (user_id, titulo, detalhe, prioridade, situacao, prazo, concluida_em)
+               SELECT ${dono}, CONCAT('Tarefa ', n), REPEAT('d', 61440), 'normal',
+                      IF(n > 300, 'concluida', 'aberta'), IF(n % 2 = 0, NULL, '2026-12-20'),
+                      IF(n > 300, '2026-12-15 10:00:00', NULL)
+                 FROM ${NUMEROS} WHERE n <= 310`),
+    );
+    try {
+      const r = await pedir(sDono, 'GET', '/tarefas');
+      expect(r.statusCode).toBe(200);
+      expect(r.rawPayload.length).toBeLessThan(TETO);
+      const p1 = r.json<Meu.ListaTarefasResposta>();
+      expect(p1).toMatchObject({ totalAbertas: 300, temMais: true });
+      expect(p1.concluidas).toHaveLength(10);
+      // Ordem do MS12: com prazo antes de sem prazo.
+      expect(p1.abertas[0]!.prazo).toBe('2026-12-20');
+      const vistas = new Set<number>();
+      let inicio = 0;
+      for (let i = 0; i < 100; i++) {
+        const rp = await pedir(sDono, 'GET', `/tarefas${inicio > 0 ? `?inicio=${inicio}` : ''}`);
+        expect(rp.rawPayload.length).toBeLessThan(TETO);
+        const pg = rp.json<Meu.ListaTarefasResposta>();
+        if (inicio > 0) expect(pg.concluidas).toEqual([]);
+        for (const t of pg.abertas) {
+          expect(vistas.has(t.id)).toBe(false);
+          vistas.add(t.id);
+        }
+        if (!pg.temMais) break;
+        inicio = pg.proximo;
+      }
+      expect(vistas.size).toBe(300);
+    } finally {
+      await db.execute(sql`DELETE FROM meu_tarefas WHERE user_id = ${dono}`);
+    }
+  }, 120_000);
+
+  it('300 compromissos no dia com 60 KB de descrição → a agenda e o Hoje sem a descrição, abaixo de 1 MB; o compromisso aberto traz a descrição', async () => {
+    const db = amb.deps.banco.db;
+    await db.execute(
+      sql.raw(`INSERT INTO meu_eventos (user_id, titulo, descricao, inicio, fim, dia_inteiro)
+               SELECT ${dono}, CONCAT('Compromisso ', n), REPEAT('x', 61440),
+                      '2026-12-16 08:00:00', '2026-12-16 09:00:00', 0
+                 FROM ${NUMEROS} WHERE n <= 300`),
+    );
+    try {
+      const r = await pedir(sDono, 'GET', '/agenda?vista=mes&ref=2026-12-01');
+      expect(r.statusCode).toBe(200);
+      expect(r.rawPayload.length).toBeLessThan(1024 * 1024);
+      const a = r.json<Meu.AgendaResposta & { eventos: Record<string, unknown>[] }>();
+      expect(a.eventos).toHaveLength(300);
+      expect(a.eventos[0]).not.toHaveProperty('descricao');
+      const hoje = await pedir(sDono, 'GET', '/hoje');
+      expect(hoje.statusCode).toBe(200);
+      expect(hoje.rawPayload.length).toBeLessThan(1024 * 1024);
+      const h = hoje.json<Meu.HojeResposta & { agenda: Record<string, unknown>[] }>();
+      expect(h.agenda).toHaveLength(300);
+      expect(h.agenda[0]).not.toHaveProperty('descricao');
+      const um = (
+        await pedir(sDono, 'GET', `/agenda/eventos/${a.eventos[0]!.id}`)
+      ).json<Meu.EventoResposta>();
+      expect(um.descricao).toHaveLength(61440);
+    } finally {
+      await db.execute(sql`DELETE FROM meu_eventos WHERE user_id = ${dono}`);
+    }
+  }, 120_000);
 });

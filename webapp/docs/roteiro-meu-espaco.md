@@ -6,8 +6,9 @@ para as telas do app, **com os mesmos códigos** (MEU-01 a MEU-19), para compara
 caso a caso com o que os testadores já fizeram no portal atual
 ([plano, §7.3](migracao-total.md#73-roteiro-dos-testadores-no-app-novo-módulo-a-módulo)),
 e três casos novos da migração (MEU-20 a MEU-22). A execução no ambiente de
-testes está em
-[`porte-meu-espaco.md`, §16.4](porte-meu-espaco.md#164-roteiro-dos-testadores-no-ambiente-de-testes).
+testes ainda não foi registrada: é pendência da etapa Integrar
+([`porte-meu-espaco.md`, §12.3](porte-meu-espaco.md#123-catálogo-anonimizador-roteiro)),
+e o resultado entra no `porte-meu-espaco.md` quando for feita.
 
 Para qualquer pessoa do hospital. Não é preciso saber programar.
 
@@ -36,43 +37,43 @@ Para qualquer pessoa do hospital. Não é preciso saber programar.
 
 ### Contas e dados usados neste roteiro
 
-| Login              | O que já tem no Meu espaço                                                                                                                                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Login              | O que já tem no Meu espaço                                                                                                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `teste.rh`         | "Compromisso de teste" amanhã às 09:00; "Fechamento do mês (exemplo)" no último dia do mês (dia inteiro); "Nota de teste" fixada; "Tarefa de teste" com prazo em 3 dias; uma solicitação **enviada** para o Teste Qualidade |
-| `teste.qualidade`  | Uma solicitação **recebida** do Teste RH: "Revisar o POP de higienização (exemplo)"                                                                                                                                            |
-| `teste.manutencao` | Nada; recebe a solicitação do MEU-11                                                                                                                                                                                           |
-| `teste.semacesso`  | Nada; serve para conferir que o Meu espaço existe mesmo sem módulo nenhum                                                                                                                                                      |
-| `admin`            | Nada; serve para conferir a privacidade e, no MEU-21, ligar o Assistente                                                                                                                                                       |
-| `000.000.001-91`   | Ana (funcionária): o mesmo conjunto do `teste.rh` (compromissos, nota e tarefa); entra com a data de nascimento `15031985` e troca a senha no primeiro acesso                                                                  |
+| `teste.qualidade`  | Uma solicitação **recebida** do Teste RH: "Revisar o POP de higienização (exemplo)"                                                                                                                                         |
+| `teste.manutencao` | Nada; recebe a solicitação do MEU-11                                                                                                                                                                                        |
+| `teste.semacesso`  | Nada; serve para conferir que o Meu espaço existe mesmo sem módulo nenhum                                                                                                                                                   |
+| `admin`            | Nada; serve para conferir a privacidade e, no MEU-21, ligar o Assistente                                                                                                                                                    |
+| `000.000.001-91`   | Ana (funcionária): o mesmo conjunto do `teste.rh` (compromissos, nota e tarefa); entra com a data de nascimento `15031985` e troca a senha no primeiro acesso                                                               |
 
 A senha das contas `teste.*` e do `admin` é `Teste@2026`.
 
 ## Lista dos casos
 
-| ID     | Caso                                                         | Perfil                         | ◆   |
-| ------ | ------------------------------------------------------------ | ------------------------------ | --- |
-| MEU-01 | Abrir o Meu espaço (página Hoje)                             | teste.rh                       |     |
-| MEU-02 | Agenda: mês, semana e ano                                    | teste.rh                       |     |
-| MEU-03 | Novo compromisso                                             | teste.rh                       |     |
-| MEU-04 | Plantão noturno: fim no dia seguinte                         | teste.rh                       |     |
-| MEU-05 | Compromisso de dia inteiro e o último dia do mês             | teste.rh                       |     |
-| MEU-06 | Navegar os meses a partir de um dia 31 e em fevereiro bissexto | teste.rh                     |     |
-| MEU-07 | Editar e excluir compromisso                                 | teste.rh                       |     |
-| MEU-08 | Tarefas                                                      | teste.rh                       |     |
-| MEU-09 | Notas                                                        | teste.rh                       |     |
-| MEU-10 | Solicitação recebida: aceitar, recusar, concluir             | teste.qualidade + teste.rh     |     |
-| MEU-11 | Pedir algo a outra pessoa                                    | teste.rh + teste.manutencao    |     |
-| MEU-12 | Formulários de solicitação                                   | teste.qualidade + teste.rh     |     |
-| MEU-13 | Caixa de e-mail pessoal                                      | teste.rh                       |     |
-| MEU-14 | Assistente desligado não aparece                             | teste.rh                       |     |
-| MEU-15 | As permissões do Meu espaço continuam depois de salvar a ficha | teste.rh + admin             |     |
-| MEU-16 | Não deve acontecer: ver o Meu espaço de outra pessoa pela URL | admin                         | ◆   |
-| MEU-17 | Perfil sem módulo tem o próprio Meu espaço                   | teste.semacesso                |     |
-| MEU-18 | Funcionário com o próprio Meu espaço                         | Ana                            |     |
-| MEU-19 | Meu espaço no celular                                        | teste.rh                       |     |
-| MEU-20 | Lembrete da agenda no sino                                   | teste.rh (+ TI)                | ◆   |
-| MEU-21 | Assistente ligado pelo administrador: a prévia antes do envio | admin + teste.rh              | ◆   |
-| MEU-22 | Caixa de e-mail apontando para a rede interna                | teste.rh                       | ◆   |
+| ID     | Caso                                                           | Perfil                      | ◆   |
+| ------ | -------------------------------------------------------------- | --------------------------- | --- |
+| MEU-01 | Abrir o Meu espaço (página Hoje)                               | teste.rh                    |     |
+| MEU-02 | Agenda: mês, semana e ano                                      | teste.rh                    |     |
+| MEU-03 | Novo compromisso                                               | teste.rh                    |     |
+| MEU-04 | Plantão noturno: fim no dia seguinte                           | teste.rh                    |     |
+| MEU-05 | Compromisso de dia inteiro e o último dia do mês               | teste.rh                    |     |
+| MEU-06 | Navegar os meses a partir de um dia 31 e em fevereiro bissexto | teste.rh                    |     |
+| MEU-07 | Editar e excluir compromisso                                   | teste.rh                    |     |
+| MEU-08 | Tarefas                                                        | teste.rh                    |     |
+| MEU-09 | Notas                                                          | teste.rh                    |     |
+| MEU-10 | Solicitação recebida: aceitar, recusar, concluir               | teste.qualidade + teste.rh  |     |
+| MEU-11 | Pedir algo a outra pessoa                                      | teste.rh + teste.manutencao |     |
+| MEU-12 | Formulários de solicitação                                     | teste.qualidade + teste.rh  |     |
+| MEU-13 | Caixa de e-mail pessoal                                        | teste.rh                    |     |
+| MEU-14 | Assistente desligado não aparece                               | teste.rh                    |     |
+| MEU-15 | As permissões do Meu espaço continuam depois de salvar a ficha | teste.rh + admin            |     |
+| MEU-16 | Não deve acontecer: ver o Meu espaço de outra pessoa pela URL  | admin                       | ◆   |
+| MEU-17 | Perfil sem módulo tem o próprio Meu espaço                     | teste.semacesso             |     |
+| MEU-18 | Funcionário com o próprio Meu espaço                           | Ana                         |     |
+| MEU-19 | Meu espaço no celular                                          | teste.rh                    |     |
+| MEU-20 | Lembrete da agenda no sino                                     | teste.rh (+ TI)             | ◆   |
+| MEU-21 | Assistente ligado pelo administrador: a prévia antes do envio  | admin + teste.rh            | ◆   |
+| MEU-22 | Caixa de e-mail apontando para a rede interna                  | teste.rh                    | ◆   |
 
 ---
 
@@ -224,7 +225,7 @@ aparece; passo 3, "Compromisso excluído." e ele some da agenda.
 
 1. No menu, clique em **Tarefas**.
 2. Em **Nova tarefa**, preencha **O que precisa ser feito** `Conferir escala de
-   teste`, **Prazo** amanhã, **Prioridade** Alta. Clique em **Adicionar**.
+teste`, **Prazo** amanhã, **Prioridade** Alta. Clique em **Adicionar**.
 3. Marque a tarefa como feita (botão **Concluir**) e depois reabra
    (**Reabrir**).
 4. Edite (lápis **Editar**), clique em **Salvar**; depois exclua (**Excluir**)
@@ -305,7 +306,7 @@ situação **Aceita**.
    confira a lista **Para quem**.
 3. Busque `manut` e escolha em **Para quem** o "Teste Manutenção (perfil
    fictício)". Preencha **O que você precisa** `Trocar lâmpada da sala de
-   teste`, **Para quando** daqui a 2 dias e **Prioridade** Normal. Clique em
+teste`, **Para quando** daqui a 2 dias e **Prioridade** Normal. Clique em
    **Enviar**.
 4. Entre como `teste.manutencao`: confira o sino e o Meu espaço >
    **Solicitações** > **Recebidas**. Abra a solicitação, escreva uma resposta
@@ -549,7 +550,7 @@ chave e os modelos **fictícios** abaixo; **não envie** nada ao assistente.
 2. Marque **Assistente ligado**, escolha o **Modelo** e clique em **Salvar**.
 3. No B, abra o Meu espaço: confira o menu e clique em **Assistente**. Em **Sua
    anotação**, escreva `Paciente do leito 3 com CPF 000.000.001-91: pedir a
-   troca do curativo.` e clique em **Revisar o que será enviado**.
+troca do curativo.` e clique em **Revisar o que será enviado**.
 4. **Não** clique em **Enviar mesmo assim**. No A, desmarque **Assistente
    ligado** e clique em **Salvar**; no B, recarregue o Meu espaço.
 

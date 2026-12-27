@@ -90,8 +90,19 @@ export const TarefaResposta = z.object({
 });
 export type TarefaResposta = z.infer<typeof TarefaResposta>;
 
+/** Lista de tarefas: onde começa a página das abertas (revisão 1; `inicioDaLista`). */
+export const ConsultaTarefas = z.object({
+  inicio: z.string().max(20).optional(),
+});
+
 export const ListaTarefasResposta = z.object({
+  /** Uma página das abertas (revisão 1, carga1-05 estendido: por orçamento de bytes). */
   abertas: z.array(TarefaResposta),
+  /** As 20 últimas concluídas; só na primeira página (nas seguintes, vazia). */
   concluidas: z.array(TarefaResposta),
+  /** Quantas abertas há no todo (o "N em aberto" do topo). */
+  totalAbertas: z.number().int().nonnegative(),
+  temMais: z.boolean(),
+  proximo: z.number().int().nonnegative(),
 });
 export type ListaTarefasResposta = z.infer<typeof ListaTarefasResposta>;

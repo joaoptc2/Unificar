@@ -62,7 +62,7 @@ export function rotasDoEmail(relogio: Relogio, rede: RedeEmailPessoal): FastifyP
     app.put(
       '/email/conta',
       {
-        config: { perm: 'meu:email.manage' },
+        config: { perm: { todas: ['meu:email.view', 'meu:email.manage'] } },
         schema: { body: Meu.ContaEntrada, response: { 200: Aviso, ...erros } },
       },
       async (req, reply) => {
@@ -141,7 +141,7 @@ export function rotasDoEmail(relogio: Relogio, rede: RedeEmailPessoal): FastifyP
     app.post(
       '/email/mensagens/:uid/resposta',
       {
-        config: { perm: 'meu:email.enviar' },
+        config: { perm: { todas: ['meu:email.view', 'meu:email.enviar'] } },
         schema: { params: ParamUid, body: Meu.ResponderEmailEntrada, response: { 200: Aviso, ...erros } },
       },
       async (req, reply) => {

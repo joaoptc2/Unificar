@@ -137,4 +137,8 @@ export const NOVAS_MENSAGENS_MEU = {
   confirmeMarcas: 'Marque a confirmação de que não há dado de paciente para enviar mesmo assim.',
   anexoSoNoWebmail: 'Anexos não são baixados aqui: abra pelo webmail.',
   imagensBloqueadas: 'Imagens externas desta mensagem foram bloqueadas.',
+  /** Revisão 1 (seg1-01/carga1-02): a resposta do servidor passou do teto de bytes. */
+  imapDadosDemais: 'O servidor de e-mail mandou dados demais para uma resposta; a conexão foi encerrada.',
+  /** Revisão 1 (carga1-03): conversas IMAP simultâneas acima do teto. */
+  caixaOcupada: 'A caixa de e-mail já está sendo consultada; tente de novo em instantes.',
 } as const;

@@ -284,6 +284,12 @@ export default defineConfig({
             // a tela mostra "A consulta de CEP não respondeu" (o preenchimento é
             // testado com a resposta da rota simulada no navegador).
             RH_CEP_URL: process.env.E2E_RH_CEP_URL ?? 'http://127.0.0.1:9/ws',
+            // A cota de bilhetes do canal de denúncias (12 por conta na hora
+            // cheia, em produção) conta a execução inteira: os testes do canal
+            // e os de contraste abrem o formulário com a mesma conta e, na mesma
+            // hora, o terceiro tema ficava sem bilhete. A cota é testada na
+            // integração (rh-parte-c-revisao1/2) — etapa 8, revisão 1.
+            RH_CANAL_BILHETES_POR_CONTA: '200',
           },
         },
         {

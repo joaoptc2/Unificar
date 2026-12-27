@@ -11,6 +11,15 @@
  * (PDMS12). Tetos do PHP: prazo de 20 s renovado por comando, literais
  * lidos por tamanho com teto, mais de 20 000 linhas sem concluir → recusa.
  *
+ * Tetos do app (revisão 1, seg1-01, carga1-02, carga1-03, carga1-04): no
+ * PHP o memory_limit derrubava só o pedido; aqui um processo atende todos,
+ * então cada comando tem um ORÇAMENTO DE BYTES recebidos (linhas e
+ * literais somados, contados na chegada, antes de qualquer leitura — um
+ * servidor que inunda a conexão é cortado mesmo antes do LOGIN); os
+ * literais são lidos em fluxo, guardando só o que serve (o resto é
+ * descartado); os literais contam nas 20 000 linhas; a conversa inteira
+ * tem prazo total, e o aperto de mão do STARTTLS tem prazo próprio.
+ *
  * Nada é registrado: nem as linhas da conversa, nem as credenciais.
  */
 import type { Socket } from 'node:net';
@@ -20,9 +29,17 @@ import { Meu, trimPhp } from '@unificar/shared';
 import { cabecalhos, decodeCabecalho, endereco, dataDoCabecalho } from './mime';
 
 export const TAMANHO_MAX = Meu.LIMITES_EMAIL.bytesMensagem;
+const LE = Meu.LIMITES_EMAIL;
 const MARCA_LITERAL = '\x00LITERAL\x00';
 const LINHAS_MAX = 20_000;
 const BYTES_LINHA = 16_384;
+
+/** O orçamento de um comando: bytes recebidos no todo e bytes guardados de cada literal. */
+interface Orcamento {
+  bytes: number;
+  guardarLiteral: number;
+}
+const ORCAMENTO_PADRAO: Orcamento = { bytes: LE.bytesRespostaImap, guardarLiteral: 64 * 1024 };
 
 export class ErroImap extends Error {}
 
@@ -35,6 +52,8 @@ export interface AlvoImap {
   seguranca: 'ssl' | 'starttls';
   /** Segundos por operação (meu_email_conectar: 20). */
   tempoLimite: number;
+  /** Segundos da conversa inteira (padrão: LIMITES_EMAIL.segundosTotaisImap). */
+  prazoTotal?: number;
   ca?: string | Buffer;
 }
 
@@ -65,18 +84,38 @@ export function citarImap(v: string): string {
 
 export class ClienteImap {
   private sock: Socket | TLSSocket | null = null;
-  private buffer = Buffer.alloc(0);
+  /** O que já foi juntado para leitura; o que chegou depois espera em `pedacos` (sem cópia a cada pedaço). */
+  private buffer: Buffer = Buffer.alloc(0);
+  private pedacos: Buffer[] = [];
   private fim = false;
   private acordar: (() => void) | null = null;
   private tag = 0;
   private limite = 0;
+  private readonly prazoFinal: number;
+  /** Bytes recebidos no comando atual e o teto dele. */
+  private recebidos = 0;
+  private orcamento = ORCAMENTO_PADRAO.bytes;
+  private estourou = false;
 
-  constructor(private readonly alvo: AlvoImap) {}
+  constructor(private readonly alvo: AlvoImap) {
+    this.prazoFinal = Date.now() + (alvo.prazoTotal ?? LE.segundosTotaisImap) * 1000;
+  }
 
   private prender(s: Socket | TLSSocket): void {
     this.sock = s;
     s.on('data', (d: Buffer) => {
-      this.buffer = Buffer.concat([this.buffer, d]);
+      if (this.estourou) return;
+      this.recebidos += d.length;
+      if (this.recebidos > this.orcamento) {
+        // Corta na chegada: nada além do orçamento fica na memória.
+        this.estourou = true;
+        this.pedacos = [];
+        this.buffer = Buffer.alloc(0);
+        this.fim = true;
+        s.destroy();
+      } else {
+        this.pedacos.push(d);
+      }
       this.acordar?.();
     });
     const terminar = () => {
@@ -88,8 +127,28 @@ export class ClienteImap {
     s.on('error', terminar);
   }
 
+  /** Um comando novo: orçamento zerado e prazo por operação renovado (nunca além do prazo total). */
+  private novoComando(orcamento: number): void {
+    this.recebidos = this.buffer.length + this.pedacos.reduce((t, p) => t + p.length, 0);
+    this.orcamento = orcamento;
+    this.limite = Math.min(Date.now() + this.alvo.tempoLimite * 1000, this.prazoFinal);
+  }
+
+  private conferirOrcamento(): void {
+    if (this.estourou) throw new ErroImap(Meu.NOVAS_MENSAGENS_MEU.imapDadosDemais);
+  }
+
+  private juntar(): void {
+    if (this.pedacos.length === 0) return;
+    this.buffer =
+      this.buffer.length === 0 && this.pedacos.length === 1
+        ? this.pedacos[0]!
+        : Buffer.concat([this.buffer, ...this.pedacos]);
+    this.pedacos = [];
+  }
+
   private esperar(): Promise<void> {
-    const resta = this.limite - Date.now();
+    const resta = Math.min(this.limite, this.prazoFinal) - Date.now();
     if (resta <= 0) return Promise.reject(new ErroImap('Tempo esgotado aguardando o servidor de e-mail.'));
     return new Promise((ok, falha) => {
       const t = setTimeout(() => {
@@ -106,7 +165,9 @@ export class ClienteImap {
 
   private async lerLinha(): Promise<string> {
     for (;;) {
+      this.conferirOrcamento();
       if (!this.sock) throw new ErroImap('A conexão com o servidor foi encerrada.');
+      this.juntar();
       const nl = this.buffer.indexOf(0x0a);
       if (nl !== -1 && nl < BYTES_LINHA) {
         const linha = this.buffer.subarray(0, nl + 1).toString('latin1');
@@ -124,14 +185,32 @@ export class ClienteImap {
     }
   }
 
-  private async lerBytes(n: number): Promise<string> {
-    while (this.buffer.length < n) {
+  /**
+   * Um literal de n bytes, lido em fluxo: guarda os primeiros `guardar`
+   * bytes e descarta o resto à medida que chega (a memória não cresce com n).
+   */
+  private async lerLiteral(n: number, guardar: number): Promise<string> {
+    const guardados: Buffer[] = [];
+    let quantosGuardados = 0;
+    let falta = n;
+    for (;;) {
+      this.conferirOrcamento();
+      this.juntar();
+      if (this.buffer.length > 0 && falta > 0) {
+        const pega = Math.min(falta, this.buffer.length);
+        const parte = this.buffer.subarray(0, pega);
+        if (quantosGuardados < guardar) {
+          const cabe = parte.subarray(0, guardar - quantosGuardados);
+          guardados.push(cabe);
+          quantosGuardados += cabe.length;
+        }
+        this.buffer = this.buffer.subarray(pega);
+        falta -= pega;
+      }
+      if (falta === 0) return Buffer.concat(guardados).toString('latin1');
       if (this.fim || !this.sock) throw new ErroImap('A conexão caiu no meio de uma mensagem.');
       await this.esperar();
     }
-    const dados = this.buffer.subarray(0, n).toString('latin1');
-    this.buffer = this.buffer.subarray(n);
-    return dados;
   }
 
   private escrever(linha: string): void {
@@ -140,8 +219,8 @@ export class ClienteImap {
   }
 
   /** Um comando com etiqueta; devolve as linhas não etiquetadas (com os literais marcados). */
-  private async comando(cmd: string): Promise<string[]> {
-    this.limite = Date.now() + this.alvo.tempoLimite * 1000;
+  private async comando(cmd: string, orc: Orcamento = ORCAMENTO_PADRAO): Promise<string[]> {
+    this.novoComando(orc.bytes);
     const tag = `P${String(++this.tag).padStart(4, '0')}`;
     this.escrever(`${tag} ${cmd}`);
     const linhas: string[] = [];
@@ -151,10 +230,12 @@ export class ClienteImap {
       const lit = /\{(\d+)\}$/.exec(l);
       if (lit) {
         const n = Number(lit[1]);
-        if (n > TAMANHO_MAX * 4)
-          throw new ErroImap(`O servidor anunciou um bloco grande demais (${n} bytes).`);
+        // Um bloco maior que o orçamento inteiro nem começa a ser lido.
+        if (n > orc.bytes) throw new ErroImap(`O servidor anunciou um bloco grande demais (${n} bytes).`);
+        if ((lidas += 2) > LINHAS_MAX)
+          throw new ErroImap('O servidor mandou linhas demais sem concluir o comando.');
         linhas.push(l);
-        linhas.push(MARCA_LITERAL + (await this.lerBytes(n)));
+        linhas.push(MARCA_LITERAL + (await this.lerLiteral(n, orc.guardarLiteral)));
         continue;
       }
       if (l.startsWith(`${tag} `)) {
@@ -168,7 +249,7 @@ export class ClienteImap {
   }
 
   async conectar(): Promise<void> {
-    this.limite = Date.now() + this.alvo.tempoLimite * 1000;
+    this.novoComando(ORCAMENTO_PADRAO.bytes);
     const { host, endereco: ip, porta, seguranca, ca } = this.alvo;
     const servername = /^[\d.]+$|:/.test(host) ? undefined : host;
     await new Promise<void>((ok, falha) => {
@@ -206,9 +287,24 @@ export class ClienteImap {
       cru.removeAllListeners('close');
       cru.removeAllListeners('error');
       this.buffer = Buffer.alloc(0);
+      this.pedacos = [];
+      this.novoComando(ORCAMENTO_PADRAO.bytes);
+      // O aperto de mão tem prazo: um servidor que responde OK e se cala não prende o pedido (carga1-04).
+      const resta = Math.max(0, this.limite - Date.now());
       await new Promise<void>((ok, falha) => {
-        const s = conectarTls({ socket: cru, servername, ca, rejectUnauthorized: true }, () => ok());
-        s.once('error', () => falha(new ErroImap('O servidor aceitou STARTTLS mas a criptografia falhou.')));
+        const s = conectarTls({ socket: cru, servername, ca, rejectUnauthorized: true }, () => {
+          clearTimeout(t);
+          ok();
+        });
+        const t = setTimeout(() => {
+          s.destroy();
+          cru.destroy();
+          falha(new ErroImap('Tempo esgotado na criptografia (STARTTLS) com o servidor de e-mail.'));
+        }, resta);
+        s.once('error', () => {
+          clearTimeout(t);
+          falha(new ErroImap('O servidor aceitou STARTTLS mas a criptografia falhou.'));
+        });
         this.prender(s);
       });
     }
@@ -276,6 +372,7 @@ export class ClienteImap {
     const itens = ClienteImap.agrupar(
       await this.comando(
         `FETCH ${de}:${total} (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])`,
+        { bytes: LE.bytesListaImap, guardarLiteral: LE.bytesCabecalhosGuardados },
       ),
     );
     const msgs = itens.map((item) => {
@@ -299,7 +396,10 @@ export class ClienteImap {
     marcarLida: boolean,
   ): Promise<{ bruto: string; truncada: boolean } | null> {
     const itens = ClienteImap.agrupar(
-      await this.comando(`UID FETCH ${uid} (RFC822.SIZE BODY.PEEK[]<0.${TAMANHO_MAX}>)`),
+      await this.comando(`UID FETCH ${uid} (RFC822.SIZE BODY.PEEK[]<0.${TAMANHO_MAX}>)`, {
+        bytes: LE.bytesLeituraImap,
+        guardarLiteral: TAMANHO_MAX,
+      }),
     );
     const item = itens.find((i) => i.uid === uid) ?? itens[0];
     if (!item) return null;

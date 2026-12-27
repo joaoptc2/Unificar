@@ -126,6 +126,80 @@ describe('datas, e-mail e cor', () => {
     dias.forEach((d, i) => expect(Meu.dataPorExtenso(d), d).toBe(e[i]));
   });
 
+  it('fid1-02: lembrete_em e o fim do plantão = as contas de data do PHP, inclusive nos dias de troca do horário de verão', () => {
+    // Todos os dias de outubro, novembro, fevereiro e março de 1985 a 2019 (as trocas do horário de
+    // verão de São Paulo), com horas perto da meia-noite, e um sorteio de datas de 1900 a 2100.
+    const horas = [
+      '00:00',
+      '00:10',
+      '00:30',
+      '00:59',
+      '01:00',
+      '01:10',
+      '10:00',
+      '22:30',
+      '23:00',
+      '23:30',
+      '23:59',
+    ];
+    const minutos = [10, 30, 60, 1440];
+    const casos: { dia: string; ini: string; fim: string; lemb: number }[] = [];
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    for (let ano = 1985; ano <= 2019; ano++) {
+      for (const mes of [2, 3, 10, 11]) {
+        const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+        for (let d = 1; d <= ultimo; d++) {
+          const dia = `${ano}-${p2(mes)}-${p2(d)}`;
+          const ini = horas[(ano + mes + d) % horas.length]!;
+          casos.push({ dia, ini, fim: horas[(d * 7) % horas.length]!, lemb: minutos[d % minutos.length]! });
+          casos.push({ dia, ini: '00:30', fim: '00:10', lemb: 60 });
+          casos.push({ dia, ini: '23:30', fim: '00:30', lemb: 1440 });
+        }
+      }
+    }
+    const r = sorteador(20261227);
+    for (let i = 0; i < 3000; i++) {
+      const ano = 1900 + Math.floor(r() * 201);
+      const mes = 1 + Math.floor(r() * 12);
+      const d = 1 + Math.floor(r() * new Date(Date.UTC(ano, mes, 0)).getUTCDate());
+      casos.push({
+        dia: `${ano}-${p2(mes)}-${p2(d)}`,
+        ini: escolher(r, horas),
+        fim: escolher(r, horas),
+        lemb: escolher(r, minutos),
+      });
+    }
+    const [doPhp] = php<{ fuso: string; r: [string, string][] }>([
+      {
+        tipo: 'agenda_datas',
+        casos: casos.map((c) => [`${c.dia} ${c.ini}:00`, c.lemb, `${c.dia} ${c.fim}:00`]),
+      },
+    ]);
+    expect(doPhp!.fuso).toBe(Meu.FUSO_MEU);
+    const diferentes: string[] = [];
+    casos.forEach((c, i) => {
+      const n = Meu.normalizarEvento({
+        titulo: 'Compromisso fictício',
+        dia: c.dia,
+        dia_inteiro: false,
+        hora_inicio: c.ini,
+        hora_fim: c.fim,
+        local: '',
+        cor: '',
+        descricao: '',
+        lembrete_min: String(c.lemb),
+      });
+      if (!n.ok) throw new Error(`recusado: ${c.dia}`);
+      const [lembPhp, diaSeguintePhp] = doPhp!.r[i]!;
+      if (n.valores.lembreteEm !== lembPhp)
+        diferentes.push(`lembrete ${c.dia} ${c.ini} −${c.lemb}: ${n.valores.lembreteEm} ≠ ${lembPhp}`);
+      if (c.fim <= c.ini && n.valores.fim !== diaSeguintePhp)
+        diferentes.push(`plantão ${c.dia} ${c.fim}: ${n.valores.fim} ≠ ${diaSeguintePhp}`);
+    });
+    expect(diferentes.slice(0, 10)).toEqual([]);
+    expect(casos.length).toBeGreaterThan(15_000);
+  });
+
   it('meu_email_assunto_resposta e meu_email_citar', () => {
     const assuntos = [
       'Relatório',

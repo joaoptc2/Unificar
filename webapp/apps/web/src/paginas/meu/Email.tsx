@@ -6,7 +6,7 @@
  * pessoa. A senha nunca fica no estado da tela depois do envio nem vai para
  * o navegador de volta.
  */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
@@ -511,19 +511,37 @@ function Mensagem({ uid }: { uid: number }) {
 }
 
 function Responder({ m }: { m: Meu.MensagemLida }) {
-  const gravar = useGravar();
+  const cliente = useQueryClient();
   const [para, setPara] = useState(m.de.email);
   const [assunto, setAssunto] = useState(m.assuntoResposta);
   const [corpo, setCorpo] = useState(m.citacao);
   const [enviando, setEnviando] = useState(false);
+  // O resultado fica junto do formulário (no celular o aviso do topo ficava
+  // fora da tela), e a resposta enviada sai do campo (revisão 1, web1-05).
+  const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null);
+  const aviso = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (resultado) aviso.current?.scrollIntoView({ block: 'nearest' });
+  }, [resultado]);
   async function responder(e: FormEvent) {
     e.preventDefault();
     if (enviando) return;
     setEnviando(true);
-    await gravar(() =>
-      api.post(`/meu/email/mensagens/${m.uid}/resposta`, Meu.MensagemResposta, { para, assunto, corpo }),
-    );
-    setEnviando(false);
+    setResultado(null);
+    try {
+      const r = await api.post(`/meu/email/mensagens/${m.uid}/resposta`, Meu.MensagemResposta, {
+        para,
+        assunto,
+        corpo,
+      });
+      setResultado({ ok: true, texto: r.mensagem });
+      setCorpo('');
+      await cliente.invalidateQueries({ queryKey: ['meu'] });
+    } catch (erro) {
+      setResultado({ ok: false, texto: textoDoErro(erro) });
+    } finally {
+      setEnviando(false);
+    }
   }
   return (
     <form onSubmit={(e) => void responder(e)} aria-label="Responder">
@@ -559,6 +577,15 @@ function Responder({ m }: { m: Meu.MensagemLida }) {
         <i className="bi bi-reply me-1" aria-hidden="true" />
         Responder
       </button>
+      {resultado && (
+        <div
+          ref={aviso}
+          className={`alert ${resultado.ok ? 'alert-success' : 'alert-danger'} small mt-2 mb-0`}
+          role={resultado.ok ? 'status' : 'alert'}
+        >
+          {resultado.texto}
+        </div>
+      )}
     </form>
   );
 }

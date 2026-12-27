@@ -63,6 +63,17 @@ foreach ($entrada['consultas'] as $c) {
         case 'citar':
             $saida[] = meu_email_citar($c['msg']);
             break;
+        case 'agenda_datas':
+            // As duas contas de data do POST da agenda (agenda.php:39-46), linha a linha.
+            $r = [];
+            foreach ($c['casos'] as [$inicio, $lemb, $fim]) {
+                $r[] = [
+                    date('Y-m-d H:i:s', (int) strtotime($inicio) - $lemb * 60),
+                    date('Y-m-d H:i:s', (int) strtotime($fim . ' +1 day')),
+                ];
+            }
+            $saida[] = ['fuso' => date_default_timezone_get(), 'r' => $r];
+            break;
         case 'cor':
             $saida[] = Core\Tokens::color((string) $c['valor'], '');
             break;

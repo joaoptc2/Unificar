@@ -13,6 +13,7 @@ import {
   DataBanco,
   DataHoraBanco,
   IdRegistro,
+  FUSO_MEU,
   LIMITES_MEU,
   bytesUtf8,
   cortarCaracteres,
@@ -90,13 +91,81 @@ export function horaValida(h: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
 }
 
-/** Soma minutos a 'AAAA-MM-DD HH:MM:SS' sem fuso (relógio de parede de São Paulo, sem horário de verão desde 2019). */
+/** Soma minutos a 'AAAA-MM-DD HH:MM:SS' no relógio de parede (sem fuso). */
 export function somarMinutos(dataHora: string, minutos: number): string {
   const [d, h] = dataHora.split(' ') as [string, string];
   const [a, m, dia] = d.split('-').map(Number) as [number, number, number];
   const [hh, mm, ss] = h.split(':').map(Number) as [number, number, number];
-  const t = new Date(Date.UTC(a, m - 1, dia, hh, mm + minutos, ss));
-  return t.toISOString().slice(0, 19).replace('T', ' ');
+  return paraTextoUtc(Date.UTC(a, m - 1, dia, hh, mm + minutos, ss));
+}
+
+function paraTextoUtc(ms: number): string {
+  const t = new Date(ms);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${String(t.getUTCFullYear()).padStart(4, '0')}-${p2(t.getUTCMonth() + 1)}-${p2(t.getUTCDate())} ${p2(t.getUTCHours())}:${p2(t.getUTCMinutes())}:${p2(t.getUTCSeconds())}`;
+}
+
+let formatoSaoPaulo: Intl.DateTimeFormat | null = null;
+
+/** Deslocamento (ms) do relógio de São Paulo no instante dado, com o histórico de horário de verão do tzdata. */
+function deslocamentoEmSaoPaulo(ms: number): number {
+  formatoSaoPaulo ??= new Intl.DateTimeFormat('en-US', {
+    timeZone: FUSO_MEU,
+    hourCycle: 'h23',
+    era: 'short',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  });
+  const p: Record<string, string> = {};
+  for (const x of formatoSaoPaulo.formatToParts(new Date(ms))) p[x.type] = x.value;
+  const ano = p.era === 'BC' ? 1 - Number(p.year) : Number(p.year);
+  const parede = new Date(0);
+  parede.setUTCFullYear(ano, Number(p.month) - 1, Number(p.day));
+  parede.setUTCHours(Number(p.hour), Number(p.minute), Number(p.second), 0);
+  return parede.getTime() - (ms - (((ms % 1000) + 1000) % 1000));
+}
+
+/**
+ * strtotime('AAAA-MM-DD HH:MM:SS') no fuso de São Paulo, em ms: a hora que
+ * não existe (o salto do início do horário de verão) usa o deslocamento de
+ * antes do salto, e a hora repetida (o fim) fica com a primeira, como o PHP.
+ */
+export function instanteEmSaoPaulo(dataHora: string): number {
+  const parede = Date.parse(`${dataHora.replace(' ', 'T')}Z`);
+  const dia = 86_400_000;
+  const candidatos = [
+    deslocamentoEmSaoPaulo(parede - dia),
+    deslocamentoEmSaoPaulo(parede),
+    deslocamentoEmSaoPaulo(parede + dia),
+  ]
+    .map((d) => parede - d)
+    .filter((t) => parede - deslocamentoEmSaoPaulo(t) === t);
+  if (candidatos.length > 0) return Math.min(...candidatos);
+  return parede - deslocamentoEmSaoPaulo(parede - dia);
+}
+
+/** date('Y-m-d H:i:s', t) no fuso de São Paulo. */
+export function dataHoraEmSaoPaulo(ms: number): string {
+  return paraTextoUtc(ms + deslocamentoEmSaoPaulo(ms));
+}
+
+/**
+ * date('Y-m-d H:i:s', strtotime(início) − minutos × 60) do PHP (revisão 1,
+ * fid1-02): o lembrete é um INSTANTE antes do início, no fuso de São Paulo.
+ * Sem horário de verão (desde 2019) é o mesmo que o relógio de parede; num
+ * dia de troca do horário (datas antigas, ou se voltar) a conta segue o PHP.
+ */
+export function lembreteEmComoPhp(inicio: string, minutos: number): string {
+  return dataHoraEmSaoPaulo(instanteEmSaoPaulo(inicio) - minutos * 60_000);
+}
+
+/** date('Y-m-d H:i:s', strtotime(fim . ' +1 day')) do PHP: o dia seguinte no relógio, a hora do salto resolvida como o PHP. */
+export function diaSeguinteComoPhp(dataHora: string): string {
+  return dataHoraEmSaoPaulo(instanteEmSaoPaulo(somarMinutos(dataHora, 24 * 60)));
 }
 
 /**
@@ -123,7 +192,7 @@ export function normalizarEvento(e: EventoEntrada): ResultadoEvento {
   }
   const inicio = inteiro ? `${e.dia} 00:00:00` : `${e.dia} ${hIni}:00`;
   let fim = inteiro ? `${e.dia} 23:59:59` : `${e.dia} ${hFim}:00`;
-  if (!inteiro && fim <= inicio) fim = somarMinutos(fim, 24 * 60);
+  if (!inteiro && fim <= inicio) fim = diaSeguinteComoPhp(fim);
   const corLida = cor(textoDoCampo(e.cor), '');
   const lido = intCastPhp(textoDoCampo(e.lembrete_min));
   const lembrete = MINUTOS_LEMBRETE.includes(lido) ? lido : 0;
@@ -141,7 +210,7 @@ export function normalizarEvento(e: EventoEntrada): ResultadoEvento {
       diaInteiro: inteiro ? 1 : 0,
       cor: corLida === '' ? null : corLida,
       lembreteMin: lembrete > 0 ? lembrete : null,
-      lembreteEm: lembrete > 0 ? somarMinutos(inicio, -lembrete) : null,
+      lembreteEm: lembrete > 0 ? lembreteEmComoPhp(inicio, lembrete) : null,
     },
   };
 }
@@ -161,6 +230,15 @@ export const EventoResposta = z.object({
 });
 export type EventoResposta = z.infer<typeof EventoResposta>;
 
+/**
+ * Compromisso nas listas (agenda e Hoje): sem a descrição (TEXT), que nenhuma
+ * das duas mostra — o formulário de edição lê o compromisso inteiro pelo id
+ * (revisão 1, carga1-05 estendido: milhares de compromissos com 64 KB de
+ * descrição no período davam centenas de MB numa resposta).
+ */
+export const ItemAgenda = EventoResposta.omit({ descricao: true });
+export type ItemAgenda = z.infer<typeof ItemAgenda>;
+
 /** Período pedido: os compromissos que TOCAM o intervalo (inicio ≤ até e fim ≥ de; meu_eventos). */
 export const AgendaResposta = z.object({
   vista: z.enum(VISOES_AGENDA),
@@ -174,7 +252,7 @@ export const AgendaResposta = z.object({
   proximo: DataBanco,
   rotulo: z.string(),
   totalNoPeriodo: z.number().int().nonnegative(),
-  eventos: z.array(EventoResposta),
+  eventos: z.array(ItemAgenda),
   /** Ids dos compromissos de cada dia da faixa (MS24). */
   porDia: z.record(DataBanco, z.array(IdRegistro)),
 });

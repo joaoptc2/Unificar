@@ -273,8 +273,10 @@ backup externo tem cópias recentes e um ensaio de restauração.
      (o XR de cada um).
    - Os do Meu espaço e do Assistente
      ([`porte-meu-espaco.md`](porte-meu-espaco.md#6-defeitos-do-php-achados),
-     §6), PDMS1 a PDMS18, também ficam no PHP até a virada; o app já nasce
-     sem eles, cada um com a divergência e o teste da §5 daquele documento.
+     §6), PDMS1 a PDMS25, também ficam no PHP até a virada; o app já nasce
+     sem eles, cada um com a divergência e o teste da §5 daquele documento
+     (menos o PDMS16, a porta SMTP vazia gravada como 1: o app grava igual
+     e não conecta nela).
      Os de gravidade alta ou de perda de dado: **PDMS1** (a auditoria do
      e-mail pessoal grava o endereço da caixa, o host e o destinatário;
      LGPD), **PDMS2** (linha antiga com segurança "nenhuma" faz o login IMAP

@@ -267,6 +267,11 @@ export async function enviar(
       respostas.push([Number(c.id), v]);
     }
     if (faltando.length > 0) throw invalido(Meu.mensagemFaltouResponder(faltando));
+    // A coluna da resposta é TEXT: uma múltipla escolha com milhares de
+    // marcadas (repetidas, como no PHP) passava do teto e virava 500
+    // (revisão 1, seg1-05; o PHP dava erro do banco, PDMS14). Recusa antes de gravar.
+    if (respostas.some(([, [, texto]]) => Meu.bytesUtf8(texto) > L.bytesTexto))
+      throw invalido(N.textoLongoDemais);
     const titulo = cortar(Meu.vazioPhp(entrada.titulo) ? f.titulo : entrada.titulo, L.caracteresTitulo);
     const mensagem = Meu.vazioPhp(entrada.mensagem) ? null : entrada.mensagem;
     const novo = idInserido(

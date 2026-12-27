@@ -3,11 +3,12 @@
  * MS54–MS70): pedir a alguém, o detalhe com a resposta, as abas Recebidas e
  * Enviadas e o filtro das encerradas. Só quem é uma das pontas vê o pedido
  * (o servidor responde 404 para os outros, MS65). A outra ponta inativa
- * aparece com "(inativo)" (decisão de 23/12; XMS1).
+ * aparece com "(inativo)" (decisão de 23/12; XMS1). A lista vem de 200 em
+ * 200 com "Ver mais" (revisão 1, carga1-05).
  */
-import { Fragment, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -40,15 +41,34 @@ export function Solicitacoes() {
   const todas = !Meu.vazioPhp(params.get('todas') ?? '');
   const ver = /^\d{1,10}$/.test(params.get('ver') ?? '') ? Number(params.get('ver')) : null;
   const nova = params.has('nova') && pode('solicitacoes.enviar');
-  const { data, error, isPending } = useQuery({
+  const {
+    data: paginas,
+    error,
+    isPending,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: ['meu', 'solicitacoes', aba, todas],
-    queryFn: () =>
-      api.get(`/meu/solicitacoes?aba=${aba}${todas ? '&todas=1' : ''}`, Meu.ListaSolicitacoesResposta),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      api.get(
+        `/meu/solicitacoes?aba=${aba}${todas ? '&todas=1' : ''}${pageParam > 1 ? `&pagina=${pageParam}` : ''}`,
+        Meu.ListaSolicitacoesResposta,
+      ),
+    getNextPageParam: (ultima) => (ultima.temMais ? ultima.pagina + 1 : undefined),
     enabled: pode('solicitacoes.view'),
   });
   if (!pode('solicitacoes.view')) return <SemPermissao />;
   if (isPending) return <Carregando />;
   if (error) return <FalhaAoCarregar erro={error} />;
+  const primeira = paginas.pages[0]!;
+  const vistos = new Set<number>();
+  const data = {
+    pendentesRecebidas: primeira.pendentesRecebidas,
+    // Um pedido que mudou de lugar entre duas páginas não aparece duas vezes.
+    itens: paginas.pages.flatMap((p) => p.itens).filter((s) => !vistos.has(s.id) && vistos.add(s.id)),
+  };
   const hoje = hojeEmSaoPaulo();
   const comTodas: Record<string, string> = todas ? { todas: '1' } : {};
   return (
@@ -123,6 +143,7 @@ export function Solicitacoes() {
                     <Link
                       className="fw-semibold text-decoration-none text-break"
                       to={url(aba, { ...comTodas, ver: String(s.id) })}
+                      data-solicitacao={s.id}
                     >
                       {s.prioridade === 'alta' && (
                         <i
@@ -158,6 +179,18 @@ export function Solicitacoes() {
               );
             })}
           </ul>
+        )}
+        {hasNextPage && (
+          <div className="card-footer text-center">
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              disabled={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+            >
+              {isFetchingNextPage ? 'Carregando…' : 'Ver mais'}
+            </button>
+          </div>
         )}
       </section>
     </>
@@ -337,8 +370,11 @@ function NovaSolicitacao({ aba }: { aba: Aba }) {
 function Detalhe({ id }: { id: number }) {
   const { pode } = useMeu();
   const gravar = useGravar();
+  const navegar = useNavigate();
+  const [params] = useSearchParams();
   const [resposta, setResposta] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const titulo = useRef<HTMLHeadingElement>(null);
   const {
     data: s,
     error,
@@ -348,6 +384,24 @@ function Detalhe({ id }: { id: number }) {
     queryFn: () => api.get(`/meu/solicitacoes/${id}`, Meu.SolicitacaoResposta),
     retry: false,
   });
+  const carregado = s !== undefined;
+  // O detalhe abre acima da lista: no celular ficava fora da tela. Leva a
+  // pessoa até ele e põe o foco no título (revisão 1, web1-04).
+  useEffect(() => {
+    if (!carregado || !titulo.current) return;
+    titulo.current.scrollIntoView({ block: 'start' });
+    titulo.current.focus({ preventScroll: true });
+  }, [carregado]);
+
+  function fechar() {
+    const p = new URLSearchParams(params);
+    p.delete('ver');
+    void Promise.resolve(navegar(`/meu/solicitacoes?${p.toString()}`)).then(() => {
+      // O foco volta ao pedido na lista (se ele estiver nela).
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-solicitacao="${id}"]`)?.focus());
+    });
+  }
+
   if (isPending) return <Carregando />;
   if (error) {
     return (
@@ -382,11 +436,14 @@ function Detalhe({ id }: { id: number }) {
   return (
     <section className="card mb-3" aria-labelledby={`solicitacao-${id}`}>
       <div className="card-header d-flex justify-content-between align-items-center gap-2">
-        <h2 className="h6 fw-normal mb-0 text-break" id={`solicitacao-${id}`}>
+        <h2 className="h6 fw-normal mb-0 text-break" id={`solicitacao-${id}`} ref={titulo} tabIndex={-1}>
           <i className="bi bi-file-text me-2" aria-hidden="true" />
           {s.titulo}
         </h2>
-        <span className={`badge ${selo.classe}`}>{selo.rotulo}</span>
+        <div className="d-flex align-items-center gap-2 flex-shrink-0">
+          <span className={`badge ${selo.classe}`}>{selo.rotulo}</span>
+          <button type="button" className="btn-close" aria-label="Fechar o pedido" onClick={fechar} />
+        </div>
       </div>
       <div className="card-body">
         <p className="small text-muted mb-2 text-break">

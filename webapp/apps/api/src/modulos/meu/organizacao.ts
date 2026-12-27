@@ -5,7 +5,7 @@
  * (MS3): o id vem da sessão, nunca do pedido. Id de outra pessoa ou
  * inexistente → 404 com o mesmo texto (XMS17), sem revelar que existe.
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { semTagsPhp, sanitizarHtml } from '@unificar/documentos';
 import { Meu, trimPhp } from '@unificar/shared';
@@ -53,10 +53,14 @@ interface LinhaTarefa {
 }
 
 export function eventoDaLinha(l: LinhaEvento): Meu.EventoResposta {
+  return { ...itemAgendaDaLinha(l), descricao: l.descricao };
+}
+
+/** O compromisso das listas: sem a descrição (revisão 1, carga1-05 estendido). */
+function itemAgendaDaLinha(l: Omit<LinhaEvento, 'descricao'>): Meu.ItemAgenda {
   return {
     id: Number(l.id),
     titulo: l.titulo,
-    descricao: l.descricao,
     local: l.local,
     inicio: l.inicio,
     fim: l.fim,
@@ -96,6 +100,10 @@ function tarefaDaLinha(l: LinhaTarefa): Meu.TarefaResposta {
 const COLUNAS_EVENTO = sql.raw(
   'id, titulo, descricao, local, inicio, fim, dia_inteiro, cor, lembrete_min, lembrete_em',
 );
+/** As listas (agenda e Hoje) não leem a descrição, que não mostram (revisão 1, carga1-05 estendido). */
+const COLUNAS_ITEM_AGENDA = sql.raw(
+  'id, titulo, local, inicio, fim, dia_inteiro, cor, lembrete_min, lembrete_em',
+);
 const COLUNAS_TAREFA = sql.raw(
   'id, titulo, detalhe, prazo, prioridade, situacao, concluida_em, origem, origem_id',
 );
@@ -108,13 +116,48 @@ export async function eventosDoPeriodo(
   eu: number,
   de: string,
   ate: string,
-): Promise<Meu.EventoResposta[]> {
+): Promise<Meu.ItemAgenda[]> {
   const r = await db.execute(sql`
-    SELECT ${COLUNAS_EVENTO} FROM meu_eventos
+    SELECT ${COLUNAS_ITEM_AGENDA} FROM meu_eventos
      WHERE user_id = ${eu} AND inicio <= ${ate} AND fim >= ${de}
      ORDER BY dia_inteiro DESC, inicio`);
-  return linhas<LinhaEvento>(r).map(eventoDaLinha);
+  return linhas<Omit<LinhaEvento, 'descricao'>>(r).map(itemAgendaDaLinha);
 }
+
+/**
+ * Uma página de uma lista por ORÇAMENTO DE BYTES (revisão 1, carga1-05
+ * estendido às notas e às tarefas abertas). `tamanhos` é a consulta da lista
+ * que devolve só `id` e `bytes` (o tamanho do texto), já na ordem dela: a
+ * página leva o primeiro item sempre e os seguintes enquanto o texto somado
+ * couber em LIMITES_MEU.bytesPorPaginaDaLista, até `porPagina` itens. Quem
+ * chama lê depois só os itens escolhidos, inteiros.
+ */
+async function paginaPorBytes(
+  db: Db,
+  tamanhos: SQL,
+  inicio: number,
+  porPagina: number,
+): Promise<{ ids: number[]; temMais: boolean }> {
+  const r = await db.execute(
+    sql`${tamanhos} LIMIT ${sql.raw(String(porPagina + 1))} OFFSET ${sql.raw(String(inicio))}`,
+  );
+  const lidas = linhas<{ id: number; bytes: number | string | null }>(r);
+  const ids: number[] = [];
+  let soma = 0;
+  for (const l of lidas.slice(0, porPagina)) {
+    const b = Number(l.bytes ?? 0);
+    if (ids.length > 0 && soma + b > L.bytesPorPaginaDaLista) break;
+    ids.push(Number(l.id));
+    soma += b;
+  }
+  return { ids, temMais: lidas.length > ids.length };
+}
+
+const listaDeIds = (ids: number[]) =>
+  sql.join(
+    ids.map((i) => sql`${i}`),
+    sql`, `,
+  );
 
 /** meu_tarefas_abertas: sem prazo por último, prazo, prioridade alta/normal/baixa, ordem, id (MS12). */
 export async function tarefasAbertas(db: Db, eu: number, limite = 0): Promise<Meu.TarefaResposta[]> {
@@ -296,11 +339,39 @@ export async function excluirEvento(db: Db, eu: number, id: number): Promise<voi
 
 // ---------------------------------------------------------------- notas
 
-export async function listaDeNotas(db: Db, eu: number, arquivadas: boolean): Promise<Meu.ListaNotasResposta> {
+/**
+ * A lista das notas (MS40) em páginas por orçamento de bytes (revisão 1,
+ * carga1-05 estendido; XMS32): a nota é MEDIUMTEXT e o PHP trazia todas com
+ * o conteúdo inteiro. Ordem do PHP com o id por último (página estável).
+ */
+export async function listaDeNotas(
+  db: Db,
+  eu: number,
+  arquivadas: boolean,
+  inicio = 0,
+): Promise<Meu.ListaNotasResposta> {
   const [c] = linhas<{ c: number }>(
     await db.execute(sql`SELECT COUNT(*) AS c FROM meu_notas WHERE user_id = ${eu} AND arquivada = 1`),
   );
-  return { notas: await notasDaPessoa(db, eu, arquivadas), totalArquivadas: Number(c?.c ?? 0) };
+  const arq = arquivadas ? 1 : 0;
+  const { ids, temMais } = await paginaPorBytes(
+    db,
+    sql`SELECT id, COALESCE(LENGTH(conteudo), 0) + COALESCE(LENGTH(titulo), 0) AS bytes FROM meu_notas
+         WHERE user_id = ${eu} AND arquivada = ${arq}
+         ORDER BY fixada DESC, updated_at DESC, id DESC`,
+    inicio,
+    L.notasPorPagina,
+  );
+  const notas =
+    ids.length === 0
+      ? []
+      : linhas<LinhaNota>(
+          await db.execute(sql`
+            SELECT id, titulo, conteudo, cor, fixada, arquivada, updated_at FROM meu_notas
+             WHERE user_id = ${eu} AND id IN (${listaDeIds(ids)})
+             ORDER BY fixada DESC, updated_at DESC, id DESC`),
+        ).map(notaDaLinha);
+  return { notas, totalArquivadas: Number(c?.c ?? 0), temMais, proximo: inicio + ids.length };
 }
 
 export async function nota(db: Db, eu: number, id: number): Promise<Meu.NotaResposta> {
@@ -317,6 +388,9 @@ export async function nota(db: Db, eu: number, id: number): Promise<Meu.NotaResp
  * notas.php:23-36: conteúdo cortado em 200 000 ANTES do sanitizador; vazia
  * quando o título aparado é '' e o texto sem tags aparado também (MS38).
  * O título gravado é o cortado em 200 com o `?:` do PHP ("0" → nulo).
+ * meu_notas.conteudo é MEDIUMTEXT: o teto é o dele, não o de TEXT (revisão
+ * 1, carga1-07 — o app recusava acima de 64 KB o que o PHP grava, e uma nota
+ * grande gravada pelo PHP não aceitava nem a troca de cor).
  */
 function notaValida(entrada: Meu.NotaEntrada): {
   titulo: string | null;
@@ -326,7 +400,7 @@ function notaValida(entrada: Meu.NotaEntrada): {
   const p = Meu.prepararNota(entrada);
   const conteudo = sanitizarHtml(p.conteudoBruto);
   if (entrada.titulo === '' && trimPhp(semTagsPhp(conteudo)) === '') throw invalido(M.notaVazia);
-  if (Meu.bytesUtf8(conteudo) > L.bytesTexto) throw invalido(N.textoLongoDemais);
+  if (Meu.bytesUtf8(conteudo) > L.bytesMediumText) throw invalido(N.textoLongoDemais);
   return { titulo: p.titulo, conteudo, cor: p.cor };
 }
 
@@ -367,12 +441,44 @@ export async function excluirNota(db: Db, eu: number, id: number): Promise<void>
 
 // ---------------------------------------------------------------- tarefas
 
-/** Abertas na ordem do MS12, sem limite; as 20 últimas concluídas (MS50). */
-export async function listaDeTarefas(db: Db, eu: number): Promise<Meu.ListaTarefasResposta> {
-  const r = await db.execute(sql`
-    SELECT ${COLUNAS_TAREFA} FROM meu_tarefas WHERE user_id = ${eu} AND situacao = 'concluida'
-     ORDER BY concluida_em DESC LIMIT ${L.tarefasConcluidas}`);
-  return { abertas: await tarefasAbertas(db, eu), concluidas: linhas<LinhaTarefa>(r).map(tarefaDaLinha) };
+/**
+ * Abertas na ordem do MS12, em páginas por orçamento de bytes (revisão 1,
+ * carga1-05 estendido; XMS32: o PHP trazia todas, com o detalhe); as 20
+ * últimas concluídas (MS50) só na primeira página.
+ */
+export async function listaDeTarefas(db: Db, eu: number, inicio = 0): Promise<Meu.ListaTarefasResposta> {
+  const [c] = linhas<{ c: number }>(
+    await db.execute(
+      sql`SELECT COUNT(*) AS c FROM meu_tarefas WHERE user_id = ${eu} AND situacao <> 'concluida'`,
+    ),
+  );
+  const ordem = sql.raw("(prazo IS NULL), prazo, FIELD(prioridade,'alta','normal','baixa'), ordem, id");
+  const { ids, temMais } = await paginaPorBytes(
+    db,
+    sql`SELECT id, COALESCE(LENGTH(detalhe), 0) + LENGTH(titulo) AS bytes FROM meu_tarefas
+         WHERE user_id = ${eu} AND situacao <> 'concluida'
+         ORDER BY ${ordem}`,
+    inicio,
+    L.tarefasPorPagina,
+  );
+  const abertas =
+    ids.length === 0
+      ? []
+      : linhas<LinhaTarefa>(
+          await db.execute(sql`
+            SELECT ${COLUNAS_TAREFA} FROM meu_tarefas
+             WHERE user_id = ${eu} AND id IN (${listaDeIds(ids)}) AND situacao <> 'concluida'
+             ORDER BY ${ordem}`),
+        ).map(tarefaDaLinha);
+  const concluidas =
+    inicio > 0
+      ? []
+      : linhas<LinhaTarefa>(
+          await db.execute(sql`
+            SELECT ${COLUNAS_TAREFA} FROM meu_tarefas WHERE user_id = ${eu} AND situacao = 'concluida'
+             ORDER BY concluida_em DESC LIMIT ${L.tarefasConcluidas}`),
+        ).map(tarefaDaLinha);
+  return { abertas, concluidas, totalAbertas: Number(c?.c ?? 0), temMais, proximo: inicio + ids.length };
 }
 
 export async function tarefa(db: Db, eu: number, id: number): Promise<Meu.TarefaResposta> {

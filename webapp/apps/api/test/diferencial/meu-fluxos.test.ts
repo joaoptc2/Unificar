@@ -565,7 +565,10 @@ describe('conta da caixa de e-mail pessoal: o mesmo gesto no PHP e no app', () =
     for (const host of ['100.64.1.1', '192.0.2.5', '198.51.100.7', '203.0.113.10', '198.18.0.1']) {
       const antes = await foto(amb.deps.banco);
       const r = await php.bia.postar(urlPhp('email'), { op: 'salvar', ...conta, host });
-      expect(r.avisos.map((a) => a.texto), host).toContain(Meu.MENSAGENS_MEU.caixaConfigurada);
+      expect(
+        r.avisos.map((a) => a.texto),
+        host,
+      ).toContain(Meu.MENSAGENS_MEU.caixaConfigurada);
       const [lPhp] = ((await foto(bancoPhp)).contas as Record<string, unknown>[]).filter(
         (l) => Number(l.user_id) === ids.bia,
       );
@@ -622,9 +625,9 @@ describe('leituras nos dois sentidos (lib.php × consultas do app, em cada cópi
         (await notasDaPessoa(db, ids.ana, true)).map((n) => n.id),
         (await tarefasAbertas(db, ids.ana)).map((t) => t.id),
         (await tarefasAbertas(db, ids.bia)).map((t) => t.id),
-        (await listarSolicitacoes(db, ids.ana, 'enviadas', true)).map((s) => s.id),
-        (await listarSolicitacoes(db, ids.bia, 'recebidas', false)).map((s) => s.id),
-        (await listarSolicitacoes(db, ids.bia, 'recebidas', true)).map((s) => s.id),
+        (await listarSolicitacoes(db, ids.ana, 'enviadas', true)).itens.map((s) => s.id),
+        (await listarSolicitacoes(db, ids.bia, 'recebidas', false)).itens.map((s) => s.id),
+        (await listarSolicitacoes(db, ids.bia, 'recebidas', true)).itens.map((s) => s.id),
         await pendentesRecebidas(db, ids.bia),
       ];
       expect(doApp, nomeBanco).toEqual(p.slice(0, 9));

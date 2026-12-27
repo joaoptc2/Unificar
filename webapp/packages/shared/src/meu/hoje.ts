@@ -5,9 +5,9 @@
  */
 import { z } from 'zod';
 import { DataBanco, DataHoraBanco, ESTADOS_PRAZO, IdRegistro, PRIORIDADES } from './comum';
-import { EventoResposta } from './agenda';
+import { ItemAgenda } from './agenda';
 
-export const HojeEvento = EventoResposta.extend({
+export const HojeEvento = ItemAgenda.extend({
   /** Em curso agora: início ≤ agora < fim, com data e hora (XMS16). */
   agora: z.boolean(),
 });

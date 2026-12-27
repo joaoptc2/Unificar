@@ -148,12 +148,35 @@ export function decodeCabecalho(v: string): string {
   return limpa(saida);
 }
 
+const ESPACO = /\s/;
+
+/**
+ * O que `/^\s*(.*?)\s*<([^>]+)>\s*$/s` capturaria, numa passada só (revisão
+ * 1, carga1-01): a regex tem custo quadrático num valor com milhares de "<"
+ * (64 000 "<" = 1,4 s com o laço de eventos parado). A última coisa antes
+ * dos espaços finais é o ">"; o endereço não tem ">"; o "<" é o primeiro
+ * depois do último ">" anterior, deixando ao menos um caractere no meio.
+ */
+function separarEndereco(d: string): { nome: string; email: string } | null {
+  let fim = d.length - 1;
+  while (fim >= 0 && ESPACO.test(d[fim]!)) fim--;
+  if (fim < 1 || d[fim] !== '>') return null;
+  const ultimoFecha = fim > 0 ? d.lastIndexOf('>', fim - 1) : -1;
+  const abre = d.indexOf('<', ultimoFecha + 1);
+  if (abre === -1 || abre > fim - 2) return null;
+  let ini = 0;
+  while (ini < abre && ESPACO.test(d[ini]!)) ini++;
+  let fimNome = abre;
+  while (fimNome > ini && ESPACO.test(d[fimNome - 1]!)) fimNome--;
+  return { nome: d.slice(ini, fimNome), email: d.slice(abre + 1, fim) };
+}
+
 /** Mime::endereco: "Nome <email>" ou só o endereço. */
 export function endereco(v: string): { nome: string; email: string } {
   const d = decodeCabecalho(v);
-  const m = /^\s*(.*?)\s*<([^>]+)>\s*$/s.exec(d);
+  const m = separarEndereco(d);
   const aparar = (t: string) => t.replace(/^[ \t"']+|[ \t"']+$/g, '');
-  if (m) return { nome: aparar(m[1]!), email: trimPhp(m[2]!) };
+  if (m) return { nome: aparar(m.nome), email: trimPhp(m.email) };
   return { nome: '', email: aparar(d) };
 }
 
@@ -217,12 +240,72 @@ function partes(cab: Cabecalhos, corpo: string, nivel: number): Parte[] {
   return [{ tipo, nome: decodeCabecalho(nome), anexo, conteudo }];
 }
 
+/** O nome da tag que abre em `i` (`<nome` seguido de fim de palavra), entre os pedidos, ou null. */
+function tagQueAbre(html: string, i: number, nomes: readonly string[]): string | null {
+  for (const nome of nomes) {
+    const fim = i + 1 + nome.length;
+    if (html.slice(i + 1, fim).toLowerCase() !== nome) continue;
+    const depois = html[fim];
+    if (depois !== undefined && /\w/.test(depois)) continue;
+    return nome;
+  }
+  return null;
+}
+
+/**
+ * Troca `<nome\b[^>]*>…</nome>` (com `fechar`) ou `<nome\b[^>]*>` (sem) por
+ * `troca`, como a regex global faria, mas numa passada só (revisão 1,
+ * carga1-01): `/<(script|style)\b[^>]*>.*?<\/\1>/gis` e `/<li\b[^>]*>/gi`
+ * têm custo quadrático em "<style>" ou "<li " repetidos sem fechamento
+ * (560 KB = 8,4 s com o laço de eventos parado). O próximo ">" e o próximo
+ * fechamento de cada nome são procurados uma vez e reaproveitados enquanto
+ * estão à frente — cada busca anda só para a frente.
+ */
+function trocarTags(html: string, nomes: readonly string[], fechar: boolean, troca: string): string {
+  let saida = '';
+  let copiado = 0;
+  let i = 0;
+  let proximoMaior = -2;
+  const proximoFecha = new Map<string, number>();
+  for (;;) {
+    i = html.indexOf('<', i);
+    if (i === -1) break;
+    const nome = tagQueAbre(html, i, nomes);
+    if (nome === null) {
+      i++;
+      continue;
+    }
+    const aposNome = i + 1 + nome.length;
+    if (proximoMaior !== -1 && proximoMaior < aposNome) proximoMaior = html.indexOf('>', aposNome);
+    if (proximoMaior === -1) break; // sem ">" adiante, nenhuma outra tag fecha
+    let fimDaTroca = proximoMaior + 1;
+    if (fechar) {
+      let f = proximoFecha.get(nome) ?? -2;
+      if (f !== -1 && f < proximoMaior + 1) {
+        const re = new RegExp(`</${nome}>`, 'gi');
+        re.lastIndex = proximoMaior + 1;
+        f = re.exec(html)?.index ?? -1;
+        proximoFecha.set(nome, f);
+      }
+      if (f === -1) {
+        i++;
+        continue;
+      }
+      fimDaTroca = f + nome.length + 3;
+    }
+    saida += html.slice(copiado, i) + troca;
+    copiado = fimDaTroca;
+    i = fimDaTroca;
+  }
+  return saida + html.slice(copiado);
+}
+
 /** Mime::htmlParaTexto: o texto do HTML quando não há parte de texto. */
 export function htmlParaTexto(html: string): string {
-  let t = html.replace(/<(script|style)\b[^>]*>.*?<\/\1>/gis, '');
+  let t = trocarTags(html, ['script', 'style'], true, '');
   t = t.replace(/<br\s*\/?>/gi, '\n');
   t = t.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
-  t = t.replace(/<li\b[^>]*>/gi, '• ');
+  t = trocarTags(t, ['li'], false, '• ');
   t = semTagsPhp(t);
   t = decodificarEntidadesPhp(t);
   t = t.replace(/\n{3,}/g, '\n\n');

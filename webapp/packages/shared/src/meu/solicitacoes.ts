@@ -52,7 +52,16 @@ export const ConsultaSolicitacoes = z.object({
   aba: z.string().max(20).optional(),
   todas: z.string().max(5).optional(),
   ver: z.string().max(20).optional(),
+  /** Página da lista (1, 2, …; revisão 1, carga1-05). Fora do padrão vale 1. */
+  pagina: z.string().max(20).optional(),
 });
+
+/** Página pedida na lista: só dígitos, de 1 a 100 000; o resto vale 1. */
+export function paginaDaLista(valor: string | undefined): number {
+  if (valor === undefined || !/^\d{1,6}$/.test(valor)) return 1;
+  const n = Number(valor);
+  return n >= 1 && n <= 100_000 ? n : 1;
+}
 
 /** Respostas do destinatário. */
 export const RESPOSTAS_SOLICITACAO = ['aceita', 'recusada', 'concluida'] as const;
@@ -171,10 +180,24 @@ export const SolicitacaoResposta = z.object({
 });
 export type SolicitacaoResposta = z.infer<typeof SolicitacaoResposta>;
 
+/**
+ * Um pedido na lista: sem a mensagem e a resposta (TEXT, até 64 KB cada), que
+ * só o detalhe traz (revisão 1, carga1-05; a lista nunca as mostrou).
+ */
+export const ItemSolicitacao = SolicitacaoResposta.omit({
+  mensagem: true,
+  resposta: true,
+  respostasDoFormulario: true,
+});
+export type ItemSolicitacao = z.infer<typeof ItemSolicitacao>;
+
 export const ListaSolicitacoesResposta = z.object({
   aba: z.enum(ABAS_SOLICITACOES),
   todas: z.boolean(),
   pendentesRecebidas: z.number().int().nonnegative(),
-  itens: z.array(SolicitacaoResposta),
+  /** Página devolvida e se há mais depois dela (200 por página). */
+  pagina: z.number().int().positive(),
+  temMais: z.boolean(),
+  itens: z.array(ItemSolicitacao),
 });
 export type ListaSolicitacoesResposta = z.infer<typeof ListaSolicitacoesResposta>;

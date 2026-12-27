@@ -73,13 +73,28 @@ function dataBr(d: string): string {
 /**
  * $montar('solicitacoes') (assistente.php:72-90): uma linha por pedido
  * RECEBIDO e aberto (pendente ou aceito), na ordem da lista; o nome de quem
- * pediu NÃO vai (dado pessoal de terceiro).
+ * pediu NÃO vai (dado pessoal de terceiro). A lista é paginada (carga1-05):
+ * lê página a página só até passar do corte de envio, que é o que o PHP
+ * mandaria de todo jeito (os primeiros 24 000 caracteres e "cortado").
  */
 export async function resumoDasSolicitacoes(db: Db, eu: number): Promise<string> {
-  const lista = await listar(db, eu, 'recebidas', false);
-  return lista
-    .map((s) => Meu.linhaDeSolicitacao(s.titulo, s.prioridade, s.prazo ? dataBr(s.prazo) : null, s.situacao))
-    .join('\n');
+  const linhasDoTexto: string[] = [];
+  let tamanho = 0;
+  for (let pagina = 1; ; pagina++) {
+    const { itens, temMais } = await listar(db, eu, 'recebidas', false, pagina);
+    for (const s of itens) {
+      const linha = Meu.linhaDeSolicitacao(
+        s.titulo,
+        s.prioridade,
+        s.prazo ? dataBr(s.prazo) : null,
+        s.situacao,
+      );
+      linhasDoTexto.push(linha);
+      tamanho += Array.from(linha).length + 1;
+    }
+    if (!temMais || tamanho > Meu.TAMANHO_MAX_ASSISTENTE) break;
+  }
+  return linhasDoTexto.join('\n');
 }
 
 /** O texto que sairia (antes do corte), com os textos de vazio do PHP (MS116). */

@@ -26,6 +26,11 @@ function hojeSp(): string {
 }
 const br = (iso: string) => iso.split('-').reverse().join('/');
 const ddmm = (iso: string) => br(iso).slice(0, 5);
+/** Dia da semana ISO (1 = segunda … 7 = domingo) de um AAAA-MM-DD. */
+const diaDaSemanaIso = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay() || 7;
+/** O dia seguinte de um AAAA-MM-DD. */
+const somarDia = (iso: string) =>
+  new Date(Date.parse(`${iso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 const lateral = (page: Page) => page.getByRole('complementary', { name: 'Menu: Meu espaço' });
 test('o módulo no topo e no menu com o nome da pessoa; o Hoje; o menu sem o Assistente desligado', async ({
@@ -116,7 +121,17 @@ test('agenda: o "+" do dia, plantão que passa da meia-noite, as três vistas, e
   await expect(page).toHaveURL(new RegExp(`vista=semana&ref=${hoje}`));
   await expect(page.getByText('Plantão noturno (e2e)').first()).toBeVisible();
   // No dia em que começa e no seguinte, com o "+1" do fim no outro dia (agenda.php).
-  await expect(page.getByText('19:00–07:00 +1 · UTI 2')).toHaveCount(2);
+  // A semana vai de segunda a domingo: no domingo o dia seguinte já é a semana
+  // que vem, e o plantão aparece uma vez em cada (o teste falhava aos domingos).
+  const horario = page.getByText('19:00–07:00 +1 · UTI 2');
+  if (diaDaSemanaIso(hoje) === 7) {
+    await expect(horario).toHaveCount(1);
+    await page.goto(`/app/meu/agenda?vista=semana&ref=${somarDia(hoje)}`);
+    await expect(page.getByText('Plantão noturno (e2e)').first()).toBeVisible();
+    await expect(horario).toHaveCount(1);
+  } else {
+    await expect(horario).toHaveCount(2);
+  }
   // Ano: os doze meses.
   await page.getByRole('link', { name: 'Ano', exact: true }).click();
   await expect(page).toHaveURL(/vista=ano/);

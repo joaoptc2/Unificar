@@ -921,8 +921,13 @@ WEBAPP_IA_HOST=api.anthropic.com
 : "${WEBAPP_NFT_SAIDA:=/etc/unificar/unificar-saida-webapp.nft}"
 # As redes que a saída da caixa pessoal NUNCA alcança (a trava de SSRF da API
 # já as recusa; aqui é a segunda camada): IPv4 e IPv6 internas, reservadas e
-# de documentação. O loopback fica de fora: a unit o libera (localhost).
-WEBAPP_REDES_INTERNAS='0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 ::/128 ::ffff:0:0/96 64:ff9b::/96 100::/64 2001:db8::/32 fc00::/7 fe80::/10 ff00::/8'
+# de documentação, e as faixas IPv6 que embutem IPv4 ou levam a túnel
+# (::/96, ::ffff:0:0:0/96, 64:ff9b:1::/48, 6to4 2002::/16, Teredo 2001::/32,
+# site-local fec0::/10, 3fff::/20 — etapa 8, revisão 1, seg1-04). A mesma
+# lista de REDES_NUNCA_*/REDES_INTERNAS_* de redeSegura.ts (o teste
+# meu-email-html-rede.test.ts confere). O loopback IPv4 fica de fora e o
+# ::1 (dentro de ::/96) passa: a unit libera localhost (IPAddressAllow vence).
+WEBAPP_REDES_INTERNAS='0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 ::/96 ::ffff:0:0/96 ::ffff:0:0:0/96 64:ff9b::/96 64:ff9b:1::/48 100::/64 2001::/32 2001:db8::/32 2002::/16 3fff::/20 fc00::/7 fe80::/10 fec0::/10 ff00::/8'
 
 # webapp_config_banco BANCO CHAVE — o setting_value de settings ("" sem a
 # linha, "NULL" com valor nulo). Banco fora do ar: sai com 2 (quem chama

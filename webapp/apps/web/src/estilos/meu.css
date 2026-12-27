@@ -112,12 +112,18 @@
 .agenda-mini .agenda-mini-fora {
   opacity: 0.35;
 }
+/* O dia com compromisso: fundo suave da primária, contorno na primária e o
+   número na cor do texto. Sobre a primária cheia o número não passava de
+   4,5:1 no escuro — a primária clareada até o contraste com o fundo escuro
+   fica no meio, onde nem o branco (3,75:1) nem o escuro da paleta (3,9:1)
+   bastam (revisão 1, web1-09). */
 .agenda-mini-ev {
   display: inline-block;
   min-width: 1.15rem;
   border-radius: 50%;
-  background: var(--portal-primary, #0d6efd);
-  color: #fff !important;
+  background: var(--portal-primary-soft, #e7f1ff);
+  box-shadow: inset 0 0 0 1.5px var(--portal-primary, #0d6efd);
+  color: var(--bs-body-color) !important;
   font-weight: 700;
 }
 .agenda-mini-hoje {
@@ -150,9 +156,14 @@
 .meu-amostra-cor[data-cor='#ffe4e6'] {
   background: #ffe4e6;
 }
-/* Fundo claro da paleta: o texto escuro mesmo no tema escuro. */
+/* Fundo claro da paleta: o texto escuro mesmo no tema escuro. O título usa
+   .text-body (a cor vem de --bs-body-color-rgb) e os destaques de
+   --bs-emphasis-color: os dois também ficam escuros (revisão 1, web1-08). */
 .meu-nota-cartao[data-cor]:not([data-cor='']) {
   --bs-body-color: #212529;
+  --bs-body-color-rgb: 33, 37, 41;
+  --bs-emphasis-color: #000;
+  --bs-emphasis-color-rgb: 0, 0, 0;
   --bs-secondary-color: rgba(33, 37, 41, 0.75);
   color: #212529;
 }
@@ -166,8 +177,17 @@
   background: var(--portal-surface, var(--bs-body-bg));
 }
 
-/* E-mail: o corpo da mensagem não estoura a coluna. */
+/*
+ * E-mail: o corpo da mensagem não estoura a coluna e nada dele sai da caixa.
+ * O servidor já tira position/z-index/transform do estilo (seg1-02); aqui,
+ * por garantia, a caixa é o bloco que contém até um position: fixed
+ * (contain: layout paint) e corta o que passar dela (revisão 1, seg1-02).
+ */
 .meu-email-corpo {
+  position: relative;
+  isolation: isolate;
+  contain: layout paint;
+  overflow: auto;
   overflow-wrap: anywhere;
 }
 .meu-email-corpo img,

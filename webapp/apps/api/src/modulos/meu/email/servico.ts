@@ -99,6 +99,33 @@ export async function salvarConta(
         smtp_porta = VALUES(smtp_porta), smtp_seg = VALUES(smtp_seg), ativo = 1`);
 }
 
+/**
+ * Conversas IMAP abertas agora (revisão 1, carga1-03): no máximo
+ * LE.conexoesImapPorPessoa por pessoa e LE.conexoesImapNoProcesso no
+ * processo — com o orçamento de bytes de cada comando, a memória que a
+ * caixa pessoal pode prender fica limitada. Acima disso, 429 sem tocar na
+ * sessão (a senha guardada continua lá).
+ */
+const abertasPorPessoa = new Map<number, number>();
+let abertasNoProcesso = 0;
+
+export async function comVagaNaCaixa<T>(eu: number, fazer: () => Promise<T>): Promise<T> {
+  const minhas = abertasPorPessoa.get(eu) ?? 0;
+  if (minhas >= LE.conexoesImapPorPessoa || abertasNoProcesso >= LE.conexoesImapNoProcesso) {
+    throw new RecusaMeu(429, 'ocupado', N.caixaOcupada);
+  }
+  abertasPorPessoa.set(eu, minhas + 1);
+  abertasNoProcesso++;
+  try {
+    return await fazer();
+  } finally {
+    abertasNoProcesso--;
+    const resto = (abertasPorPessoa.get(eu) ?? 1) - 1;
+    if (resto <= 0) abertasPorPessoa.delete(eu);
+    else abertasPorPessoa.set(eu, resto);
+  }
+}
+
 /** meu_email_conectar: conferência de novo no uso (não só ao salvar), IP conferido, LOGIN. */
 async function conectar(rede: RedeEmailPessoal, c: LinhaConta, senha: string): Promise<ClienteImap> {
   if (c.seguranca === 'nenhuma') throw new ErroImap(N.semCriptografia);
@@ -139,17 +166,19 @@ export async function abrir(
   if (!requisicaoSegura) throw invalido(M.senhaPorHttp);
   const c = await conta(db, cofre.userId);
   if (senha === '' || c === null) throw invalido(M.informeSenha);
-  try {
-    const cli = await conectar(rede, c, senha);
+  await comVagaNaCaixa(cofre.userId, async () => {
     try {
-      await cli.selecionar(c.caixa);
-    } finally {
-      cli.fechar();
+      const cli = await conectar(rede, c, senha);
+      try {
+        await cli.selecionar(c.caixa);
+      } finally {
+        cli.fechar();
+      }
+    } catch (e) {
+      await esquecerSenha(cofre);
+      throw invalido(M.naoAbriuCaixa(semSenha((e as Error).message, senha)));
     }
-  } catch (e) {
-    await esquecerSenha(cofre);
-    throw invalido(M.naoAbriuCaixa(semSenha((e as Error).message, senha)));
-  }
+  });
   if (!(await guardarSenha(cofre, senha))) throw new RecusaMeu(401, 'sessao', 'Sessão expirada.');
   await db.execute(sql`UPDATE meu_email_contas SET ultimo_ok = ${agora} WHERE user_id = ${cofre.userId}`);
   return M.caixaAberta;
@@ -171,6 +200,15 @@ export async function listar(
 ): Promise<Meu.ListaEmailResposta> {
   const { conta: c, senha } = await aberta(db, cofre);
   if (c === null || senha === '') throw new RecusaMeu(409, 'trancada', M.caixaTrancada);
+  return comVagaNaCaixa(cofre.userId, () => listarAberta(rede, cofre, c, senha));
+}
+
+async function listarAberta(
+  rede: RedeEmailPessoal,
+  cofre: CofreDaSessao,
+  c: LinhaConta,
+  senha: string,
+): Promise<Meu.ListaEmailResposta> {
   try {
     const cli = await conectar(rede, c, senha);
     try {
@@ -195,38 +233,112 @@ export async function listar(
 }
 
 type No = DefaultTreeAdapterMap['childNode'];
-const EXTERNO = /^\s*(https?:)?\/\//i;
 
 /**
- * O HTML sanitizado (MS98) com as imagens remotas bloqueadas (XMS7): <img>,
- * <source> e srcset externos saem, e estilo com url(...) perde o atributo.
+ * Imagem que pode ficar: só a embutida (`data:image/...`). Todo o resto —
+ * http(s), `//host`, `\\host`, `https:\\host`, relativa — sai (revisão 1,
+ * seg1-03/web1-07: o teste antigo, por "http(s)://" ou "//", deixava passar as
+ * formas com barra invertida, que o navegador resolve para outro host). Antes
+ * de olhar, o que o leitor de URL do navegador ignora: tab e quebras em
+ * qualquer lugar, espaços e controles nas pontas.
+ */
+function imagemEmbutida(src: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  const limpo = src.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '');
+  return /^data:image\//i.test(limpo);
+}
+
+/**
+ * Sinais de recurso remoto que o sanitizador já remove sozinho (fundo,
+ * pôster, srcset, url() e image-set() no estilo, @import): não chegam a
+ * fazer pedido, mas a tela avisa que algo foi bloqueado (revisão 1, web1-07).
+ * Busca simples, sem regex, para não ter custo além do linear.
+ */
+function temRecursoRemoto(html: string): boolean {
+  const baixo = html.toLowerCase();
+  return ['url(', 'image-set(', 'background=', 'poster=', 'srcset=', '@import', 'lowsrc=', 'dynsrc='].some(
+    (m) => baixo.includes(m),
+  );
+}
+
+/**
+ * Propriedades de estilo que tiram um pedaço do e-mail do lugar (revisão 1,
+ * seg1-02: um remetente cobria a tela inteira do portal com position:fixed,
+ * z-index alto e um link para fora). Saem do estilo do corpo da mensagem;
+ * o contêiner da tela ainda prende o que sobrar (contain: paint).
+ */
+const ESTILO_DE_POSICAO =
+  /^(position|z-index|top|right|bottom|left|inset(-.*)?|transform(-.*)?|translate|rotate|scale)$/i;
+
+/** O estilo sem as declarações de posição; declarações separadas por ";" fora de aspas e parênteses. */
+function estiloSemPosicao(estilo: string): string {
+  const declaracoes: string[] = [];
+  let atual = '';
+  let aspas = '';
+  let parenteses = 0;
+  for (const c of estilo) {
+    if (aspas !== '') {
+      if (c === aspas) aspas = '';
+    } else if (c === '"' || c === "'") aspas = c;
+    else if (c === '(') parenteses++;
+    else if (c === ')') parenteses = Math.max(0, parenteses - 1);
+    else if (c === ';' && parenteses === 0) {
+      declaracoes.push(atual);
+      atual = '';
+      continue;
+    }
+    atual += c;
+  }
+  declaracoes.push(atual);
+  return declaracoes
+    .filter((d) => {
+      const p = d.indexOf(':');
+      if (p === -1) return d.trim() !== '';
+      return !ESTILO_DE_POSICAO.test(d.slice(0, p).trim());
+    })
+    .map((d) => d.trim())
+    .filter((d) => d !== '')
+    .join('; ');
+}
+
+/**
+ * O HTML sanitizado (MS98) com as imagens remotas bloqueadas (XMS7) e sem
+ * estilo de posição (revisão 1, seg1-02): só <img> com imagem embutida fica;
+ * estilo com url(...) perde o atributo; position/z-index/top/left/inset/
+ * transform saem do estilo.
  */
 export function htmlSeguroSemImagens(html: string): { html: string; bloqueadas: boolean } {
+  let bloqueadas = temRecursoRemoto(html);
   const limpo = sanitizarHtml(html);
   const frag = parseFragment(limpo);
-  let bloqueadas = false;
   const andar = (nos: No[]) => {
     for (let i = nos.length - 1; i >= 0; i--) {
       const n = nos[i]!;
       if (!('tagName' in n)) continue;
       const el = n;
-      const attr = (nome: string) => el.attrs.find((a) => a.name === nome)?.value ?? '';
-      if (
-        (el.tagName === 'img' || el.tagName === 'source' || el.tagName === 'image') &&
-        (EXTERNO.test(attr('src')) ||
-          EXTERNO.test(attr('srcset')) ||
-          EXTERNO.test(attr('href')) ||
-          EXTERNO.test(attr('xlink:href')))
-      ) {
-        nos.splice(i, 1);
-        bloqueadas = true;
-        continue;
+      const attr = (nome: string) => el.attrs.find((a) => a.name === nome)?.value ?? null;
+      if (['img', 'source', 'image', 'input', 'video', 'audio', 'picture'].includes(el.tagName)) {
+        const fontes = ['src', 'srcset', 'href', 'xlink:href', 'poster'].map(attr).filter((v) => v !== null);
+        if (fontes.some((v) => v.trim() !== '' && !imagemEmbutida(v)) || attr('srcset') !== null) {
+          nos.splice(i, 1);
+          bloqueadas = true;
+          continue;
+        }
       }
-      if (/url\s*\(/i.test(attr('style'))) {
-        el.attrs = el.attrs.filter((a) => a.name !== 'style');
-        bloqueadas = true;
+      const estilo = attr('style');
+      if (estilo !== null) {
+        if (/url\s*\(/i.test(estilo)) {
+          el.attrs = el.attrs.filter((a) => a.name !== 'style');
+          bloqueadas = true;
+        } else {
+          const novo = estiloSemPosicao(estilo);
+          el.attrs =
+            novo === ''
+              ? el.attrs.filter((a) => a.name !== 'style')
+              : el.attrs.map((a) => (a.name === 'style' ? { ...a, value: novo } : a));
+        }
       }
-      if (attr('background') !== '') {
+      if (attr('background') !== null) {
         el.attrs = el.attrs.filter((a) => a.name !== 'background');
         bloqueadas = true;
       }
@@ -246,20 +358,21 @@ export async function ler(
 ): Promise<Meu.MensagemLida> {
   const { conta: c, senha } = await aberta(db, cofre);
   if (c === null || senha === '') throw new RecusaMeu(409, 'trancada', M.caixaTrancada);
-  let bruta: { bruto: string; truncada: boolean } | null;
-  try {
-    const cli = await conectar(rede, c, senha);
+  const bruta = await comVagaNaCaixa(cofre.userId, async () => {
     try {
-      await cli.selecionar(c.caixa);
-      bruta = await cli.mensagemBruta(uid, true);
-    } finally {
-      cli.fechar();
+      const cli = await conectar(rede, c, senha);
+      try {
+        await cli.selecionar(c.caixa);
+        return await cli.mensagemBruta(uid, true);
+      } finally {
+        cli.fechar();
+      }
+    } catch (e) {
+      const erro = semSenha((e as Error).message, senha);
+      if (/recusad/i.test(erro)) await esquecerSenha(cofre);
+      throw new RecusaMeu(502, 'imap', erro);
     }
-  } catch (e) {
-    const erro = semSenha((e as Error).message, senha);
-    if (/recusad/i.test(erro)) await esquecerSenha(cofre);
-    throw new RecusaMeu(502, 'imap', erro);
-  }
+  });
   if (bruta === null) throw new RecusaMeu(404, 'nao_encontrado', 'Mensagem não encontrada.');
   const m = lerMensagem(bruta.bruto);
   const seguro = m.html !== '' ? htmlSeguroSemImagens(m.html) : { html: null, bloqueadas: false };

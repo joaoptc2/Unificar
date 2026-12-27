@@ -3,7 +3,10 @@
  * docs/porte-meu-espaco.md MS120–MS130): a ordem do PHP — desligado, sem
  * texto, teto (antes de gastar), corte em 24 000 caracteres, a chamada, o
  * registro — com o teto atômico do app (DMS8, XMS13) e o erro de ia_uso só
- * com a categoria fixa (XMS11).
+ * com a categoria fixa (XMS11). A reserva do teto é o custo máximo da
+ * chamada — entrada pelos bytes UTF-8 do sistema e do texto, saída pelo
+ * max_tokens — e a chamada só sai se o saldo do mês a cobrir (revisão 1,
+ * carga1-06).
  *
  * Toda recusa grava uma linha em ia_uso (custo 0 antes de sair; a estimativa
  * ceil(caracteres/4) tokens de entrada depois de sair), como o $falhar do PHP.
@@ -74,6 +77,8 @@ export async function perguntar(
   const modelo = estado.modelo;
   const maxTokens = maxTokensNaFaixa(p.maxTokens);
   const estimadoEntrada = Meu.tokensEstimados(chars);
+  // A reserva é o custo MÁXIMO (carga1-06): entrada pelos bytes, saída pelo max_tokens.
+  const entradaNoMaximo = Meu.tokensDeEntradaNoMaximo(p.sistema, chars);
   const reserva = await reservarChamada(banco, {
     tetoCentavos: estado.tetoCentavos,
     reserva: {
@@ -82,7 +87,7 @@ export async function perguntar(
       modelo: modelo.id,
       tokensIn: 0,
       tokensOut: 0,
-      milicentavos: Meu.custoMilicentavos(modelo, estimadoEntrada, maxTokens),
+      milicentavos: Meu.custoMilicentavos(modelo, entradaNoMaximo, maxTokens),
       chars: nChars,
       ok: false,
       erro: ERRO_EM_ANDAMENTO,

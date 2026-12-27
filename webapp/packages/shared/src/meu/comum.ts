@@ -79,6 +79,8 @@ export const LIMITES_MEU = {
   caracteresLocal: 200,
   /** TEXT (65 535 bytes): o PHP não cortava e o banco recusava acima (PDMS14); o app recusa com 422 (XMS4). */
   bytesTexto: 65_535,
+  /** Teto de uma coluna MEDIUMTEXT (meu_notas.conteudo; revisão 1, carga1-07): as notas não usam o de TEXT. */
+  bytesMediumText: 16_777_215,
   /** Conteúdo da nota antes do sanitizador (notas.php:24). */
   caracteresNota: 200_000,
   /** Hoje: tarefas abertas e notas recentes (hoje.php). */
@@ -88,6 +90,23 @@ export const LIMITES_MEU = {
   caracteresTrechoNota: 90,
   /** Tarefas concluídas listadas (tarefas.php). */
   tarefasConcluidas: 20,
+  /**
+   * Pedidos por página da lista de solicitações (revisão 1, carga1-05): o
+   * meu_solicitacoes do PHP trazia todos, com a mensagem e a resposta (TEXT);
+   * o app pagina de 200 em 200 ("Ver mais") e a lista não leva os TEXT.
+   */
+  solicitacoesPorPagina: 200,
+  /**
+   * Listas de notas e de tarefas abertas em páginas por ORÇAMENTO DE BYTES
+   * (revisão 1, carga1-05 estendido): o PHP trazia todas com o texto inteiro
+   * (a nota é MEDIUMTEXT, até 200 000 caracteres; o detalhe da tarefa, TEXT)
+   * e o memory_limit derrubava só aquele pedido; aqui o processo é de todos.
+   * Uma página leva até N itens e para quando o texto somado passa do
+   * orçamento (o primeiro item vai sempre); "Ver mais" pede a seguinte.
+   */
+  notasPorPagina: 100,
+  tarefasPorPagina: 200,
+  bytesPorPaginaDaLista: 4 * 1024 * 1024,
   /** Busca de pessoas para pedir (meu_pessoas). */
   pessoasNaBusca: 20,
   caracteresBuscaPessoa: 100,
@@ -234,4 +253,15 @@ export type GravacaoMeuResposta = z.infer<typeof GravacaoMeuResposta>;
 /** mb_strlen: tamanho em pontos de código. */
 export function tamanhoEmCaracteresMeu(valor: string): number {
   return Array.from(valor).length;
+}
+
+/**
+ * Onde começa a página pedida de uma lista paginada por orçamento de bytes
+ * (notas e tarefas abertas; revisão 1): só dígitos, até 1 000 000; o resto
+ * vale 0 (o começo).
+ */
+export function inicioDaLista(valor: string | undefined): number {
+  if (valor === undefined || !/^\d{1,7}$/.test(valor)) return 0;
+  const n = Number(valor);
+  return n <= 1_000_000 ? n : 0;
 }

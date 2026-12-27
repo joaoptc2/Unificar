@@ -3,10 +3,12 @@
  * cima (texto simples, a cor da paleta), as notas fixadas primeiro e a vista
  * das arquivadas. O conteúdo volta do servidor já sanitizado e aparece com as
  * quebras de linha (pre-wrap); a edição mostra o texto sem as entidades.
+ * A lista vem em páginas por orçamento de bytes, com "Ver mais" (revisão 1,
+ * carga1-05 estendido).
  */
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Meu } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -28,14 +30,35 @@ export function Notas() {
   const [params] = useSearchParams();
   const arquivadas = (params.get('arquivadas') ?? '') !== '' && params.get('arquivadas') !== '0';
   useTituloDaTela(arquivadas ? 'Notas arquivadas' : 'Notas');
-  const { data, error, isPending } = useQuery({
+  const {
+    data: paginas,
+    error,
+    isPending,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: ['meu', 'notas', arquivadas],
-    queryFn: () => api.get(`/meu/notas${arquivadas ? '?arquivadas=1' : ''}`, Meu.ListaNotasResposta),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const q = new URLSearchParams();
+      if (arquivadas) q.set('arquivadas', '1');
+      if (pageParam > 0) q.set('inicio', String(pageParam));
+      const s = q.toString();
+      return api.get(`/meu/notas${s ? `?${s}` : ''}`, Meu.ListaNotasResposta);
+    },
+    getNextPageParam: (ultima) => (ultima.temMais ? ultima.proximo : undefined),
     enabled: pode('notas.view'),
   });
   if (!pode('notas.view')) return <SemPermissao />;
   if (isPending) return <Carregando />;
   if (error) return <FalhaAoCarregar erro={error} />;
+  const vistas = new Set<number>();
+  const data = {
+    totalArquivadas: paginas.pages[0]!.totalArquivadas,
+    // Uma nota que mudou de lugar entre duas páginas não aparece duas vezes.
+    notas: paginas.pages.flatMap((p) => p.notas).filter((n) => !vistas.has(n.id) && vistas.add(n.id)),
+  };
   const podeMexer = pode('notas.manage');
   const editar = /^\d{1,10}$/.test(params.get('editar') ?? '') ? Number(params.get('editar')) : null;
   return (
@@ -78,6 +101,18 @@ export function Notas() {
               <CartaoDaNota n={n} arquivadas={arquivadas} podeMexer={podeMexer} />
             </div>
           ))}
+        </div>
+      )}
+      {hasNextPage && (
+        <div className="text-center mt-3">
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm"
+            disabled={isFetchingNextPage}
+            onClick={() => void fetchNextPage()}
+          >
+            {isFetchingNextPage ? 'Carregando…' : 'Ver mais'}
+          </button>
         </div>
       )}
     </>
