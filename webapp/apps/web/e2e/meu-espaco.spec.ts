@@ -72,9 +72,14 @@ test('o módulo no topo e no menu com o nome da pessoa; o Hoje; o menu sem o Ass
   await expect(tarefas).toContainText('Relatório atrasado (e2e)');
   const notas = page.locator('.card').filter({ hasText: 'Notas recentes' });
   await expect(notas.getByRole('link', { name: /Ramais \(e2e\)/ })).toHaveAttribute('data-cor', '#fff8c5');
-  // Teclado: o "Ver" do aviso leva às tarefas.
-  await page.getByRole('link', { name: 'Ver' }).last().focus();
-  await page.keyboard.press('Enter');
+  // Teclado: o "Ver" do aviso leva às tarefas. O foco e o Enter numa ação só
+  // (locator.press), no link do próprio aviso: com focus() e keyboard.press()
+  // separados, o ensaio atrás do Nginx pegou uma vez o Enter sem foco.
+  await page
+    .locator('.alert-warning')
+    .filter({ hasText: 'tarefa(s) com prazo vencido.' })
+    .getByRole('link', { name: 'Ver', exact: true })
+    .press('Enter');
   await expect(page).toHaveURL(/\/app\/meu\/tarefas$/);
   await expect(lateral(page).getByRole('link', { name: 'Tarefas' })).toHaveClass(/active/);
   // Voltar (o gesto do navegador) devolve o Hoje.
