@@ -3013,6 +3013,8 @@ esquema, antes da primeira mudança de esquema, N14 e §11.8) e o
 | Comunicação (chat, etapa 10) até o fechamento (duas rodadas e conferência final)               |                              ~240 |
 | ... com a verificação independente e a correção das correções                                  |                              ~225 |
 | Manutenção parte (b) (etapa 7b), nível 3 (duas rodadas, sondas, verificação e fechamento)      |                              ~250 |
+| Meu espaço e Assistente (etapa 8) no nível 1 (duas rodadas e fechamento)                       |                           ~@@R1@@ |
+| ... com a verificação independente e a correção das correções                                  |                           ~@@R2@@ |
 | RH (etapa 6: partes (a), (b) e (c) concluídas; (d) em andamento), parte (a) no nível 1         |                              ~370 |
 | ... parte (a) no nível 2 (com a verificação independente e a correção das correções)           |                              ~320 |
 | ... parte (b) com uma rodada de revisão, a correção e o fechamento (nível 1 com uma rodada só) |                              ~200 |
@@ -3271,6 +3273,27 @@ e com uma contingência curta (até a manhã de D+1).
 > ritmo desta parte (~250, dentro da faixa do bloco B) é a conta prudente e o
 > da parte (a) é o teto, e a recomendação da nota da etapa 1 (~275 a 405 h
 > para o resto) fica como está.
+
+> **Etapa 8 medida (27/12/2026).** O Meu espaço e o Assistente (MEU1 a MEU4
+> e N9) portaram 4 743 linhas de PHP (3 710 de código;
+> `porte-meu-espaco.md` §20) — 113% das 4 200 da §5, com o SQL e o cliente
+> IMAP com o leitor MIME, que a §11.1 punha no bloco C. Pelas datas dos
+> commits, a construção levou 11 h 15 (~420 linhas por hora), as duas
+> rodadas de revisão com as correções ~9,7 h, a verificação independente
+> com a correção das correções ~3,7 h e o fechamento @@FECH@@; relógio de
+> parede com as frentes em paralelo (a parte d do RH andou ao mesmo tempo).
+> No nível 1 (@@N1@@), ~@@R1@@ linhas por hora, na ponta de baixo do bloco B
+> (190 a 310); no nível 2 (@@N2@@), ~@@R2@@. Pelos blocos da §11.1, a etapa
+> daria ~11,6 a 15,7 h no nível 1; mediu @@VEZES@@ isso. As revisões
+> confirmaram 54 achados (25 e 29; o crítico e os altos quase todos na caixa
+> de e-mail), a verificação reabriu 7 e o fechamento achou uma falha de
+> publicação (um 301 do Nginx que só o smoke completo do ensaio mostrou). O
+> que isso muda na conta: as telas de organização pessoal andaram no ritmo
+> do bloco A, mas a caixa de e-mail (rede externa, servidor hostil) e o
+> Assistente (dinheiro e dado sensível) se comportaram como o bloco B, com
+> achados de carga do nível 3; módulo pequeno com rede externa ou dado
+> sensível deve ser contado no bloco B. A recomendação da nota da etapa 1
+> (~275 a 405 h para o resto) fica como está.
 
 ### 11.8 Sem prazo de retorno (23/12/2026)
 
