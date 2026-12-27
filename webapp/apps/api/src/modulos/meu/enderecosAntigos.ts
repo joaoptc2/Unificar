@@ -69,6 +69,7 @@ export const enderecosAntigosDoMeu: MapaEnderecosAntigos = (q, via) => {
         ...daLista(q, 'vista', Meu.VISOES_AGENDA),
         ...dia(q, 'ref'),
         ...dia(q, 'semana'),
+        ...dia(q, 'dia'),
         ...inteiro(q, 'editar'),
       ]);
     case 'tarefas':

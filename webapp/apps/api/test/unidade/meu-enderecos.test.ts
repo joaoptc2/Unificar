@@ -46,6 +46,12 @@ describe('Meu espaço com telas: endereços antigos → telas do app', () => {
     ['m=meu&page=agenda&vista=semana&ref=2026-12-16', '/app/meu/agenda?vista=semana&ref=2026-12-16'],
     ['m=meu&page=agenda&vista=decada&ref=amanha&editar=7', '/app/meu/agenda?editar=7'],
     ['m=meu&page=agenda&semana=2026-12-14', '/app/meu/agenda?semana=2026-12-14'],
+    // O "+" do dia na vista do mês (agenda.php:363-364): o formulário abre no dia pedido.
+    [
+      'm=meu&page=agenda&vista=mes&ref=2026-12-01&dia=2026-12-15',
+      '/app/meu/agenda?vista=mes&ref=2026-12-01&dia=2026-12-15',
+    ],
+    ['m=meu&page=agenda&dia=amanha', '/app/meu/agenda'],
     ['m=meu&page=tarefas&editar=12abc', '/app/meu/tarefas?editar=12'],
     ['m=meu&page=notas&arquivadas=1&editar=0', '/app/meu/notas?arquivadas=1'],
     ['m=meu&page=notas&arquivadas=0', '/app/meu/notas'],

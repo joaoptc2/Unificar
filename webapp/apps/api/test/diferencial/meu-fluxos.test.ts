@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
+import { Meu } from '@unificar/shared';
 import { resumoDoMes, saldoParaTela } from '../../src/nucleo/assistente/uso';
 import { listar as listarSolicitacoes } from '../../src/modulos/meu/solicitacoes';
 import {
@@ -96,6 +97,7 @@ interface Foto {
   respostas: Linha[];
   avisos: Linha[];
   auditoria: Linha[];
+  contas: Linha[];
 }
 
 async function linhas(b: Banco, q: ReturnType<typeof sql>): Promise<Linha[]> {
@@ -147,6 +149,11 @@ async function foto(b: Banco): Promise<Foto> {
       b,
       sql`SELECT user_id, module, action, entity, entity_id, details FROM audit_log
       WHERE user_id IN ${pessoas} AND action LIKE 'meu.%' ORDER BY id`,
+    ),
+    contas: await linhas(
+      b,
+      sql`SELECT user_id, host, porta, seguranca, usuario, caixa, smtp_host, smtp_porta, smtp_seg, ativo, ultimo_ok
+      FROM meu_email_contas WHERE user_id IN ${pessoas} ORDER BY user_id`,
     ),
   };
 }
@@ -515,6 +522,77 @@ describe('fluxos do Meu espaço: o mesmo gesto no PHP e no app', () => {
       () => php.ana.postar(urlPhp('formularios'), { op: 'excluir', id: String(idRasc) }),
       () => app('ana', 'DELETE', `/formularios/${idRasc}`),
     );
+  });
+});
+
+describe('conta da caixa de e-mail pessoal: o mesmo gesto no PHP e no app', () => {
+  // O PHP confere o servidor com o DNS de verdade (gethostbynamel), que o
+  // ambiente de testes não tem: os hosts são IPs literais públicos, que os
+  // dois lados conferem sem resolver nome (lib.php:430-433; rede.ts).
+  const conta = {
+    usuario: ' pessoa.caixa@example.com ',
+    host: '203.0.114.10',
+    porta: '',
+    seguranca: 'starttls',
+    caixa: '',
+    smtp_host: '203.0.114.11',
+    smtp_porta: '587',
+    smtp_seg: 'tls',
+  };
+
+  it('salvar (linha igual: porta padrão da segurança, INBOX, e-mail aparado) e salvar de novo por cima', async () => {
+    await passo(
+      'salvar',
+      () => php.ana.postar(urlPhp('email'), { op: 'salvar', ...conta }),
+      () => app('ana', 'PUT', '/email/conta', conta),
+    );
+    const [linha] = (await foto(bancoPhp)).contas as Record<string, unknown>[];
+    expect(linha).toMatchObject({ porta: 143, caixa: 'INBOX', usuario: 'pessoa.caixa@example.com' });
+    const outra = { ...conta, seguranca: 'qualquer', porta: '993', caixa: ' Arquivo ', smtp_seg: 'nenhuma' };
+    await passo(
+      'salvar por cima (segurança fora da lista vira ssl, como no PHP)',
+      () => php.ana.postar(urlPhp('email'), { op: 'salvar', ...outra }),
+      () => app('ana', 'PUT', '/email/conta', outra),
+    );
+  });
+
+  it('XMS23: CGNAT, faixas de documentação e de teste de rede — o PHP grava, o app recusa', async () => {
+    // FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE deixa passar
+    // 100.64.0.0/10 (CGNAT, rede interna de provedor), 192.0.2.0/24,
+    // 198.51.100.0/24, 203.0.113.0/24 (documentação) e 198.18.0.0/15 (teste
+    // de rede); o app usa a lista da rede segura do núcleo (redeSegura.ts),
+    // que recusa as cinco. A linha de cada lado fica como estava antes.
+    for (const host of ['100.64.1.1', '192.0.2.5', '198.51.100.7', '203.0.113.10', '198.18.0.1']) {
+      const antes = await foto(amb.deps.banco);
+      const r = await php.bia.postar(urlPhp('email'), { op: 'salvar', ...conta, host });
+      expect(r.avisos.map((a) => a.texto), host).toContain(Meu.MENSAGENS_MEU.caixaConfigurada);
+      const [lPhp] = ((await foto(bancoPhp)).contas as Record<string, unknown>[]).filter(
+        (l) => Number(l.user_id) === ids.bia,
+      );
+      expect(lPhp?.host, host).toBe(host);
+      const resp = await amb.app.inject({
+        method: 'PUT',
+        url: `${API}/meu/email/conta`,
+        ...comSessao(node.bia),
+        payload: { ...conta, host },
+      });
+      expect(resp.statusCode, host).toBe(422);
+      expect(resp.json<{ mensagem: string }>().mensagem).toBe(Meu.MENSAGENS_MEU.servidorInvalido);
+      expect(await foto(amb.deps.banco), host).toEqual(antes);
+    }
+  });
+
+  it('porta fora da lista configurada (XMS8): o PHP grava qualquer uma, o app recusa', async () => {
+    const r = await php.bia.postar(urlPhp('email'), { op: 'salvar', ...conta, porta: '2525' });
+    expect(r.avisos.map((a) => a.texto)).toContain(Meu.MENSAGENS_MEU.caixaConfigurada);
+    const resp = await amb.app.inject({
+      method: 'PUT',
+      url: `${API}/meu/email/conta`,
+      ...comSessao(node.bia),
+      payload: { ...conta, porta: '2525' },
+    });
+    expect(resp.statusCode).toBe(422);
+    expect(resp.json<{ mensagem: string }>().mensagem).toBe(Meu.NOVAS_MENSAGENS_MEU.portaNaoPermitida);
   });
 });
 
