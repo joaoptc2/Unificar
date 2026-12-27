@@ -18,8 +18,9 @@ Convenções, como nos portes anteriores:
   reprodução). Pela decisão de 24/12, **nenhum deles é corrigido no PHP de
   produção**: ficam no PHP até a virada; o app já nasce sem eles (a
   divergência correspondente está na tabela do §5).
-- **DMS1..** — decisões desta etapa. As marcadas **padrão a confirmar pelo
-  dono** são as escolhas que o dono pode trocar sem refazer o porte; cada
+- **DMS1..** — decisões desta etapa. DMS1, DMS2 e DMS6 foram **aprovadas
+  pelo dono em 27/12/2026**. DMS3, DMS4, DMS8 e DMS11 seguem como padrão a
+  confirmar pelo dono: o dono pode trocá-las sem refazer o porte, e cada
   uma diz o que muda se for trocada.
 
 Etapas desta frente: **especificar** (este documento, os contratos e o
@@ -836,11 +837,13 @@ AAAA-MM-DD, valores da lista); o resto é descartado. Teste no
 
 ## 4. Decisões
 
-Padrões **a confirmar pelo dono** (DMS1–DMS6, DMS8, DMS11) e decisões
-técnicas desta etapa.
+Escolhas **aprovadas pelo dono em 27/12/2026** (DMS1, DMS2 e DMS6, na
+resposta "Aprovo" às três escolhas do Meu espaço; `migracao-total.md` §10,
+itens 5 e 21), padrões **a confirmar pelo dono** (DMS3, DMS4, DMS8 e
+DMS11) e decisões técnicas desta etapa.
 
-- **DMS1 — Lembrete da agenda (padrão a confirmar pelo dono).** Vira aviso
-  no sino pela tarefa `meu-lembretes` do agendador (executor único, timer
+- **DMS1 — Lembrete da agenda (aprovado pelo dono em 27/12/2026).** Vira
+  aviso no sino pela tarefa `meu-lembretes` do agendador (executor único, timer
   próprio a cada 5 minutos, trava, fuso de São Paulo). A rodada pega os
   compromissos com `lembrete_em` em (marca d'água, agora] — com a janela
   limitada às últimas 24 h depois de uma parada — manda um aviso por
@@ -851,8 +854,8 @@ técnicas desta etapa.
   anterior, até 5 minutos atrás), e não dispara se for anterior a ela
   (revisão 1, fid1-03; teste em `meu-lembretes`). Sem coluna nova no banco. **Troca:** "tirar o campo da tela" =
   não instalar o timer e esconder o campo Lembrete (o dado gravado fica).
-- **DMS2 — Cortes (padrão a confirmar pelo dono).** O Assistente e a caixa
-  de e-mail pessoal são portados inteiros, cada um atrás de um interruptor:
+- **DMS2 — Cortes (aprovado pelo dono em 27/12/2026).** O Assistente e a
+  caixa de e-mail pessoal são portados inteiros, cada um atrás de um interruptor:
   o Assistente nasce **desligado** (`ia.ativo`), o e-mail nasce **como no
   PHP** (ligado, com as permissões; `meu.email.ativo = '1'`). **Troca:**
   desligar o interruptor esconde o item do menu e responde 404 nas rotas.
@@ -889,7 +892,7 @@ técnicas desta etapa.
   essas peças em vez de reescrevê-las; se a etapa API levar a parte comum
   para o núcleo (`nucleo/email/`), o teste da tela do admin continua verde
   sem mudança de comportamento.
-- **DMS6 — Modelos e preços (padrão a confirmar pelo dono).** Vêm da
+- **DMS6 — Modelos e preços (aprovado pelo dono em 27/12/2026).** Vêm da
   configuração, nunca do repositório: `ia.modelos` no banco, editada na tela
   de administração, e `IA_MODELOS` no ambiente do servidor como reserva. Sem
   lista, o Assistente fica indisponível (menu sem o item, rotas 404) e a
@@ -1346,25 +1349,26 @@ os servidores falsos em `test/apoio/imapFalso.ts` e `test/apoio/iaFalsa.ts`.
 O diferencial dos fluxos roda o PHP em `php -S` na porta 9402
 (`MEU_FLUXOS_PORTA_PHP` troca) sobre uma cópia do banco e o app sobre outra.
 
-**Decisões tomadas na etapa API** (as marcadas valem como **padrão a
-confirmar pelo dono**):
+**Decisões tomadas na etapa API** (a marca diz o estado: DMS1, DMS2 e DMS6
+**aprovadas pelo dono em 27/12/2026**; DMS3, DMS4, DMS8 e DMS11 seguem como
+padrão a confirmar):
 
-- **(padrão a confirmar pelo dono)** Lembrete da agenda: aviso no sino pela
+- **(aprovado pelo dono em 27/12/2026)** Lembrete da agenda: aviso no sino pela
   tarefa `meu-lembretes` (DMS1), executor único, timer a cada 5 minutos,
   marca d'água `meu.lembretes.ate` na mesma transação dos avisos, saída e
   registro só com contagens, fuso de São Paulo.
-- **(padrão a confirmar pelo dono)** Assistente e caixa de e-mail portados
+- **(aprovado pelo dono em 27/12/2026)** Assistente e caixa de e-mail portados
   inteiros atrás de interruptores (DMS2): Assistente nasce desligado; e-mail
   como no PHP (`meu.email.ativo` ausente = ligado).
-- **(padrão a confirmar pelo dono)** Saída de rede do e-mail: qualquer host
+- **(DMS3: padrão a confirmar pelo dono)** Saída de rede do e-mail: qualquer host
   público, com a trava de SSRF ao salvar e ao conectar (todos os IPs
   resolvidos públicos), conexão no IP conferido com o nome no SNI, portas da
-  lista configurada (DMS3).
-- **(padrão a confirmar pelo dono)** Senha da caixa só na sessão do Redis,
+  lista configurada.
+- **(DMS4: padrão a confirmar pelo dono)** Senha da caixa só na sessão do Redis,
   cifrada com chave derivada da `APP_KEY` (o id cru da sessão como sal);
   apagada no "Trancar", no logout e na expiração; nunca em log, auditoria ou
-  erro (DMS4).
-- **(padrão a confirmar pelo dono)** Modelos e preços do Assistente só da
+  erro.
+- **(aprovado pelo dono em 27/12/2026)** Modelos e preços do Assistente só da
   configuração (`ia.modelos`, gravada pela tela da administração, ou
   `IA_MODELOS` no ambiente do servidor); sem lista, indisponível, com aviso
   na administração (`origemModelos: 'nenhuma'`) (DMS6).
@@ -1575,15 +1579,17 @@ administração do Assistente respondem a casca; as rotas da API pedem login
 lembretes, a tabela da saída de rede, como ligar e desligar, Nginx, service
 worker e smoke.
 
-**Padrões a confirmar pelo dono, como o Deploy os aplica.** DMS1 (lembrete
-pelo sino, timer de 5 minutos), DMS2 (interruptores: o Assistente nasce
-desligado também na rede; o e-mail continua ligado na tela, como no PHP),
-DMS3 (IMAP/SMTP para qualquer host público, só nas portas da lista, redes
-internas negadas como segunda camada da trava de SSRF), DMS4 (nenhuma
-coluna de senha; a senha fica na sessão cifrada do Redis), DMS6 (modelos e
-preços pela configuração; nenhum identificador de modelo nos arquivos do
-servidor) e DMS8 (teto atômico; o UPDATE de `ia_uso` limitado à reserva).
-Decisão nova desta etapa, **padrão a confirmar pelo dono**: a saída da caixa
+**Decisões do dono, como o Deploy as aplica.** Aprovadas pelo dono em
+27/12/2026: DMS1 (lembrete pelo sino, timer de 5 minutos), DMS2
+(interruptores: o Assistente nasce desligado também na rede; o e-mail
+continua ligado na tela, como no PHP) e DMS6 (modelos e preços pela
+configuração; nenhum identificador de modelo nos arquivos do servidor).
+Seguem como padrão a confirmar pelo dono: DMS3 (IMAP/SMTP para qualquer
+host público, só nas portas da lista, redes internas negadas como segunda
+camada da trava de SSRF), DMS4 (nenhuma coluna de senha; a senha fica na
+sessão cifrada do Redis) e DMS8 (teto atômico; o UPDATE de `ia_uso`
+limitado à reserva).
+Decisão nova desta etapa, parte da DMS3 e **padrão a confirmar pelo dono**: a saída da caixa
 pessoal exige também `MEU_EMAIL_SAIDA=1` no `webapp.env` — sem ela a rede
 fica fechada mesmo com o interruptor da tela ligado (a caixa responde que
 não conseguiu conectar). **Troca:** abrir junto com o interruptor da tela =

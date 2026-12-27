@@ -898,7 +898,8 @@ webapp_cep_rede() {
 # ---- Meu espaço e Assistente (etapa 8, webapp/docs/porte-meu-espaco.md §15): início --
 #
 # A saída de rede que o Meu espaço e o Assistente pedem à API (padrão a
-# confirmar pelo dono, DMS3 e DMS15 do porte):
+# confirmar pelo dono: a DMS3 e a exigência de MEU_EMAIL_SAIDA=1 do §15 do
+# porte; os interruptores, DMS2, aprovados pelo dono em 27/12/2026):
 #  - Assistente LIGADO (ia.ativo = '1' em settings; desligado por padrão):
 #    HTTPS ao host da API de IA, só os endereços dele (IA_REDES do
 #    webapp.env, fixadas pela TI, ou o host resolvido no provisionamento);

@@ -1217,16 +1217,19 @@ permissão. Riscos: teto e registro atômicos; saída HTTPS liberada para a API.
 > final; §20: velocidade do porte). Dos riscos acima: toda rota filtra pela
 > pessoa no WHERE e é testada com duas pessoas (nem o administrador global
 > vê o de outra); o lembrete vira aviso no sino pela tarefa `meu-lembretes`
-> (DMS1, padrão a confirmar, §10 item 21); o pedido aceito e a tarefa nascem
-> na mesma transação, e o formulário já respondido fica congelado na mesma
-> trava do envio (PDMS6 fica no PHP); a caixa de e-mail conecta no IP já
-> conferido, com a senha só na sessão, cifrada com chave fora do Redis
+> (DMS1, aprovado pelo dono em 27/12/2026, §10 item 21); o pedido aceito e
+> a tarefa nascem na mesma transação, e o formulário já respondido fica
+> congelado na mesma trava do envio (PDMS6 fica no PHP); a caixa de e-mail
+> conecta no IP já conferido, com a senha só na sessão, cifrada com chave fora do Redis
 > (DMS3, DMS4), e o HTML sai sem imagens remotas; o Assistente nasce
 > desligado, com modelos e preços só da configuração (nenhum nome de modelo
 > no repositório: na virada, copiar a lista de `core/src/Assistente.php`,
 > função `modelos()`) e o teto e o registro atômicos sob `GET_LOCK` (DMS6,
 > DMS8); o menu consulta a configuração. E-mail pessoal e Assistente estão
 > atrás de interruptores (DMS2): o corte do §10, item 5, é só desligar.
+> DMS1, DMS2 e DMS6 foram aprovadas pelo dono em 27/12/2026 (§10, itens 5 e
+> 21); DMS3, DMS4, DMS8 e DMS11 seguem como padrão aplicado, à espera do
+> dono (§10, itens 12 e 28).
 
 ### 3.7 Detalhe de Documentos, Intranet e Planejamento
 
@@ -1785,7 +1788,7 @@ app antes do D, a ordem não muda nada para os usuários: só para o risco.
 | 5     | Enfermagem/CCIH                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pequena, sem arquivo nem rotina, regras clínicas com golden: treina o padrão LGPD (auditoria só com ids) antes do RH                                                 | 2 700                           |
 | 6     | **RH**, em três partes: (a) base, funcionários, acessos e ficha; (b) vencimentos, férias, escalas e agenda, vacinação; (c) Minha Área, canal de denúncias, comunicados e pesquisas, recrutamento, onboarding, aniversariantes, dashboard                                                                                                                                                                                                                               | O maior e mais arriscado (LGPD, saúde, anonimato); depende de 1, 3 e 4. A parte (c) termina com a revisão de segurança própria do canal                              | 21 400                          |
 | 7     | Manutenção, em duas partes: (a) base, equipamentos, OS e páginas públicas; (b) preventivas e rotina, estoque, limpeza, painéis                                                                                                                                                                                                                                                                                                                                         | Rotina com reivindicação atômica, páginas públicas com limite de taxa, QR impressos (tradutor). Só depende da etapa 1; pode trocar de lugar com o RH se o RH atrasar | 11 400                          |
-| 8     | Meu espaço e Assistente (MEU1–MEU4, N9)                                                                                                                                                                                                                                                                                                                                                                                                                                | Reaproveita o componente de perguntas das pesquisas do RH; o e-mail pessoal e o Assistente dependem de decisão do dono                                               | 4 200                           |
+| 8     | Meu espaço e Assistente (MEU1–MEU4, N9)                                                                                                                                                                                                                                                                                                                                                                                                                                | Reaproveita o componente de perguntas das pesquisas do RH; o e-mail pessoal e o Assistente: decidido em 27/12/2026 (interruptores; §10 item 5)                       | 4 200                           |
 | 9     | Planejamento                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Usa papel, PDF e notificações já prontos; o editor de diagramas é o maior risco técnico                                                                              | 8 400                           |
 | 10    | Comunicação (chat)                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Nenhum módulo depende dele; tempo real e presença no Redis. Pode trocar de lugar com o Planejamento                                                                  | 7 200                           |
 | 11    | Preparação da virada: tradutor completo, modo sem PHP do `deploy/vps` (com o Node instalado na produção sem publicar, §8.1), Nginx sem PHP, levantamento único dos privilégios, gabaritos congelados, conferências de dados, lista das migrações do D com o tempo de cada uma, o `schema-confere` rodando no servidor no D (§8.11, passo 10), contingência R2, simplificar o que só existia para o R1 (lista abaixo), roteiro dos testadores consolidado, ensaio geral | O mapa depende das rotas de todos os módulos; o ensaio só faz sentido com tudo portado (§8)                                                                          | —                               |
@@ -1899,9 +1902,10 @@ virada: o modo "sem PHP" do `permissoes.sh` passa ao Node as subpastas
 (a) e (b), e o Nginx continua servindo de `uploads/rh/rewards` só imagem
 (png, jpg, gif e webp), também depois do PHP (`porte-rh-parte-d.md` §16.4).
 
-**Etapa 11: Meu espaço e Assistente (revisões da etapa 8, 27/12/2026).**
-Passos do dia D (`porte-meu-espaco.md` §12.4, onde estão também os passos
-da configuração do Assistente e da caixa de e-mail pessoal):
+**Etapa 11: Meu espaço e Assistente (revisões da etapa 8 e junção,
+27/12/2026).** Passos do dia D (`porte-meu-espaco.md` §12.4, onde estão
+também os passos da configuração do Assistente e da caixa de e-mail
+pessoal):
 
 - levar
   `webapp/packages/db/migracoes-do-d/003_meu_solicitacoes_indice_do_formulario.sql`
@@ -1912,6 +1916,21 @@ da configuração do Assistente e da caixa de e-mail pessoal):
   3). Até lá ela fica onde está; sem ela, "Meus formulários" e abrir, salvar
   ou excluir um formulário contam os pedidos varrendo a tabela (1,9 s com
   400 mil pedidos, segurando o pool de 10 conexões).
+- se o Assistente não for cortado (§10, item 5): copiar a lista de modelos
+  e preços de `core/src/Assistente.php`, função `modelos()`, para a
+  configuração do app — a tela Administração > "Assistente (IA)" (grava
+  `ia.modelos`, com o modelo padrão do PHP primeiro) ou `IA_MODELOS` no
+  `webapp.env` —, sem escrever os nomes em arquivo versionado (decisão do
+  dono de 27/12/2026, DMS6); sem a lista, o Assistente fica indisponível.
+  Ligado, preencher também `IA_REDES` e rodar
+  `provisionar.sh --somente webapp`.
+- se o e-mail pessoal ficar ligado (§10, item 5): abrir a saída de rede do
+  VPS — `MEU_EMAIL_SAIDA=1` no `webapp.env` e
+  `provisionar.sh --somente webapp`, que carrega a regra nftables
+  `unificar-saida-webapp` com as portas de `MEU_EMAIL_PORTAS_IMAP` e
+  `MEU_EMAIL_PORTAS_SMTP` (padrão 993 e 143, 465 e 587; DMS3, à espera do
+  dono no §10, item 28). Sem ela, a caixa responde que não conseguiu
+  conectar, mesmo com o interruptor da tela ligado.
 
 **Etapa 11: código e implantação que só existiam para o R1.** Levantado no
 código em 23/12/2026, só leitura. Simplificar ou remover na etapa 11; o que
@@ -2785,6 +2804,18 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      pela tela (trocar por dump do MariaDB + cópia externa + tela de status:
      proposta), Assistente, e-mail pessoal do Meu espaço, sonda de exposição,
      tela de Atualizações de banco.
+   - **Assistente e e-mail pessoal: aprovado pelo dono em 27/12/2026**
+     (resposta "Aprovo" às três escolhas do Meu espaço). Os dois são
+     portados inteiros, cada um atrás de um interruptor (`ia.ativo`,
+     desligado por padrão; `meu.email.ativo`, ligado como no PHP), de modo
+     que o corte no D seja só desligar: o item some do menu e as rotas
+     respondem 404
+     ([`porte-meu-espaco.md`](porte-meu-espaco.md#4-decisões), DMS2). Na
+     mesma resposta, os modelos e preços do Assistente vêm só da
+     configuração (tela Administração > "Assistente (IA)" ou `IA_MODELOS`
+     no ambiente do servidor), nunca escritos no repositório (DMS6); sem a
+     lista, o Assistente fica indisponível e a tela do administrador avisa.
+     A terceira escolha aprovada é o lembrete (item 21).
    - **Correções urgentes no PHP: feitas em 12/12/2026.** Os cinco
      candidatos do levantamento foram corrigidos no PHP, cada um com teste de
      regressão e verificação independente
@@ -2900,7 +2931,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     (`porte-nucleo.md` §21, XN31).
 12. **Saída de rede do Node para o e-mail pessoal:** aceitar servidores IMAP
     arbitrários com trava de SSRF numa unit própria, ou não portar o e-mail
-    pessoal.
+    pessoal. **Padrão aplicado na etapa 8, à espera do dono** (DMS3, item
+    28): IMAP e SMTP de qualquer host público, com a saída do VPS fechada
+    até `MEU_EMAIL_SAIDA=1`.
 13. **Configuração de e-mail:** manter o bloco do arquivo (vira `webapp.env`) e
     o `mail.lock`, ou deixar só a tela.
 14. **Endereços antigos:** tradutor para sempre (proposta, por causa dos QR
@@ -2929,7 +2962,13 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     03:40, depois do backup; texto e anexo da excluída apagados na hora;
     avisos do chat sem o trecho da mensagem; conversa direta sem prazo
     (como no PHP) — [`porte-chat.md`](porte-chat.md#195-decisões-do-dono-padrão-a-confirmar-pelo-dono), §19.5.
-21. **Lembrete do Meu espaço:** implementar no worker ou tirar da tela.
+21. **Lembrete do Meu espaço: aprovado pelo dono em 27/12/2026 —
+    implementado no app.** O lembrete da agenda vira aviso no sino (sem
+    e-mail) por uma tarefa do agendador, `meu-lembretes` (executor único,
+    timer a cada 5 minutos, fuso de São Paulo, sem aviso repetido; a saída
+    só com contagens)
+    ([`porte-meu-espaco.md`](porte-meu-espaco.md#4-decisões), DMS1). Antes,
+    a proposta era implementar no worker ou tirar da tela.
 22. **Canal de denúncias:** exceção para que o administrador global não leia
     denúncias fora da comissão; contar ou não as falhas do acompanhamento por
     IP.
@@ -2997,6 +3036,24 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     da faixa), até 5 por grupo, sem e-mail nem CPF parcial como critério; e
     **DR322** — na anonimização saem os avisos do RH que a pessoa gerou,
     achados pela identidade.
+28. **Meu espaço e Assistente (etapa 8): as decisões à espera do dono**
+    ([`porte-meu-espaco.md`](porte-meu-espaco.md#4-decisões), §4), tomadas
+    por padrão na etapa 8 e já aplicadas no app; cada uma se troca sem
+    refazer o resto. Padrão aplicado, à espera do dono:
+    **DMS3** (o item 12) — IMAP e SMTP de qualquer host público, com a
+    trava de SSRF ao salvar e ao conectar, a conexão no IP conferido e só
+    nas portas da lista (`MEU_EMAIL_PORTAS_IMAP` e `MEU_EMAIL_PORTAS_SMTP`,
+    padrão 993 e 143, 465 e 587); no VPS a saída fica fechada até
+    `MEU_EMAIL_SAIDA=1` no `webapp.env` (troca: uma lista fixa de hosts);
+    **DMS4** — a senha da caixa nunca no banco: só na sessão do Redis,
+    cifrada com chave derivada da `APP_KEY`, apagada no "Trancar", no logout
+    e na expiração; **DMS8** — o teto mensal único e atômico do Assistente:
+    sob trava, a reserva pelo custo máximo é gravada antes de cada chamada e
+    acertada na volta; sem a trava em 5 s, recusa com o texto do teto; e
+    **DMS11** — nada pessoal no navegador: as respostas do Meu espaço com
+    `no-store`, nada no cache do service worker nem no `localStorage`. DMS1,
+    DMS2 e DMS6 não estão à espera: foram aprovadas pelo dono em 27/12/2026
+    (itens 5 e 21).
 
 > **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
 > (`porte-nucleo.md` §19.4): ~~no item 11, a fila a cada 5 min com as 3
@@ -3013,22 +3070,26 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
 
 > **Etapa 8 (27/12/2026).** As decisões do Meu espaço e do Assistente
 > ([`porte-meu-espaco.md`](porte-meu-espaco.md#4-decisões), §4, DMS1 a
-> DMS13) foram tomadas por padrão e já estão no app; as marcadas "padrão a
-> confirmar pelo dono" se trocam sem refazer o resto. Nos itens desta lista:
-> **item 5** — Assistente e e-mail pessoal portados inteiros, cada um atrás
-> de um interruptor (`ia.ativo`, desligado por padrão como no PHP;
-> `meu.email.ativo`, ligado como no PHP): o corte é desligar, e o item some
-> do menu (DMS2); **item 12** — o app aceita IMAP e SMTP de qualquer host
-> público, com a trava de SSRF ao salvar e ao conectar, a conexão no IP
-> conferido e só nas portas configuradas; o `deploy/vps` deixa a saída
-> fechada até `MEU_EMAIL_SAIDA=1` (DMS3); **item 21** — o lembrete vira
-> aviso no sino (sem e-mail) pela tarefa `meu-lembretes`, a cada 5 minutos,
-> sem repetir; trocar por "tirar o campo da tela" não mexe no resto (DMS1).
-> As outras: a senha da caixa só na sessão, cifrada com chave derivada da
-> `APP_KEY` (DMS4); os modelos e preços só da configuração, sem a lista o
-> Assistente fica indisponível com aviso ao administrador (DMS6); o teto
-> mensal reservado e registrado sob trava antes de cada chamada (DMS8); e
-> nada pessoal no cache do navegador (DMS11).
+> DMS13) foram tomadas por padrão e já estão no app. As três escolhas do
+> Meu espaço têm a marca **aprovado pelo dono em 27/12/2026** (resposta
+> "Aprovo"): (1) **item 21** — o lembrete da agenda implementado no app
+> como aviso no sino (sem e-mail) pela tarefa `meu-lembretes` do agendador,
+> a cada 5 minutos, sem repetir (DMS1); (2) **item 5** — Assistente e
+> e-mail pessoal portados inteiros, cada um atrás de um interruptor
+> (`ia.ativo`, desligado por padrão como no PHP; `meu.email.ativo`, ligado
+> como no PHP), de modo que o corte no D seja só desligar, e o item some do
+> menu (DMS2); (3) os modelos e preços do Assistente vêm da configuração
+> (tela Administração > "Assistente (IA)" ou `IA_MODELOS` no ambiente do
+> servidor), nunca escritos no repositório; sem a lista, o Assistente fica
+> indisponível com aviso ao administrador (DMS6). Continuam como padrão
+> aplicado, à espera do dono (item 28), e se trocam sem refazer o resto:
+> **item 12** — o app aceita IMAP e SMTP de qualquer host público, com a
+> trava de SSRF ao salvar e ao conectar, a conexão no IP conferido e só nas
+> portas configuradas; o `deploy/vps` deixa a saída fechada até
+> `MEU_EMAIL_SAIDA=1` (DMS3); a senha da caixa só na sessão, cifrada com
+> chave derivada da `APP_KEY` (DMS4); o teto mensal reservado e registrado
+> sob trava antes de cada chamada (DMS8); e nada pessoal no cache do
+> navegador (DMS11).
 
 ---
 

@@ -2704,8 +2704,8 @@ anterior. A marca d'água `meu.lembretes.ate` é gravada na mesma transação
 dos avisos (nunca repete, nunca perde); depois de uma parada, a primeira
 rodada cobre no máximo as últimas 24 h. O PHP grava o lembrete e nunca o
 lê: a tarefa é nova, sem par no `cron.php`, e com o executor `php` sai sem
-fazer nada (a decisão "lembrete pelo sino" é padrão a confirmar pelo dono,
-DMS1). Saída e registro só com contagens: `avisos=N compromissos=M`
+fazer nada (a decisão "lembrete pelo sino" foi aprovada pelo dono em
+27/12/2026, DMS1). Saída e registro só com contagens: `avisos=N compromissos=M`
 (nenhum título, local ou nome). À mão:
 
 ```bash
@@ -2714,7 +2714,8 @@ sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
 ```
 
 **Saída de rede do Meu espaço e do Assistente** (padrão a confirmar pelo
-dono, DMS3 e DMS15). A máquina deixa sair tudo (`ufw default allow
+dono: DMS3 e a exigência de `MEU_EMAIL_SAIDA=1`, `porte-meu-espaco.md` §15;
+os interruptores, DMS2, foram aprovados pelo dono em 27/12/2026). A máquina deixa sair tudo (`ufw default allow
 outgoing`); quem fecha é cada unit, e a da API continua com
 `IPAddressDeny=any` enquanto os dois interruptores abaixo estão desligados:
 
