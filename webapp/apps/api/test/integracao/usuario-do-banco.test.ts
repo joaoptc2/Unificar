@@ -753,9 +753,12 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     const fora = outras.map((o) => o.t).filter((t) => !listadas.has(t));
     // O banco do PHP tem ~140 tabelas, e a lista cresce a cada módulo que
     // passa ao Node: com o RH parte (a) (junção da etapa 6a) ficaram 48 de
-    // fora, e o piso de 50 de antes deixou de valer. O piso só confere que a
-    // lista não cobre o banco inteiro; a recusa é conferida nas 40 primeiras.
-    expect(fora.length).toBeGreaterThan(20);
+    // fora, e o piso de 50 de antes deixou de valer; com a parte (d) do RH e
+    // o Meu espaço (junção da etapa 8) ficaram 20 (as do chat, de Documentos
+    // e da Manutenção que o app não usa, e user_module_access), e o piso de
+    // 20 também. O piso só confere que a lista não cobre o banco inteiro; a
+    // recusa é conferida nas 40 primeiras.
+    expect(fora.length).toBeGreaterThan(10);
     for (const t of fora.slice(0, 40)) {
       await expect(conexao.query(`SELECT 1 FROM \`${t}\` LIMIT 1`), t).rejects.toMatchObject({
         code: 'ER_TABLEACCESS_DENIED_ERROR',

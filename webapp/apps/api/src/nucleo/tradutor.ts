@@ -223,7 +223,9 @@ function mapaDaAdministracao(q: ConsultaAntiga, a: string): DestinoNoModulo | nu
       return { caminho: `/admin/email${sufixo ?? ''}${n ? `/${n}` : ''}`, exato: sufixo !== undefined };
     }
     default:
-      // Ações só de POST, Aparência e Assistente (etapas 4 e 8): sem destino.
+      // Ações só de POST (as gravações, os temas, o backup): sem destino. A
+      // Aparência (etapa 4) tem destino em mapaDoNucleo e o Assistente
+      // (etapa 8) em traduzirEnderecoAntigo, antes daqui.
       return null;
   }
 }
