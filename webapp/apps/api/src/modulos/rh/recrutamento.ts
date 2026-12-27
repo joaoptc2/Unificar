@@ -326,7 +326,8 @@ export async function vagasAbertas(db: Db) {
   return ls.map(vagaPublica);
 }
 
-// Os números do painel do RH (parte d, docs/porte-rh-parte-d.md §12.2).
+// parte (c): início — os números do painel e o grupo "Candidatos" da busca do RH, que a junção
+// com a parte (d) acrescentou (docs/porte-rh-parte-d.md §12.2)
 /** Vagas abertas (o cartão e o indicador do painel: COUNT das `aberta`, C/DashboardController.php:57-59). */
 export async function contarVagasAbertas(db: Db): Promise<number> {
   const [l] = linhas<{ n: number }>(
@@ -381,6 +382,7 @@ export async function candidatosDaBusca(db: Db, like: string, teto: number) {
     noBanco: Number(l.in_talent_pool) === 1,
   }));
 }
+// parte (c): fim
 
 export function vagaPublica(l: LinhaVaga) {
   return {

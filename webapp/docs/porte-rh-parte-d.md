@@ -864,7 +864,12 @@ da tabela acima está no código e testada:
   `Candidate::countByStatus`, as vagas abertas), a lista de comunicados e
   pesquisas do portal, o cartão "Pendências" e o selo, e o grupo
   "Candidatos" (ordem, títulos, subtítulos, sem e-mail; o e-mail o PHP acha
-  e o app não); `rh-parte-d.test.ts` (blocos por permissão e `links`);
+  e o app não); `rh-parte-d.test.ts` (blocos por permissão e `links`;
+  `denuncias_abertas` só com `complaints.view`, fresco a cada pedido, sem
+  chave própria nem lugar no valor comum do Redis e sem auditoria nem log
+  de quem viu, com um espião em `contarDenunciasEmAberto` que prova que,
+  sem a chave, a contagem nem roda; `aniversariantes` com quem nasceu no
+  mês, e o valor do cache com nome, dia e setor, sem o ano nem a data);
   `rh-parte-d-tradutor.test.ts` e `rh-tradutor-parte-c.test.ts` (destinos).
 - pacote da web: o código da junção ficou nos pedaços sob demanda
   (`telasParteD`); o pacote principal está medido na §15.4.

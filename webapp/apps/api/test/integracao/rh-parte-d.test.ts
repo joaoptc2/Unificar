@@ -14,6 +14,10 @@
  *  - painel: os blocos por permissão, o cache por bloco (DR308; o bloco de
  *    vacinas não é calculado sem vaccines.view, as não lidas nunca vêm do
  *    cache, `esquecerPainel` apaga as duas chaves), nada pessoal no valor;
+ *    os blocos da parte (c) da §12.2: `denuncias_abertas` só com
+ *    complaints.view, sempre fresco, fora do Redis e sem rastro de quem viu
+ *    (sem a chave, a contagem nem roda), e `aniversariantes` com nome e dia,
+ *    nunca o ano nem a data de nascimento, no valor do cache;
  *  - busca: grupos por permissão, JSON sem CPF/e-mail, CPF só exato, tetos,
  *    a descrição sem o CID (XR323), sem nenhuma chave 403 (XR322);
  *  - anonimização: o atacante não acha as marcas da pessoa nas tabelas desta
@@ -28,7 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RH } from '@unificar/shared';
 import { pastaDoRh } from '../../src/modulos/rh/arquivos';
 import {
@@ -43,6 +47,24 @@ import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } 
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { multipart, PNG_1PX } from '../apoio/intranet';
 import { cpfFicticioRh } from '../apoio/rh-banco';
+import type * as Canal from '../../src/modulos/rh/canal';
+
+/**
+ * §12.2 (junção com a parte c): um espião na contagem das denúncias em aberto
+ * prova que o bloco `denuncias_abertas` nem é calculado sem complaints.view.
+ * Ele só conta as chamadas e devolve a contagem de verdade.
+ */
+const contagemDeDenuncias = vi.hoisted(() => ({ chamadas: 0 }));
+vi.mock('../../src/modulos/rh/canal', async (importOriginal) => {
+  const original = await importOriginal<typeof Canal>();
+  return {
+    ...original,
+    contarDenunciasEmAberto: (...a: Parameters<typeof original.contarDenunciasEmAberto>) => {
+      contagemDeDenuncias.chamadas++;
+      return original.contarDenunciasEmAberto(...a);
+    },
+  };
+});
 
 const P = 'rh6dt_';
 const SENHA = 'Senha@Forte1';
@@ -130,6 +152,8 @@ async function limpar(): Promise<void> {
   await db().execute(sql`DELETE FROM rh_job_positions WHERE title LIKE ${`${P}%`}`);
   await db().execute(sql`DELETE FROM rh_departments WHERE name LIKE ${`${P}%`}`);
   await db().execute(sql`DELETE FROM notifications WHERE title LIKE ${`%${P}%`} OR message LIKE ${`%${P}%`}`);
+  // parte (c): a denúncia fictícia do teste do bloco denuncias_abertas (§12.2)
+  await db().execute(sql`DELETE FROM rh_complaints WHERE protocol LIKE ${`${P}%`}`);
 }
 
 /** Os perfis da matriz e os do fluxo, com as chaves do RH de cada um. */
@@ -157,6 +181,9 @@ const PERFIS: Record<string, readonly string[]> = {
   semvinc: ['my.view'],
   semvincPainel: ['my.view', 'dashboard.view'],
   visual: ['dashboard.view'],
+  // parte (c): início — o bloco denuncias_abertas do painel (§12.2)
+  comissao: ['dashboard.view', 'complaints.view'],
+  // parte (c): fim
   soVenc: ['expirations.view'],
   soVer: ['rewards.view'],
   // seg1-01 (revisão 1): só a chave da ação, sem a porta da página rewards.view.
@@ -1095,6 +1122,78 @@ describe('painel', () => {
     expect((await redis().keys(`${prefixo}rh:painel:*`)).length).toBeGreaterThan(0);
     await esquecerPainel(redis());
   });
+
+  // parte (c): início — os blocos da parte (c) no painel (docs/porte-rh-parte-d.md §12.2)
+  it('denuncias_abertas: só com complaints.view, sempre fresco, fora do Redis e sem rastro de quem viu; sem a chave, nem calcula', async () => {
+    const prefixo = amb.deps.config.REDIS_PREFIX;
+    await esquecerPainel(redis());
+    // Sem complaints.view: o bloco não vem e a contagem (Complaint::openCount) nem roda.
+    contagemDeDenuncias.chamadas = 0;
+    for (const quem of ['visual', 'rh']) {
+      const sem = corpo<RH.PainelResposta>(await chamar(quem, 'GET', '/painel'));
+      expect(sem.blocos).not.toHaveProperty('denuncias_abertas');
+    }
+    expect(contagemDeDenuncias.chamadas).toBe(0);
+
+    const uid = usuarios.get('comissao')!;
+    const auditoria = async () =>
+      Number((await q(sql`SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ${uid}`))[0]!.n);
+    const auditoriaAntes = await auditoria();
+    const logsAntes = logs.length;
+    const protocolo = `${P}PAINEL01`;
+    try {
+      const a = corpo<RH.PainelResposta>(await chamar('comissao', 'GET', '/painel'));
+      expect(a.blocos.denuncias_abertas).toEqual(expect.any(Number));
+      expect(contagemDeDenuncias.chamadas).toBe(1);
+      // Uma denúncia nova aparece no pedido seguinte: nunca vem do cache.
+      await db().execute(sql`
+        INSERT INTO rh_complaints (protocol, key_hash, category, subject, body, status, created_at, updated_at)
+        VALUES (${protocolo}, ${'0'.repeat(64)}, 'outro', 'Assunto fictício', 'Relato fictício', 'nova',
+                DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'), DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'))`);
+      const b = corpo<RH.PainelResposta>(await chamar('comissao', 'GET', '/painel'));
+      expect(b.blocos.denuncias_abertas).toBe(a.blocos.denuncias_abertas! + 1);
+      expect(contagemDeDenuncias.chamadas).toBe(2);
+      // Nem chave própria nem dentro do valor comum (que existe e tem os blocos comuns da c).
+      expect(await redis().get(chaveDoBlocoDoPainel('denuncias_abertas'))).toBeNull();
+      const comum = JSON.parse(String(await redis().get(chavePainel()))) as Record<string, unknown>;
+      expect(comum).toHaveProperty('vagas_abertas');
+      expect(comum).not.toHaveProperty('denuncias_abertas');
+      const chaves = await redis().keys(`${prefixo}*`);
+      for (const k of chaves) expect(k).not.toMatch(/denunc|complaint/i);
+      for (const k of chaves.filter((c) => c.startsWith(`${prefixo}rh:painel:`))) {
+        expect(String(await redis().get(k.slice(prefixo.length)))).not.toMatch(/denunc/i);
+      }
+      // Sem rastro de quem viu: nenhuma auditoria da pessoa e nenhum log sobre as denúncias.
+      expect(await auditoria()).toBe(auditoriaAntes);
+      expect(logs.slice(logsAntes).join('')).not.toMatch(/denunc|complaint/i);
+    } finally {
+      await db().execute(sql`DELETE FROM rh_complaints WHERE protocol = ${protocolo}`);
+      await esquecerPainel(redis());
+    }
+  });
+
+  it('aniversariantes: quem nasceu no mês entra com nome e dia; o valor do cache não tem o ano nem a data de nascimento', async () => {
+    const nascimento = `1977-${hoje().slice(5, 7)}-01`;
+    const nome = `${P}Elis Ficticia`;
+    const elis = await funcionario('Elis Ficticia', 65, { birth_date: nascimento });
+    try {
+      await esquecerPainel(redis());
+      const r = corpo<RH.PainelResposta>(await chamar('visual', 'GET', '/painel'));
+      const esperado = { nome, dia: 1, departamento: `${P}Setor` };
+      expect(r.blocos.aniversariantes!.find((x) => x.nome === nome)).toEqual(esperado);
+      const bruto = String(await redis().get(chavePainel()));
+      const valor = JSON.parse(bruto) as { aniversariantes: Record<string, unknown>[] };
+      expect(valor.aniversariantes.find((x) => x.nome === nome)).toEqual(esperado);
+      for (const x of valor.aniversariantes)
+        expect(Object.keys(x).sort()).toEqual(['departamento', 'dia', 'nome']);
+      expect(bruto).not.toContain('1977');
+      expect(bruto).not.toContain(nascimento);
+    } finally {
+      await db().execute(sql`DELETE FROM rh_employees WHERE id = ${elis}`);
+      await esquecerPainel(redis());
+    }
+  });
+  // parte (c): fim
 });
 
 // ---------------------------------------------------------------------------
