@@ -1328,8 +1328,8 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   (`RH_CANAL_BILHETES_POR_CONTA`, 12; a cota fica na memória da API, que o
   e2e sobe uma vez). Só aparece quando o e2e inteiro cabe numa hora cheia;
   rodando só os specs que abrem o canal com essa conta, falha igual nos dois
-  lados (165 casos no principal, 168 aqui, um falho em cada). Registrado sem
-  correção nesta junção. Pacote: `index-*.js` com 2 041 011 bytes no
+  lados (165 casos no principal, 168 aqui, um falho em cada). Corrigido na
+  segunda revisão da junção (abaixo). Pacote: `index-*.js` com 2 041 011 bytes no
   `sw.js` (teto 2 097 152; principal 2 052 384). Roteiro dos testadores da
   parte (d): 16 de 16, log da API vazio. Ensaio pelo `ensaio.sh` (clone do
   HEAD em `/var/tmp`, 0755, apagado no fim): `subir`, `validar`, `webapp` e
@@ -1345,6 +1345,50 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   marca (gravam `brand.*` no banco e abrem a página em seguida); numa
   segunda passada do ensaio só com esses arquivos, os dois passaram e
   falharam o `web1-01` e a tela de Aparência, como antes.
+- Segunda revisão da junção (27/12/2026):
+  - rev6dr-01, a cota do canal no e2e: falha determinística, então
+    corrigida, e não só registrada. O env da API no `playwright.config.ts`
+    sobe `RH_CANAL_BILHETES_POR_CONTA` para 200, ao lado dos
+    `RATE_LIMIT_*` do e2e. O `ensaio-local.sh` faz o mesmo no `webapp.env`
+    do ensaio, que o `webapp-testar` usa (`deploy/vps/README.md`, "Tetos
+    novos"). A recusa por cota continua provada na integração da API
+    (`rh-parte-c-revisao1`, com a cota em 3, e `rh-parte-c-revisao2-canal`).
+    Prova com os specs que abrem o canal com a conta `func`
+    (`rh-parte-c-canal`, `rh-parte-c-revisao1` e `-revisao2`,
+    `rh-parte-c-canal-sw`, `aparencia-rh-parte-c`), mais o
+    `aparencia-rh-parte-d`, todos na mesma hora cheia (UTC). O Playwright
+    soma a faixa dos exclusivos inteira. Antes, em `8dd6a4d` (08:15–08:28):
+    167 passaram e 1 falhou, o `aparencia-rh-parte-c` no modo automático,
+    com 429. Depois, com a cota em 200 (10:12–10:26): as três voltas do
+    `aparencia-rh-parte-c` passaram. Só falhou o `aparencia-rh-parte-d`
+    escuro, pelo defeito de contraste do rev6dr-02 (abaixo). Com as duas
+    correções e o build novo (10:30–10:44), 168 de 168, os exclusivos
+    inteiros inclusos (`aparencia-juncao` e as referências do
+    `aparencia-visual`).
+  - rev6dr-02, as abas Férias e Vacinas no contraste: o
+    `aparencia-rh-parte-d` mede também as duas abas nos três temas. O
+    medirContraste pula o que está oculto, e uma aba não aberta nunca
+    entrava na conta. As abas são medidas com dados na ficha da conta do
+    portal, apagados no fim de cada volta: férias aprovada e rejeitada com
+    "por … em", e uma solicitada; a Hepatite B com o esquema incompleto e
+    um comprovante esperando validação; as vacinas pendentes; e o cartão "O
+    RH pediu comprovantes", com um pedido aberto (prazo e mensagem) e um
+    enviado. Cada prova exige a peça na medida, para que um estado vazio não
+    passe por medido. A medida achou um defeito real: no tema escuro, o
+    cabeçalho "O RH pediu comprovantes" (com `bg-white` e
+    `text-warning-emphasis`) ficava a 1,7:1, porque a regra do
+    `.text-warning-emphasis` da camada de contraste pulava todo elemento com
+    `bg-*`, e o `.bg-white` é uma superfície, não um selo claro. A regra do
+    `portal.css` passou a valer também com `.bg-white`, e a do
+    `.text-secondary-emphasis` vai junto. A medida sem pedido de comprovante,
+    feita na revisão, não tinha o cartão. Depois da correção, as três
+    voltas passaram (na mesma rodada do rev6dr-01). O `index-*.js` continua
+    com 2 041 011 bytes (teto 2 097 152), e a folha `index-*.css` tem
+    424 303.
+  - rev6dr-03, os e-mails do caso dos candidatos no `rh-parte-d-fluxos`
+    passaram de `exemplo.test` para `@example.com`, com o mesmo prefixo da
+    limpeza. A asserção agora é que nenhum `@example.com` sai no JSON da
+    busca. Resultado: 16 de 16.
 
 ### 15.6 Pendências desta etapa
 

@@ -22,7 +22,13 @@
  * uma denúncia aberta (o alerta "Denúncias em aberto", com as vacinas em
  * col-md-8); a busca acha uma candidata, e o grupo Candidatos e o item ativo
  * nele entram na medida. Cada medida prova que o que importa entrou nela
- * (provas), para que um estado vazio não passe por medido.
+ * (provas), para que um estado vazio não passe por medido. Segunda revisão
+ * da junção (rev6dr-02): as abas Férias e Vacinas da Minha Área também
+ * entram, com dados (férias aprovada com "por … em", solicitada e
+ * rejeitada; uma vacina com o esquema incompleto e um comprovante esperando
+ * validação, as pendentes, e o cartão "O RH pediu comprovantes" com um
+ * pedido aberto e um enviado), porque o medirContraste pula o que está
+ * oculto e uma aba não aberta nunca entra na conta.
  *
  * Muda a marca do banco do e2e (theme_mode): roda no projeto `exclusivos` (o
  * nome começa por "aparencia"), guarda a marca antes e a devolve no fim. Os
@@ -176,8 +182,12 @@ const ALFABETO_DO_PROTOCOLO = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
  * não lido e fixo e um lido com anexo, uma pesquisa aberta identificada e uma
  * anônima já respondida por ela; uma vaga aberta com uma candidata no banco
  * de talentos (achada pela busca com "Exemplo"); e uma denúncia nova (o
- * alerta do Dashboard de quem tem complaints.view). O painel guardado no
- * Redis é esquecido antes e depois (DR308: os blocos comuns ficam 300 s).
+ * alerta do Dashboard de quem tem complaints.view). E, da parte (b), na
+ * ficha da funcionária do portal: três férias (aprovada e rejeitada com quem
+ * decidiu, e uma solicitada), duas doses da Hepatite B (a 1.ª verificada, a
+ * 2.ª enviada por ela e não verificada) e dois pedidos de comprovante (um
+ * aberto, com prazo e mensagem, e um enviado). O painel guardado no Redis é
+ * esquecido antes e depois (DR308: os blocos comuns ficam 300 s).
  */
 async function gravarDados(modo: string) {
   const sufixo = `${modo}${Date.now().toString(36)}`;
@@ -245,11 +255,53 @@ async function gravarDados(modo: string) {
              DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'), DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'))`,
     [protocolo, `chave fictícia ${sufixo}`],
   );
+  // Férias e Vacinas da Minha Área (rev6dr-02), na ficha ligada à conta do portal.
+  const ficha = await umId('SELECT employee_id AS id FROM rh_user_profile WHERE user_id = ?', [usuario]);
+  const decisor = await umId('SELECT id FROM users WHERE username = ?', [CONTAS.rhCompleto.usuario]);
+  const ferias = (inicio: string, fim: string, status: string, decidida: boolean) =>
+    inserir(
+      `INSERT INTO rh_vacations (employee_id, period_start, period_end, start_date, end_date, days, status,
+         approved_by, approved_at)
+       VALUES (?, '2030-01-01', '2030-12-31', ?, ?, 10, ?, ?, ?)`,
+      [ficha, inicio, fim, status, decidida ? decisor : null, decidida ? '2031-01-05 10:30:00' : null],
+    );
+  const idsFerias = [
+    await ferias('2031-02-03', '2031-02-12', 'aprovada', true),
+    await ferias('2031-04-07', '2031-04-16', 'solicitada', false),
+    await ferias('2031-06-02', '2031-06-11', 'rejeitada', true),
+  ];
+  const vacina = (chave: string) => umId('SELECT id FROM rh_vaccines WHERE `key` = ?', [chave]);
+  const [hepatite, triplice, dupla] = [
+    await vacina('hepatite_b'),
+    await vacina('triplice_viral'),
+    await vacina('dt_dtpa'),
+  ];
+  const dose = (numero: number, aplicada: string, verificada: number, enviada: number) =>
+    inserir(
+      `INSERT INTO rh_employee_vaccines (employee_id, vaccine_id, kind, dose_number, applied_at, verified,
+         submitted_by_employee)
+       VALUES (?, ?, 'dose', ?, ?, ?, ?)`,
+      [ficha, hepatite, numero, aplicada, verificada, enviada],
+    );
+  const idsDoses = [await dose(1, '2024-01-10', 1, 0), await dose(2, '2024-02-15', 0, 1)];
+  const pedido = (vacinaId: number, status: string, mensagem: string | null) =>
+    inserir(
+      `INSERT INTO rh_vaccine_requests (employee_id, vaccine_id, kind, due_date, message, status)
+       VALUES (?, ?, 'pendente', CURDATE() + INTERVAL 20 DAY, ?, ?)`,
+      [ficha, vacinaId, mensagem, status],
+    );
+  const idsPedidos = [
+    await pedido(triplice, 'aberta', `Mensagem fictícia do RH D6 ${sufixo}`),
+    await pedido(dupla, 'enviada', null),
+  ];
   esquecerPainelDoRh();
   return {
     titulos,
     candidata,
     apagar: async () => {
+      await banco.pool.query('DELETE FROM rh_vaccine_requests WHERE id IN (?)', [idsPedidos]);
+      await banco.pool.query('DELETE FROM rh_employee_vaccines WHERE id IN (?)', [idsDoses]);
+      await banco.pool.query('DELETE FROM rh_vacations WHERE id IN (?)', [idsFerias]);
       await banco.pool.query('DELETE FROM rh_complaints WHERE id = ?', [denuncia]);
       await banco.pool.query('DELETE FROM rh_candidates WHERE id = ?', [idCandidata]);
       await banco.pool.query('DELETE FROM rh_recruitment_jobs WHERE id = ?', [vaga]);
@@ -291,10 +343,37 @@ for (const { modo, aparelho, esquema } of MODOS) {
           )),
         );
         falhas.push(...(await medir(func.page, '/app/rh/minha-area#solicitacoes', 'main form', esquema)));
+        // Férias e Vacinas (rev6dr-02): com dados, para que a aba vazia não passe por medida.
+        const painel = '#painel-minha-area > [role="tabpanel"]:visible';
+        falhas.push(
+          ...(await medir(
+            func.page,
+            '/app/rh/minha-area#ferias',
+            `${painel} tbody tr:has-text("Rejeitada")`,
+            esquema,
+            ['"Aprovada"', '"Solicitada"', '"Rejeitada"', 'small.text-muted.d-block "por '],
+          )),
+        );
+        falhas.push(
+          ...(await medir(
+            func.page,
+            '/app/rh/minha-area#vacinas',
+            `${painel} h2:has-text("O RH pediu comprovantes")`,
+            esquema,
+            [
+              '"Esquema incompleto"',
+              '"Pendente"',
+              '"comprovante enviado, aguarda',
+              '"O RH pediu comprovantes"',
+              'div.mb-2.text-break "Tríplice viral',
+              '"Mensagem fictícia do RH D6',
+              'div.mb-2.text-muted "Difteria',
+            ],
+          )),
+        );
         // parte (c): início — as abas da (c) na Minha Área (junção, porte-rh-parte-d.md §12.2), com
         // itens: o não lido ("Novo", "Fixo", "Ler") e o lido com anexo; a pesquisa aberta
         // ("Aguardando resposta", "Responder") e a anônima respondida ("Respondida em", só o dia).
-        const painel = '#painel-minha-area > [role="tabpanel"]:visible';
         falhas.push(
           ...(await medir(
             func.page,

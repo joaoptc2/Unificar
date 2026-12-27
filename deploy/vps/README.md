@@ -2533,7 +2533,10 @@ o sal (os bilhetes não gastos deixam de valer e a tela pede outro).
 - **Tetos novos** (`webapp.env`): `RH_CANAL_BILHETES_POR_CONTA` (12 por conta
   e hora, contador em memória do processo, sem gravar a conta) e
   `RH_CANAL_BILHETES_POR_HORA` (500, global, a partir do segundo bilhete de
-  cada conta).
+  cada conta). Só no ensaio, o `webapp.env` que o `webapp-testar` usa sobe a
+  cota por conta para 200, o mesmo ajuste do `playwright.config.ts`: o e2e
+  inteiro abre o canal com a mesma conta e, quando cabe numa hora cheia,
+  passava dos 12 (o 13.º bilhete recebia 429).
 - **Prévia do cartaz de aniversariantes**: uma por pessoa no Redis
   (`rh:cartaz:previa:<conta>`), até 256 KiB e 5 min; com `noeviction`, o
   pior caso é uma prévia por conta com a permissão do cartaz.

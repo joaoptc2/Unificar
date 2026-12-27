@@ -1342,10 +1342,15 @@ label.btn:has(input:focus-visible) {
   font-weight: 700;
   text-decoration: underline;
 }
-.portal-body .text-warning-emphasis:not([class*='bg-']) {
+/* Segunda revisão da junção da etapa 6d (rev6dr-02): o .bg-white não é um
+   selo claro, é uma superfície (repintada com o --portal-surface acima); o
+   cabeçalho "O RH pediu comprovantes" da aba Vacinas da Minha Área
+   (card-header bg-white text-warning-emphasis) ficava no marrom fixo, a
+   1,7:1 no tema escuro. */
+.portal-body .text-warning-emphasis:is(:not([class*='bg-']), .bg-white) {
   color: color-mix(in srgb, var(--portal-warning) 45%, var(--portal-camada-texto)) !important;
 }
-.portal-body .text-secondary-emphasis:not([class*='bg-']) {
+.portal-body .text-secondary-emphasis:is(:not([class*='bg-']), .bg-white) {
   color: color-mix(in srgb, var(--portal-muted) 60%, var(--portal-camada-texto)) !important;
 }
 /* Junção da etapa 5: as telas da Enfermagem trouxeram texto de estado dentro

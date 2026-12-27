@@ -278,6 +278,13 @@ export default defineConfig({
             // em produção (DM8); o e2e inteiro vem de 127.0.0.1.
             RATE_LIMIT_MAN_PUBLICO_IP: '200',
             RATE_LIMIT_ESTATICO_PER_MIN: '100000',
+            // A cota de bilhetes do canal de denúncias (DR201) zera por hora
+            // cheia (UTC) e fica na memória da API, que o e2e sobe uma vez: a
+            // conta 'func' da parte (c) pede mais de 12 bilhetes somando os
+            // specs do canal quando a rodada cabe numa hora cheia (o 13.º
+            // recebia 429). A recusa por cota é provada na integração da API
+            // (rh-parte-c-revisao1 e rh-parte-c-revisao2-canal).
+            RH_CANAL_BILHETES_POR_CONTA: '200',
             // Os e2e mexem na marca e em unidades direto no banco antes de abrir a página.
             MARCA_CACHE_MS: '0',
             // O CEP do RH (DR1) nunca sai da máquina no e2e: porta local fechada,

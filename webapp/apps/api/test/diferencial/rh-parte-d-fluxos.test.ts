@@ -817,9 +817,9 @@ describe('busca', () => {
     await db().execute(sql`INSERT INTO rh_recruitment_jobs (title) VALUES (${`${P}Vaga`})`);
     const [vaga] = await q(sql`SELECT id FROM rh_recruitment_jobs WHERE title = ${`${P}Vaga`}`);
     await db().execute(sql`INSERT INTO rh_candidates (full_name, email, job_id, created_at)
-      VALUES (${`${P}Cand Um`}, ${`${P}um@exemplo.test`}, ${vaga!.id}, '2026-12-01 10:00:00')`);
+      VALUES (${`${P}Cand Um`}, ${`${P}um@example.com`}, ${vaga!.id}, '2026-12-01 10:00:00')`);
     await db().execute(sql`INSERT INTO rh_candidates (full_name, email, in_talent_pool, created_at)
-      VALUES (${`${P}Cand Dois`}, ${`${P}dois@exemplo.test`}, 1, '2026-12-02 10:00:00')`);
+      VALUES (${`${P}Cand Dois`}, ${`${P}dois@example.com`}, 1, '2026-12-02 10:00:00')`);
     const [dois] = await q(sql`SELECT id FROM rh_candidates WHERE full_name = ${`${P}Cand Dois`}`);
     const p = (await doPhp(`${P}Cand`)).find((g) => g.label === 'Candidatos')!;
     const r = corpo<RH.BuscaResposta>(await app(0, 'POST', '/busca', { termo: `${P}Cand` }));
@@ -829,7 +829,7 @@ describe('busca', () => {
       `/rh/banco-de-talentos/${Number(dois!.id)}`,
       `/rh/recrutamento/${Number(vaga!.id)}`,
     ]);
-    expect(JSON.stringify(r)).not.toContain('exemplo.test');
+    expect(JSON.stringify(r)).not.toContain('@example.com');
     expect((await doPhp(`${P}um@`)).some((g) => g.label === 'Candidatos')).toBe(true);
     expect(
       corpo<RH.BuscaResposta>(await app(0, 'POST', '/busca', { termo: `${P}um@` })).grupos.find(

@@ -1070,7 +1070,11 @@ SQL
     # copiada pelo próprio PHP para o arquivo: o valor não passa por argumento
     # de processo nem pela saída. E o e-mail do ensaio: o SMTP de teste local
     # da subcomando "tarefas" (MAIL_LOCK=1: o settings do banco não vale), no
-    # endereço interno declarado em EMAIL_REDES_PERMITIDAS (XA17).
+    # endereço interno declarado em EMAIL_REDES_PERMITIDAS (XA17). E a cota
+    # de bilhetes do canal por conta e por hora cheia (RH_CANAL_BILHETES_POR_CONTA,
+    # 12 na produção): o webapp-testar roda o e2e inteiro contra o mesmo Node,
+    # e a conta 'func' da parte (c) passa de 12 bilhetes quando a rodada cabe
+    # numa hora cheia (o mesmo ajuste do playwright.config.ts).
     # shellcheck disable=SC2016  # código PHP, não do shell
     "$PHP_BIN" -r '
         $c = require $argv[1];
@@ -1084,6 +1088,7 @@ SQL
         $env = preg_replace("/^MAIL_FROM=.*$/m", "MAIL_FROM=nao-responda@example.com", $env, 1);
         $env = preg_replace("/^MAIL_TIMEOUT=.*$/m", "MAIL_TIMEOUT=5", $env, 1);
         $env = preg_replace("/^MAIL_LOCK=.*$/m", "MAIL_LOCK=1", $env, 1);
+        $env = preg_replace("/^RH_CANAL_BILHETES_POR_CONTA=.*$/m", "RH_CANAL_BILHETES_POR_CONTA=200", $env, 1);
         file_put_contents($argv[2], $env);' "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$SMTP_PORTA" "$SMTP_IP"
     if webapp_conferir_app_key "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$PHP_BIN"; then
         ok "$ETC/webapp.env (root, 0600); APP_KEY igual à app.key do config.php (webapp_conferir_app_key)"
