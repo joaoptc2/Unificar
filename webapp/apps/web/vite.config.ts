@@ -129,5 +129,18 @@ export default defineConfig({
     // As fontes do Bootstrap Icons entram como arquivo (font-src 'self'),
     // nunca como data: embutido no CSS.
     assetsInlineLimit: 0,
+    rolldownOptions: {
+      treeshake: {
+        // Os módulos do packages/shared não fazem nada ao carregar (só
+        // constantes, funções e esquemas do zod). Sem esta regra, cada
+        // esquema criado no topo do arquivo conta como efeito, e o barril do
+        // `RH` levava os contratos de todas as telas para o pacote principal,
+        // que está perto do teto de 2 MiB do precache do service worker. Com
+        // ela, o contrato que só uma tela sob demanda usa vai para o pedaço
+        // dessa tela (docs/porte-rh-parte-d.md §15.4). Só o build da web: o
+        // da API (esbuild) continua como estava.
+        moduleSideEffects: [{ test: /\/packages\/shared\/src\//, sideEffects: false }],
+      },
+    },
   },
 });

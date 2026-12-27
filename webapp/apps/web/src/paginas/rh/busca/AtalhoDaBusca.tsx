@@ -5,12 +5,26 @@
  * carrega no pedaço da parte (d) na primeira vez que alguém a abre.
  *
  * Só para quem tem uma das chaves dos grupos (employees.view,
- * expirations.view, schedules.view): sem nenhuma, a rota responde 403
+ * expirations.view, schedules.view e, desde a junção com a parte (c),
+ * recruitment.view e talent_pool.view): sem nenhuma, a rota responde 403
  * (XR322) e o atalho não faz nada.
+ *
+ * Este arquivo não importa o comumParteD.tsx: um módulo importado pelo pacote
+ * principal fica inteiro nele, com tudo o que ele importa (os textos e os
+ * contratos das telas da parte d), e o pacote está perto do teto do precache
+ * (docs/porte-rh-parte-d.md §15.4).
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { RH } from '@unificar/shared';
 import type { Pode } from '../../../permissoes';
-import { CHAVES_DA_BUSCA } from '../comumParteD';
+
+/** As chaves que liberam a busca global (C/SearchController.php; DR309, XR322). */
+export const CHAVES_DA_BUSCA = [
+  ...RH.GRUPOS_BUSCA_RH.filter((g) => g.parte === 'd').flatMap((g) => g.perms),
+  // parte (c): início — o grupo "Candidatos" da busca (docs/porte-rh-parte-d.md §12.2).
+  ...RH.GRUPOS_BUSCA_RH.filter((g) => g.parte === 'c').flatMap((g) => g.perms),
+  // parte (c): fim
+];
 
 const JanelaDeBusca = lazy(() => import('./JanelaDeBusca').then((m) => ({ default: m.JanelaDeBusca })));
 

@@ -404,6 +404,15 @@ export const CONTAS = {
     concessoes: { rh: [...presetRh('funcionario'), 'dashboard.view'] },
   },
   // parte (d): fim
+  // parte (c): início — a entrada /rh (DR304) de quem só tem chaves da parte (c), sem o
+  // Dashboard e sem a Minha Área: o 1.º item do menu é Aniversariantes (docs/porte-rh-parte-d.md
+  // §12.2).
+  rhSoParteC: {
+    usuario: 'e2e_rh_so_parte_c',
+    nome: 'Conta só da parte c (e2e)',
+    concessoes: { rh: expandir('rh', ['birthdays.view', 'announcements.view']) },
+  },
+  // parte (c): fim
   /** Planejamento, preset "Gestor" do modules/planejamento/module.php (as 20 chaves). */
   plaGestor: {
     usuario: 'e2e_pla_gestor',

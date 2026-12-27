@@ -30,8 +30,8 @@ import { Carregando, FalhaAoCarregar } from '../../../componentes/Estados';
 import { comAlfa, Grafico } from '../../../componentes/Grafico';
 import { useTituloDaTela } from '../../../titulo';
 import { dataBr, dataHoraBr, SemPermissao, useRh } from '../comum';
-import { CHAVE_D, CHAVES_DA_BUSCA, D, SeloDePrazo } from '../comumParteD';
-import { abrirBuscaRh } from '../busca/AtalhoDaBusca';
+import { CHAVE_D, D, SeloDePrazo } from '../comumParteD';
+import { abrirBuscaRh, CHAVES_DA_BUSCA } from '../busca/AtalhoDaBusca';
 
 type Blocos = RH.BlocosDoPainel;
 const APP = RH.MENSAGENS_APP_RH_D;

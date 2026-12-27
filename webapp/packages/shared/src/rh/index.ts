@@ -39,6 +39,7 @@ export * from './aniversariantes';
 export * from './respostasParteC';
 // parte (c): fim
 // parte (d): início
+export * from './entrada';
 export * from './minhaArea';
 export * from './solicitacoes';
 export * from './brindes';

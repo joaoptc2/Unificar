@@ -8,7 +8,7 @@
  * Ctrl+K com setas e Enter (o termo no corpo do POST, nunca na URL, e nada
  * de CPF na janela); nenhum erro de console nem recusa da CSP.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { RH } from '@unificar/shared';
 import { abrirBanco } from './apoio/banco';
 import { RH_E2E } from './apoio/rh';
@@ -86,6 +86,56 @@ test('entrada /rh: funcionária vai à Minha Área, RH ao Dashboard, sem víncul
   vigia2.conferir();
   await sem.close();
 });
+
+// parte (c): início — a entrada /rh (DR304) com os itens que a parte (c) trouxe ao menu (§12.2).
+test('entrada /rh: sem Dashboard nem Minha Área, vai ao 1.º item do menu, que é da parte (c), sem laço', async ({
+  browser,
+}) => {
+  /** Abre /app/rh e devolve os endereços por onde a página passou (as trocas do roteador também). */
+  const abrirEntrada = async (page: Page, destino: RegExp): Promise<string[]> => {
+    const enderecos: string[] = [];
+    page.on('framenavigated', (f) => {
+      if (f === page.mainFrame()) enderecos.push(new URL(f.url()).pathname);
+    });
+    await page.goto('/app/rh');
+    await expect(page).toHaveURL(destino);
+    return enderecos;
+  };
+
+  // Aniversariantes e Comunicados (as duas da parte c): o 1.º item do menu é Aniversariantes.
+  const soC = await browser.newPage();
+  const vigia = vigiar(soC);
+  await entrar(soC, 'rhSoParteC');
+  const passos = await abrirEntrada(soC, /\/app\/rh\/aniversariantes$/);
+  const menu = soC.locator('.portal-sidebar-nav');
+  await expect(menu.getByRole('link', { name: 'Aniversariantes', exact: true })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Comunicados', exact: true })).toBeVisible();
+  await expect(menu.getByRole('link', { name: /^(Dashboard|Minha Área)$/ })).toHaveCount(0);
+  await expect(itemAtual(soC)).toHaveText('Aniversariantes');
+  await expect(soC.getByRole('form', { name: 'Filtrar aniversariantes' })).toBeVisible();
+  // Sem laço: depois de a tela carregar, ela continua no destino, e a entrada passou só por
+  // /app/rh e pelo destino (o replace do roteador, uma vez).
+  await expect(soC).toHaveURL(/\/app\/rh\/aniversariantes$/);
+  expect(passos.filter((p) => p !== '/app/rh/aniversariantes' && p !== '/app/rh')).toEqual([]);
+  expect(passos.filter((p) => p === '/app/rh/aniversariantes')).toHaveLength(1);
+  vigia.conferir();
+  await soC.close();
+
+  // Só complaints.view (a conta "leitor" da parte c): o único item é Denúncias, o último da
+  // seção do RH (depois de Vacinas).
+  const leitor = await browser.newPage();
+  const vigia2 = vigiar(leitor);
+  await entrarC(leitor, 'leitor');
+  const passos2 = await abrirEntrada(leitor, /\/app\/rh\/denuncias$/);
+  await expect(itemAtual(leitor)).toHaveText('Denúncias');
+  await expect(leitor.getByRole('link', { name: /^(Dashboard|Minha Área)$/ })).toHaveCount(0);
+  await expect(leitor).toHaveURL(/\/app\/rh\/denuncias$/);
+  expect(passos2.filter((p) => p !== '/app/rh/denuncias' && p !== '/app/rh')).toEqual([]);
+  expect(passos2.filter((p) => p === '/app/rh/denuncias')).toHaveLength(1);
+  vigia2.conferir();
+  await leitor.close();
+});
+// parte (c): fim
 
 test('Minha Área: abas pelo teclado e pelo #hash, voltar e reabrir', async ({ page }) => {
   const vigia = vigiar(page);
@@ -184,7 +234,21 @@ test('Minha Área com a parte (c): Comunicados, Pesquisas e Denúncias nas posi�
       'href',
       `/app/rh/pesquisas/${idPes}/responder`,
     );
-    // Denúncias: só o texto e os dois links de navegação de verdade às páginas do canal.
+    // Denúncias: só o texto e os dois links de navegação de verdade às páginas do canal, e
+    // nenhum pedido ao canal a partir da aba (XR201 da parte c; §12.2): nem às rotas
+    // autenticadas da comissão (/api/rh/denuncias…), nem ao contexto sem rastro
+    // (/api/sem-rastro/…), nem a um /api/canal/….
+    const pedidosAoCanal: string[] = [];
+    const vigiaDoCanal = (r: Request) => {
+      const caminho = new URL(r.url()).pathname;
+      if (/\/api\/(canal|sem-rastro)(\/|$)|\/api\/rh\/denuncias(\/|$)/.test(caminho)) {
+        pedidosAoCanal.push(`${r.method()} ${caminho}`);
+      }
+    };
+    // A rede da página parada (no máximo 10 s): um pedido que a aba fizesse ao abrir já saiu, e a
+    // falha é a do expect abaixo, com o pedido na mensagem, mesmo que ele fique pendurado.
+    const redeParada = () => page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+    page.on('request', vigiaDoCanal);
     await aba(page, 'Denúncias').click();
     await expect(page).toHaveURL(/#denuncias$/);
     await expect(page.getByText('Como funciona:')).toBeVisible();
@@ -196,9 +260,17 @@ test('Minha Área com a parte (c): Comunicados, Pesquisas e Denúncias nas posi�
       'href',
       '/app/canal/acompanhar',
     );
-    // O destino do endereço antigo (page=my&tab=denuncias → #denuncias, pelo tradutor) reabre a aba.
+    await redeParada();
+    // O destino do endereço antigo (page=my&tab=denuncias → #denuncias, pelo tradutor) reabre a
+    // aba, também num carregamento novo da página, e continua sem pedir nada ao canal.
     await page.goto('/app/rh/minha-area#denuncias');
     await expect(aba(page, 'Denúncias')).toHaveAttribute('aria-selected', 'true');
+    await page.reload();
+    await expect(aba(page, 'Denúncias')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText('Como funciona:')).toBeVisible();
+    await redeParada();
+    page.off('request', vigiaDoCanal);
+    expect(pedidosAoCanal, 'a aba Denúncias não chama o canal').toEqual([]);
     await page.goto('/app/rh/minha-area#comunicados');
     await expect(aba(page, 'Comunicados')).toHaveAttribute('aria-selected', 'true');
     // Ler o comunicado tira o "Novo" do cartão. A navegação espera a tela da leitura carregar (a

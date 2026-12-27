@@ -1,8 +1,8 @@
 /**
  * Contratos da Minha Área do RH, parte (d) (docs/porte-rh-parte-d.md,
- * RHD7-RHD21): o registro canônico das abas (DR302), a regra da entrada do
- * RH (DR304), o aviso de quem não tem vínculo (DR305), o saldo de pontos
- * (RHD13) e o selo de prazo por dias de calendário (XR312).
+ * RHD7-RHD21): o registro canônico das abas (DR302), o aviso de quem não
+ * tem vínculo (DR305), o saldo de pontos (RHD13) e o selo de prazo por dias
+ * de calendário (XR312). A regra da entrada do RH (DR304) fica em entrada.ts.
  */
 import { z } from 'zod';
 import { LinhaCatalogo, LinhaResgatePortal } from './brindes';
@@ -52,26 +52,6 @@ export const ABAS_MINHA_AREA_PARTE_D = ABAS_MINHA_AREA.filter((a) => a.parte ===
 export function abaInicialValida(tab: string | null | undefined): IdAbaMinhaArea {
   const limpo = String(tab ?? '').replace(/[^a-z]/g, '');
   return (IDS_ABAS_MINHA_AREA as readonly string[]).includes(limpo) ? (limpo as IdAbaMinhaArea) : 'inicio';
-}
-
-export interface PermissoesDaEntrada {
-  podePainel: boolean;
-  podeMinhaArea: boolean;
-  /** Caminho do primeiro item do menu do RH (ou null). */
-  primeiroItemDoMenu: string | null;
-}
-
-/**
- * Destino da entrada `/rh` (DR304, padrão a confirmar pelo dono): painel; senão
- * Minha Área; senão o primeiro item do menu do RH (R/index.php:49); senão a
- * página do núcleo. Nunca devolve `/rh`, então não há laço.
- */
-export function destinoDaEntradaRh(p: PermissoesDaEntrada): string {
-  if (p.podePainel) return '/rh/painel';
-  if (p.podeMinhaArea) return '/rh/minha-area';
-  const item = p.primeiroItemDoMenu;
-  if (item && item.startsWith('/rh/') && item.length > '/rh/'.length) return item;
-  return '/';
 }
 
 /** Saldo disponível para troca (C/MyController.php:30-31, :43-45). */

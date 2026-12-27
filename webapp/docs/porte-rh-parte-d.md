@@ -741,10 +741,13 @@ resposta e datas; INSERT/UPDATE/DELETE do catálogo) entram com a construção.
 Em `packages/shared/src/rh/` (namespace `RH`), exportados por `index.ts` num
 bloco delimitado `// parte (d): início … fim`:
 
+- `entrada.ts` — `destinoDaEntradaRh` (DR304), num arquivo sem esquemas
+  desde a junção: a web a usa no pacote principal, e o `minhaArea.ts` fica
+  no pedaço das telas (§15.4).
 - `minhaArea.ts` — `ABAS_MINHA_AREA`, `IDS_ABAS_MINHA_AREA`,
-  `ABAS_MINHA_AREA_PARTE_D`, `abaInicialValida`, `destinoDaEntradaRh`,
-  `saldoDisponivel`, `seloDePrazo`, `VinculoMinhaArea`, `CabecalhoMinhaArea`,
-  `LinhaPonto`, `LinhaElogio`, `LinhaPendencia`.
+  `ABAS_MINHA_AREA_PARTE_D`, `abaInicialValida`, `saldoDisponivel`,
+  `seloDePrazo`, `VinculoMinhaArea`, `CabecalhoMinhaArea`, `LinhaPonto`,
+  `LinhaElogio`, `LinhaPendencia`.
 - `solicitacoes.ts` — `TIPOS_SOLICITACAO`, `ROTULOS_TIPO_SOLICITACAO`,
   `TIPOS_SOLICITACAO_DO_FORMULARIO`, `STATUS_SOLICITACAO`,
   `ROTULOS_STATUS_SOLICITACAO`, `classeDoStatusSolicitacao`,
@@ -870,7 +873,14 @@ da tabela acima está no código e testada:
   de quem viu, com um espião em `contarDenunciasEmAberto` que prova que,
   sem a chave, a contagem nem roda; `aniversariantes` com quem nasceu no
   mês, e o valor do cache com nome, dia e setor, sem o ano nem a data);
-  `rh-parte-d-tradutor.test.ts` e `rh-tradutor-parte-c.test.ts` (destinos).
+  `rh-parte-d-tradutor.test.ts` e `rh-tradutor-parte-c.test.ts` (destinos);
+  no e2e (`rh-parte-d.spec.ts`), o caso "Minha Área com a parte (c)" vigia
+  os pedidos da página ao abrir a aba Denúncias, pelo clique e num
+  carregamento novo de `#denuncias`, e falha se algum for a `/api/canal/…`,
+  a `/api/sem-rastro/…` ou a `/api/rh/denuncias…`; e o caso da entrada
+  `/rh` sem Dashboard nem Minha Área cai no 1.º item do menu, que é da (c)
+  (conta `rhSoParteC`, com Aniversariantes e Comunicados: Aniversariantes;
+  a conta `leitor` da (c), só com `complaints.view`: Denúncias), sem laço.
 - pacote da web: o código da junção ficou nos pedaços sob demanda
   (`telasParteD`); o pacote principal está medido na §15.4.
 
@@ -1170,19 +1180,41 @@ Feito na junção (§12.2); o que era previsão aqui passou a ser assim:
   aberto" (só com alguma em aberto), o indicador "Vagas abertas" e as seções
   "Aniversariantes" e "Candidatos por Status" nos lugares marcados
   `parte (c)`.
-- Busca: `CHAVES_DA_BUSCA` sai de `RH.GRUPOS_BUSCA_RH` com o grupo
-  "Candidatos" (`recruitment.view`, `talent_pool.view`) já no catálogo.
+- Busca: `CHAVES_DA_BUSCA` (agora em `busca/AtalhoDaBusca.tsx`) sai de
+  `RH.GRUPOS_BUSCA_RH`, com o grupo "Candidatos" (`recruitment.view`,
+  `talent_pool.view`) num bloco `parte (c)`.
 - Pacote: tudo isso fica no pedaço `telasParteD-*.js` (carregado por
-  `lazy()`); o pacote principal só cresce com os contratos novos do
-  `packages/shared`. Medido no build da junção: `index-*.js` com
-  2 067 335 bytes (antes dos ajustes da revisão, 2 066 750; o teto do
-  precache é 2 097 152), "precache 22 entries (3438.74 KiB)".
+  `lazy()`). Nos ajustes da revisão o pacote principal ainda crescia com o
+  que a (d) deixava nele: `index-*.js` com 2 067 335 bytes contra 2 052 384
+  no branch principal (teto do precache 2 097 152; sobravam 29 817 bytes,
+  1,42 %). A causa: os esquemas do zod criados no topo de cada arquivo do
+  `packages/shared` contam como efeito ao carregar, então o barril do `RH`
+  punha os contratos de todas as telas no pacote principal; e um módulo
+  importado por ele fica inteiro nele, com o que importa (o
+  `AtalhoDaBusca.tsx` importava o `comumParteD.tsx`, que traz os textos e os
+  contratos das telas da d; o `EntradaDoRh` usava `destinoDaEntradaRh`, que
+  morava no `minhaArea.ts` com os esquemas da Minha Área, dos brindes e das
+  solicitações). Na junção: o `vite.config.ts` marca os módulos do
+  `packages/shared` como sem efeito ao carregar (só no build da web; o da
+  API não muda), `destinoDaEntradaRh` foi para `entrada.ts` (sem esquemas)
+  e `CHAVES_DA_BUSCA` para o próprio `AtalhoDaBusca.tsx`. Medido no build da
+  junção (27/12/2026): `index-*.js` com **2 041 011 bytes** (11 373 abaixo do
+  principal; sobram 56 141 bytes do teto, 2,68 %), "precache 24 entries
+  (3440.21 KiB)", o `index-*.js` no `sw.js`; os contratos da d e os da
+  agenda, das escalas, das férias, da ficha e da rotina saíram do pacote
+  principal para os pedaços que os usam (dois pedaços novos no precache:
+  `comumParteD-*.js`, com os textos e contratos que as telas da d e a janela
+  da busca dividem, e `ferias-*.js`). Conta para a junção da etapa 8: ela
+  parte do principal (2 052 384); o que ela acrescentar ao pacote principal
+  conta sobre os 2 041 011 daqui, com 56 141 bytes de folga.
 
 ### 15.5 Testes desta etapa
 
-- `e2e/rh-parte-d.spec.ts` (faixa `rh`, 11 casos), com as contas
+- `e2e/rh-parte-d.spec.ts` (faixa `rh`), com as contas
   `rhFuncionaria` (perfil funcionário com vínculo) e `rhSemVinculo` (perfil
-  funcionário mais `dashboard.view`, sem vínculo) em `e2e/apoio/contas.ts`, além das da parte (a); os dados
+  funcionário mais `dashboard.view`, sem vínculo) em `e2e/apoio/contas.ts`,
+  além das da parte (a) e, desde a junção, a `rhSoParteC` (só
+  `birthdays.view` e `announcements.view`, para a entrada `/rh`); os dados
   fictícios (brindes, pontos, solicitações, vínculo) em
   `e2e/apoio/rhParteD.ts`, chamado pelo `e2e/preparar.ts`. Os gestos são os
   da pessoa: digitar, colar (duas linhas chegam inteiras ao banco), enviar
