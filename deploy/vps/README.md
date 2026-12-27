@@ -2166,112 +2166,6 @@ e marca as outras do lote com o mesmo código). Sem a url-base (`sudo
 unificar-smoke-test --tarefas`), só essa parte, sem falar com o site: é a
 conferência a pôr no monitoramento (saída 1 = algo parado).
 
-<!-- Meu espaço e Assistente (etapa 8): início -->
-### Meu espaço e Assistente no servidor (etapa 8)
-
-O que a etapa 8 (Meu espaço: Hoje, agenda, notas, tarefas, solicitações,
-formulários e a caixa de e-mail pessoal; o Assistente e a configuração dele
-na Administração; `webapp/docs/porte-meu-espaco.md` §15) prepara no VPS,
-**sem ligar nada em produção**: o executor continua `php`, o timer da
-`meu-lembretes` fica desligado como os outros (`TAREFAS_NODE=1` liga), o
-Assistente nasce desligado (`ia.ativo` ausente) e a saída de rede da caixa
-pessoal fica fechada (`MEU_EMAIL_SAIDA` comentado no `webapp.env`).
-
-**Banco**: as tabelas `meu_*` e `ia_uso` entram no objeto `schema` do
-Drizzle e em `webapp-privilegios.txt` **por coluna**, com origem `drizzle`
-(o checkup as procura). Sem DELETE em `meu_solicitacoes`,
-`meu_formulario_respostas`, `meu_email_contas` e `ia_uso`; nenhum UPDATE
-reescreve o autor (`user_id`, `remetente_id`, `origem`, `origem_id`); o
-`ia_uso` não deixa o Node ler de volta quem usou, a função, o modelo nem o
-texto do erro (só valores, tokens e datas, para o teto do mês). A senha da
-caixa pessoal **não** existe no banco (fica cifrada na sessão do Redis). As
-chaves de `settings` que as telas gravam (`ia.ativo`, `ia.chave` — cifrada
-com o `APP_KEY` —, `ia.modelo`, `ia.teto_centavos`, `ia.modelos`,
-`meu.lembretes.ate`) passam pela visão `unificar_webapp_configuracoes`; o
-interruptor `meu.email.ativo` **não** é gravável pelo Node e **nenhuma tela**
-o grava (nem a do PHP, que não tem a chave, nem a do app): ele é ligado ou
-desligado à mão no banco, pelo comando em "Ligar ou desligar" abaixo
-(revisão 2 do Meu espaço, carga2-06). Conferência:
-`usuario-do-banco-meu.test.ts`.
-
-**Lembretes da agenda** (`meu-lembretes`, a cada 5 min): o aviso no sino
-do dono de cada compromisso cujo horário de lembrete chegou desde a rodada
-anterior. A marca d'água `meu.lembretes.ate` é gravada na mesma transação
-dos avisos (nunca repete, nunca perde); depois de uma parada, a primeira
-rodada cobre no máximo as últimas 24 h. O PHP grava o lembrete e nunca o
-lê: a tarefa é nova, sem par no `cron.php`, e com o executor `php` sai sem
-fazer nada (a decisão "lembrete pelo sino" é padrão a confirmar pelo dono,
-DMS1). Saída e registro só com contagens: `avisos=N compromissos=M`
-(nenhum título, local ou nome). À mão:
-
-```bash
-sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
-    /srv/unificar/webapp/atual/api/dist/tarefas.js meu-lembretes --simular
-```
-
-**Saída de rede do Meu espaço e do Assistente** (padrão a confirmar pelo
-dono, DMS3 e DMS15). A máquina deixa sair tudo (`ufw default allow
-outgoing`); quem fecha é cada unit, e a da API continua com
-`IPAddressDeny=any` enquanto os dois interruptores abaixo estão desligados:
-
-| Interruptor | Desligado (padrão) | Ligado |
-|---|---|---|
-| `MEU_EMAIL_SAIDA=1` no `webapp.env` **e** `meu.email.ativo` diferente de `0` (sem a linha = ligado, como no PHP) | a API não alcança servidor de e-mail nenhum fora os da Administração; a tela da caixa pessoal diz que não conseguiu conectar | a unit troca `IPAddressDeny=any` pela negação das redes internas e reservadas (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10 e as de documentação) e carrega, antes de subir (`ExecStartPre=+/usr/sbin/nft -f /etc/unificar/unificar-saida-webapp.nft`), a regra nftables por usuário (`nftables/unificar-saida-webapp.nft`): para hosts públicos, **só as portas** de `MEU_EMAIL_PORTAS_IMAP` e `MEU_EMAIL_PORTAS_SMTP` (padrão 993, 143, 465 e 587); os endereços já liberados um a um (SMTP e caixa das telas da Administração, CEP do RH, API de IA) seguem em qualquer porta |
-| `ia.ativo = 1` (tela Administração > Assistente) | nada liberado para a API de IA | HTTPS só aos endereços do host da API de IA (o `ENDPOINT_DA_API` do código), resolvidos no provisionamento, ou às redes de `IA_REDES` (CIDR, separadas por espaço) — fixe-as, porque o host fica atrás de CDN e troca de endereço |
-
-Com o Moodle ligado (`MOODLE_ENABLED=1`) a saída da API já é aberta e a
-regra nftables não entra. A trava de SSRF da API continua valendo nos dois
-casos (só host público, conexão no IP conferido, só as portas da lista): a
-regra do sistema é a segunda camada. A tarefa `meu-lembretes` não sai da
-máquina (a unit modelo, `IPAddressDeny=any`). Nenhuma credencial vai para
-arquivo versionado: a chave da API de IA é gravada pela tela (cifrada, em
-`settings`) e a senha da caixa pessoal só existe na sessão.
-
-Ligar ou desligar (no dia que o dono decidir):
-
-```bash
-# caixa pessoal: tire o "#" de MEU_EMAIL_SAIDA=1 no webapp.env, depois
-sudo mariadb <DB_NOME> -e "SELECT setting_value FROM settings WHERE setting_key='meu.email.ativo'"   # vazio ou 1 = ligado
-# Assistente: ligue na tela (Administração > Assistente) e, se quiser, IA_REDES= no webapp.env
-sudo ./provisionar.sh --somente webapp        # recalcula a rede da unit, grava/apaga a regra e reinicia a API
-systemctl cat unificar-webapp.service | sed -n '/^IPAddress/p;/^ExecStartPre/p'
-sudo nft list table inet unificar_saida_webapp  # existe só com a caixa pessoal ligada
-```
-
-Desligar a caixa pessoal (o corte "só desligar" do DMS2): o interruptor não
-tem tela, então é gravado à mão, como root, e o provisionar fecha a saída
-(as rotas da caixa respondem 404 e o item some do menu já com a linha
-gravada; o `provisionar.sh` só recalcula a rede da unit):
-
-```bash
-sudo mariadb <DB_NOME> -e "INSERT INTO settings (setting_key, setting_value) VALUES ('meu.email.ativo','0') ON DUPLICATE KEY UPDATE setting_value='0'"
-sudo ./provisionar.sh --somente webapp
-# religar: o mesmo INSERT com '1' (ou apagar a linha: ausente = ligado, como no PHP)
-```
-
-O Assistente se desliga na tela (Administração > Assistente) e com o mesmo
-provisionar. Desligar é o mesmo caminho ao contrário: a regra nftables só
-sai **depois** que a API reiniciou com o `IPAddressDeny=any` de volta.
-Trocou as portas ou o provedor de IA trocou de endereço: o provisionar de
-novo.
-
-**Nginx**: `/app/api/meu/` e a configuração do Assistente
-(`/app/api/admin/assistente`) só aceitam 1 MB de corpo (tudo é JSON: as
-respostas dos formulários são campos, os anexos da caixa pessoal só são
-listados, nunca baixados nem enviados); o envio ao Assistente e o teste da
-administração esperam 75 s (a chamada à IA espera até 60 s), e a caixa de
-e-mail pessoal (`/app/api/meu/email/` e a própria `/app/api/meu/email`,
-numa location exata: sem ela o prefixo com a barra responde 301 e a tela
-da caixa não abre) também (o IMAP tem prazo total de
-60 s e o envio, 3 × 20 s; com os 60 s do bloco de fora a resposta do Node
-chegava logo depois do corte e virava o 503 "fora do ar"); a busca de
-pessoas (`?q=`, pedaço de nome) fica fora do error_log, e o access_log já
-grava só o caminho (formato `unificar_sem_args`). O service worker não
-guarda nada da API (`NetworkOnly`) e as telas não usam armazenamento do
-navegador. `unificar-smoke-test --app` confere as telas (200), a API só com
-sessão (401 em JSON, `no-store`) e o 413 acima de 1 MB.
-<!-- Meu espaço e Assistente: fim -->
-
 ### Conta e Administração no servidor (etapa 3)
 
 O que a etapa 3 da migração total (`webapp/docs/porte-administracao.md`,
@@ -2775,6 +2669,112 @@ imagem.
 **Pendente para a etapa 11**: o mesmo das partes (a), (b) e (c) — `rewards/` (e
 `vaccines/`) passam ao Node no modo "sem PHP" do `permissoes.sh`, e a negação
 de tudo o que não é imagem em `/uploads/rh/` continua no Nginx sem PHP.
+
+<!-- Meu espaço e Assistente (etapa 8): início -->
+### Meu espaço e Assistente no servidor (etapa 8)
+
+O que a etapa 8 (Meu espaço: Hoje, agenda, notas, tarefas, solicitações,
+formulários e a caixa de e-mail pessoal; o Assistente e a configuração dele
+na Administração; `webapp/docs/porte-meu-espaco.md` §15) prepara no VPS,
+**sem ligar nada em produção**: o executor continua `php`, o timer da
+`meu-lembretes` fica desligado como os outros (`TAREFAS_NODE=1` liga), o
+Assistente nasce desligado (`ia.ativo` ausente) e a saída de rede da caixa
+pessoal fica fechada (`MEU_EMAIL_SAIDA` comentado no `webapp.env`).
+
+**Banco**: as tabelas `meu_*` e `ia_uso` entram no objeto `schema` do
+Drizzle e em `webapp-privilegios.txt` **por coluna**, com origem `drizzle`
+(o checkup as procura). Sem DELETE em `meu_solicitacoes`,
+`meu_formulario_respostas`, `meu_email_contas` e `ia_uso`; nenhum UPDATE
+reescreve o autor (`user_id`, `remetente_id`, `origem`, `origem_id`); o
+`ia_uso` não deixa o Node ler de volta quem usou, a função, o modelo nem o
+texto do erro (só valores, tokens e datas, para o teto do mês). A senha da
+caixa pessoal **não** existe no banco (fica cifrada na sessão do Redis). As
+chaves de `settings` que as telas gravam (`ia.ativo`, `ia.chave` — cifrada
+com o `APP_KEY` —, `ia.modelo`, `ia.teto_centavos`, `ia.modelos`,
+`meu.lembretes.ate`) passam pela visão `unificar_webapp_configuracoes`; o
+interruptor `meu.email.ativo` **não** é gravável pelo Node e **nenhuma tela**
+o grava (nem a do PHP, que não tem a chave, nem a do app): ele é ligado ou
+desligado à mão no banco, pelo comando em "Ligar ou desligar" abaixo
+(revisão 2 do Meu espaço, carga2-06). Conferência:
+`usuario-do-banco-meu.test.ts`.
+
+**Lembretes da agenda** (`meu-lembretes`, a cada 5 min): o aviso no sino
+do dono de cada compromisso cujo horário de lembrete chegou desde a rodada
+anterior. A marca d'água `meu.lembretes.ate` é gravada na mesma transação
+dos avisos (nunca repete, nunca perde); depois de uma parada, a primeira
+rodada cobre no máximo as últimas 24 h. O PHP grava o lembrete e nunca o
+lê: a tarefa é nova, sem par no `cron.php`, e com o executor `php` sai sem
+fazer nada (a decisão "lembrete pelo sino" é padrão a confirmar pelo dono,
+DMS1). Saída e registro só com contagens: `avisos=N compromissos=M`
+(nenhum título, local ou nome). À mão:
+
+```bash
+sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
+    /srv/unificar/webapp/atual/api/dist/tarefas.js meu-lembretes --simular
+```
+
+**Saída de rede do Meu espaço e do Assistente** (padrão a confirmar pelo
+dono, DMS3 e DMS15). A máquina deixa sair tudo (`ufw default allow
+outgoing`); quem fecha é cada unit, e a da API continua com
+`IPAddressDeny=any` enquanto os dois interruptores abaixo estão desligados:
+
+| Interruptor | Desligado (padrão) | Ligado |
+|---|---|---|
+| `MEU_EMAIL_SAIDA=1` no `webapp.env` **e** `meu.email.ativo` diferente de `0` (sem a linha = ligado, como no PHP) | a API não alcança servidor de e-mail nenhum fora os da Administração; a tela da caixa pessoal diz que não conseguiu conectar | a unit troca `IPAddressDeny=any` pela negação das redes internas e reservadas (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10 e as de documentação) e carrega, antes de subir (`ExecStartPre=+/usr/sbin/nft -f /etc/unificar/unificar-saida-webapp.nft`), a regra nftables por usuário (`nftables/unificar-saida-webapp.nft`): para hosts públicos, **só as portas** de `MEU_EMAIL_PORTAS_IMAP` e `MEU_EMAIL_PORTAS_SMTP` (padrão 993, 143, 465 e 587); os endereços já liberados um a um (SMTP e caixa das telas da Administração, CEP do RH, API de IA) seguem em qualquer porta |
+| `ia.ativo = 1` (tela Administração > Assistente) | nada liberado para a API de IA | HTTPS só aos endereços do host da API de IA (o `ENDPOINT_DA_API` do código), resolvidos no provisionamento, ou às redes de `IA_REDES` (CIDR, separadas por espaço) — fixe-as, porque o host fica atrás de CDN e troca de endereço |
+
+Com o Moodle ligado (`MOODLE_ENABLED=1`) a saída da API já é aberta e a
+regra nftables não entra. A trava de SSRF da API continua valendo nos dois
+casos (só host público, conexão no IP conferido, só as portas da lista): a
+regra do sistema é a segunda camada. A tarefa `meu-lembretes` não sai da
+máquina (a unit modelo, `IPAddressDeny=any`). Nenhuma credencial vai para
+arquivo versionado: a chave da API de IA é gravada pela tela (cifrada, em
+`settings`) e a senha da caixa pessoal só existe na sessão.
+
+Ligar ou desligar (no dia que o dono decidir):
+
+```bash
+# caixa pessoal: tire o "#" de MEU_EMAIL_SAIDA=1 no webapp.env, depois
+sudo mariadb <DB_NOME> -e "SELECT setting_value FROM settings WHERE setting_key='meu.email.ativo'"   # vazio ou 1 = ligado
+# Assistente: ligue na tela (Administração > Assistente) e, se quiser, IA_REDES= no webapp.env
+sudo ./provisionar.sh --somente webapp        # recalcula a rede da unit, grava/apaga a regra e reinicia a API
+systemctl cat unificar-webapp.service | sed -n '/^IPAddress/p;/^ExecStartPre/p'
+sudo nft list table inet unificar_saida_webapp  # existe só com a caixa pessoal ligada
+```
+
+Desligar a caixa pessoal (o corte "só desligar" do DMS2): o interruptor não
+tem tela, então é gravado à mão, como root, e o provisionar fecha a saída
+(as rotas da caixa respondem 404 e o item some do menu já com a linha
+gravada; o `provisionar.sh` só recalcula a rede da unit):
+
+```bash
+sudo mariadb <DB_NOME> -e "INSERT INTO settings (setting_key, setting_value) VALUES ('meu.email.ativo','0') ON DUPLICATE KEY UPDATE setting_value='0'"
+sudo ./provisionar.sh --somente webapp
+# religar: o mesmo INSERT com '1' (ou apagar a linha: ausente = ligado, como no PHP)
+```
+
+O Assistente se desliga na tela (Administração > Assistente) e com o mesmo
+provisionar. Desligar é o mesmo caminho ao contrário: a regra nftables só
+sai **depois** que a API reiniciou com o `IPAddressDeny=any` de volta.
+Trocou as portas ou o provedor de IA trocou de endereço: o provisionar de
+novo.
+
+**Nginx**: `/app/api/meu/` e a configuração do Assistente
+(`/app/api/admin/assistente`) só aceitam 1 MB de corpo (tudo é JSON: as
+respostas dos formulários são campos, os anexos da caixa pessoal só são
+listados, nunca baixados nem enviados); o envio ao Assistente e o teste da
+administração esperam 75 s (a chamada à IA espera até 60 s), e a caixa de
+e-mail pessoal (`/app/api/meu/email/` e a própria `/app/api/meu/email`,
+numa location exata: sem ela o prefixo com a barra responde 301 e a tela
+da caixa não abre) também (o IMAP tem prazo total de
+60 s e o envio, 3 × 20 s; com os 60 s do bloco de fora a resposta do Node
+chegava logo depois do corte e virava o 503 "fora do ar"); a busca de
+pessoas (`?q=`, pedaço de nome) fica fora do error_log, e o access_log já
+grava só o caminho (formato `unificar_sem_args`). O service worker não
+guarda nada da API (`NetworkOnly`) e as telas não usam armazenamento do
+navegador. `unificar-smoke-test --app` confere as telas (200), a API só com
+sessão (401 em JSON, `no-store`) e o 413 acima de 1 MB.
+<!-- Meu espaço e Assistente: fim -->
 
 ### Publicar, voltar atrás, desligar
 
