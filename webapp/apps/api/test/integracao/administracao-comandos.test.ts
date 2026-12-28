@@ -11,9 +11,9 @@
  *    sessões derrubadas e a saída sem nome nem e-mail.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createConnection } from 'mysql2/promise';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -261,7 +261,11 @@ describe('restauração: as migrações do banco × as da versão publicada (car
     const dir = mkdtempSync(join(tmpdir(), 'adm3-restmigr-'));
     try {
       // a versão publicada tem tudo o que o banco tem: ok, com o total
-      for (const f of aplicadas) writeFileSync(join(dir, f), '-- x\n');
+      // as do D (node/<arquivo>, etapa 11) ficam na subpasta, como na versão publicada
+      for (const f of aplicadas) {
+        mkdirSync(dirname(join(dir, f)), { recursive: true });
+        writeFileSync(join(dir, f), '-- x\n');
+      }
       writeFileSync(join(dir, '.oculta.sql'), '-- x\n');
       const igual = comparar(dir);
       expect(igual.status).toBe(0);

@@ -2853,6 +2853,10 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   it('Aparência (etapa 11, virada.md V7) com esse usuário: marca, imagem, temas, aplicar, excluir e unidade', async () => {
     const db = raiz.deps.banco.db;
     const AP = `${API}/aparencia`;
+    // aplicar um tema grava um "retorno" (snapshot) com nome próprio: sai pelo id no fim
+    const [[maiorTema]] = (await db.execute(
+      sql`SELECT COALESCE(MAX(id), 0) AS m FROM brand_themes`,
+    )) as unknown as [[{ m: number }]];
     const [antes] = (await db.execute(
       sql`SELECT setting_key AS k, setting_value AS v FROM settings WHERE setting_key LIKE 'brand.%' OR setting_key = 'org_name'`,
     )) as unknown as [{ k: string; v: string | null }[]];
@@ -2929,7 +2933,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       );
       for (const l of antes)
         await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${l.k}, ${l.v})`);
-      await db.execute(sql`DELETE FROM brand_themes WHERE name LIKE ${`${P}%`}`);
+      await db.execute(sql`DELETE FROM brand_themes WHERE id > ${Number(maiorTema.m)}`);
       for (const id of criadas) await db.execute(sql`DELETE FROM doc_hospitals WHERE id = ${id}`);
     }
   });

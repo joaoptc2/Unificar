@@ -182,7 +182,10 @@ function privilegiosRh(): Map<string, Ops> {
     if (!m || TABELAS_FORA_DO_NODE.includes(m[1]!)) continue;
     const ops = new Set([...m[2]!.matchAll(/\b(SELECT|INSERT|UPDATE|DELETE)\b/g)].map((x) => x[1]!));
     const up = /\bUPDATE\(([^)]*)\)/.exec(m[2]!);
-    r.set(m[1]!, { ops, update: up ? up[1]!.split(',').map((c) => c.trim()) : null });
+    const update = up ? up[1]!.split(',').map((c) => c.trim()) : null;
+    // A linha "migracao-do-d" da tabela (etapa 11, virada.md V6) soma à principal.
+    const a = r.get(m[1]!);
+    r.set(m[1]!, a ? { ops: new Set([...a.ops, ...ops]), update: a.update ?? update } : { ops, update });
   }
   return r;
 }
