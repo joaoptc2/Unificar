@@ -1176,6 +1176,11 @@ SQL
     sudo -u "$USUARIO_DEPLOY" mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
     ok "atual → $(readlink "$WEBAPP_BASE/atual")"
 
+    # Etapa 11 (webapp/docs/virada.md V1, V6 e V9): o passo 10 do runbook —
+    # as migrações do D pelo executor do Node com a conta de DDL, o
+    # schema-confere e o GRANT do D — antes de o Node subir.
+    migracoes_do_d_no_ensaio
+
     msg "Nginx do ensaio com o app novo (unificar-app.conf incluído no site)"
     renderizar "$VPS/nginx/unificar-app.conf" "$ETC/nginx/unificar-app.conf" \
         WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 || true
@@ -2865,6 +2870,53 @@ USUARIO_CLI=unificar-cli
 DB_USUARIO_MIGRACOES_ENS=unificar_mig_ens
 DB_USUARIO_CONTAS_ENS=unificar_contas_ens
 
+# migracoes_do_d_no_ensaio — o passo 10 do runbook do dia D (etapa 11,
+# webapp/docs/virada.md V1, V6 e V9), na ordem do dia: a versão traz
+# sql/migrations/node; os GRANT da origem "migracao-do-d" ficaram de fora no
+# banco sem as migrações do D (o webapp_sql_privilegios acima pulou com
+# aviso, sem falhar); o unificar-migrar --aplicar (conta de DDL) roda as do
+# D; o unificar-schema-confere sai 0 (e 1, nomeando a coluna, com uma coluna
+# a mais de propósito); e o passo pós-migração (webapp_sql_privilegios com
+# "exigir", o --somente privilegios do provisionar) dá o GRANT da coluna.
+migracoes_do_d_no_ensaio() {
+    local envmig=$ETC/migracoes.env envcontas=$ETC/contas.env saida cod n_d
+    local opr=(env UNIFICAR_LIB="$VPS/lib/comum.sh" NODE_DIR="$NODE_DIR" WEBAPP_ATUAL="$WEBAPP_BASE/atual"
+        WEBAPP_ENV="$ETC/webapp.env" USUARIO_CLI="$USUARIO_CLI" MIGRACOES_ENV="$envmig" CONTAS_ENV="$envcontas")
+    msg "Migrações do D (passo 10 do runbook): a versão, o unificar-migrar, o schema-confere e o GRANT do D"
+    n_d=$(find "$WEBAPP_BASE/atual/sql/migrations/node" -maxdepth 1 -name '*.sql' -type f 2>/dev/null | wc -l)
+    [[ $n_d -gt 0 ]] || erro "a versão construída não tem sql/migrations/node (webapp_construir)"
+    ok "a versão traz $n_d migrações do D em sql/migrations/node"
+    if mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_WEBAPP'@'localhost'" | grep -q 'vacation_id'; then
+        aviso "o usuário do Node já tem GRANT em vacation_id antes das migrações do D"
+    else
+        ok "antes das migrações do D: nenhum GRANT da origem migracao-do-d (pulado com aviso, sem falhar)"
+    fi
+    if ! id "$USUARIO_CLI" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_CLI"
+    fi
+    webapp_contas_do_operador "$DB" "$DB_USUARIO_MIGRACOES_ENS" "$envmig" \
+        "$DB_USUARIO_CONTAS_ENS" "$envcontas" "$VPS/mariadb/contas-privilegios.txt" >/dev/null
+    cod=0; saida=$("${opr[@]}" bash "$VPS/migrar.sh" --aplicar 2>&1) || cod=$?
+    [[ $cod -eq 0 && $(grep -c '^== node/.*: OK' <<<"$saida") -eq $n_d ]] \
+        || { printf '%s\n' "$saida" | tail -8 | sed 's/^/    | /'; erro "unificar-migrar --aplicar das migrações do D: código $cod"; }
+    ok "unificar-migrar --aplicar (conta de DDL): as $n_d migrações do D OK"
+    cod=0; saida=$("${opr[@]}" bash "$VPS/schema-confere.sh" 2>&1) || cod=$?
+    [[ $cod -eq 0 ]] || { printf '%s\n' "$saida" | tail -8 | sed 's/^/    | /'; erro "unificar-schema-confere: código $cod"; }
+    ok "unificar-schema-confere: $(tail -1 <<<"$saida")"
+    mariadb "$DB" -e "ALTER TABLE meu_notas ADD COLUMN ensaio_sobra INT NULL"
+    cod=0; saida=$("${opr[@]}" bash "$VPS/schema-confere.sh" 2>&1) || cod=$?
+    mariadb "$DB" -e "ALTER TABLE meu_notas DROP COLUMN ensaio_sobra"
+    [[ $cod -eq 1 && $saida == *'meu_notas: colunas (nome, ordem, tipo ou nulidade): ensaio_sobra'* ]] \
+        || { printf '%s\n' "$saida" | tail -4 | sed 's/^/    | /'; erro "unificar-schema-confere com a coluna a mais: código $cod"; }
+    ok "unificar-schema-confere com uma coluna a mais de propósito: código 1, nomeando meu_notas.ensaio_sobra"
+    local sql
+    sql=$(webapp_sql_privilegios "$VPS/mariadb/webapp-privilegios.txt" "$DB" "$DB_USUARIO_WEBAPP" 1 exigir)
+    mariadb <<<"$sql"
+    mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_WEBAPP'@'localhost'" | grep -q 'vacation_id' \
+        || erro "o passo pós-migração não deu o GRANT de rh_schedules.vacation_id"
+    ok "passo pós-migração (exigir): o usuário do Node tem o GRANT de rh_schedules.vacation_id"
+}
+
 administracao() {
     local rc=0 envmig=$ETC/migracoes.env envcontas=$ETC/contas.env saida cod
     [[ -f $WEBAPP_BASE/atual/api/dist/contas.js && -f $ETC/webapp.env && -f $RUN/webapp.pid ]] \
@@ -2915,7 +2967,8 @@ administracao() {
     msg "2. unificar-migrar --status (dist/migracoes.js da versão, como $USUARIO_CLI, conta de DDL)"
     cod=0; saida=$("${opr[@]}" bash "$VPS/migrar.sh" --status 2>&1) || cod=$?
     local n_arq n_feitas
-    n_arq=$(find "$WEBAPP_BASE/atual/sql/migrations" -maxdepth 1 -name '*.sql' -type f | wc -l)
+    # as de cima e as do D (sql/migrations/node; etapa 11, V1), já aplicadas no "webapp"
+    n_arq=$(find "$WEBAPP_BASE/atual/sql/migrations" -maxdepth 2 -name '*.sql' -type f | wc -l)
     n_feitas=$(grep -c '^  \[x\]' <<<"$saida" || true)
     if [[ $cod -eq 0 && $n_arq -gt 0 && $n_feitas -eq $n_arq ]]; then
         ok "saiu com 0: $n_feitas de $n_arq migrações da versão marcadas [x] (MIGRACOES_DIR = a sql/migrations da versão publicada)"
