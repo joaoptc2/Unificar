@@ -1017,8 +1017,11 @@ CONF
             aviso "o publicar no modo sem PHP chamou o PHP: $(head -3 "$RUN/php-chamado" | tr '\n' ';')"; return 1
         fi
         ok "nenhum processo do PHP (o alarme no PATH e no PHP_BIN não foi chamado)"
-        if grep -q 'unificar-backup --dump-publicar' <<<"$saida_pub" && grep -q 'unificar-migrar --aplicar' <<<"$saida_pub" \
-            && ! grep -qE 'php -l|migrate\.php|backup\.php|reload do php' <<<"$saida_pub"; then
+        # Só a lista dos passos (a linha do modo diz "sem php -l" e "sem reload").
+        local passos_pub
+        passos_pub=$(grep -E '^ +[0-9]+b?\. ' <<<"$saida_pub" || true)
+        if grep -q 'unificar-backup --dump-publicar' <<<"$passos_pub" && grep -q 'unificar-migrar --aplicar' <<<"$passos_pub" \
+            && ! grep -qiE 'php -l|migrate\.php|backup\.php|php[0-9.]*-fpm' <<<"$passos_pub"; then
             ok "os passos do modo sem PHP: dump 0600 pelo unificar-backup, migrações pelo unificar-migrar, sem php -l nem reload do FPM"
         else
             aviso "os passos do publicar no modo sem PHP não são os esperados"; return 1
