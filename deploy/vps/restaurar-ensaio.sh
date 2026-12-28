@@ -18,7 +18,8 @@
 #      qualquer valor entre as duas: o dump é um retrato coerente tirado no
 #      meio desse intervalo;
 #    - a quantidade de arquivos restaurados bate com a do snapshot;
-#    - o config.php voltou e é PHP válido.
+#    - o config.php voltou e é PHP válido (no modo sem PHP: a APP_KEY do
+#      webapp.env é a app.key dele — virada.md V19).
 #
 #  Backup que nunca foi restaurado é esperança, não backup: rode uma vez por
 #  mês (README, "Restauração") e anote o tempo que levou — é o seu RTO real.
@@ -143,7 +144,23 @@ else
 fi
 
 cfg=$PASTA$CONFIG_DIR/config.php
-if [[ -f $cfg ]] && "$PHP_BIN" -l "$cfg" >/dev/null 2>&1; then
+if modo_sem_php "$ENV_ARQ"; then
+    # Sem o PHP (V19): o que importa é a APP_KEY do webapp.env (a cópia do
+    # cofre; o webapp.env não vai no snapshot) decifrar o que o banco
+    # restaurado guarda — é a mesma app.key do config.php que voltou. Sem o
+    # PHP para ler o config.php, a conferência é pelo texto da linha da chave.
+    wenv=${WEBAPP_ENV:-/etc/unificar/webapp.env}
+    chave_env=$(valor_env_arquivo "$wenv" APP_KEY)
+    if [[ -z $chave_env ]]; then
+        falha "APP_KEY vazio ou $wenv ilegível: sem a chave, as senhas guardadas no banco restaurado não se decifram"
+    elif [[ -f $cfg ]] && grep -qF -- "$chave_env" "$cfg"; then
+        ok "APP_KEY do webapp.env é a app.key do config.php que voltou no snapshot"
+    elif [[ -f $cfg ]]; then
+        falha "APP_KEY do webapp.env NÃO é a app.key do config.php do snapshot (as senhas do banco não se decifram)"
+    else
+        falha "config.php ausente no snapshot ($cfg): sem a app.key de referência"
+    fi
+elif [[ -f $cfg ]] && "$PHP_BIN" -l "$cfg" >/dev/null 2>&1; then
     ok "config.php voltou e é PHP válido"
 else
     falha "config.php ausente ou inválido no snapshot ($cfg)"

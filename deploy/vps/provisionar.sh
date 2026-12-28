@@ -43,6 +43,25 @@
 #  webapp instala também as tarefas agendadas do Node (unificar-tarefa@,
 #  README "Tarefas agendadas do app novo") — DESLIGADAS até o dia da virada
 #  (TAREFAS_NODE=0): quem roda as rotinas continua sendo o cron.php.
+#
+#  A VIRADA (etapa 11, webapp/docs/virada.md V13–V21) tem dois modos a mais:
+#   - WEBAPP_PUBLICAR=instalado ("instalado sem publicar", desde T-7): a
+#     etapa webapp instala tudo do Node (Node, pnpm, Chromium, Redis, o
+#     webapp.env, o usuário do banco com os GRANT sem as linhas do D, os
+#     comandos do operador, a unit e as tarefas) e deixa a unit PARADA e
+#     desativada, as tarefas desligadas e o site sem /app/ (404). O build do
+#     commit da virada vem do "unificar-publicar" (que, neste modo, constrói
+#     e ativa a versão sem reiniciar nada). WEBAPP_INSTALADO_LOCAL=1 liga a
+#     unit só no 127.0.0.1 (o ensaio técnico nível 3), ainda sem /app/.
+#   - PHP_PUBLICAR=0 (o modo "sem PHP", o T0 do dia D; só com
+#     WEBAPP_PUBLICAR=1): o PHP-FPM parado e desativado (pacote, pool e
+#     config.php ficam até a limpeza de D+1), o site sem PHP ("/" → /app/,
+#     "/index.php" → o tradutor no Node), o permissoes.sh sem PHP (o Node é o
+#     dono dos dados), a unit do Node gravando em uploads/ e storage/uploads,
+#     o unificar-cron.timer desabilitado (recusa se cron.executor não for
+#     "node"), o unificar-smoke.timer diário no lugar da sonda do PHP e o
+#     sudoers e o publicar.conf sem o PHP. PHP_PUBLICAR=1 de novo é o modo de
+#     hoje (o do R2 até a manhã de D+1): trocar nos dois sentidos é idempotente.
 # ============================================================================
 set -euo pipefail
 
@@ -110,8 +129,14 @@ BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho
 RESTIC_CACHE=/var/cache/unificar-restic
 TLS_PROPRIO=/etc/unificar/tls
 CODINOME=noble
-# App novo (etapa webapp) — só vale com WEBAPP_PUBLICAR=1.
+# App novo (etapa webapp): 0 (nada do Node), instalado (tudo do Node, sem
+# publicar: unit parada, sem /app/; T-7 da virada) ou 1 (publicado em /app/).
 WEBAPP_PUBLICAR=${WEBAPP_PUBLICAR:-0}
+# Instalado sem publicar: 1 = a unit ligada, ouvindo só no 127.0.0.1 (o ensaio
+# técnico nível 3 da virada), ainda sem /app/ no Nginx.
+WEBAPP_INSTALADO_LOCAL=${WEBAPP_INSTALADO_LOCAL:-0}
+# PHP no ar (1, o padrão até o dia D e no R2) ou o modo "sem PHP" da virada (0).
+PHP_PUBLICAR=${PHP_PUBLICAR:-1}
 USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
 WEBAPP_PORTA=${WEBAPP_PORTA:-3000}
 DB_USUARIO_WEBAPP=${DB_USUARIO_WEBAPP:-unificar_webapp}
@@ -127,7 +152,19 @@ PW_BROWSERS=$OPT_UNIFICAR/pw-browsers
 NODE_DIR=$OPT_UNIFICAR/node/atual
 PNPM_CJS=$OPT_UNIFICAR/pnpm/atual/package/bin/pnpm.cjs
 DOWNLOADS_CACHE=/var/cache/unificar-downloads
-[[ $WEBAPP_PUBLICAR == 0 || $WEBAPP_PUBLICAR == 1 ]] || erro "WEBAPP_PUBLICAR precisa ser 0 ou 1 (está '$WEBAPP_PUBLICAR')"
+[[ $WEBAPP_PUBLICAR == 0 || $WEBAPP_PUBLICAR == 1 || $WEBAPP_PUBLICAR == instalado ]] \
+    || erro "WEBAPP_PUBLICAR precisa ser 0, instalado ou 1 (está '$WEBAPP_PUBLICAR')"
+[[ $WEBAPP_INSTALADO_LOCAL == 0 || $WEBAPP_INSTALADO_LOCAL == 1 ]] || erro "WEBAPP_INSTALADO_LOCAL precisa ser 0 ou 1 (está '$WEBAPP_INSTALADO_LOCAL')"
+[[ $PHP_PUBLICAR == 0 || $PHP_PUBLICAR == 1 ]] || erro "PHP_PUBLICAR precisa ser 0 ou 1 (está '$PHP_PUBLICAR')"
+# Sem o PHP, o portal é o Node publicado: os dois desligados não atendem ninguém.
+[[ $PHP_PUBLICAR == 1 || $WEBAPP_PUBLICAR == 1 ]] \
+    || erro "PHP_PUBLICAR=0 (o modo sem PHP) só com WEBAPP_PUBLICAR=1: sem os dois, ninguém atende o portal (webapp/docs/virada.md V20)."
+# webapp_instalado: o Node está nesta máquina (instalado sem publicar ou publicado).
+WEBAPP_INSTALADO=0
+[[ $WEBAPP_PUBLICAR != 0 ]] && WEBAPP_INSTALADO=1
+# O modo das units e do permissoes.sh: "php" (hoje e no R2) ou "sem-php".
+MODO_PHP=php
+[[ $PHP_PUBLICAR == 0 ]] && MODO_PHP=sem-php
 # Tarefas agendadas do Node (só com WEBAPP_PUBLICAR=1): 0 = units e timers
 # instalados e DESLIGADOS (até o dia da virada, quem roda é o cron.php);
 # 1 = timers ligados (depois do "unificar-executor node" e da primeira rodada
@@ -135,6 +172,12 @@ DOWNLOADS_CACHE=/var/cache/unificar-downloads
 # cron.executor = node.
 TAREFAS_NODE=${TAREFAS_NODE:-0}
 [[ $TAREFAS_NODE == 0 || $TAREFAS_NODE == 1 ]] || erro "TAREFAS_NODE precisa ser 0 ou 1 (está '$TAREFAS_NODE')"
+# Tarefas do Node ligadas só com o app publicado (instalado sem publicar = as
+# rotinas continuam com o cron.php; virada.md V13).
+[[ $TAREFAS_NODE == 0 || $WEBAPP_PUBLICAR == 1 ]] \
+    || erro "TAREFAS_NODE=1 só com WEBAPP_PUBLICAR=1 (está '$WEBAPP_PUBLICAR'): instalado sem publicar, quem roda as rotinas é o cron.php."
+# O diretório da página de manutenção (unificar-virada manutencao; V22).
+MANUTENCAO_DIR=/usr/local/share/unificar/manutencao
 # Redes do SMTP liberadas para a fila-email no lugar de resolver o servidor
 # na hora (vazio = resolver; "qualquer" = sem filtro de endereço).
 TAREFAS_SMTP_REDE=${TAREFAS_SMTP_REDE:-}
@@ -332,6 +375,20 @@ APT
 }
 
 etapa_php() {
+    # Modo sem PHP (V20): o PHP-FPM parado e desativado; pacote, pool,
+    # config.php e as sessões ficam (desligado, não removido) até a limpeza
+    # de D+1 — o R2 só religa (PHP_PUBLICAR=1 e esta etapa de novo).
+    if [[ $PHP_PUBLICAR == 0 ]]; then
+        msg "PHP $PHP_VERSAO: DESLIGADO (PHP_PUBLICAR=0, o modo sem PHP da virada)"
+        if systemctl is-enabled --quiet "php$PHP_VERSAO-fpm" 2>/dev/null \
+            || systemctl is-active --quiet "php$PHP_VERSAO-fpm" 2>/dev/null; then
+            systemctl disable --now "php$PHP_VERSAO-fpm" >/dev/null 2>&1 || true
+            lembrar "PHP-FPM PARADO e desativado (PHP_PUBLICAR=0). Pacote, pool e config.php ficam até a limpeza de D+1 (o R2 religa com PHP_PUBLICAR=1)."
+        else
+            ok "PHP-FPM parado e desativado (pacote, pool e config.php ficam até a limpeza)"
+        fi
+        return 0
+    fi
     msg "PHP $PHP_VERSAO (PPA ondrej/php) e pool do portal"
     if ! grep -rqs 'ondrej/php' /etc/apt/sources.list.d/; then
         apt_instalar software-properties-common
@@ -383,9 +440,11 @@ etapa_php() {
 ROT
     "php-fpm$v" -t 2>&1 | tail -1
     systemctl enable "php$v-fpm" >/dev/null 2>&1
-    if [[ $mudou -eq 1 ]]; then
+    # De volta do modo sem PHP (o R2): o FPM estava parado — liga mesmo sem
+    # mudança de configuração.
+    if [[ $mudou -eq 1 ]] || ! systemctl is-active --quiet "php$v-fpm"; then
         systemctl restart "php$v-fpm"
-        ok "PHP-FPM reiniciado com a configuração nova"
+        ok "PHP-FPM (re)iniciado"
     else
         ok "PHP-FPM sem mudança"
     fi
@@ -665,17 +724,19 @@ webapp_operador() {
 }
 
 webapp_unit() {
-    local rede escrita_man escrita_rh mudou=0 unit=/etc/systemd/system/unificar-webapp.service
+    local rede escrita cpu mudou=0 unit=/etc/systemd/system/unificar-webapp.service
     # Só a máquina, mais o servidor SMTP e o da caixa de recebimento das telas
     # de e-mail da Administração (teste de entrega, "Processar agora",
     # diagnóstico de portas, teste de recebimento rodam no processo da API);
     # com o Moodle ligado, a saída fica aberta (lib/webapp.sh).
     rede=$(webapp_rede_da_api "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
-    # A raiz privada da Manutenção, do STORAGE_DIR do webapp.env, e as duas
-    # raízes do RH, do STORAGE_DIR e do UPLOADS_DIR (numa atribuição: um
-    # caminho inválido para o provisionar, pelo set -e).
-    escrita_man=$(webapp_manutencao_escrita "$WEBAPP_ENV")
-    escrita_rh=$(webapp_rh_escrita "$WEBAPP_ENV" api)
+    # Onde o Node grava, pelo modo (lib/webapp.sh, webapp_api_escrita; V14):
+    # com o PHP, uploads/layouts e uploads/documentos, a raiz privada da
+    # Manutenção (do STORAGE_DIR do webapp.env) e as duas raízes do RH (do
+    # STORAGE_DIR e do UPLOADS_DIR); sem o PHP, uploads/ e storage/uploads.
+    # Numa atribuição: um caminho inválido para o provisionar, pelo set -e.
+    escrita=$(webapp_api_escrita "$WEBAPP_ENV" "$MODO_PHP" "$RAIZ/uploads")
+    cpu=$(webapp_api_cpu "$MODO_PHP")
     # Meu espaço e Assistente (etapa 8): início — com a caixa de e-mail
     # pessoal ligada, a regra nftables das portas é gravada e carregada ANTES
     # da unit nova (o ExecStartPre dela lê o arquivo). lib/webapp.sh.
@@ -686,26 +747,37 @@ webapp_unit() {
     # Meu espaço e Assistente: fim
     if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
-        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
-        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
-        MANUTENCAO_ESCRITA="$escrita_man" RH_ESCRITA="$escrita_rh" \
+        NODE_BIN="$NODE_DIR/bin/node" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_ESCRITA="$escrita" WEBAPP_CPU="$cpu" \
         WEBAPP_MEMORIA_ALTA="$WEBAPP_MEMORIA_ALTA" WEBAPP_MEMORIA_MAX="$WEBAPP_MEMORIA_MAX" WEBAPP_REDE="$rede"; then
         mudou=1
         systemctl daemon-reload
     fi
     systemd-analyze verify "$unit" || lembrar "systemd-analyze verify reclamou de $unit (acima)."
-    systemctl enable unificar-webapp.service >/dev/null 2>&1
-    if [[ -f $WEBAPP_ATUAL/api/dist/index.js ]]; then
-        if [[ $mudou -eq 1 ]] || ! systemctl is-active --quiet unificar-webapp.service; then
-            systemctl restart unificar-webapp.service
+    printf '    gravação: %s\n' "$(grep -h '^ReadWritePaths=' "$unit" | cut -d= -f2- | tr '\n' ' ')"
+    # Instalado sem publicar (T-7; V13): a unit fica PARADA e desativada (ou,
+    # com WEBAPP_INSTALADO_LOCAL=1, ligada só no 127.0.0.1 para o ensaio
+    # técnico nível 3, ainda sem /app/ no Nginx).
+    if [[ $WEBAPP_PUBLICAR == instalado && $WEBAPP_INSTALADO_LOCAL != 1 ]]; then
+        if systemctl is-enabled --quiet unificar-webapp.service 2>/dev/null \
+            || systemctl is-active --quiet unificar-webapp.service 2>/dev/null; then
+            systemctl disable --now unificar-webapp.service >/dev/null 2>&1 || true
         fi
-        if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 30; then
-            ok "unificar-webapp no ar (versão $(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo '?'))"
-        else
-            lembrar "unificar-webapp não respondeu no /healthz: journalctl -u unificar-webapp -n 80"
-        fi
+        ok "unificar-webapp instalado, PARADO e desativado (WEBAPP_PUBLICAR=instalado; versão $(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo 'nenhuma construída ainda'))"
     else
-        lembrar "nenhuma versão do app novo publicada ainda: rode 'unificar-publicar' como $USUARIO_DEPLOY (ele constrói o webapp/ e sobe o serviço)."
+        systemctl enable unificar-webapp.service >/dev/null 2>&1
+        if [[ ! -f $WEBAPP_ATUAL/api/dist/index.js ]]; then
+            lembrar "nenhuma versão do app novo publicada ainda: rode 'unificar-publicar' como $USUARIO_DEPLOY (ele constrói o webapp/ e sobe o serviço)."
+        else
+            if [[ $mudou -eq 1 ]] || ! systemctl is-active --quiet unificar-webapp.service; then
+                systemctl restart unificar-webapp.service
+            fi
+            if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 30; then
+                ok "unificar-webapp no ar (versão $(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo '?'))"
+            else
+                lembrar "unificar-webapp não respondeu no /healthz: journalctl -u unificar-webapp -n 80"
+            fi
+        fi
     fi
     # Meu espaço e Assistente (etapa 8): início — caixa pessoal desligada: a
     # regra das portas sai só agora, depois que a API reiniciou com o
@@ -742,6 +814,12 @@ webapp_tarefas() {
         lembrar "o servidor SMTP configurado é a própria máquina (localhost/127.0.0.1): o PHP entrega por ele, mas o Node nunca conecta em loopback (porte-administracao.md XA17) e a fila do app novo ficaria sem entregar. Antes de ligar as tarefas do Node (TAREFAS_NODE=1), aponte para o servidor da instituição (numa rede interna, declare-a em EMAIL_REDES_PERMITIDAS do webapp.env)."
     fi
     escrita=$(webapp_limpeza_escrita "$WEBAPP_ENV")
+    # Os alvos de arquivo da limpeza (LIMPEZA_LOGS_DIRS e BACKUP_DIR): vazios
+    # nos dois modos por padrão (DV16); preenchidos, graváveis pelo Node.
+    local problema
+    while IFS= read -r problema; do
+        lembrar "$problema"
+    done < <(webapp_conferir_limpeza "$WEBAPP_ENV" "$USUARIO_WEBAPP")
     chat=$(webapp_chat_escrita "$WEBAPP_ENV")
     escrita_rh=$(webapp_rh_escrita "$WEBAPP_ENV" rotina)
     webapp_renderizar_tarefas "$AQUI/systemd" /etc/systemd/system \
@@ -796,7 +874,7 @@ webapp_tarefas() {
 }
 
 etapa_webapp() {
-    if [[ $WEBAPP_PUBLICAR != 1 ]]; then
+    if [[ $WEBAPP_PUBLICAR == 0 ]]; then
         msg "App novo: desligado (WEBAPP_PUBLICAR=0) — só o PHP"
         local t parou=0
         for t in $(timers_das_tarefas); do
@@ -817,7 +895,11 @@ etapa_webapp() {
         fi
         return 0
     fi
-    msg "App novo em /app/: Node $NODE_VERSAO, pnpm $PNPM_VERSAO, Chromium $CHROMIUM_VERSAO"
+    if [[ $WEBAPP_PUBLICAR == instalado ]]; then
+        msg "App novo INSTALADO SEM PUBLICAR (T-7 da virada): Node $NODE_VERSAO, pnpm $PNPM_VERSAO, Chromium $CHROMIUM_VERSAO"
+    else
+        msg "App novo em /app/: Node $NODE_VERSAO, pnpm $PNPM_VERSAO, Chromium $CHROMIUM_VERSAO"
+    fi
     [[ $(uname -m) == x86_64 ]] || erro "o app novo só é publicado em x86_64 (o Chromium fixado não tem build para $(uname -m)): ver webapp/versoes.conf."
     if ! id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
         useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_WEBAPP"
@@ -854,18 +936,26 @@ etapa_webapp() {
     # uploads/documentos dividida com o PHP-FPM por um grupo próprio, só dos
     # dois usuários (permissoes.sh). Os processos do pool só ganham o grupo
     # novo quando o FPM os cria de novo: reload só quando o usuário do PHP
-    # acabou de entrar no grupo (a primeira vez).
-    webapp_grupo_documentos "$GRUPO_DOCUMENTOS" "$USUARIO_APP" "$USUARIO_WEBAPP"
-    if [[ $WEBAPP_GRUPO_PHP_MUDOU -eq 1 ]] && systemctl is-active --quiet "php$PHP_VERSAO-fpm"; then
-        systemctl reload "php$PHP_VERSAO-fpm"
-        ok "PHP-FPM recarregado: o pool já entra no grupo $GRUPO_DOCUMENTOS"
+    # acabou de entrar no grupo (a primeira vez). Instalado sem publicar, o
+    # Node ainda não divide nada (as pastas seguem do PHP); sem o PHP, o Node
+    # é o dono de uploads/documentos e o grupo não serve mais (fica no
+    # /etc/group até a limpeza de D+1, para o R2).
+    if [[ $WEBAPP_PUBLICAR == 1 && $PHP_PUBLICAR == 1 ]]; then
+        webapp_grupo_documentos "$GRUPO_DOCUMENTOS" "$USUARIO_APP" "$USUARIO_WEBAPP"
+        if [[ $WEBAPP_GRUPO_PHP_MUDOU -eq 1 ]] && systemctl is-active --quiet "php$PHP_VERSAO-fpm"; then
+            systemctl reload "php$PHP_VERSAO-fpm"
+            ok "PHP-FPM recarregado: o pool já entra no grupo $GRUPO_DOCUMENTOS"
+        fi
     fi
     # uploads/layouts (grupo do Node) e uploads/documentos (grupo comum)
-    # graváveis pelo Node, como o permissoes.sh decide; depois, a pasta de
-    # cada unidade já com o grupo gravando (lib/webapp.sh).
+    # graváveis pelo Node, como o permissoes.sh decide (pelo WEBAPP_PUBLICAR e
+    # pelo PHP_PUBLICAR do unificar.env); depois, a pasta de cada unidade já
+    # com o grupo gravando (lib/webapp.sh) — só com o PHP no ar.
     if [[ -f $RAIZ/index.php ]]; then
         "$AQUI/permissoes.sh"
-        webapp_pastas_unidades "$RAIZ" "$DB_NOME" "$USUARIO_APP"
+        if [[ $WEBAPP_PUBLICAR == 1 && $PHP_PUBLICAR == 1 ]]; then
+            webapp_pastas_unidades "$RAIZ" "$DB_NOME" "$USUARIO_APP"
+        fi
     else
         lembrar "$RAIZ ainda sem o código: uploads/layouts e uploads/documentos ficam para o primeiro deploy (unificar-permissoes) e um novo '--somente webapp'."
     fi
@@ -882,7 +972,7 @@ etapa_webapp() {
 # que as colunas existem e pula, com aviso, as que ainda não existem.
 etapa_privilegios() {
     [[ ",$SOMENTE," == *",privilegios,"* ]] || return 0
-    [[ $WEBAPP_PUBLICAR == 1 ]] || erro "a etapa privilegios é do app novo (WEBAPP_PUBLICAR=1 no $ENV_ARQ)"
+    [[ $WEBAPP_INSTALADO == 1 ]] || erro "a etapa privilegios é do app novo (WEBAPP_PUBLICAR=1 ou instalado no $ENV_ARQ)"
     msg "Privilégios do usuário do Node depois das migrações do D"
     webapp_banco exigir
 }
@@ -912,16 +1002,33 @@ etapa_nginx() {
     fi
     local mudou=0
     # O trecho da passagem para o PHP-FPM, incluído pelos dois pontos de
-    # entrada do site (/index.php e o desvio do canal de denúncias).
+    # entrada do site (/index.php e o desvio do canal de denúncias) no modo
+    # PHP. Sem o PHP ele continua instalado (não incluído): é o do R2.
     local trecho_php=/etc/nginx/snippets/unificar-php.conf
     if renderizar "$AQUI/nginx/unificar-php.conf" "$trecho_php" \
         FPM_SOCKET="$FPM_SOCKET" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
         mudou=1
     fi
+    # Os pontos de entrada ("/", "/index.php" e o desvio do canal), o formato
+    # do access log e as pastas antigas da Manutenção, pelo modo (lib/comum.sh,
+    # nginx_modo; virada.md V15): com o PHP, o de hoje; sem o PHP, "/" → /app/,
+    # "/index.php" → o tradutor no Node, o canal antigo → a tela nova sem log.
+    nginx_modo "$PHP_PUBLICAR"
+    local trecho_entrada=/etc/nginx/snippets/unificar-entrada.conf
+    if renderizar "$AQUI/nginx/$NGINX_MODO_ENTRADA" "$trecho_entrada" \
+        NGINX_PHP="$trecho_php" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
+        mudou=1
+    fi
+    # A página de manutenção (unificar-virada manutencao liga|desliga; V22).
+    install -d -m 0755 "$MANUTENCAO_DIR"
+    if ! cmp -s "$AQUI/nginx/manutencao.html" "$MANUTENCAO_DIR/manutencao.html"; then
+        install -m 0644 "$AQUI/nginx/manutencao.html" "$MANUTENCAO_DIR/manutencao.html"
+    fi
     # App novo: com WEBAPP_PUBLICAR=1, o trecho do proxy para o Node e a
-    # inclusão dele no site; com 0, a inclusão vira comentário (e /app/ dá
-    # 404, como antes). O trecho antigo, se houver, é apagado.
-    local app_novo="# (app novo desligado: WEBAPP_PUBLICAR=0 no .env — /app/ cai no 404)"
+    # inclusão dele no site; com 0 ou instalado (sem publicar), a inclusão
+    # vira comentário (e /app/ dá 404, como antes). O trecho antigo, se
+    # houver, é apagado.
+    local app_novo="# (app novo não publicado: WEBAPP_PUBLICAR=$WEBAPP_PUBLICAR no .env — /app/ cai no 404)"
     local trecho_app=/etc/nginx/snippets/unificar-app.conf
     if [[ $WEBAPP_PUBLICAR == 1 ]]; then
         if renderizar "$AQUI/nginx/unificar-app.conf" "$trecho_app" \
@@ -951,11 +1058,15 @@ etapa_nginx() {
         LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
         LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
         DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="$DOMINIOS_EXTRAS" SUFIXO_PORTA_HTTPS="" \
-        LOG_DIR=/var/log/nginx ACME_RAIZ="$ACME_RAIZ" RAIZ="$RAIZ" NGINX_PHP="$trecho_php" \
-        CERT="$cert" CHAVE="$chave" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
+        LOG_DIR=/var/log/nginx ACME_RAIZ="$ACME_RAIZ" RAIZ="$RAIZ" NGINX_ENTRADA="$trecho_entrada" \
+        LOG_FORMATO="$NGINX_MODO_LOG" UPLOADS_MANUTENCAO="$NGINX_MODO_UPLOADS_MANUTENCAO" \
+        MANUTENCAO_DIR="$MANUTENCAO_DIR" CERT="$cert" CHAVE="$chave" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
         mudou=1
     fi
     ln -sf /etc/nginx/sites-available/unificar.conf /etc/nginx/sites-enabled/unificar.conf
+    if [[ $PHP_PUBLICAR == 0 ]]; then
+        ok "site SEM o PHP (PHP_PUBLICAR=0): / → /app/, /index.php → tradutor, log só com o caminho"
+    fi
     nginx -t 2>&1 | tail -1
     systemctl enable --now nginx >/dev/null 2>&1
     if [[ $mudou -eq 1 ]]; then
@@ -1016,6 +1127,9 @@ etapa_scripts() {
     install -m 0755 "$AQUI/conferir-telas.sh" /usr/local/bin/unificar-conferir-telas
     install -m 0755 "$AQUI/executor.sh" /usr/local/sbin/unificar-executor
     install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
+    # A virada (etapa 11, webapp/docs/virada.md V21 e V22): conferir,
+    # contagens, retrato, a página de manutenção e as rotinas à mão.
+    install -m 0755 "$AQUI/virada.sh" /usr/local/sbin/unificar-virada
     # Configuração do publicar.sh: só o que não é segredo (o deploy não lê o
     # unificar.env, que é do root).
     cat >/etc/unificar/publicar.conf <<CONF
@@ -1029,8 +1143,12 @@ PHP_VERSAO=$PHP_VERSAO
 PHP_BIN=$PHP_BIN
 USUARIO_APP=$USUARIO_APP
 USUARIO_DEPLOY=$USUARIO_DEPLOY
-# App novo: 1 = o publicar constrói e publica o webapp/ do mesmo commit.
+# App novo: 1 = o publicar constrói e publica o webapp/ do mesmo commit;
+# instalado = constrói e ativa a versão sem reiniciar nada (T-7 da virada).
 WEBAPP=$WEBAPP_PUBLICAR
+# PHP no ar (1) ou o modo sem PHP da virada (0): sem php -l, backup por dump,
+# migrações pelo executor do Node, sem reload do PHP-FPM (virada.md V18).
+PHP=$PHP_PUBLICAR
 WEBAPP_BASE=$WEBAPP_BASE
 WEBAPP_PORTA=$WEBAPP_PORTA
 NODE_DIR=$NODE_DIR
@@ -1040,36 +1158,44 @@ CONF
     chmod 0644 /etc/unificar/publicar.conf
     chmod 0755 /etc/unificar
     chmod 0600 "$ENV_ARQ"
-    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio, -restaurar, -executor, -tarefa-falhou"
+    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio, -restaurar, -executor, -tarefa-falhou, -virada"
 }
 
 etapa_sudoers() {
     msg "sudoers do $USUARIO_DEPLOY"
     local tmp
     tmp=$(mktemp)
-    local sudo_webapp="# (app novo desligado: WEBAPP_PUBLICAR=0 — nada além do PHP)"
-    if [[ $WEBAPP_PUBLICAR == 1 ]]; then
-        sudo_webapp="$USUARIO_DEPLOY ALL=(root) NOPASSWD: /usr/bin/systemctl restart unificar-webapp.service"
-    fi
+    sudoers_do_modo "$PHP_PUBLICAR" "$WEBAPP_PUBLICAR" "$USUARIO_DEPLOY" "$USUARIO_APP" "$PHP_VERSAO" "$PHP_BIN"
     renderizar "$AQUI/sudoers/unificar-deploy" "$tmp" \
-        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" \
-        SUDO_WEBAPP="$sudo_webapp" || true
+        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" SUDO_SERVICOS="$SUDOERS_SERVICOS" \
+        SUDO_PHP_CLI="$SUDOERS_PHP_CLI" SUDO_WEBAPP="$SUDOERS_WEBAPP" || true
     # Um sudoers inválido tranca o sudo da máquina inteira: valida ANTES.
     visudo -cqf "$tmp" || erro "sudoers gerado é inválido; nada foi instalado."
     install -m 0440 "$tmp" /etc/sudoers.d/unificar-deploy
     rm -f "$tmp"
-    ok "/etc/sudoers.d/unificar-deploy"
+    ok "/etc/sudoers.d/unificar-deploy ($([[ $PHP_PUBLICAR == 0 ]] && echo 'sem o PHP' || echo 'com o PHP'))"
 }
 
 etapa_systemd() {
-    msg "systemd: cron.php de hora em hora, backup diário, restic check semanal"
+    msg "systemd: cron.php de hora em hora, backup diário, restic check semanal, smoke diário"
+    # Sem o PHP (V20 e V21): o unificar-cron.timer só fica desabilitado com
+    # cron.executor = node — o provisionar recusa a ordem errada (desligar o
+    # PHP com as rotinas ainda dele as deixaria sem ninguém).
+    if [[ $PHP_PUBLICAR == 0 ]]; then
+        local exe
+        exe=$(ler_executor "$DB_NOME") || erro "PHP_PUBLICAR=0: não consegui ler cron.executor no banco $DB_NOME (fora do ar?). Nada foi tocado no systemd."
+        [[ $exe == node ]] || erro "PHP_PUBLICAR=0 com cron.executor = '${exe:-ausente}': antes, 'sudo unificar-executor node --confirmar' (o passo 5 do T0; virada.md §7.3). Nada foi tocado no systemd."
+    fi
     local u mudou=0
     for u in unificar-cron.service unificar-cron.timer unificar-backup.service unificar-backup.timer \
-             unificar-restic-check.service unificar-restic-check.timer; do
+             unificar-restic-check.service unificar-restic-check.timer \
+             unificar-smoke.service unificar-smoke.timer; do
         renderizar "$AQUI/systemd/$u" "/etc/systemd/system/$u" \
             USUARIO_APP="$USUARIO_APP" RAIZ="$RAIZ" PHP_BIN="$PHP_BIN" BACKUPS_DIR="$BACKUPS_DIR" \
             BACKUP_BIN=/usr/local/sbin/unificar-backup BACKUP_TRABALHO="$BACKUP_TRABALHO" \
-            RESTIC_CACHE="$RESTIC_CACHE" BACKUP_COMPROVANTE_DIR="$BACKUP_COMPROVANTE_DIR" && mudou=1
+            RESTIC_CACHE="$RESTIC_CACHE" BACKUP_COMPROVANTE_DIR="$BACKUP_COMPROVANTE_DIR" \
+            SMOKE_BIN=/usr/local/bin/unificar-smoke-test SMOKE_ESTADO_DIR="$(dirname -- "$SMOKE_ESTADO")" \
+            DOMINIO="$DOMINIO" WEBAPP_PORTA="$WEBAPP_PORTA" ENV_ARQ="$ENV_ARQ" && mudou=1
     done
     install -d -m 0755 "$BACKUP_COMPROVANTE_DIR"
     if [[ $mudou -eq 1 ]]; then systemctl daemon-reload; fi
@@ -1082,6 +1208,18 @@ etapa_systemd() {
     # "node" escrito com espaço ou tab (a regra de leitura é a do Node:
     # seg1-08). lib/comum.sh, executor_ajustar_cron_do_php.
     executor_ajustar_cron_do_php "$DB_NOME" "$RAIZ" "$CONFIG_DIR"
+    # A sonda de exposição do PHP (o checkup dele) sai com o PHP: no lugar, o
+    # smoke-test --raiz diário, que grava o SMOKE_ESTADO que o checkup do app
+    # lê (porte-administracao.md AD103; virada.md V21). Com o PHP, o timer
+    # fica instalado e desligado (o smoke --raiz roda à mão e no publicar).
+    if [[ $PHP_PUBLICAR == 0 ]]; then
+        systemctl enable --now unificar-smoke.timer >/dev/null 2>&1 \
+            || lembrar "não consegui ligar o unificar-smoke.timer: systemctl status unificar-smoke.timer"
+        ok "unificar-smoke.timer ligado (smoke --raiz diário para o checkup)"
+    elif systemctl is-enabled --quiet unificar-smoke.timer 2>/dev/null; then
+        systemctl disable --now unificar-smoke.timer >/dev/null 2>&1 || true
+        ok "unificar-smoke.timer desligado (com o PHP, a sonda é a dele)"
+    fi
     if [[ -n $RESTIC_REPOSITORY ]]; then
         systemctl enable --now unificar-backup.timer unificar-restic-check.timer >/dev/null 2>&1
         ok "backup e restic check agendados"
@@ -1142,7 +1280,12 @@ etapa_certificado() {
 etapa_resumo() {
     msg "Resumo"
     printf '    portal:   https://%s  (raiz %s)\n' "$DOMINIO" "$RAIZ"
-    printf '    PHP:      %s  pool unificar → %s\n' "$("$PHP_BIN" -r 'echo PHP_VERSION;' 2>/dev/null || echo '?')" "$FPM_SOCKET"
+    if [[ $PHP_PUBLICAR == 0 ]]; then
+        printf '    PHP:      DESLIGADO (PHP_PUBLICAR=0, o modo sem PHP; php%s-fpm %s)\n' "$PHP_VERSAO" \
+            "$(systemctl is-active "php$PHP_VERSAO-fpm" 2>/dev/null || echo '?')"
+    else
+        printf '    PHP:      %s  pool unificar → %s\n' "$("$PHP_BIN" -r 'echo PHP_VERSION;' 2>/dev/null || echo '?')" "$FPM_SOCKET"
+    fi
     printf '    banco:    %s em %s\n' "$DB_NOME" "$(mariadb -N -B -e 'SELECT VERSION()' 2>/dev/null || echo '?')"
     printf '    timers:   %s\n' "$(systemctl list-timers 'unificar-*' --no-legend 2>/dev/null | awk '{print $NF}' | tr '\n' ' ')"
     if [[ $WEBAPP_PUBLICAR == 1 ]]; then
@@ -1152,6 +1295,15 @@ etapa_resumo() {
         printf '    tarefas:  %s (TAREFAS_NODE=%s; cron.executor = %s)\n' \
             "$(timers_das_tarefas | tr '\n' ' ')" "$TAREFAS_NODE" \
             "$(ler_executor "$DB_NOME" || echo '?')"
+    elif [[ $WEBAPP_PUBLICAR == instalado ]]; then
+        printf '    app novo: INSTALADO SEM PUBLICAR (unificar-webapp: %s/%s; versão %s; /app/ dá 404)\n' \
+            "$(systemctl is-enabled unificar-webapp 2>/dev/null || echo '?')" \
+            "$(systemctl is-active unificar-webapp 2>/dev/null || echo '?')" \
+            "$(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo 'nenhuma construída: rode unificar-publicar')"
+        printf '    tarefas:  instaladas e desligadas (cron.executor = %s)\n' "$(ler_executor "$DB_NOME" || echo '?')"
+        printf '    falta para o D (webapp/docs/virada.md §7.3): unificar-virada conferir; no T0, retrato,\n'
+        printf '              executor node, PHP_PUBLICAR=0 e WEBAPP_PUBLICAR=1 no .env, permissões sem PHP,\n'
+        printf '              provisionar nginx,systemd,sudoers,scripts,webapp, migrações do D, GRANT do D, TAREFAS_NODE=1\n'
     else
         printf '    app novo: desligado (WEBAPP_PUBLICAR=0)\n'
     fi

@@ -136,13 +136,17 @@ describe('busca global (DR309): o termo nunca vai à URL nem ao access log', () 
     expect(busca[0]!.schema?.querystring).toBeUndefined();
   });
 
-  it('o formato do access log não grava query string, e todo access_log o usa (ou está desligado)', () => {
-    const formato = /log_format unificar_sem_args([^;]+);/.exec(siteConf)?.[1] ?? '';
-    expect(formato).toContain('$uri');
-    expect(formato).not.toMatch(/\$(request_uri|args|query_string|request(?![_a-z]))/);
+  it('os formatos do access log não gravam query string, e todo access_log usa o do modo (ou está desligado)', () => {
+    // os dois formatos: o do modo PHP (unificar_sem_args) e o do modo sem PHP
+    // (unificar_uri, etapa 11); o provisionar escolhe pelo PHP_PUBLICAR (nginx_modo)
+    for (const nome of ['unificar_sem_args', 'unificar_uri']) {
+      const formato = new RegExp(`log_format ${nome}([^;]+);`).exec(siteConf)?.[1] ?? '';
+      expect(formato, nome).toContain('$uri');
+      expect(formato, nome).not.toMatch(/\$(request_uri|args|query_string|request(?![_a-z]))/);
+    }
     for (const conf of [siteConf, appConf])
       for (const m of conf.matchAll(/^\s*access_log\s+([^;]+);/gm))
-        expect(m[1]!.trim(), m[0]).toMatch(/^off$|\sunificar_sem_args(\s|$)/);
+        expect(m[1]!.trim(), m[0]).toMatch(/^off$|\s@@LOG_FORMATO@@(\s|$)/);
   });
 });
 

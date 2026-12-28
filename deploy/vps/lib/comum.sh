@@ -213,6 +213,80 @@ executor_desligar_tarefas_do_node() {
     done
 }
 
+# ---- Modo "sem PHP" da virada (etapa 11, webapp/docs/virada.md V13–V15) ----
+
+# modo_sem_php ARQUIVO_ENV — sai com 0 quando o unificar.env diz PHP_PUBLICAR=0
+# (o modo "sem PHP" da virada: o Node é o portal inteiro, o PHP-FPM fica
+# desligado). Ausente, vazio ou 1: o modo de hoje, com o PHP (o do R2 até a
+# manhã de D+1). Qualquer outro valor é erro de quem editou o arquivo, e
+# derruba quem chamou (nunca vira um modo por engano).
+modo_sem_php() {
+    local v
+    v=$(valor_env_arquivo "$1" PHP_PUBLICAR)
+    case ${v:-1} in
+        0) return 0 ;;
+        1) return 1 ;;
+        *) erro "PHP_PUBLICAR precisa ser 0 ou 1 no $1 (está '$v')" ;;
+    esac
+}
+
+# valor_env_arquivo ARQUIVO CHAVE — o valor de CHAVE= num arquivo .env (sem as
+# aspas em volta; vazio se a linha não existe ou o arquivo não pode ser lido).
+# Lê sem executar o arquivo (nada de "source" de um arquivo que outro editou).
+valor_env_arquivo() {
+    [[ -r $1 ]] || return 0
+    sed -n "s/^$2=//p" "$1" | tail -1 | sed -E 's/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/'
+}
+
+# nginx_modo PHP_PUBLICAR — o que muda no site do Nginx entre os dois modos
+# (V15), para o provisionar.sh e o ensaio preencherem os MESMOS modelos do
+# mesmo jeito: em NGINX_MODO_ENTRADA, o modelo do trecho dos pontos de
+# entrada ("/", "/index.php" e o desvio do canal); em NGINX_MODO_LOG, o
+# formato do access log (sem o PHP, só o caminho: m/page/a/action eram as
+# telas do PHP); em NGINX_MODO_UPLOADS_MANUTENCAO, a regra das pastas públicas
+# antigas da Manutenção (servidas com o PHP; negadas sem ele).
+nginx_modo() {
+    # shellcheck disable=SC2034  # lidas por quem chama
+    case $1 in
+        1)
+            NGINX_MODO_ENTRADA=unificar-entrada-php.conf
+            NGINX_MODO_LOG=unificar_sem_args
+            NGINX_MODO_UPLOADS_MANUTENCAO='# (modo PHP: as pastas antigas da Manutenção seguem servidas, como o PHP as usa)'
+            ;;
+        0)
+            NGINX_MODO_ENTRADA=unificar-entrada-node.conf
+            NGINX_MODO_LOG=unificar_uri
+            NGINX_MODO_UPLOADS_MANUTENCAO='location ^~ /uploads/manutencao/ { deny all; }'
+            ;;
+        *) erro "PHP_PUBLICAR precisa ser 0 ou 1 (está '$1')" ;;
+    esac
+}
+
+# sudoers_do_modo PHP_PUBLICAR WEBAPP_PUBLICAR DEPLOY USUARIO_APP PHP_VERSAO
+# PHP_BIN — as três partes variáveis do sudoers do deploy (sudoers/
+# unificar-deploy), em SUDOERS_SERVICOS, SUDOERS_PHP_CLI e SUDOERS_WEBAPP,
+# para o provisionar.sh e o ensaio (que valida o modelo com o visudo -c) as
+# preencherem do mesmo jeito (V20).
+sudoers_do_modo() {
+    local php=$1 webapp=$2 deploy=$3 app=$4 versao=$5 bin=$6
+    # shellcheck disable=SC2034  # lidas por quem chama
+    if [[ $php == 1 ]]; then
+        SUDOERS_SERVICOS="/usr/bin/systemctl reload php$versao-fpm, /usr/bin/systemctl reload nginx, /usr/bin/systemctl start unificar-cron.service"
+        SUDOERS_PHP_CLI="$deploy ALL=($app) NOPASSWD: $bin"
+    else
+        SUDOERS_SERVICOS="/usr/bin/systemctl reload nginx"
+        SUDOERS_PHP_CLI="# (sem o PHP: PHP_PUBLICAR=0 — nem o PHP como $app, nem o PHP-FPM, nem o cron.php)"
+    fi
+    # shellcheck disable=SC2034
+    if [[ $webapp == 1 && $php == 1 ]]; then
+        SUDOERS_WEBAPP="$deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart unificar-webapp.service"
+    elif [[ $webapp == 1 ]]; then
+        SUDOERS_WEBAPP="$deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart unificar-webapp.service, /usr/local/sbin/unificar-migrar --aplicar, /usr/local/sbin/unificar-backup --dump-publicar"
+    else
+        SUDOERS_WEBAPP="# (app novo não publicado: WEBAPP_PUBLICAR=$webapp — nada além do PHP)"
+    fi
+}
+
 # escrever_estado_backup ARQUIVO PARTE JSON — o estado.json que a tela de
 # status do backup lê (webapp/docs/porte-administracao.md AD106, decisão
 # DA1): PARTE é "backup", "conferencia" ou "ensaio" e JSON o objeto dela;

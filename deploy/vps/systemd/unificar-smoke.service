@@ -1,0 +1,40 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — smoke-test diário com iscas (modo "sem PHP")
+#
+#  A sonda de exposição do PHP (o checkup dele) saiu com o PHP. No lugar, o
+#  unificar-smoke.timer roda uma vez por dia o "smoke-test --raiz" (iscas com
+#  segredo aleatório nas pastas internas e PHP de verdade em uploads/,
+#  conferindo que nada sai nem executa) e grava o resultado no SMOKE_ESTADO
+#  (só data, ok/problema e contagens; 0644), que o checkup do app mostra em
+#  "Exposição das pastas" (porte-administracao.md AD103; webapp/docs/
+#  virada.md V21). Com o PHP no ar, o timer fica instalado e desligado.
+#
+#  Roda como root (as iscas são gravadas como o dono de cada pasta), fala só
+#  com este servidor (--ip 127.0.0.1, com o nome do portal no SNI) e grava só
+#  na pasta servida (as iscas, apagadas no fim) e na pasta do SMOKE_ESTADO.
+#  Uma falha deixa a unit em "failed" (systemctl --failed) e o checkup acusa.
+# ============================================================================
+[Unit]
+Description=Unificar - smoke-test diário com iscas (o checkup lê o resultado)
+After=network-online.target nginx.service unificar-webapp.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=UNIFICAR_ENV=@@ENV_ARQ@@
+ExecStart=@@SMOKE_BIN@@ --raiz @@RAIZ@@ --ip 127.0.0.1 --app-porta @@WEBAPP_PORTA@@ https://@@DOMINIO@@
+TimeoutStartSec=15min
+Nice=10
+UMask=0022
+ProtectSystem=strict
+ReadWritePaths=@@RAIZ@@ -@@SMOKE_ESTADO_DIR@@
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

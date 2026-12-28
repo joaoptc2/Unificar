@@ -47,6 +47,36 @@
 #    <base>/portal-config     root:unificar 0750 / config.php 0640
 #    sessões do PHP           unificar 0700
 #
+#  MODO "SEM PHP" (PHP_PUBLICAR=0 no unificar.env; etapa 11, plano §8.3 e
+#  webapp/docs/virada.md V13): o dono dos DADOS passa a ser o usuário do Node
+#  (unificar-webapp); nenhum arquivo muda de lugar nem de nome.
+#    storage/                 unificar:<Node> 0710  o Node só atravessa até
+#                                            storage/uploads; logs/, cache/ e
+#                                            backups/ ficam do usuário do PHP
+#                                            (0770), congelados até a limpeza
+#    storage/uploads          <Node> 0750 (pastas) e 0640 (arquivos), inteira:
+#                                            a raiz privada do RH (documents,
+#                                            certificates, resumes,
+#                                            announcement_files, vaccines,
+#                                            complaints com a .espera) e a da
+#                                            Manutenção; sem a travessia DM112
+#    uploads/                 <Node> 0755/0644 nas públicas (branding,
+#                                            layouts, chat/emojis, chat/avatars,
+#                                            rh/employees|photos|announcements|
+#                                            rewards, intranet e as pastas
+#                                            antigas da Manutenção, que o Nginx
+#                                            nega) e 0750/0640 nas privadas
+#                                            (chat/attachments, documentos e as
+#                                            privadas antigas do RH), sem
+#                                            travessia do www-data
+#    o grupo unificar-documentos deixa de ser usado (os arquivos ficam do
+#    Node); BACKUPS_DIR, modules/documentos/logs|cache, portal-config e as
+#    sessões do PHP ficam como estão até a limpeza de D+1.
+#  O modo de hoje (PHP_PUBLICAR=1, o padrão) é o do R2 até a manhã de D+1: ele
+#  devolve o dono de tudo ao usuário do PHP, com as mesmas travas abaixo.
+#  WEBAPP_PUBLICAR=instalado (o Node instalado sem publicar, T-7) conta como
+#  desligado: as pastas seguem só do PHP.
+#
 #  SEGURANÇA — este script roda como ROOT dentro de pastas que o usuário do
 #  site controla (ele pode apagar, renomear e criar qualquer coisa em
 #  storage/ e uploads/). A primeira versão fazia "chown unificar" e "chmod"
@@ -101,8 +131,18 @@ USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
 # PHP e o do Node (o provisionar.sh cria e põe os dois; lib/webapp.sh).
 GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
 
+# Modo "sem PHP" da virada (PHP_PUBLICAR=0): o Node é o dono dos dados.
+PHP_PUBLICAR=${PHP_PUBLICAR:-1}
+
 # Subpastas do RH que o código declara públicas (Upload::$publicSubdirs).
 RH_PUBLICAS=(employees photos announcements rewards)
+# Pastas PÚBLICAS de uploads/ no modo sem PHP (0755/0644; o Nginx entrega só o
+# que as regras dele deixam): a marca, os layouts, os emojis e os avatares do
+# chat, as públicas do RH, a intranet e as pastas antigas da Manutenção (que o
+# Nginx do modo sem PHP nega; os arquivos ficam no disco).
+PUBLICAS_SEM_PHP=(branding layouts intranet chat chat/emojis chat/avatars rh
+    rh/employees rh/photos rh/announcements rh/rewards
+    manutencao manutencao/os_photos manutencao/calibrations manutencao/cleaning manutencao/inspections)
 # Subpastas da raiz privada da Manutenção (<STORAGE_DIR>/uploads/manutencao,
 # com STORAGE_DIR = $RAIZ/storage no webapp.env): o "subdir" do uploadFile do
 # PHP, que o token gravado no banco repete (webapp/docs/porte-manutencao.md
@@ -235,8 +275,135 @@ if [[ $WEBAPP_PUBLICAR == 1 ]]; then
     fi
 fi
 manutencao_webapp=$layouts_webapp
+[[ $PHP_PUBLICAR == 0 || $PHP_PUBLICAR == 1 ]] || recusar "PHP_PUBLICAR precisa ser 0 ou 1 (está '$PHP_PUBLICAR')."
+sem_php=0
+if [[ $PHP_PUBLICAR == 0 ]]; then
+    id "$USUARIO_WEBAPP" >/dev/null 2>&1 \
+        || recusar "PHP_PUBLICAR=0 (o modo sem PHP), mas o usuário $USUARIO_WEBAPP não existe (rode o provisionar.sh --somente webapp)."
+    sem_php=1
+fi
 
-# ---- storage/ ----------------------------------------------------------------
+# ---- modo "sem PHP": o Node dono dos dados (etapa 11) ----------------------------
+# pasta_webapp CAMINHO MODO — pasta do Node: cria se faltar e acerta dono e
+# modo, sem seguir link. Como no pasta_app: numa mãe do root ou do deploy
+# (RAIZ) quem cria é o root; numa do site (storage/), o site (e o root a passa
+# ao Node com chown -h); no resto (dentro do que já é do Node), o Node.
+pasta_webapp() {
+    local d=$1 modo=$2
+    sem_link "$d"
+    if [[ ! -e $d ]]; then
+        case $(dirname -- "$d") in
+            "$RAIZ") mkdir -m 0700 -- "$d" ;;
+            "$RAIZ/storage") como_app mkdir -m 0700 -- "$d" ;;
+            *) como_webapp mkdir -m 0700 -- "$d" ;;
+        esac
+    fi
+    [[ -d $d && ! -L $d ]] || recusar "$d não é uma pasta"
+    chown -h "$USUARIO_WEBAPP:$USUARIO_WEBAPP" -- "$d"
+    como_webapp chmod "$modo" -- "$d"
+}
+
+# O -exec do find nas árvores do Node (sh -c, "$0" é o dono ou o modo): todos
+# de uma vez e, se falhar, um a um; o que sumiu entre o find listar e o
+# comando agir (o Node apagou um temporário, um anexo vencido) não para o
+# script; o que falhou e existe para (como em uploads/documentos, v3-06).
+# shellcheck disable=SC2016 # o "$0" e o "$@" são do sh -c, não daqui
+CHOWN_TOLERANTE='chown -h -- "$0" "$@" 2>/dev/null && exit 0
+r=0
+for f do
+    e=$(chown -h -- "$0" "$f" 2>&1) && continue
+    { [ -e "$f" ] || [ -L "$f" ]; } || continue
+    printf "%s\n" "$e" >&2; r=1
+done
+exit $r'
+# shellcheck disable=SC2016
+CHMOD_TOLERANTE='chmod -- "$0" "$@" 2>/dev/null && exit 0
+r=0
+for f do
+    e=$(chmod -- "$0" "$f" 2>&1) && continue
+    [ -e "$f" ] || continue
+    printf "%s\n" "$e" >&2; r=1
+done
+exit $r'
+
+# arvore_webapp CAMINHO MODO_PASTA MODO_ARQUIVO [PULAR ...] — dono o Node em
+# tudo dentro (menos as PULAR), só onde está diferente. O temporário que o Node
+# ainda escreve (.envio-*.part, .saude-*.part) fica como está; o de mais de 2
+# horas é sobra de envio que caiu (o root apaga, -delete não segue link).
+arvore_webapp() {
+    local dir=$1 mp=$2 ma=$3
+    shift 3
+    local poda=() p
+    for p in "$@"; do
+        poda+=(-path "$p" -prune -o)
+    done
+    local temp=( \( -type f \( -name '.envio-*.part' -o -name '.saude-*.part' \) \) )
+    find "$dir" -ignore_readdir_race "${poda[@]}" "${temp[@]}" -mmin +120 -delete -o -true >/dev/null
+    find "$dir" -ignore_readdir_race "${poda[@]}" "${temp[@]}" -prune -o \
+        \( -not -user "$USUARIO_WEBAPP" -o -not -group "$USUARIO_WEBAPP" \) \
+        -exec sh -c "$CHOWN_TOLERANTE" "$USUARIO_WEBAPP:$USUARIO_WEBAPP" {} +
+    como_webapp find "$dir" -ignore_readdir_race "${poda[@]}" -type d -not -perm "$mp" \
+        -exec sh -c "$CHMOD_TOLERANTE" "$mp" {} \;
+    como_webapp find "$dir" -ignore_readdir_race "${poda[@]}" "${temp[@]}" -prune -o \
+        -type f -not -perm "$ma" -exec sh -c "$CHMOD_TOLERANTE" "$ma" {} +
+}
+
+# dados_sem_php — storage/ e uploads/ no modo sem PHP (o cabeçalho diz o
+# desenho). Roda NO LUGAR das duas seções de baixo (storage/ e uploads/ do
+# modo PHP); o resto do script (modules/documentos, BACKUPS_DIR, a
+# configuração, as sessões, os avisos de link e de código) é igual.
+dados_sem_php() {
+    local sub d nome p publica
+    # storage/: do site, com a travessia do Node; logs/cache/backups do site.
+    pasta_travessia "$RAIZ/storage"
+    for sub in logs cache backups; do
+        pasta_app "$RAIZ/storage/$sub" 0770
+    done
+    ARVORE_FIXOS=("$RAIZ/storage")
+    arvore "$RAIZ/storage" 0770 0660 "$RAIZ/storage/uploads"
+    ARVORE_FIXOS=()
+    # storage/uploads inteira do Node (as raízes privadas do RH e da Manutenção).
+    pasta_webapp "$RAIZ/storage/uploads" 0750
+    pasta_webapp "$RAIZ/storage/uploads/rh" 0750
+    for sub in "${RH_PRIVADAS[@]}"; do
+        pasta_webapp "$RAIZ/storage/uploads/rh/$sub" 0750
+    done
+    pasta_webapp "$RAIZ/storage/uploads/manutencao" 0750
+    for sub in "${MANUTENCAO_SUBPASTAS[@]}"; do
+        pasta_webapp "$RAIZ/storage/uploads/manutencao/$sub" 0750
+    done
+    arvore_webapp "$RAIZ/storage/uploads" 0750 0640
+
+    # uploads/: do Node; públicas 0755/0644, privadas 0750/0640.
+    pasta_webapp "$RAIZ/uploads" 0755
+    for sub in "${PUBLICAS_SEM_PHP[@]}"; do
+        pasta_webapp "$RAIZ/uploads/$sub" 0755
+    done
+    local privadas_np=("$RAIZ/uploads/chat/attachments" "$RAIZ/uploads/documentos")
+    for d in "$RAIZ"/uploads/rh/*/; do
+        d=${d%/}
+        sem_link "$d"
+        [[ -d $d ]] || continue
+        nome=$(basename -- "$d")
+        publica=0
+        for p in "${RH_PUBLICAS[@]}"; do [[ $nome == "$p" ]] && publica=1; done
+        [[ $publica -eq 1 ]] || privadas_np+=("$d")
+    done
+    arvore_webapp "$RAIZ/uploads" 0755 0644 "${privadas_np[@]}"
+    for d in "${privadas_np[@]}"; do
+        pasta_webapp "$d" 0750
+        arvore_webapp "$d" 0750 0640
+    done
+    # uploads/documentos vinha com setgid e sticky do modo dividido (3770):
+    # o chmod numérico preserva o setgid de pasta — tirado aqui.
+    como_webapp find "$RAIZ/uploads/documentos" -ignore_readdir_race -type d -perm /3000 \
+        -exec sh -c "$CHMOD_TOLERANTE" g-s,a-t {} +
+}
+
+if [[ $sem_php -eq 1 ]]; then
+    dados_sem_php
+else
+# ---- storage/ (modo PHP: até o dia D, e no R2) --------------------------------
 # Com o app novo ligado, a raiz privada da Manutenção (<STORAGE_DIR>/uploads/
 # manutencao, STORAGE_DIR = $RAIZ/storage no webapp.env; DM4 e DM105 de
 # webapp/docs/porte-manutencao.md) é do Node, e SÓ dele: nenhum grupo
@@ -460,6 +627,8 @@ if [[ $layouts_webapp -eq 1 ]]; then
     como_app find "$d" -mindepth 1 -type f -not -perm 0644 -exec chmod 0644 {} +
 fi
 
+fi  # (fim do modo PHP de storage/ e uploads/; o modo sem PHP é o dados_sem_php)
+
 # ---- modules/documentos (caminhos fixos no código do módulo) -----------------
 if [[ -d $RAIZ/modules/documentos ]]; then
     for sub in logs cache; do
@@ -522,4 +691,8 @@ if [[ -n $gravaveis ]]; then
         -o -user "$USUARIO_DEPLOY" -perm -o+w -not -type l -exec chmod o-w {} + 2>/dev/null || true
 fi
 
-echo "permissões conferidas em $RAIZ"
+if [[ $sem_php -eq 1 ]]; then
+    echo "permissões conferidas em $RAIZ (modo SEM PHP: dados do $USUARIO_WEBAPP)"
+else
+    echo "permissões conferidas em $RAIZ"
+fi

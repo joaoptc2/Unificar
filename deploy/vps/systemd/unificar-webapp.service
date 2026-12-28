@@ -107,8 +107,10 @@ OOMScoreAdjust=100
 # do systemd (DefaultOOMPolicy=stop), a morte de um renderizador derrubaria a
 # unit inteira. Se for o próprio Node, o Restart=on-failure o traz de volta.
 OOMPolicy=continue
-# Gerar PDF é CPU pura; o PHP, que atende o hospital inteiro, tem prioridade.
-CPUWeight=50
+# Com o PHP no ar, gerar PDF (CPU pura) cede ao PHP, que atende o hospital
+# inteiro (CPUWeight=50); sem o PHP (etapa 11), o peso padrão. A linha vem do
+# webapp_api_cpu do lib/webapp.sh, pelo modo (PHP_PUBLICAR do unificar.env).
+@@WEBAPP_CPU@@
 
 # ---- Caixa (endurecimento) -------------------------------------------------------
 # O disco inteiro SOMENTE LEITURA para o processo, menos as pastas em que a
@@ -138,10 +140,16 @@ CPUWeight=50
 # usuário do PHP, sem grupo dividido (plano §4.5): o systemd as deixa
 # graváveis na caixa, mas o disco recusa — o envio com arquivo do RH pelo
 # /app é recusado e o download dos arquivos privados dá 404 até lá.
+#
+# MODO "SEM PHP" (etapa 11, PHP_PUBLICAR=0 no unificar.env; webapp/docs/
+# virada.md V14): o Node é o dono dos dados (permissoes.sh sem PHP) e as
+# linhas acima viram UMA: uploads/ inteira e <STORAGE_DIR>/uploads (as raízes
+# privadas da Manutenção e do RH, com a área de espera do canal) — nunca a
+# storage/ inteira (logs/, cache/, backups/ e as sessões do PHP ficam do
+# usuário do PHP até a limpeza de D+1). As linhas saem do webapp_api_escrita
+# do lib/webapp.sh (marcador WEBAPP_ESCRITA), pelo modo.
 ProtectSystem=strict
-ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@
-@@MANUTENCAO_ESCRITA@@
-@@RH_ESCRITA@@
+@@WEBAPP_ESCRITA@@
 ProtectHome=yes
 # /tmp e /var/tmp próprios: o perfil temporário do Chromium (um por
 # navegador, apagado ao fechar) não fica à vista de nenhum outro processo.

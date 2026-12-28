@@ -14,6 +14,11 @@
 #    --log-php ARQ      storage/logs/php_errors.log: mostra o que o PHP
 #                       registrou DURANTE a conferência e reprova se houver
 #                       Fatal, Warning ou exceção não tratada
+#    --sem-php          o modo "sem PHP" da virada (webapp/docs/virada.md
+#                       V19): entra pelo app (POST /app/api/auth/login) e abre
+#                       as telas do app — o shell em /app/<tela> e a chamada
+#                       de API que cada tela faz ao abrir (200 em JSON, com a
+#                       sessão). Sem a opção, as telas do PHP (o modo do R2).
 #
 #  Cada tela é um caminho relativo (ex.: "index.php?m=rh&page=employees").
 #  Sem telas na linha de comando, abre a lista padrão abaixo: um pedaço de
@@ -32,6 +37,7 @@ INSEGURO=0
 LOG_PHP=""
 BASE=""
 TELAS=()
+SEM_PHP=0
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -39,6 +45,7 @@ while [[ $# -gt 0 ]]; do
         --ip) IP=${2:?}; shift 2 ;;
         -k|--inseguro) INSEGURO=1; shift ;;
         --log-php) LOG_PHP=${2:?}; shift 2 ;;
+        --sem-php) SEM_PHP=1; shift ;;
         -h|--help) sed -n '4,25p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
         -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
         *) if [[ -z $BASE ]]; then BASE=${1%/}; else TELAS+=("$1"); fi; shift ;;
@@ -46,6 +53,28 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n $BASE ]] || { echo "uso: conferir-telas.sh [opções] <url-base> [tela ...]" >&2; exit 2; }
 
+# Sem o PHP: cada tela do app é "caminho da tela|API que ela chama ao abrir".
+if [[ $SEM_PHP -eq 1 && ${#TELAS[@]} -eq 0 ]]; then
+    TELAS=(
+        "inicio|api/auth/me"
+        "admin|api/admin/visao-geral"
+        "admin/usuarios|api/admin/usuarios"
+        "admin/checkup|api/admin/checkup"
+        "admin/backup|api/admin/backup"
+        "admin/migracoes|api/admin/migracoes"
+        "notificacoes|api/notificacoes/contagem"
+        "rh|api/rh/painel"
+        "rh/funcionarios|api/rh/funcionarios"
+        "manutencao|api/manutencao/painel"
+        "manutencao/preventivas|api/manutencao/preventivas"
+        "enfermagem|api/enfermagem/painel"
+        "documentos|api/documentos/painel"
+        "chat|api/chat/canais"
+        "intranet|api/intranet/documentos"
+        "planejamento|api/planejamento/painel"
+        "meu|api/meu/hoje"
+    )
+fi
 if [[ ${#TELAS[@]} -eq 0 ]]; then
     TELAS=(
         "index.php"
@@ -97,6 +126,50 @@ falha() { FALHAS=$((FALHAS + 1)); printf '  \033[31mFALHA\033[0m %s\n' "$*"; }
 linhas_antes=0
 if [[ -n $LOG_PHP && -f $LOG_PHP ]]; then
     linhas_antes=$(wc -l <"$LOG_PHP")
+fi
+
+# ---- Sem o PHP: o app (V19) ----------------------------------------------------
+if [[ $SEM_PHP -eq 1 ]]; then
+    ORIGEM=${BASE%%/app*}
+    cod=$("${CURL[@]}" "$ORIGEM/app/")
+    if [[ $cod == 200 ]]; then ok "/app/ → 200 (o shell)"; else falha "/app/ → HTTP $cod"; exit 1; fi
+    # A senha pela entrada padrão do jq (nunca na linha de comando).
+    corpo=$(printf '%s' "$SENHA" | jq -Rs --arg l "$USUARIO" '{login: $l, senha: .}')
+    unset SENHA
+    cod=$(printf '%s' "$corpo" | "${CURL[@]}" -X POST -H 'Content-Type: application/json' \
+        -H "Origin: $ORIGEM" --data-binary @- "$ORIGEM/app/api/auth/login")
+    unset corpo
+    etapa=$(jq -r '.etapa // empty' "$TMP/corpo" 2>/dev/null || true)
+    csrf=$(jq -r '.csrf // empty' "$TMP/corpo" 2>/dev/null || true)
+    if [[ $cod != 200 || $etapa != ok ]]; then
+        if [[ $etapa == 2fa ]]; then
+            falha "o usuário $USUARIO tem 2FA: use um usuário de teste sem segundo fator"
+        else
+            falha "login de $USUARIO no app → HTTP $cod"
+        fi
+        exit 1
+    fi
+    ok "login de $USUARIO no app → 200"
+    for tela in "${TELAS[@]}"; do
+        caminho=${tela%%|*}
+        api=${tela#*|}
+        cod=$("${CURL[@]}" "$ORIGEM/app/$caminho")
+        if [[ $cod != 200 ]]; then falha "/app/$caminho → HTTP $cod"; continue; fi
+        cod=$("${CURL[@]}" -H "Origin: $ORIGEM" -H "X-CSRF-Token: $csrf" "$ORIGEM/app/$api")
+        if [[ $cod == 200 ]] && jq -e . "$TMP/corpo" >/dev/null 2>&1; then
+            ok "/app/$caminho → 200 e /app/$api → 200 ($(wc -c <"$TMP/corpo") bytes de JSON)"
+        else
+            falha "/app/$caminho: /app/$api → HTTP $cod"
+        fi
+    done
+    "${CURL[@]}" -X POST -H "Origin: $ORIGEM" -H "X-CSRF-Token: $csrf" "$ORIGEM/app/api/auth/logout" >/dev/null
+    echo
+    if [[ $FALHAS -eq 0 ]]; then
+        printf '\033[32mTUDO CERTO\033[0m: login e %d telas do app em %s\n' "${#TELAS[@]}" "$ORIGEM/app/"
+        exit 0
+    fi
+    printf '\033[31m%d FALHA(S)\033[0m em %s\n' "$FALHAS" "$ORIGEM/app/"
+    exit 1
 fi
 
 # ---- Login --------------------------------------------------------------------

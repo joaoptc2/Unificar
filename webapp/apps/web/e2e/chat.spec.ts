@@ -39,7 +39,7 @@ import {
   PNG,
   sufixo,
 } from './apoio/chat';
-import { EXTERNO } from './apoio/externo';
+import { CONVIVENCIA } from './apoio/externo';
 import { chamarApi, semRolagemHorizontal, vigiar } from './apoio/telas';
 
 const banco = abrirBanco();
@@ -425,7 +425,10 @@ test('reagir, citar, responder em thread, fixar (só a moderadora) e favoritar',
 test('anexos: imagem com prévia sob a CSP, arquivo com tamanho, só quem participa baixa', async ({
   browser,
 }) => {
-  test.skip(EXTERNO, 'grava em uploads/chat/attachments: no VPS, a pasta é do PHP até a etapa 11');
+  test.skip(
+    CONVIVENCIA,
+    'grava em uploads/chat/attachments: no VPS, a pasta é do PHP até o modo sem PHP (etapa 11)',
+  );
   const ana = await abrirComo(browser, 'chatAna');
   const bia = await abrirComo(browser, 'chatBia');
   const leo = await abrirComo(browser, 'chatLeitor');
@@ -787,7 +790,10 @@ test('configuração do módulo: categorias na lista do chat e prazo de exclusã
 test('configuração do módulo: emoji personalizado (com o teto) no seletor e na mensagem', async ({
   browser,
 }) => {
-  test.skip(EXTERNO, 'grava em uploads/chat/emojis: no VPS, a pasta é do PHP até a etapa 11');
+  test.skip(
+    CONVIVENCIA,
+    'grava em uploads/chat/emojis: no VPS, a pasta é do PHP até o modo sem PHP (etapa 11)',
+  );
   const moa = await abrirComo(browser, 'chatMod');
   const vigia = vigiar(moa.contexto);
   // O emoji grande demais é recusado (413 ou 422, conforme o corpo chega): o erro de rede esperado.
@@ -910,9 +916,10 @@ test('status "Não perturbe" fica depois de reabrir; teclado no seletor e no men
   await expect(mais).toBeFocused();
 
   // Uma mensagem com anexo, baixado, e o cache do service worker sem /app/api.
-  // Contra o ensaio do VPS, sem o anexo (uploads/chat/ é do PHP até a etapa 11).
-  const texto = EXTERNO ? 'sem anexo' : 'com anexo';
-  if (!EXTERNO) {
+  // Contra o ensaio do VPS com o PHP, sem o anexo (uploads/chat/ é do PHP até o
+  // modo sem PHP da etapa 11); no modo sem PHP, com o anexo, como no e2e local.
+  const texto = CONVIVENCIA ? 'sem anexo' : 'com anexo';
+  if (!CONVIVENCIA) {
     await ana.page.locator('[data-teste="anexo-do-chat"]').setInputFiles({
       name: 'cache-e2e.txt',
       mimeType: 'text/plain',
@@ -920,7 +927,7 @@ test('status "Não perturbe" fica depois de reabrir; teclado no seletor e no men
     });
   }
   await enviar(ana.page, texto);
-  if (!EXTERNO) {
+  if (!CONVIVENCIA) {
     const cartao = ana.page.locator('.attachment-card').filter({ hasText: 'cache-e2e.txt' });
     const baixou = ana.page.waitForEvent('download');
     await cartao.click();

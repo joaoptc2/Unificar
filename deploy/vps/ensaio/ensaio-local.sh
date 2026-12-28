@@ -32,11 +32,24 @@
 #                                 # instalador de banco novo, status do backup e checkup pela
 #                                 # API, rede da unit e unificar-restaurar no banco do ensaio
 #                                 # (depois de "webapp" e de "backup")
+#      ensaio-local.sh instalado  # o T-7 da virada: o Node instalado e construído, a unit
+#                                 # parada, /app/ no 404, o smoke do PHP verde; voltar a
+#                                 # publicar reaproveita a versão (depois de "webapp")
+#      ensaio-local.sh virada     # o T0 do runbook no modo SEM PHP, na ordem e cronometrado
+#                                 # (webapp/docs/virada.md §7.3): conferir, manutenção,
+#                                 # retrato, executor node, FPM fora e ACCOUNT LOCK,
+#                                 # permissões sem PHP, Nginx/units/sudoers sem PHP,
+#                                 # migrações do D, schema-confere, GRANT do D, a unit,
+#                                 # smoke --raiz --log-acesso, rotinas à mão e timers
+#                                 # (depois de "webapp" e "tarefas"); os subcomandos
+#                                 # seguintes (webapp-testar, backup) ficam no modo sem PHP
 #      ensaio-local.sh parar      # para o Nginx, o PHP-FPM e o Node do ensaio
 #      ensaio-local.sh limpar     # parar + apagar pasta, banco e usuário do banco
 #      ensaio-local.sh tudo [--recriar-banco]   # subir validar testar cron backup publicar parar
 #      ensaio-local.sh tudo-webapp [--recriar-banco]  # subir validar webapp webapp-testar tarefas
 #                                 # backup administracao parar
+#      ensaio-local.sh tudo-virada [--recriar-banco]  # subir validar webapp instalado tarefas
+#                                 # virada webapp-testar (sem PHP) backup parar
 #
 #  Portas altas (18080/18443) e um Nginx/FPM PRÓPRIOS (nginx -c, php-fpm -y):
 #  nada do /etc/nginx nem do /etc/php é alterado, e as portas comuns que
@@ -77,6 +90,15 @@ export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
 # a porta 3103 e tudo o que é do root em $EB/opt (no VPS, /opt/unificar).
 USUARIO_WEBAPP=unificar-webapp
 GRUPO_DOCUMENTOS=unificar-documentos
+# O modo do ensaio (etapa 11, webapp/docs/virada.md V13–V22): 1 = com o PHP (o
+# de hoje e do R2), 0 = sem o PHP (o subcomando "virada" grava 0 em
+# $EB/etc/modo-php, e os subcomandos seguintes o leem). Os modelos são os
+# mesmos da produção, preenchidos pelas mesmas funções (nginx_modo,
+# sudoers_do_modo, webapp_api_escrita).
+MODO_ARQ=${ENSAIO_BASE:-/srv/unificar-ensaio}/etc/modo-php
+PHP_PUBLICAR_ENSAIO=$(cat "$MODO_ARQ" 2>/dev/null || echo 1)
+[[ $PHP_PUBLICAR_ENSAIO == 0 || $PHP_PUBLICAR_ENSAIO == 1 ]] || PHP_PUBLICAR_ENSAIO=1
+MANUTENCAO_DIR_ENSAIO=${ENSAIO_BASE:-/srv/unificar-ensaio}/manutencao
 WEBAPP_PORTA=${ENSAIO_WEBAPP_PORTA:-3103}
 # O SMTP de teste local das tarefas (nunca um SMTP de verdade). Num endereço
 # de rede interna posto no lo só durante o ensaio, e declarado no
@@ -202,6 +224,13 @@ renderizar_tudo() {
     local v6="# (ensaio: sem IPv6)"
     renderizar "$VPS/nginx/unificar-php.conf" "$ETC/nginx/unificar-php.conf" \
         FPM_SOCKET="$SOCK" HSTS_SEGUNDOS=300 || true
+    # Os pontos de entrada pelo modo (nginx_modo do lib/comum.sh), e a página
+    # de manutenção na pasta do ensaio.
+    nginx_modo "$PHP_PUBLICAR_ENSAIO"
+    renderizar "$VPS/nginx/$NGINX_MODO_ENTRADA" "$ETC/nginx/unificar-entrada.conf" \
+        NGINX_PHP="$ETC/nginx/unificar-php.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 || true
+    install -d -m 0755 "$MANUTENCAO_DIR_ENSAIO"
+    install -m 0644 "$VPS/nginx/manutencao.html" "$MANUTENCAO_DIR_ENSAIO/manutencao.html"
     # O app novo entra no site do ensaio só pelo subcomando "webapp"
     # (APP_NOVO_ENSAIO); "subir" deixa /app/ no 404, como na produção com
     # WEBAPP_PUBLICAR=0.
@@ -213,7 +242,8 @@ renderizar_tudo() {
         APP_NOVO="${APP_NOVO_ENSAIO:-# (app novo desligado no ensaio: rode ensaio-local.sh webapp)}" \
         LISTEN_HTTP_V6_PADRAO="$v6" LISTEN_HTTPS_V6_PADRAO="$v6" LISTEN_HTTP_V6="$v6" LISTEN_HTTPS_V6="$v6" \
         DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="" SUFIXO_PORTA_HTTPS=":$PORTA_HTTPS" \
-        LOG_DIR="$LOG" ACME_RAIZ="$EB/acme" RAIZ="$RAIZ" NGINX_PHP="$ETC/nginx/unificar-php.conf" \
+        LOG_DIR="$LOG" ACME_RAIZ="$EB/acme" RAIZ="$RAIZ" NGINX_ENTRADA="$ETC/nginx/unificar-entrada.conf" \
+        LOG_FORMATO="$NGINX_MODO_LOG" UPLOADS_MANUTENCAO="$NGINX_MODO_UPLOADS_MANUTENCAO" MANUTENCAO_DIR="$MANUTENCAO_DIR_ENSAIO" \
         CERT="$EB/tls/cert.pem" CHAVE="$EB/tls/chave.pem" HSTS_SEGUNDOS=300 || true
     renderizar "$VPS/php-fpm/unificar.conf" "$ETC/pool.d/unificar.conf" \
         POOL=unificar USUARIO_APP="$USUARIO_APP" USUARIO_WEB="$USUARIO_WEB" FPM_SOCKET="$SOCK" \
@@ -229,10 +259,12 @@ renderizar_tudo() {
             BACKUP_COMPROVANTE_DIR="$EB/backup-comprovante" || true
     done
     install -m 0755 "$VPS/backup.sh" "$EB/sbin/unificar-backup"
-    # Com a linha do app novo (a forma mais longa do modelo, para o visudo -c).
+    # Com a linha do app novo (a forma mais longa do modelo do modo, para o
+    # visudo -c), pelo sudoers_do_modo do lib/comum.sh.
+    sudoers_do_modo "$PHP_PUBLICAR_ENSAIO" 1 "$USUARIO_DEPLOY" "$USUARIO_APP" "$PHP_VERSAO" "$PHP_BIN"
     renderizar "$VPS/sudoers/unificar-deploy" "$ETC/sudoers.d/unificar-deploy" \
-        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" \
-        SUDO_WEBAPP="$USUARIO_DEPLOY ALL=(root) NOPASSWD: /usr/bin/systemctl restart unificar-webapp.service" || true
+        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" SUDO_SERVICOS="$SUDOERS_SERVICOS" \
+        SUDO_PHP_CLI="$SUDOERS_PHP_CLI" SUDO_WEBAPP="$SUDOERS_WEBAPP" || true
     renderizar "$VPS/fail2ban/unificar.local" "$ETC/outros/fail2ban-unificar.local" IPS_CONFIAVEIS="" SSH_PORTA=22 || true
     renderizar "$VPS/mariadb/50-unificar.cnf" "$ETC/outros/50-unificar.cnf" INNODB_BUFFER_POOL=256M || true
     renderizar "$VPS/apt/52unificar-unattended-upgrades" "$ETC/outros/52unificar-unattended-upgrades" || true
@@ -370,15 +402,29 @@ validar_producao() {
         LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
         LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
         DOMINIO=portal.exemplo.com.br DOMINIOS_EXTRAS="www.portal.exemplo.com.br" SUFIXO_PORTA_HTTPS="" \
-        LOG_DIR="$P" ACME_RAIZ=/var/www/acme RAIZ=/srv/unificar/portal NGINX_PHP="$P/unificar-php.conf" \
+        LOG_DIR="$P" ACME_RAIZ=/var/www/acme RAIZ=/srv/unificar/portal NGINX_ENTRADA="$P/entrada-php.conf" \
+        LOG_FORMATO=unificar_sem_args UPLOADS_MANUTENCAO="# (modo PHP)" MANUTENCAO_DIR=/usr/local/share/unificar/manutencao \
         CERT="$EB/tls/cert.pem" CHAVE="$EB/tls/chave.pem" HSTS_SEGUNDOS=31536000 \
         APP_NOVO="# (app novo desligado: WEBAPP_PUBLICAR=0 no .env — /app/ cai no 404)" || true
+    renderizar "$VPS/nginx/unificar-entrada-php.conf" "$P/entrada-php.conf" \
+        NGINX_PHP="$P/unificar-php.conf" HSTS_SEGUNDOS=31536000 || true
+    renderizar "$VPS/nginx/unificar-entrada-node.conf" "$P/entrada-node.conf" \
+        WEBAPP_PORTA=3000 HSTS_SEGUNDOS=31536000 || true
     # O mesmo site com o app novo LIGADO (WEBAPP_PUBLICAR=1): o trecho do
     # proxy para o Node incluído no servidor HTTPS.
     renderizar "$VPS/nginx/unificar-app.conf" "$P/unificar-app.conf" WEBAPP_PORTA=3000 HSTS_SEGUNDOS=31536000 || true
     sed "s|^    # (app novo desligado: WEBAPP_PUBLICAR=0 no .env — /app/ cai no 404)$|    include $P/unificar-app.conf;|" \
         "$P/site.conf" >"$P/site-app.conf"
     grep -q "include $P/unificar-app.conf;" "$P/site-app.conf" || { aviso "não achei a linha do app novo no site"; rc=1; }
+    # O site SEM o PHP (etapa 11, PHP_PUBLICAR=0): o app ligado, os pontos de
+    # entrada do Node, o log só com o caminho e as pastas antigas da
+    # Manutenção negadas — o nginx -t sem nenhum socket do PHP-FPM.
+    nginx_modo 0
+    sed -e "s#include $P/entrada-php.conf;#include $P/entrada-node.conf;#" \
+        -e "s#unificar.access.log unificar_sem_args #unificar.access.log $NGINX_MODO_LOG #" \
+        -e "s|^        # (modo PHP)$|        $NGINX_MODO_UPLOADS_MANUTENCAO|" \
+        "$P/site-app.conf" >"$P/site-sem-php.conf"
+    grep -q "include $P/entrada-node.conf;" "$P/site-sem-php.conf" || { aviso "não achei a entrada no site sem PHP"; rc=1; }
     sed "s#include $ETC/nginx/unificar.conf;#include $P/site-teste.conf;#; s#pid $RUN/nginx.pid;#pid $P/nginx.pid;#" \
         "$ETC/nginx/nginx.conf" >"$P/nginx.conf"
     # O nginx -t abre (bind) as portas de verdade. Para o teste não encostar
@@ -386,10 +432,10 @@ validar_producao() {
     # a cópia testada troca só as linhas "listen"; o resto é o arquivo que
     # vai para o VPS, byte a byte (site.conf e site-app.conf).
     local modo
-    for modo in site site-app; do
+    for modo in site site-app site-sem-php; do
         sed -E 's/listen 80( |;)/listen 18081\1/; s/listen 443 /listen 18444 /; s/^( *)listen \[::\].*$/\1# (IPv6 fora do teste local)/' \
             "$P/$modo.conf" >"$P/site-teste.conf"
-        printf '    nginx -t (%s): ' "$([[ $modo == site ]] && echo 'app novo desligado' || echo 'app novo ligado')"
+        printf '    nginx -t (%s): ' "$(case $modo in site) echo 'app novo desligado' ;; site-app) echo 'app novo ligado' ;; *) echo 'sem o PHP' ;; esac)"
         nginx -t -c "$P/nginx.conf" 2>&1 | tail -1 || rc=1
     done
     renderizar "$VPS/php-fpm/unificar.conf" "$P/pool.d/unificar.conf" \
@@ -401,13 +447,15 @@ validar_producao() {
     "$FPM_BIN" -t -y "$P/php-fpm.conf" 2>&1 | tail -1 || rc=1
     local u
     for u in unificar-cron.service unificar-cron.timer unificar-backup.service unificar-backup.timer \
-             unificar-restic-check.service unificar-restic-check.timer; do
+             unificar-restic-check.service unificar-restic-check.timer unificar-smoke.service unificar-smoke.timer; do
         # PHP_BIN do ensaio: o verify confere se o executável existe, e o 8.4
-        # não está instalado nesta máquina.
+        # não está instalado nesta máquina. SMOKE_BIN: o do repositório.
         renderizar "$VPS/systemd/$u" "$P/systemd/$u" \
             USUARIO_APP="$USUARIO_APP" RAIZ=/srv/unificar/portal PHP_BIN="$PHP_BIN" BACKUPS_DIR=/srv/unificar/backups \
             BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho \
-            RESTIC_CACHE=/var/cache/unificar-restic BACKUP_COMPROVANTE_DIR=/var/lib/unificar/backup-comprovante || true
+            RESTIC_CACHE=/var/cache/unificar-restic BACKUP_COMPROVANTE_DIR=/var/lib/unificar/backup-comprovante \
+            SMOKE_BIN="$VPS/smoke-test.sh" SMOKE_ESTADO_DIR=/var/lib/unificar/smoke DOMINIO=portal.exemplo.com.br \
+            WEBAPP_PORTA=3000 ENV_ARQ=/etc/unificar/unificar.env || true
     done
     # As duas raízes do RH com os caminhos de produção (webapp_rh_escrita lê
     # do webapp.env; aqui, um arquivo só com as duas chaves).
@@ -427,14 +475,19 @@ validar_producao() {
     install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     # A unit do app novo com os valores de produção. NODE_BIN: um node que
     # exista NESTA máquina (o verify confere o executável), como o PHP_BIN.
-    renderizar "$VPS/systemd/unificar-webapp.service" "$P/systemd/unificar-webapp.service" \
-        USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
-        NODE_BIN="$(command -v node)" UPLOADS_LAYOUTS=/srv/unificar/portal/uploads/layouts \
-        UPLOADS_DOCUMENTOS=/srv/unificar/portal/uploads/documentos WEBAPP_PORTA=3000 \
-        MANUTENCAO_ESCRITA='ReadWritePaths=-/srv/unificar/portal/storage/uploads/manutencao' \
-        RH_ESCRITA="$(webapp_rh_escrita "$P/rh-pastas.env" api)" \
-        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
-        WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
+    # Nos dois modos (webapp_api_escrita e webapp_api_cpu; V14): o de hoje e o
+    # sem PHP, cada um num arquivo que o verify carrega.
+    local mp
+    for mp in php sem-php; do
+        renderizar "$VPS/systemd/unificar-webapp.service" "$P/systemd/unificar-webapp-$mp.service" \
+            USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
+            NODE_BIN="$(command -v node)" WEBAPP_PORTA=3000 \
+            WEBAPP_ESCRITA="$(webapp_api_escrita "$P/rh-pastas.env" "$mp" /srv/unificar/portal/uploads)" \
+            WEBAPP_CPU="$(webapp_api_cpu "$mp")" \
+            WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
+            WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
+    done
+    cp "$P/systemd/unificar-webapp-php.service" "$P/systemd/unificar-webapp.service"
     if SYSTEMD_UNIT_PATH="$P/systemd:" systemd-analyze verify "$P"/systemd/*.service "$P"/systemd/*.timer; then
         ok "units de produção sem erro (inclusive unificar-webapp.service)"
     else
@@ -1097,16 +1150,7 @@ SQL
     fi
 
     msg "Unit unificar-webapp.service preenchida (para a caixa do ensaio e o systemd-analyze)"
-    local escrita_man
-    escrita_man=$(webapp_manutencao_escrita "$ETC/webapp.env")
-    renderizar "$VPS/systemd/unificar-webapp.service" "$ETC/systemd/unificar-webapp.service" \
-        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
-        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
-        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
-        MANUTENCAO_ESCRITA="$escrita_man" \
-        RH_ESCRITA="$(webapp_rh_escrita "$ETC/webapp.env" api)" \
-        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
-        WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
+    renderizar_unit_webapp
     if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC/systemd/unificar-webapp.service"; then
         ok "systemd-analyze verify sem erro"
     else
@@ -1196,6 +1240,20 @@ SQL
     cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/app/api/healthz" || true)
     [[ $cod == 200 ]] || erro "pelo Nginx, $URL/app/api/healthz → HTTP $cod"
     ok "pelo Nginx: $URL/app/ → Node ($cod no /healthz)"
+}
+
+# renderizar_unit_webapp — a unit do Node do ensaio, pelo modo (V14): com o
+# PHP, as pastas divididas; sem o PHP, uploads/ e storage/uploads.
+renderizar_unit_webapp() {
+    local mp=php
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] && mp=sem-php
+    renderizar "$VPS/systemd/unificar-webapp.service" "$ETC/systemd/unificar-webapp.service" \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
+        NODE_BIN="$NODE_DIR/bin/node" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_ESCRITA="$(webapp_api_escrita "$ETC/webapp.env" "$mp" "$RAIZ/uploads")" \
+        WEBAPP_CPU="$(webapp_api_cpu "$mp")" \
+        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
+        WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
 }
 
 # executar_como_webapp COMANDO... — como o usuário do Node, para conferir o
@@ -3149,6 +3207,332 @@ administracao() {
     return $rc
 }
 
+# ---------------------------------------------------------------------------
+# Etapa 11 (webapp/docs/virada.md V13–V23): o modo "instalado sem publicar" e
+# o T0 do runbook no modo "sem PHP", na ordem, cronometrado.
+
+# como_web COMANDO... — como o usuário do Nginx (www-data), para conferir o
+# que ele NÃO lê.
+como_web() {
+    setpriv --reuid="$USUARIO_WEB" --regid="$USUARIO_WEB" --init-groups -- "$@"
+}
+
+# instalado — o T-7 (V13): o Node instalado e construído, a unit parada, sem
+# /app/ no Nginx, e o PHP servindo tudo como antes; trocar para publicar não
+# reconstrói. Depois de "webapp" (que constrói a versão).
+instalado() {
+    local rc=0 cod saida
+    [[ -f $WEBAPP_BASE/atual/api/dist/index.js ]] || erro "rode '$0 webapp' antes (falta a versão construída)"
+    msg "T-7: instalado sem publicar — a unit parada, o site sem /app/"
+    parar_node
+    renderizar_tudo >/dev/null
+    nginx -t -q -c "$ETC/nginx/nginx.conf" && nginx -s reload -c "$ETC/nginx/nginx.conf"
+    sleep 1
+    if [[ -f $WEBAPP_BASE/atual/VERSAO ]]; then ok "build presente: $(head -1 "$WEBAPP_BASE/atual/VERSAO")"; else aviso "sem a versão construída"; rc=1; fi
+    if [[ -f $RUN/webapp.pid ]] && kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then
+        aviso "o Node continua no ar"; rc=1
+    else
+        ok "unit do Node parada (nenhum processo do $USUARIO_WEBAPP ouvindo em $WEBAPP_PORTA)"
+    fi
+    if compgen -G "$ETC/systemd/timers.target.wants/unificar-tarefa@*.timer" >/dev/null; then
+        aviso "há timer de tarefa ligado"; rc=1
+    else
+        ok "timers das tarefas desligados (nenhum em timers.target.wants)"
+    fi
+    cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/app/" || true)
+    if [[ $cod == 404 ]]; then ok "/app/ → 404 (não publicado)"; else aviso "/app/ → HTTP $cod (esperado 404)"; rc=1; fi
+    msg "smoke-test sem --app (o PHP), com o Node instalado"
+    if UNIFICAR_ENV=/nao-existe bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base nao "$URL" >"$LOG/smoke-instalado.log" 2>&1; then
+        ok "smoke-test do PHP verde ($(grep -oE '[0-9]+ conferências passaram' "$LOG/smoke-instalado.log"))"
+    else
+        aviso "smoke-test do PHP: $(tail -1 "$LOG/smoke-instalado.log")"; grep FALHA "$LOG/smoke-instalado.log" | head -5; rc=1
+    fi
+    msg "Trocar para publicar (WEBAPP_PUBLICAR=1): a mesma versão, sem reconstruir"
+    saida=$(webapp 2>&1) || rc=1
+    if grep -q 'já construída' <<<"$saida"; then ok "a versão foi reaproveitada (não reconstruiu)"; else aviso "a troca reconstruiu a versão"; rc=1; fi
+    return $rc
+}
+
+# tarefa-uma NOME — uma tarefa do Node na caixa da unit (o VIRADA_RODAR_TAREFA
+# do unificar-virada rotinas, no ensaio).
+tarefa_uma() {
+    executar_tarefa_na_caixa "${1:?nome da tarefa}"
+}
+
+virada() {
+    local rc=0 tempos=$LOG/virada-tempos.tsv envv=$ETC/unificar-virada.env senha=$ETC/restic.senha
+    [[ -S $SOCK ]] || erro "o ensaio não está no ar com o PHP (rode: $0 subir)"
+    if [[ ! -f $RUN/webapp.pid ]] || ! kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then
+        erro "o Node do ensaio não está no ar (rode: $0 webapp)"
+    fi
+    [[ -f $ETC/systemd/unificar-tarefa@.service ]] || erro "rode '$0 tarefas' antes (as units das tarefas)"
+    : >"$tempos"
+    local nome_passo="" inicio_passo=0
+    fim_passo() {
+        [[ -n $nome_passo ]] || return 0
+        printf '%s\t%s\n' "$nome_passo" "$(( ($(date +%s%N) - inicio_passo) / 1000000 ))" >>"$tempos"
+        nome_passo=""
+    }
+    passo() { fim_passo; nome_passo=$1; inicio_passo=$(date +%s%N); msg "T0 — $1"; }
+
+    # O unificar.env do ensaio para o unificar-virada (as chaves que ele lê).
+    [[ -s $senha ]] || (umask 077; openssl rand -base64 48 >"$senha")
+    install -d -m 0700 "$EB/restic-repo"
+    install -m 0755 "$VPS/backup.sh" "$EB/sbin/unificar-backup"
+    install -m 0755 "$VPS/executor.sh" "$EB/sbin/unificar-executor"
+    escrever_env_virada() {
+        (umask 077; cat >"$envv" <<ENV
+DOMINIO=$DOMINIO
+BASE=$EB
+RAIZ=$RAIZ
+CONFIG_DIR=$CONFIG_DIR
+BACKUPS_DIR=$EB/backups
+DB_NOME=$DB
+DB_USUARIO=$DB_USUARIO
+USUARIO_APP=$USUARIO_APP
+USUARIO_WEBAPP=$USUARIO_WEBAPP
+USUARIO_DEPLOY=$USUARIO_DEPLOY
+PHP_VERSAO=$PHP_VERSAO
+WEBAPP_ENV=$ETC/webapp.env
+WEBAPP_BASE=$WEBAPP_BASE
+NODE_DIR=$NODE_DIR
+RESTIC_REPOSITORY=$EB/restic-repo
+RESTIC_PASSWORD_FILE=$senha
+RESTIC_HOST=unificar-ensaio
+RESTIC_CACHE_DIR=$EB/restic-cache
+BACKUP_TRABALHO=$EB/trabalho
+BACKUP_COMPROVANTE=$EB/backup-comprovante/ultimo.json
+SMOKE_ESTADO=$EB/smoke/ultimo.json
+PHP_PUBLICAR=$1
+ENV
+        )
+        chown root:root "$envv"
+    }
+    escrever_env_virada 1
+    renderizar "$VPS/redis/unificar.conf" "$ETC/outros/redis-unificar.conf" REDIS_SENHA=ensaio || true
+    # shellcheck disable=SC2016  # o "$1" é do script gerado
+    printf '#!/usr/bin/env bash\nexec bash %q tarefa-uma "$1"\n' "$0" >"$EB/sbin/ensaio-rodar-tarefa"
+    chmod 0755 "$EB/sbin/ensaio-rodar-tarefa"
+    V() {
+        env UNIFICAR_ENV="$envv" UNIFICAR_LIB="$VPS/lib/comum.sh" NGINX_ACESSO_DIR="$ACESSO_DIR" \
+            VIRADA_NGINX_CONF="$ETC/nginx/nginx.conf" VIRADA_BACKUP_BIN="$EB/sbin/unificar-backup" \
+            UNIFICAR_EXECUTOR="$EB/sbin/unificar-executor" VIRADA_PHP_BIN="$PHP_BIN" VIRADA_UNITS_DIR="$ETC/systemd" \
+            VIRADA_RODAR_TAREFA="$EB/sbin/ensaio-rodar-tarefa" VIRADA_REDIS_CONF="$ETC/outros/redis-unificar.conf" \
+            bash "$VPS/virada.sh" "$@"
+    }
+    ex() { UNIFICAR_ENV=$envv UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-executor" "$@" 2>&1 | { grep -v 'sem systemd' || true; } | sed 's/^/    | /'; return "${PIPESTATUS[0]}"; }
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o "$RUN/corpo-virada" -w '%{http_code}')
+    local cod saida m
+
+    # ---- T-1: as pré-condições (V21) ------------------------------------------
+    passo "T-1 unificar-virada conferir (as faltas apontadas, depois tudo certo)"
+    local wtmp=$RUN/webapp-conferir.env
+    cp -p "$ETC/webapp.env" "$wtmp"
+    sed -i -e 's#^APP_URL=.*#APP_URL=https://outro.ensaio.test#' -e 's#^MOODLE_ENABLED=.*#MOODLE_ENABLED=1#' -e 's#^MOODLE_URL=.*#MOODLE_URL=#' "$wtmp"
+    mariadb "$DB" -e "REPLACE INTO settings (setting_key, setting_value) VALUES ('ia.ativo', '1'), ('meu.email.ativo', '1')"
+    cod=0; saida=$(WEBAPP_ENV=$wtmp V conferir 2>&1) || cod=$?
+    printf '%s\n' "$saida" | grep -E 'FALTA' | sed 's/^/    /'
+    if [[ $cod -eq 1 && $saida == *"APP_URL do webapp.env diferente"* && $saida == *"MOODLE_URL vazio"* \
+        && $saida == *"Assistente LIGADO"* && $saida == *"e-mail pessoal LIGADO"* ]]; then
+        ok "conferir aponta APP_URL diferente, MOODLE vazio e os interruptores ligados sem saída, e sai 1"
+    else
+        aviso "conferir não apontou as faltas plantadas (código $cod)"; rc=1
+    fi
+    if grep -qiE '@|example\.com' <<<"$saida"; then aviso "a saída do conferir tem e-mail"; rc=1; fi
+    rm -f "$wtmp"
+    # O padrão do ensaio arrumado: UPLOADS_URL=/uploads (XA4), os dois
+    # interruptores desligados (o corte), o Redis do modelo conferido.
+    sed -i 's#^UPLOADS_URL=.*#UPLOADS_URL=/uploads#' "$ETC/webapp.env"
+    mariadb "$DB" -e "REPLACE INTO settings (setting_key, setting_value) VALUES ('ia.ativo', '0'), ('meu.email.ativo', '0')"
+    cod=0; saida=$(V conferir 2>&1) || cod=$?
+    if [[ $cod -eq 0 ]]; then ok "conferir com tudo certo: código 0"; else printf '%s\n' "$saida" | grep FALTA | sed 's/^/    /'; aviso "conferir: código $cod"; rc=1; fi
+
+    # ---- 1. Página de manutenção (V22), no modo PHP ---------------------------
+    passo "1 página de manutenção ligada (modo PHP), com 127.0.0.1 na lista"
+    testar_manutencao() {
+        local modo=$1 u n503=0 m2 antes_a antes_e
+        m2=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+        antes_a=$(stat -c %s "$LOG/unificar.access.log"); antes_e=$(stat -c %s "$LOG/unificar.error.log" 2>/dev/null || echo 0)
+        for u in "/" "/app/" "/index.php?m=documentos" "/index.php?m=rh&page=complaint_track&protocol=P&key=K" \
+                 "/app/canal/denuncia" "/app/api/sem-rastro/rh/denuncias/consulta" "/app/api/rh/denuncias/bilhete" "/app/assets/x.js"; do
+            cod=$(curl -sk --noproxy '*' --interface 127.0.0.2 --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -A "manut-$m2" \
+                -o "$RUN/corpo-virada" -w '%{http_code}' "$URL$u" || true)
+            if [[ $cod == 503 ]] && grep -q 'em manutenção' "$RUN/corpo-virada"; then n503=$((n503 + 1)); else aviso "($modo) $u de fora → HTTP $cod"; fi
+        done
+        [[ $n503 -eq 8 ]] && ok "($modo) de fora: 503 com a página em /, /app/, /index.php, o canal antigo e o novo, o bilhete e os arquivos"
+        sleep 1
+        if tail -c +$((antes_a + 1)) "$LOG/unificar.access.log" | grep -q "manut-$m2"; then aviso "($modo) a manutenção deixou linha no access log"; rc=1; else ok "($modo) nada no access log"; fi
+        if tail -c +$((antes_e + 1)) "$LOG/unificar.error.log" 2>/dev/null | grep -qE 'canal|sem-rastro|denuncia|bilhete'; then aviso "($modo) o canal apareceu no error log"; rc=1; else ok "($modo) nada do canal no error log"; fi
+        cod=$("${c[@]}" "$URL/app/api/healthz" || true)
+        if [[ $cod == 200 ]]; then ok "($modo) o IP da lista (127.0.0.1) passa: /app/api/healthz → 200"; else aviso "($modo) o IP da lista → HTTP $cod"; rc=1; fi
+    }
+    V manutencao liga --ip 127.0.0.1 >/dev/null
+    if [[ ! -f $ACESSO_DIR/00-unificar-manutencao.conf ]]; then ok "sem --aplicar: nada gravado"; else aviso "manutencao liga sem --aplicar gravou"; rc=1; fi
+    V manutencao liga --ip 127.0.0.1 --aplicar || rc=1
+    sleep 1
+    testar_manutencao "modo PHP"
+
+    # ---- 2–5. Cron, retrato, migrate --status, executor node -------------------
+    passo "3 retrato (sem --aplicar não grava; com --aplicar: backup, dump, contagens, cópias 0600)"
+    local n_antes
+    n_antes=$(find "$EB/backups" -type f 2>/dev/null | wc -l)
+    V retrato >/dev/null || rc=1
+    if [[ $(find "$EB/backups" -type f 2>/dev/null | wc -l) -eq $n_antes ]]; then ok "retrato sem --aplicar: nada gravado"; else aviso "retrato sem --aplicar gravou"; rc=1; fi
+    saida=$(V retrato --aplicar 2>&1) || { printf '%s\n' "$saida" | tail -5; rc=1; }
+    printf '%s\n' "$saida" | grep -E 'snapshot da virada|dump extra' | sed 's/^/    /'
+    local pr
+    pr=$(find "$EB/backups/virada" -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
+    if [[ -n $pr ]] && [[ -z $(find "$pr" -type f ! -perm 0600 -o -type f ! -user root) ]] && [[ -s $pr/$DB.sql && -s $pr/config/unificar.env ]]; then
+        ok "retrato em $(basename "$pr"): $(find "$pr" -type f | wc -l) arquivos, todos 0600 do root (dump, contagens, arquivos por pasta, unificar.env, Nginx)"
+    else
+        aviso "retrato incompleto ou com permissão errada"; rc=1
+    fi
+    if grep -qiE '@|example\.com' <<<"$saida" || grep -qiE '@|example\.com' "$pr/arquivos-por-pasta.tsv" "$pr/contagens.tsv" 2>/dev/null; then aviso "saída do retrato com e-mail"; rc=1; else ok "saída só com contagens e ids"; fi
+    passo "5 unificar-executor node --confirmar"
+    ex node --confirmar || rc=1
+
+    # ---- 7. PHP-FPM fora, ACCOUNT LOCK, sessões ----------------------------------
+    passo "7 PHP-FPM parado, ACCOUNT LOCK no usuário do PHP, sessões do PHP e do Redis apagadas"
+    if [[ -f $RUN/php-fpm.pid ]]; then kill "$(cat "$RUN/php-fpm.pid")" 2>/dev/null || true; sleep 1; rm -f "$RUN/php-fpm.pid"; fi
+    if [[ ! -S $SOCK ]]; then ok "PHP-FPM do ensaio parado (sem o socket)"; else aviso "o socket do FPM continua"; rc=1; fi
+    ex travar-php --confirmar || rc=1
+    if mariadb -N -B -e "SHOW CREATE USER '$DB_USUARIO'@'localhost'" | grep -q 'ACCOUNT LOCK'; then ok "usuário do PHP com ACCOUNT LOCK"; else aviso "sem ACCOUNT LOCK"; rc=1; fi
+    find "$EB/sessoes" -maxdepth 1 -type f -name 'sess_*' -delete 2>/dev/null || true
+    local prefixo
+    prefixo=$(valor_env "$ETC/webapp.env" REDIS_PREFIX)
+    if [[ $prefixo =~ ^unificar-ensaio-[0-9a-f]{6}:$ ]]; then
+        redis-cli --scan --pattern "${prefixo}sessao:*" 2>/dev/null | xargs -r -n 500 redis-cli DEL >/dev/null 2>&1 || true
+    fi
+    ok "sessões do PHP e do /app apagadas"
+
+    # ---- 8. permissoes.sh sem PHP (V13) --------------------------------------
+    passo "8 permissoes.sh sem PHP (o Node dono dos dados)"
+    # Amostras: um arquivo em cada tipo de pasta (fictícios, sem dado de pessoa).
+    install -d "$RAIZ/uploads/manutencao/os_photos" "$RAIZ/uploads/rh/rewards"
+    head -c 512 /dev/urandom >"$RAIZ/uploads/manutencao/os_photos/ensaio-foto.jpg"
+    head -c 512 /dev/urandom >"$RAIZ/uploads/rh/rewards/ensaio-brinde.jpg"
+    head -c 512 /dev/urandom >"$RAIZ/uploads/rh/rewards/ensaio-brinde.pdf"
+    install -d -o "$USUARIO_APP" -g "$USUARIO_APP" -m 0770 "$RAIZ/storage/uploads/rh/complaints/.espera"
+    head -c 512 /dev/urandom >"$RAIZ/storage/uploads/rh/complaints/.espera/ensaio-anexo.bin"
+    head -c 512 /dev/urandom >"$RAIZ/uploads/chat/attachments/ensaio-anexo-virada.bin"
+    chown "$USUARIO_APP:$USUARIO_APP" "$RAIZ/uploads/manutencao/os_photos/ensaio-foto.jpg" "$RAIZ/uploads/rh/rewards"/ensaio-brinde.* \
+        "$RAIZ/storage/uploads/rh/complaints/.espera/ensaio-anexo.bin" "$RAIZ/uploads/chat/attachments/ensaio-anexo-virada.bin"
+    permissoes_sem_php() {
+        UNIFICAR_ENV=/nao-existe BASE="$EB" RAIZ="$RAIZ" CONFIG_DIR="$CONFIG_DIR" SESSOES_DIR="$EB/sessoes" \
+            BACKUPS_DIR="$EB/backups" USUARIO_APP="$USUARIO_APP" USUARIO_DEPLOY="$USUARIO_DEPLOY" \
+            WEBAPP_PUBLICAR=1 PHP_PUBLICAR="$1" USUARIO_WEBAPP="$USUARIO_WEBAPP" GRUPO_DOCUMENTOS="$GRUPO_DOCUMENTOS" \
+            bash "$VPS/permissoes.sh"
+    }
+    permissoes_sem_php 0 | tail -1 | sed 's/^/    /' || rc=1
+    local esperado linha alvo e w=$USUARIO_WEBAPP a=$USUARIO_APP
+    for esperado in \
+        "storage|$a:$w 710" "storage/logs|$a:$a 770" "storage/uploads|$w:$w 750" \
+        "storage/uploads/rh/complaints|$w:$w 750" "storage/uploads/rh/complaints/.espera|$w:$w 750" \
+        "storage/uploads/rh/complaints/.espera/ensaio-anexo.bin|$w:$w 640" "storage/uploads/manutencao/os_photos|$w:$w 750" \
+        "uploads|$w:$w 755" "uploads/branding|$w:$w 755" "uploads/layouts|$w:$w 755" "uploads/chat/emojis|$w:$w 755" \
+        "uploads/rh/rewards|$w:$w 755" "uploads/rh/rewards/ensaio-brinde.jpg|$w:$w 644" "uploads/manutencao/os_photos|$w:$w 755" \
+        "uploads/chat/attachments|$w:$w 750" "uploads/chat/attachments/ensaio-anexo-virada.bin|$w:$w 640" "uploads/documentos|$w:$w 750"; do
+        alvo=${esperado%%|*}; e=${esperado#*|}
+        linha=$(stat -c '%U:%G %a' "$RAIZ/$alvo" 2>/dev/null || echo ausente)
+        if [[ $linha == "$e" ]]; then ok "$alvo: $linha"; else aviso "$alvo: $linha (esperado $e)"; rc=1; fi
+    done
+    for alvo in uploads/chat/attachments uploads/documentos storage/uploads storage/uploads/rh; do
+        if como_web ls "$RAIZ/$alvo" >/dev/null 2>&1; then aviso "www-data lista $alvo"; rc=1; else ok "www-data NÃO lista $alvo"; fi
+    done
+    # Link simbólico plantado no lugar de uma pasta pública: recusado.
+    mv "$RAIZ/uploads/rh/photos" "$RAIZ/uploads/rh/photos.real"
+    ln -s /etc "$RAIZ/uploads/rh/photos"
+    if permissoes_sem_php 0 >/dev/null 2>&1; then aviso "o permissoes.sh sem PHP aceitou um link simbólico"; rc=1; else ok "link simbólico no lugar de uploads/rh/photos: recusado"; fi
+    if [[ $(stat -c %U /etc) == root ]]; then ok "/etc continua do root"; else aviso "/etc mudou de dono"; rc=1; fi
+    rm -f "$RAIZ/uploads/rh/photos"; mv "$RAIZ/uploads/rh/photos.real" "$RAIZ/uploads/rh/photos"
+    # O modo PHP (o R2) devolve o dono ao usuário do PHP; e de volta ao sem PHP.
+    permissoes_sem_php 1 >/dev/null || rc=1
+    for alvo in storage/uploads/rh/complaints uploads/chat/attachments uploads/rh/rewards; do
+        linha=$(stat -c '%U' "$RAIZ/$alvo")
+        if [[ $linha == "$a" ]]; then ok "modo PHP (R2): $alvo de volta ao $a"; else aviso "modo PHP (R2): $alvo é de $linha"; rc=1; fi
+    done
+    permissoes_sem_php 0 >/dev/null || rc=1
+
+    # ---- 10. Nginx, systemd e sudoers sem PHP; migrações do D; GRANT; a unit --
+    passo "10a Nginx, units e sudoers no modo sem PHP (sem o socket do FPM)"
+    echo 0 >"$MODO_ARQ"
+    PHP_PUBLICAR_ENSAIO=0
+    escrever_env_virada 0
+    renderizar "$VPS/nginx/unificar-app.conf" "$ETC/nginx/unificar-app.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 || true
+    APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo >/dev/null
+    if nginx -t -q -c "$ETC/nginx/nginx.conf"; then ok "nginx -t sem o PHP: ok"; else aviso "nginx -t reprovou o site sem PHP"; rc=1; fi
+    nginx -s reload -c "$ETC/nginx/nginx.conf"; sleep 1
+    if visudo -cqf "$ETC/sudoers.d/unificar-deploy" && ! grep -v '^#' "$ETC/sudoers.d/unificar-deploy" | grep -q 'fpm'; then
+        ok "sudoers sem o PHP: visudo -c ok, sem o PHP-FPM"
+    else
+        aviso "sudoers sem o PHP inválido ou com o FPM"; rc=1
+    fi
+    renderizar_unit_webapp
+    if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC/systemd/unificar-webapp.service" 2>/dev/null; then ok "systemd-analyze verify da unit sem PHP"; else aviso "verify da unit sem PHP reclamou"; rc=1; fi
+    printf '    gravação: %s; %s\n' "$(grep '^ReadWritePaths=' "$ETC/systemd/unificar-webapp.service" | tr '\n' ' ')" \
+        "$(grep -c '^CPUWeight=' "$ETC/systemd/unificar-webapp.service") linha(s) CPUWeight"
+    if [[ ! -e $ETC/systemd/timers.target.wants/unificar-cron.timer ]]; then ok "unificar-cron.timer desligado"; else aviso "unificar-cron.timer ligado"; rc=1; fi
+    passo "10b migrações do D (status), schema-confere e GRANT do D"
+    local opr=(env UNIFICAR_LIB="$VPS/lib/comum.sh" NODE_DIR="$NODE_DIR" WEBAPP_ATUAL="$WEBAPP_BASE/atual"
+        WEBAPP_ENV="$ETC/webapp.env" USUARIO_CLI="$USUARIO_CLI" MIGRACOES_ENV="$ETC/migracoes.env" CONTAS_ENV="$ETC/contas.env")
+    cod=0; saida=$("${opr[@]}" bash "$VPS/migrar.sh" --aplicar 2>&1) || cod=$?
+    if [[ $cod -eq 0 ]]; then ok "unificar-migrar --aplicar: $(grep -c ': OK' <<<"$saida") aplicada(s) agora (as do D já vieram no webapp)"; else aviso "unificar-migrar: código $cod"; rc=1; fi
+    cod=0; saida=$("${opr[@]}" bash "$VPS/schema-confere.sh" 2>&1) || cod=$?
+    if [[ $cod -eq 0 ]]; then ok "schema-confere: código 0"; else aviso "schema-confere: código $cod"; rc=1; fi
+    mariadb <<<"$(webapp_sql_privilegios "$VPS/mariadb/webapp-privilegios.txt" "$DB" "$DB_USUARIO_WEBAPP" 1 exigir)" || rc=1
+    passo "10e a unit do Node no modo sem PHP"
+    parar_node
+    subir_node_na_caixa || rc=1
+
+    # ---- 11–12. healthz e smoke --app --raiz --log-acesso -------------------
+    passo "11-12 smoke-test sem PHP (--raiz --log-acesso)"
+    m=$(UNIFICAR_ENV=$envv bash "$VPS/smoke-test.sh" --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" \
+        --app-porta "$WEBAPP_PORTA" --ip 127.0.0.1 -k --http-base nao "$URL" >"$LOG/smoke-sem-php.log" 2>&1; echo $?)
+    printf '    %s\n' "$(tail -1 "$LOG/smoke-sem-php.log")"
+    if [[ $m -eq 0 ]]; then
+        ok "smoke-test no modo sem PHP: verde"
+    else
+        grep 'FALHA' "$LOG/smoke-sem-php.log" | sed 's/^/    /' | head -20
+        aviso "smoke-test no modo sem PHP com falhas (acima)"; rc=1
+    fi
+    # As negações e os redirecionamentos pedidos no DS-04, direto.
+    for linha in "/|302" "/uploads/manutencao/os_photos/ensaio-foto.jpg|403" "/uploads/rh/rewards/ensaio-brinde.jpg|200" \
+                 "/uploads/rh/rewards/ensaio-brinde.pdf|403" "/core/bootstrap.php|403" "/scripts/migrate.php|403"; do
+        cod=$("${c[@]}" "$URL${linha%%|*}" || true)
+        if [[ $cod == "${linha#*|}" ]]; then ok "${linha%%|*} → $cod"; else aviso "${linha%%|*} → HTTP $cod (esperado ${linha#*|})"; rc=1; fi
+    done
+    local mem
+    mem=$(ps -o rss= -g "$(ps -o sid= -p "$(cat "$RUN/webapp.pid")" | tr -d ' ')" 2>/dev/null | awk '{s+=$1} END {print int(s/1024)}')
+    printf 'memoria-node-mb\t%s\n' "${mem:-0}" >>"$tempos"
+    ok "memória do Node (e do Chromium, se aberto) depois do smoke: ${mem:-?} MB"
+
+    # ---- 15. rotinas à mão e timers (V21) ------------------------------------
+    passo "15 rotinas à mão (unificar-virada rotinas --aplicar) e timers ligados"
+    smtp_de_teste
+    saida=$(V rotinas --aplicar 2>&1) || rc=1
+    printf '%s\n' "$saida" | grep -E '^ +ok |AVISO' | sed 's/^ */    /'
+    if grep -qiE '@|example\.com|fictício' <<<"$saida"; then aviso "o registro das rotinas tem nome ou e-mail"; rc=1; else ok "o registro das rotinas sem nome nem e-mail"; fi
+    install -d -m 0755 "$ETC/systemd/timers.target.wants"
+    local t
+    for t in "$ETC"/systemd/unificar-tarefa@*.timer; do ln -sfn "$t" "$ETC/systemd/timers.target.wants/$(basename "$t")"; done
+    cod=0; UNIFICAR_ENV=$envv UNIFICAR_SYSTEMD_DIR=$ETC/systemd UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor \
+        USUARIO_WEBAPP=$USUARIO_WEBAPP bash "$VPS/smoke-test.sh" --tarefas >"$LOG/smoke-tarefas-virada.log" 2>&1 || cod=$?
+    if [[ $cod -eq 0 ]]; then ok "smoke --tarefas no modo sem PHP: $(tail -1 "$LOG/smoke-tarefas-virada.log")"; else grep FALHA "$LOG/smoke-tarefas-virada.log" | sed 's/^/    /'; aviso "smoke --tarefas reprovou"; rc=1; fi
+
+    # ---- 21. contagens e a manutenção desligada --------------------------------
+    passo "21 contagens e página de manutenção desligada"
+    testar_manutencao "modo sem PHP"
+    V contagens --aplicar | sed 's/^/    /' || rc=1
+    V manutencao desliga --aplicar || rc=1
+    cod=$(curl -sk --noproxy '*' --interface 127.0.0.2 --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/" || true)
+    if [[ $cod == 302 ]]; then ok "manutenção desligada: / de fora → 302"; else aviso "/ de fora → HTTP $cod"; rc=1; fi
+    fim_passo
+
+    msg "Tempos do T0 no ensaio (ms; vão para o virada.md)"
+    column -t -s $'\t' "$tempos" | sed 's/^/    /'
+    return $rc
+}
+
 limpar() {
     parar || true
     mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_MIGRACOES_ENS'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_CONTAS_ENS'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`; DROP DATABASE IF EXISTS \`${DB}_inst\`" || true
@@ -3203,5 +3587,27 @@ case ${1:-} in
         administracao || rc=1
         parar
         exit $rc ;;
-    *) sed -n '11,37p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
+    instalado) instalado ;;
+    virada) virada ;;
+    tarefa-uma) shift; tarefa_uma "$@" ;;
+    tudo-virada)
+        # O T-7 e o T0 da virada no ensaio (V23): o Node instalado sem
+        # publicar, as tarefas, a virada para o modo sem PHP, o e2e sem os
+        # desvios de convivência (ENSAIO_E2E_ARGS escolhe a parte) e o backup
+        # no modo sem PHP.
+        shift
+        rc=0
+        rm -f "$MODO_ARQ"
+        subir "$@" || rc=1
+        validar || rc=1
+        webapp || rc=1
+        instalado || rc=1
+        tarefas || rc=1
+        virada || rc=1
+        PHP_PUBLICAR_ENSAIO=0
+        webapp_testar || rc=1
+        backup || rc=1
+        parar
+        exit $rc ;;
+    *) sed -n '11,51p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
 esac

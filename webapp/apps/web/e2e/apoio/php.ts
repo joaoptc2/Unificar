@@ -13,9 +13,9 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { CONTAS, SENHA, type NomeConta } from './contas';
-import { EXTERNO, ORIGEM_EXTERNA } from './externo';
+import { EXTERNO, ORIGEM_EXTERNA, SEM_PHP } from './externo';
 import { UPLOADS_E2E } from './uploads';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -83,8 +83,13 @@ export async function servirArquivosDoPhp(contexto: BrowserContext): Promise<voi
   });
 }
 
-/** Login no PHP pela tela dele (core/controllers/auth.php). */
+/**
+ * Login no PHP pela tela dele (core/controllers/auth.php). No ensaio do modo
+ * sem PHP (etapa 11, E2E_SEM_PHP=1) o PHP está desligado: o teste que precisa
+ * dele é pulado aqui, com o motivo.
+ */
 export async function entrarNoPhp(page: Page, conta: NomeConta = 'admin'): Promise<void> {
+  test.skip(SEM_PHP, 'o PHP está desligado no modo sem PHP da virada (etapa 11)');
   await page.goto(`${PHP}/index.php?m=auth&a=login`);
   await page.locator('input[name="login"]').fill(CONTAS[conta].usuario);
   await page.locator('input[name="password"]').fill(SENHA);

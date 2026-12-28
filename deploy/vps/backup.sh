@@ -9,6 +9,9 @@
 #      unificar-backup              # backup + retenção (o que o timer faz)
 #      unificar-backup --conferir   # restic check, lendo uma fatia dos dados
 #      unificar-backup --listar     # snapshots existentes
+#      unificar-backup --dump-publicar  # só o dump do banco, 0600, antes de
+#                                   # publicar no modo sem PHP (o publicar.sh
+#                                   # chama pelo sudo; virada.md V18)
 #
 #  O QUE ENTRA EM CADA SNAPSHOT (um snapshot = um momento coerente):
 #    banco/<DB>.sql            mariadb-dump --single-transaction --routines
@@ -33,7 +36,16 @@
 #  O que NÃO entra: <BASE>/backups (pacotes do backup interno do sistema — o
 #  mesmo banco, de novo) e o /etc/unificar/unificar.env (tem a chave do
 #  repositório: guardá-lo dentro do próprio repositório seria trancar a chave
-#  dentro do cofre). Este fica no cofre de senhas da TI.
+#  dentro do cofre). Este fica no cofre de senhas da TI. Pelo mesmo motivo, o
+#  /etc/unificar/webapp.env do app novo (APP_KEY, que decifra as senhas
+#  guardadas no banco, e SESSION_SECRET) também NÃO entra: ele vive no cofre
+#  junto com o unificar.env (no modo sem PHP é a cópia de lá que restaura a
+#  APP_KEY; o config.php do PHP segue no snapshot até a limpeza de D+1).
+#  Os anexos do canal de denúncias (storage/uploads/rh/complaints) entram
+#  como estão, sem cifra própria: a cópia externa é cifrada pelo restic, o
+#  dump e os arquivos de trabalho são 0600/0700 do root, e a retenção é a de
+#  baixo (DR218: prazo curto para as cópias com as denúncias, a confirmar
+#  pelo dono; webapp/docs/virada.md DV19).
 #
 #  Retenção: 7 diários, 4 semanais, 12 mensais (restic forget --prune).
 #  Comprovante: ao terminar bem o envio, grava BACKUP_COMPROVANTE (padrão
@@ -66,17 +78,48 @@ case ${1:-} in
     "") ;;
     --conferir) MODO=conferir ;;
     --listar) MODO=listar ;;
+    --dump-publicar) MODO=dump-publicar ;;
     -h|--help) sed -n '4,13p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
     *) erro "opção desconhecida: $1" ;;
 esac
 
 [[ $EUID -eq 0 ]] || erro "rode como root."
+# Todo arquivo que este script grava (o dump, as contagens, a saída do
+# restic) nasce 0600/0700 do root, qualquer que seja a umask de quem chamou.
+umask 077
 carregar_env "$ENV_ARQ"
 
 BASE=${BASE:-/srv/unificar}
 RAIZ=${RAIZ:-$BASE/portal}
 CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
 TRABALHO=${BACKUP_TRABALHO:-/var/lib/unificar/backup-trabalho}
+
+# --dump-publicar (modo sem PHP; virada.md V18): o dump do banco antes de uma
+# publicação, no lugar do scripts/backup.php do PHP. Só o banco, num arquivo
+# 0600 do root numa pasta 0700 do root em <BACKUPS_DIR>/antes-de-publicar;
+# ficam os 5 mais novos. Não usa o restic (a cópia externa é a do backup
+# diário). Sai com 0 só com o dump inteiro (a linha final do mariadb-dump).
+if [[ $MODO == dump-publicar ]]; then
+    : "${DB_NOME:?DB_NOME vazio no $ENV_ARQ}"
+    DUMPS=${BACKUPS_DIR:-$BASE/backups}/antes-de-publicar
+    [[ ! -L $DUMPS ]] || erro "$DUMPS é um link simbólico: recusando."
+    install -d -o root -g root -m 0700 "$DUMPS"
+    arq=$DUMPS/$(date '+%Y%m%d-%H%M%S').sql
+    msg "Dump do banco $DB_NOME antes de publicar"
+    mariadb-dump --single-transaction --quick --routines --triggers --events \
+        --hex-blob --default-character-set=utf8mb4 --skip-dump-date "$DB_NOME" >"$arq.parcial" \
+        || { rm -f -- "$arq.parcial"; erro "o mariadb-dump falhou: nada foi publicado."; }
+    tail -n 1 "$arq.parcial" | grep -q '^-- Dump completed' \
+        || { rm -f -- "$arq.parcial"; erro "o dump não terminou (falta a linha final '-- Dump completed')"; }
+    mv -f -- "$arq.parcial" "$arq"
+    chmod 0600 "$arq"
+    # Os 5 mais novos ficam (o nome é a data: a ordem do ls é a do tempo).
+    find "$DUMPS" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort -r | tail -n +6 \
+        | while read -r velho; do rm -f -- "${DUMPS:?}/$velho"; done
+    ok "dump de $(du -h "$arq" | cut -f1) em $arq (0600, root)"
+    exit 0
+fi
+
 COMPROVANTE=${BACKUP_COMPROVANTE:-/var/lib/unificar/backup-comprovante/ultimo.json}
 ESTADO=${BACKUP_ESTADO:-$(dirname -- "$COMPROVANTE")/estado.json}
 export RESTIC_CACHE_DIR=${RESTIC_CACHE_DIR:-/var/cache/unificar-restic}
@@ -193,12 +236,20 @@ tail -n 1 "$TRABALHO/banco/$DB_NOME.sql" | grep -q '^-- Dump completed' \
 contagens "$TRABALHO/banco/contagens-depois.tsv"
 printf 'banco=%s\nem=%s\nservidor=%s\n' "$DB_NOME" "$(date '+%F %T %z')" "$(mariadb -N -B -e 'SELECT VERSION()')" \
     >"$TRABALHO/banco/LEIA-ME.txt"
-ok "dump de $(du -h "$TRABALHO/banco/$DB_NOME.sql" | cut -f1) e $(wc -l <"$TRABALHO/banco/contagens-antes.tsv") tabelas contadas"
+chmod 0600 "$TRABALHO/banco/$DB_NOME.sql" "$TRABALHO/banco/contagens-antes.tsv" "$TRABALHO/banco/contagens-depois.tsv"
+ok "dump de $(du -h "$TRABALHO/banco/$DB_NOME.sql" | cut -f1) (0600) e $(wc -l <"$TRABALHO/banco/contagens-antes.tsv") tabelas contadas"
 
 caminhos=("$TRABALHO/banco")
 for p in "$RAIZ/uploads" "$RAIZ/storage" "$CONFIG_DIR"; do
     if [[ -d $p ]]; then caminhos+=("$p"); else aviso "pasta não existe, fica de fora: $p"; fi
 done
+# O webapp.env (APP_KEY e SESSION_SECRET do app novo) nunca entra: vive no
+# cofre de senhas, como o unificar.env (virada.md V19). A linha de aviso
+# lembra disso a cada backup no modo sem PHP, em que a APP_KEY do webapp.env é
+# a única cópia viva da chave fora do config.php do PHP.
+if modo_sem_php "$ENV_ARQ"; then
+    aviso "modo sem PHP: o /etc/unificar/webapp.env (APP_KEY, SESSION_SECRET) NÃO vai na cópia externa — a cópia dele é a do cofre de senhas (junto com o unificar.env)."
+fi
 
 msg "Enviando para o restic ($RESTIC_REPOSITORY)"
 # --json --quiet: só o resumo final, numa linha JSON (o id do snapshot, os

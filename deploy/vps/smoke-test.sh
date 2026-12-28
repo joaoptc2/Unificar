@@ -61,6 +61,22 @@
 #                       do backup do dia. Só nomes, estados e contagens na
 #                       saída.
 #                       Sem url-base ("smoke-test.sh --tarefas"), só isso.
+#                       No modo sem PHP, também: unificar-cron.timer
+#                       desligado e TODOS os timers do Node ligados.
+#    --sem-php          O modo "sem PHP" da virada (webapp/docs/virada.md V18):
+#                       as conferências do app (--app) passam a ser as
+#                       principais e as do PHP saem; entram: "/" → 302 para
+#                       /app/, "/index.php?..." → 302 (nunca 301 enquanto vale
+#                       a contingência) para dentro de /app/, o canal antigo
+#                       redirecionado sem a query e sem log, o PHP-FPM fora
+#                       (com root) e o access log sem m=/page=. Como root, o
+#                       modo é lido do unificar.env (PHP_PUBLICAR=0) quando a
+#                       opção não vem. Sem ela (o modo PHP), igual a antes: é o
+#                       do R2 até a manhã de D+1.
+#    --log-erro ARQ     Error log do Nginx (padrão: o unificar.error.log ao lado
+#                       do --log-acesso): com --app e --log-acesso, a tela do
+#                       canal completa (tela, arquivos e API sem rastro) não
+#                       deixa linha nem nele.
 #
 #  Com --raiz (root), o resultado da rodada vai para SMOKE_ESTADO (variável
 #  de ambiente, senão a linha SMOKE_ESTADO= do unificar.env, senão
@@ -95,6 +111,8 @@ APP=0
 APP_PORTA=""
 TAREFAS=0
 BASE=""
+SEM_PHP=""
+LOG_ERRO=""
 
 uso() {
     sed -n '4,62p' "$0" | sed 's/^#  \{0,1\}//'
@@ -111,6 +129,8 @@ while [[ $# -gt 0 ]]; do
         --app) APP=1; shift ;;
         --app-porta) APP_PORTA=${2:?--app-porta precisa de uma porta}; shift 2 ;;
         --tarefas) TAREFAS=1; shift ;;
+        --sem-php) SEM_PHP=1; shift ;;
+        --log-erro) LOG_ERRO=${2:?--log-erro precisa de um arquivo}; shift 2 ;;
         -h|--help) uso ;;
         -*) echo "opção desconhecida: $1" >&2; uso ;;
         *) BASE=$1; shift ;;
@@ -137,6 +157,21 @@ fi
 if [[ $TAREFAS -eq 1 && $EUID -ne 0 ]]; then
     echo "--tarefas precisa de root (lê o unificar.env e o banco pelo socket)." >&2
     exit 2
+fi
+# O modo: a opção, senão (como root) o PHP_PUBLICAR do unificar.env.
+ENV_SMOKE=${UNIFICAR_ENV:-/etc/unificar/unificar.env}
+if [[ -z $SEM_PHP ]]; then
+    SEM_PHP=0
+    if [[ $EUID -eq 0 && -r $ENV_SMOKE ]] && [[ $(sed -n 's/^PHP_PUBLICAR=//p' "$ENV_SMOKE" | tail -1 | tr -d "\"'") == 0 ]]; then
+        SEM_PHP=1
+    fi
+fi
+# Sem o PHP, o app é o portal: as conferências dele são as principais.
+if [[ $SEM_PHP -eq 1 && $SO_TAREFAS -eq 0 ]]; then
+    APP=1
+fi
+if [[ -n $LOG_ACESSO && -z $LOG_ERRO ]]; then
+    LOG_ERRO=$(dirname -- "$LOG_ACESSO")/unificar.error.log
 fi
 if [[ -n $RAIZ ]]; then
     [[ $EUID -eq 0 ]] || { echo "--raiz precisa de root (as iscas são gravadas em pastas do site)." >&2; exit 2; }
@@ -314,6 +349,33 @@ conferir_tarefas() {
             falha "chat-retencao: complemento anexos.conf ausente ou com outra gravação ('${rw_chat:-nenhuma}'): sudo provisionar.sh --somente webapp"
         fi
     fi
+    # Sem o PHP (V21): o cron.php nunca volta (timer desligado) e as rotinas
+    # são todas do Node (executor node e cada timer ligado). Sem o systemd no
+    # ar (o ensaio local), "ligado" é o link em timers.target.wants.
+    if [[ $SEM_PHP -eq 1 ]]; then
+        unit_ligada() {
+            if [[ -d /run/systemd/system ]]; then
+                systemctl is-enabled --quiet "$1" 2>/dev/null
+            else
+                [[ -L $UNITS/timers.target.wants/$1 ]]
+            fi
+        }
+        if unit_ligada unificar-cron.timer; then
+            falha "unificar-cron.timer LIGADO no modo sem PHP (o cron.php rodaria com o Node)"
+        else
+            ok "unificar-cron.timer desligado (o cron.php não volta)"
+        fi
+        if [[ $exe_t == node ]]; then ok "cron.executor = node"; else falha "cron.executor = '${exe_t:-ausente}' no modo sem PHP (unificar-executor node --confirmar)"; fi
+        n_lig=0
+        for t in "${tarefas_t[@]}"; do
+            if unit_ligada "unificar-tarefa@$t.timer"; then
+                n_lig=$((n_lig + 1))
+            else
+                falha "timer da tarefa $t DESLIGADO no modo sem PHP (TAREFAS_NODE=1 e provisionar --somente webapp)"
+            fi
+        done
+        [[ $n_lig -eq ${#tarefas_t[@]} && $n_lig -gt 0 ]] && ok "os $n_lig timers das tarefas do Node ligados"
+    fi
     if [[ $exe_t == node ]]; then
         for t in "${tarefas_t[@]}"; do
             reg=$(mariadb -N -B "$DB_T" -e "SELECT CONCAT_WS('|', JSON_VALUE(setting_value, '$.situacao'), JSON_VALUE(setting_value, '$.fim')) FROM settings WHERE setting_key = 'tarefas.$t.ultima_execucao'" 2>/dev/null || true)
@@ -399,6 +461,84 @@ if [[ $SO_TAREFAS -eq 1 ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Modo sem PHP (V18): a entrada do portal é o app; os endereços antigos vão
+# ao tradutor com 302 (nunca 301 enquanto a contingência vale, §8.7).
+conferir_entrada_sem_php() {
+    titulo "1. O portal responde sem o PHP ($BASE)"
+    buscar "$BASE/"
+    loc=$(cabecalho Location)
+    if [[ $COD == 302 && $loc == */app/ ]]; then ok "/ → 302 para /app/"; else falha "/ → HTTP $COD, Location '${loc}' (esperado 302 para /app/)"; fi
+    if grep -qE '(Fatal error|Parse error|Warning:|Notice:|Deprecated:|Uncaught )' "$TMP/corpo"; then
+        falha "/ mostra erro do PHP"
+    fi
+    local antigo
+    for antigo in "/index.php?m=documentos" "/index.php?m=intranet&page=documents" "/index.php" "/?m=chat"; do
+        buscar "$BASE$antigo"
+        loc=$(cabecalho Location)
+        if [[ $COD == 301 ]]; then
+            falha "$antigo → 301 (o navegador guardaria para sempre: só 302 até o fim da contingência)"
+        elif [[ $COD == 302 && ( $loc == /app/* || $loc == "$ESQUEMA://$HOSTPORTA/app/"* ) ]]; then
+            ok "$antigo → 302 para dentro de /app/ (tradutor)"
+        else
+            falha "$antigo → HTTP $COD, Location '${loc}' (esperado 302 para /app/...: a rota pública do tradutor no Node)"
+        fi
+    done
+    # O canal antigo: 302 para a tela nova, SEM protocolo nem chave.
+    buscar "$BASE/index.php?m=rh&page=complaint_track&protocol=DEN-2026-SMOKE&key=SMOKEKEY"
+    loc=$(cabecalho Location)
+    if [[ $COD == 302 && $loc == */app/canal/acompanhar && $loc != *SMOKE* && $loc != *'?'* ]]; then
+        ok "canal antigo (acompanhar) → 302 para /app/canal/acompanhar, sem a query"
+    else
+        falha "canal antigo (acompanhar) → HTTP $COD, Location '${loc}' (esperado 302 para /app/canal/acompanhar, sem query)"
+    fi
+    buscar "$BASE/index.php?m=rh&page=complaints&action=receipt"
+    loc=$(cabecalho Location)
+    if [[ $COD == 302 && $loc == */app/canal/denuncia && $loc != *'?'* ]]; then
+        ok "canal antigo (denúncia) → 302 para /app/canal/denuncia, sem a query"
+    else
+        falha "canal antigo (denúncia) → HTTP $COD, Location '${loc}' (esperado 302 para /app/canal/denuncia)"
+    fi
+    # .php nunca executa (nem o index.php vai ao PHP: vai ao Node).
+    buscar "$BASE/cron.php"
+    case $COD in 403|404) ok "/cron.php → $COD (nada executa)" ;; *) falha "/cron.php → HTTP $COD" ;; esac
+    if [[ $EUID -eq 0 ]]; then
+        local v
+        v=$(sed -n 's/^PHP_VERSAO=//p' "$ENV_SMOKE" 2>/dev/null | tail -1 | tr -d "\"'")
+        v=${v:-8.4}
+        if command -v systemctl >/dev/null && systemctl is-active --quiet "php$v-fpm" 2>/dev/null; then
+            falha "php$v-fpm ATIVO no modo sem PHP (systemctl disable --now php$v-fpm)"
+        else
+            ok "php$v-fpm fora do ar"
+        fi
+    fi
+    if [[ $ESQUEMA == https ]]; then
+        titulo "2. Cabeçalhos de segurança em HTTPS (sem o PHP)"
+        buscar "$BASE/"
+        for nome in Strict-Transport-Security X-Content-Type-Options X-Frame-Options Referrer-Policy; do
+            n=$(quantos "$nome")
+            if [[ $n -eq 1 ]]; then ok "$nome uma vez no redirecionamento da raiz"; else falha "$nome aparece $n vez(es) no redirecionamento da raiz"; fi
+        done
+        srv=$(cabecalho Server)
+        if [[ $srv =~ [0-9] ]]; then falha "Server anuncia versão: $srv"; else ok "Server sem versão (${srv:-ausente})"; fi
+        buscar "$BASE/core/bootstrap.php"
+        if [[ -n $(cabecalho Strict-Transport-Security) ]]; then ok "recusa ($COD) também leva HSTS"; else falha "recusa sem HSTS"; fi
+        if [[ $HTTP_BASE != nao ]]; then
+            titulo "3. http → https"
+            buscar "$HTTP_BASE/app/"
+            loc=$(cabecalho Location)
+            if [[ $COD == 301 && $loc == https://"$HOST"* ]]; then ok "http redireciona: $COD → $loc"; else falha "http → HTTP $COD, Location '${loc}'"; fi
+            buscar "$HTTP_BASE/" -H 'Host: nome-qualquer.invalid'
+            if [[ $COD == 000 ]]; then ok "nome desconhecido em http → conexão fechada (444)"; else falha "nome desconhecido em http → HTTP $COD (esperado 444)"; fi
+        fi
+        buscar "$BASE/" -H 'Host: nome-qualquer.invalid'
+        if [[ $COD == 000 ]]; then ok "https com Host desconhecido → conexão fechada (444)"; else falha "https com Host desconhecido → HTTP $COD (esperado 444)"; fi
+    fi
+}
+
+if [[ $SEM_PHP -eq 1 ]]; then
+    conferir_entrada_sem_php
+else
+# (o modo PHP: as seções 1 a 3 de antes, sem mudança — o do R2)
 titulo "1. O portal responde ($BASE)"
 buscar "$BASE/index.php"
 case $COD in
@@ -493,6 +633,7 @@ if [[ $ESQUEMA == https ]]; then
     buscar "$BASE/" -H 'Host: nome-qualquer.invalid'
     if [[ $COD == 000 ]]; then ok "https com Host desconhecido → conexão fechada (444)"; else falha "https com Host desconhecido → HTTP $COD (esperado 444)"; fi
 fi
+fi  # (fim do modo PHP das seções 1 a 3)
 
 # ---------------------------------------------------------------------------
 titulo "4. Pastas e arquivos internos não saem (403/404)"
@@ -518,6 +659,14 @@ for caminho in \
     "/uploads/../config/config.php" "/assets/..%2fconfig/config.example.php" "/%63ore/bootstrap.php"; do
     negado "$caminho"
 done
+# Sem o PHP (V15): as pastas públicas ANTIGAS da Manutenção (fotos de OS,
+# certificados) e a foto do brinde fora das imagens.
+if [[ $SEM_PHP -eq 1 ]]; then
+    for caminho in /uploads/manutencao/os_photos/x.jpg /uploads/manutencao/calibrations/x.pdf \
+        /uploads/manutencao/cleaning/x.jpg /uploads/manutencao/inspections/x.jpg /uploads/rh/rewards/x.pdf; do
+        negado "$caminho"
+    done
+fi
 
 # ---------------------------------------------------------------------------
 if [[ -n $RAIZ ]]; then
@@ -731,6 +880,13 @@ if [[ -n $LOG_ACESSO ]]; then
             falha "o log guardou a query string crua"
         else
             ok "o log não guarda a query string crua"
+        fi
+        if [[ $SEM_PHP -eq 1 ]]; then
+            if grep "smoke-controle-$m" "$LOG_ACESSO" | grep -qE ' (m|page|a|action)='; then
+                falha "sem o PHP, o log ainda tem os campos m=/page=/a=/action= (o formato unificar_uri não foi aplicado)"
+            else
+                ok "sem o PHP, a linha do log tem só o caminho (sem m=/page=)"
+            fi
         fi
     fi
 fi
@@ -962,6 +1118,27 @@ if [[ $APP -eq 1 ]]; then
         -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
     if [[ $COD == 413 ]]; then ok "o resto da API do chat com 2 MB → 413 (1 MB, o limite da API)"; else falha "criar canal com 2 MB → HTTP $COD (esperado 413)"; fi
     rm -f "$TMP/2mb.bin"
+    # Enfermagem (etapa 11, V17): a importação com 6 MiB na rota (o
+    # TETO_PEDIDO_IMPORTACAO do Node) e o resto da API dela com 1 MB.
+    head -c 6291455 /dev/zero >"$TMP/6mb.bin"
+    buscar "$BASE/app/api/enfermagem/importacao" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/6mb.bin"
+    if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+        ok "importação da Enfermagem com 6 MiB - 1 → chega ao Node (HTTP $COD, sem sessão)"
+    else
+        falha "importação da Enfermagem com 6 MiB - 1 → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+    fi
+    rm -f "$TMP/6mb.bin"
+    buscar "$BASE/app/api/enfermagem/importacao" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 6291457' -H 'Expect:' --data-binary ''
+    if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo"; then
+        ok "importação da Enfermagem com 6 MiB + 1 → 413 do Nginx, em JSON"
+    else
+        falha "importação da Enfermagem com 6 MiB + 1 → HTTP $COD (esperado 413 do Nginx; $(head -c 100 "$TMP/corpo" | tr -d '\n'))"
+    fi
+    buscar "$BASE/app/api/enfermagem/busca" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: application/json' -H 'Content-Length: 1048577' -H 'Expect:' --data-binary ''
+    if [[ $COD == 413 ]]; then ok "o resto da API da Enfermagem com 1 MB + 1 → 413 (1 MB)"; else falha "Enfermagem (rota comum) com 1 MB + 1 → HTTP $COD (esperado 413)"; fi
     negado "/uploads/chat/attachments/"
 
     # Com --raiz (root, nesta máquina): a pasta dividida com o PHP.
@@ -1385,6 +1562,35 @@ if [[ $APP -eq 1 ]]; then
         sleep 1
         if grep -qF "smoke-app-$m" "$LOG_ACESSO"; then ok "pedido comum a /app/ registrado (o log certo está sendo lido)"; else falha "pedido a /app/api/healthz NÃO apareceu em $LOG_ACESSO"; fi
         if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal (sem rastro, bilhete ou telas /app/canal/) apareceu no access log"; else ok "nenhum pedido do canal foi registrado (sem rastro com e sem a barra, bilhete, telas)"; fi
+        # Etapa 11 (V16, DR221): a tela do canal COMPLETA — o que ela carrega
+        # junto (os arquivos do build citados no shell, o service worker e o
+        # workbox, as folhas da marca, o tema inicial, o manifesto e os ícones)
+        # e as telas da comissão — não deixa linha no access log nem no error
+        # log; os outros pedidos continuam no log (o controle acima).
+        tam_erro=0
+        [[ -n $LOG_ERRO && -r $LOG_ERRO ]] && tam_erro=$(stat -c %s "$LOG_ERRO")
+        buscar "$BASE/app/canal/acompanhar" -A "smoke-canal-tela-$m"
+        mapfile -t arquivos_canal < <(grep -oE '(src|href)="/app/[^"?#]+' "$TMP/corpo" | sed -E 's/^(src|href)="//' | sort -u | head -40)
+        arquivos_canal+=(/app/sw.js /app/manifest.webmanifest /app/marca.css /app/marca-sessao.css /app/css-livre.css \
+            /app/tema-inicial.js /app/icones/icon-192.png /app/rh/denuncias /app/rh/denuncias/1)
+        n_canal=0
+        for a in "${arquivos_canal[@]}"; do
+            buscar "$BASE$a" -A "smoke-canal-tela-$m"
+            n_canal=$((n_canal + 1))
+        done
+        sleep 1
+        if grep -qF "smoke-canal-tela-$m" "$LOG_ACESSO"; then
+            falha "a tela do canal completa deixou linha no access log: $(grep -F "smoke-canal-tela-$m" "$LOG_ACESSO" | grep -oE '"[A-Z]+ [^"]*"' | head -3 | tr '\n' ' ')"
+        else
+            ok "a tela do canal e os $n_canal arquivos e telas que vêm com ela não deixaram linha no access log"
+        fi
+        if [[ -n $LOG_ERRO && -r $LOG_ERRO ]]; then
+            if tail -c +$((tam_erro + 1)) "$LOG_ERRO" | grep -qE '/app/(canal|assets|fontes|icones|sw\.js|workbox|marca|css-livre|tema-inicial|manifest|rh/denuncias)'; then
+                falha "a tela do canal completa deixou linha no error log ($LOG_ERRO)"
+            else
+                ok "nada da tela do canal no error log"
+            fi
+        fi
         # RH parte (d): o termo da busca global nunca chega ao access log —
         # nem no corpo do POST da busca, nem na query string da Minha Área ou
         # do endereço antigo do PHP (index.php?m=rh&page=search&q=...): o

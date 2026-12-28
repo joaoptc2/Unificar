@@ -37,6 +37,22 @@
 #  O Node não migra banco (nunca altera tabela legada): as migrações do
 #  passo 6 continuam sendo só as do PHP.
 #
+#  Com WEBAPP=instalado (o Node instalado sem publicar, T-7 da virada), o
+#  passo 2b constrói a versão e o 7b só troca o link "atual" (sem reiniciar
+#  nada: a unit está parada e o /app/ dá 404). Trocar depois para WEBAPP=1
+#  com o mesmo commit reaproveita a versão (não reconstrói).
+#
+#  MODO SEM PHP (PHP=0 no publicar.conf, depois da virada; webapp/docs/
+#  virada.md V18): nenhum processo do PHP. Sem o passo 2 (php -l); o 3 é o
+#  dump do banco pelo "unificar-backup --dump-publicar" (0600, do root); o 6
+#  são as migrações pelo executor do Node com a conta de DDL ("unificar-migrar
+#  --aplicar", as duas pastas, com a versão nova já no link "atual" e o Node
+#  velho ainda no ar — se falhar, o link volta e nada reinicia); sem o 7
+#  (reload do PHP-FPM); o 7b reinicia o Node e confere o /healthz; o smoke vai
+#  com --sem-php. O modo de hoje (PHP=1) fica até a manhã de D+1 para o R2
+#  ("unificar-publicar --ref <commit da virada> --sem-migracao --sem-webapp
+#  --sem-backup --sem-smoke", com o publicar.conf do modo PHP).
+#
 #  Voltar atrás no CÓDIGO é publicar o commit anterior (o último publicado
 #  fica anotado). Migração de banco NÃO volta sozinha: as do sistema são
 #  aditivas e idempotentes, mas se uma delas for o problema, o caminho é o
@@ -75,13 +91,24 @@ main() {
     source "$CONF"
     : "${BASE:?}" "${RAIZ:?}" "${REPO:?}" "${PHP_BIN:?}" "${PHP_VERSAO:?}" "${USUARIO_APP:?}" "${DOMINIO:?}"
     local ramo=${RAMO:-main}
+    # Modo sem PHP (PHP=0 no publicar.conf; virada.md V18).
+    local sem_php=0
+    case ${PHP:-1} in
+        0) sem_php=1 ;;
+        1) ;;
+        *) erro "PHP=${PHP} no $CONF: precisa ser 0 ou 1." ;;
+    esac
     [[ $(id -un) == "${USUARIO_DEPLOY:-deploy}" ]] || aviso "rodando como $(id -un), e não como ${USUARIO_DEPLOY:-deploy}"
 
     # App novo: só com WEBAPP=1 no publicar.conf (o provisionar.sh grava) e
     # sem --sem-webapp. As funções vêm do lib/webapp.sh que o provisionar.sh
     # instala ao lado do publicar.filtro.
-    local webapp=0
-    if [[ ${WEBAPP:-0} == 1 && $sem_webapp -eq 0 ]]; then
+    local webapp=0 instalado=0
+    [[ ${WEBAPP:-0} == instalado ]] && instalado=1
+    if [[ $sem_php -eq 1 && ${WEBAPP:-0} != 1 ]]; then
+        erro "PHP=0 (sem PHP) com WEBAPP=${WEBAPP:-0} no $CONF: sem o PHP, o app novo tem de estar publicado (WEBAPP=1)."
+    fi
+    if [[ ( ${WEBAPP:-0} == 1 || $instalado -eq 1 ) && $sem_webapp -eq 0 ]]; then
         webapp=1
         : "${WEBAPP_BASE:?}" "${WEBAPP_PORTA:?}" "${NODE_DIR:?}" "${PNPM_CJS:?}" "${PW_BROWSERS:?}"
         local lib=${UNIFICAR_WEBAPP_LIB:-${UNIFICAR_LIB_DIR:-/usr/local/lib/unificar}/webapp.sh}
@@ -126,18 +153,25 @@ main() {
         fi
     fi
     msg "Vai publicar: $(git log -1 --format='%h %s (%an, %cr)' "$novo")"
+    if [[ $sem_php -eq 1 ]]; then
+        msg "Modo SEM PHP: sem php -l; dump do banco (unificar-backup --dump-publicar); migrações pelo Node (unificar-migrar --aplicar); sem reload do PHP-FPM"
+    elif [[ $instalado -eq 1 ]]; then
+        msg "App novo INSTALADO SEM PUBLICAR: a versão é construída e ativada no link, sem reiniciar nada"
+    fi
     git -c advice.detachedHead=false checkout --quiet --detach "$novo"
 
     if [[ -f $REPO/deploy/vps/publicar.sh ]] && ! cmp -s "$REPO/deploy/vps/publicar.sh" "$0"; then
         aviso "deploy/vps mudou nesta versão: depois, rode 'sudo $REPO/deploy/vps/provisionar.sh' para instalar a nova configuração do servidor."
     fi
 
-    # ---- 2. sintaxe --------------------------------------------------------------
-    msg "Conferindo a sintaxe dos .php (php -l)"
-    local ruins
-    ruins=$(git ls-files -z -- '*.php' ':!:webapp/*' ':!:tests/*' ':!:deploy/*' \
-        | xargs -0 -n 50 -P 4 "$PHP_BIN" -l 2>&1 | grep -v '^No syntax errors' || true)
-    [[ -z $ruins ]] || { printf '%s\n' "$ruins" >&2; erro "erro de sintaxe: nada foi publicado."; }
+    # ---- 2. sintaxe (só com o PHP) ------------------------------------------------
+    if [[ $sem_php -eq 0 ]]; then
+        msg "Conferindo a sintaxe dos .php (php -l)"
+        local ruins
+        ruins=$(git ls-files -z -- '*.php' ':!:webapp/*' ':!:tests/*' ':!:deploy/*' \
+            | xargs -0 -n 50 -P 4 "$PHP_BIN" -l 2>&1 | grep -v '^No syntax errors' || true)
+        [[ -z $ruins ]] || { printf '%s\n' "$ruins" >&2; erro "erro de sintaxe: nada foi publicado."; }
+    fi
 
     # ---- 2b. app novo: build da versão (antes de mexer em qualquer coisa) -----
     local wversao=""
@@ -187,13 +221,32 @@ main() {
         if [[ $webapp -eq 1 && -n $wversao ]]; then
             msg "App novo: publicado agora $(head -1 "$WEBAPP_BASE/atual/VERSAO" 2>/dev/null | cut -c1-12 || echo '(nenhuma)'); iria para ${novo:0:12}"
         fi
+        msg "Passos que rodariam:"
+        if [[ $sem_php -eq 1 ]]; then
+            printf '      %s\n' "3. sudo unificar-backup --dump-publicar (dump 0600 do banco)" \
+                "4. rsync do commit para $RAIZ" "5. sudo unificar-permissoes (modo sem PHP)" \
+                "6. link atual → ${novo:0:12} e sudo unificar-migrar --aplicar (as duas pastas)" \
+                "7b. restart do unificar-webapp e /healthz, PDF e pasta dos Documentos" \
+                "8. unificar-smoke-test --sem-php --app"
+        else
+            printf '      %s\n' "3. scripts/backup.php --no-files (como $USUARIO_APP)" \
+                "4. rsync do commit para $RAIZ" "5. sudo unificar-permissoes" \
+                "6. scripts/migrate.php (como $USUARIO_APP)" "7. reload do php$PHP_VERSAO-fpm"
+            [[ $webapp -eq 1 && $instalado -eq 1 ]] && printf '      %s\n' "7b. link atual → ${novo:0:12} (sem reiniciar: instalado sem publicar)"
+            [[ $webapp -eq 1 && $instalado -eq 0 ]] && printf '      %s\n' "7b. link atual → ${novo:0:12}, restart do unificar-webapp e /healthz"
+            printf '      %s\n' "8. unificar-smoke-test"
+        fi
         git -c advice.detachedHead=false checkout --quiet --detach "${atual:-$novo}"
         msg "Nada foi alterado."
         return 0
     fi
 
     # ---- 3. backup do banco, com o código ainda velho ----------------------------
-    if [[ $sem_backup -eq 0 && -f $RAIZ/scripts/backup.php ]]; then
+    if [[ $sem_backup -eq 0 && $sem_php -eq 1 ]]; then
+        msg "Dump do banco antes de publicar (sem PHP)"
+        sudo /usr/local/sbin/unificar-backup --dump-publicar \
+            || erro "o dump do banco falhou: nada foi publicado. Use --sem-backup só se souber por quê."
+    elif [[ $sem_backup -eq 0 && -f $RAIZ/scripts/backup.php ]]; then
         msg "Backup do banco antes de publicar"
         sudo -u "$USUARIO_APP" "$PHP_BIN" "$RAIZ/scripts/backup.php" --no-files \
             --motivo="antes de publicar $(git log -1 --format=%h "$novo")" \
@@ -210,21 +263,46 @@ main() {
         || erro "o acerto das pastas de dados (unificar-permissoes, passo 5) falhou. O código novo JÁ foi copiado para $RAIZ, mas as migrações e a recarga do PHP-FPM não rodaram: veja a mensagem acima, corrija e publique de novo."
 
     # ---- 6. migrações ------------------------------------------------------------
-    if [[ $sem_migracao -eq 0 ]]; then
+    # Sem o PHP, as migrações são do executor do Node (as duas pastas, V1), com
+    # a versão nova no link "atual" (é de lá que o unificar-migrar lê) e o
+    # Node velho ainda no ar; se uma falhar, o link volta e nada reinicia.
+    local wanterior_migr=""
+    if [[ $sem_php -eq 1 && $sem_migracao -eq 0 && $webapp -eq 1 && -n $wversao ]]; then
+        msg "Migrações de banco pendentes (executor do Node, conta de DDL)"
+        wanterior_migr=$(readlink "$WEBAPP_BASE/atual" 2>/dev/null || true)
+        ln -sfn "versoes/$novo" "$WEBAPP_BASE/atual.novo"
+        mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
+        if ! sudo /usr/local/sbin/unificar-migrar --aplicar; then
+            if [[ -n $wanterior_migr ]]; then
+                ln -sfn "$wanterior_migr" "$WEBAPP_BASE/atual.novo"
+                mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
+            fi
+            erro "uma migração falhou (unificar-migrar --aplicar, acima). O link do app novo voltou para ${wanterior_migr:-a anterior} e o Node NÃO foi reiniciado. Confira 'sudo unificar-migrar --status'; uma migração que parou no meio pede o backup do passo 3 (README, voltar atrás)."
+        fi
+    elif [[ $sem_php -eq 0 && $sem_migracao -eq 0 ]]; then
         msg "Migrações de banco pendentes"
         sudo -u "$USUARIO_APP" "$PHP_BIN" "$RAIZ/scripts/migrate.php" \
             || erro "uma migração falhou. O código novo JÁ está no ar: confira a tela Administração > Atualizações de banco e o README (voltar atrás)."
     fi
 
-    # ---- 7. troca de uma vez -----------------------------------------------------
-    msg "Recarregando o PHP-FPM (limpa o OPcache)"
-    sudo /usr/bin/systemctl reload "php$PHP_VERSAO-fpm"
+    # ---- 7. troca de uma vez (só com o PHP) ----------------------------------------
+    if [[ $sem_php -eq 0 ]]; then
+        msg "Recarregando o PHP-FPM (limpa o OPcache)"
+        sudo /usr/bin/systemctl reload "php$PHP_VERSAO-fpm"
+    fi
 
     # ---- 7b. app novo: troca de versão ------------------------------------------
-    if [[ $webapp -eq 1 && -n $wversao ]]; then
+    if [[ $webapp -eq 1 && -n $wversao && $instalado -eq 1 ]]; then
+        # Instalado sem publicar (T-7): só o link; a unit está parada.
+        ln -sfn "versoes/$novo" "$WEBAPP_BASE/atual.novo"
+        mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
+        ok "app novo: versão ${novo:0:12} ativada no link (instalado sem publicar: nada reiniciado)"
+    elif [[ $webapp -eq 1 && -n $wversao ]]; then
         msg "App novo: ativando ${novo:0:12} e reiniciando o unificar-webapp"
         local wanterior
         wanterior=$(readlink "$WEBAPP_BASE/atual" 2>/dev/null || true)
+        # Sem o PHP, o passo 6 já pôs a versão nova no link: o anterior é o de antes dele.
+        [[ -n $wanterior_migr ]] && wanterior=$wanterior_migr
         # Link trocado de uma vez (rename): o systemd sempre vê uma versão
         # inteira, a velha ou a nova.
         ln -sfn "versoes/$novo" "$WEBAPP_BASE/atual.novo"
@@ -271,6 +349,7 @@ main() {
         msg "Smoke test em https://$DOMINIO"
         local smoke_app=()
         [[ ${WEBAPP:-0} == 1 ]] && smoke_app=(--app --app-porta "$WEBAPP_PORTA")
+        [[ $sem_php -eq 1 ]] && smoke_app+=(--sem-php)
         if ! /usr/local/bin/unificar-smoke-test "${smoke_app[@]}" "https://$DOMINIO"; then
             aviso "o smoke test falhou. Para voltar o código: unificar-publicar --ref ${atual:-<commit anterior>}"
             exit 1

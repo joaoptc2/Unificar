@@ -21,6 +21,16 @@ export const URL_EXTERNA = process.env.E2E_URL ?? '';
 export const EXTERNO = URL_EXTERNA !== '';
 export const ORIGEM_EXTERNA = EXTERNO ? new URL(URL_EXTERNA).origin : '';
 export const INSEGURO = process.env.E2E_INSEGURO === '1';
+/**
+ * O ensaio do VPS no modo "sem PHP" da virada (etapa 11, webapp/docs/
+ * virada.md V23): E2E_SEM_PHP=1 (o webapp-testar põe depois do subcomando
+ * "virada"). O Node é o dono dos dados — os desvios de convivência (o que o
+ * e2e pulava no ensaio porque a pasta era do PHP) saem — e o PHP está
+ * desligado: o teste que entra no PHP é pulado.
+ */
+export const SEM_PHP = EXTERNO && process.env.E2E_SEM_PHP === '1';
+/** Contra o ensaio COM o PHP no ar (a convivência): as pastas de envio são do PHP. */
+export const CONVIVENCIA = EXTERNO && !SEM_PHP;
 
 const [NOME, IP] = (process.env.E2E_RESOLVER ?? '').split(':');
 

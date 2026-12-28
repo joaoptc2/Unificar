@@ -612,6 +612,30 @@ webapp_limpeza_escrita() {
     fi
 }
 
+# webapp_conferir_limpeza WEBAPP_ENV USUARIO — os alvos de arquivo da
+# limpeza (LIMPEZA_LOGS_DIRS e <BACKUP_DIR>/tmp do webapp.env) que o usuário
+# do Node NÃO consegue gravar (ou que não existem): uma linha por problema,
+# nada se estiver tudo certo ou vazio. Vazios são o padrão nos dois modos
+# (webapp/docs/virada.md DV16): storage/logs e o BACKUPS_DIR seguem do
+# usuário do PHP, congelados sem o PHP, até a limpeza de D+1. Preenchido com
+# uma pasta do PHP, a limpeza falharia todo dia — o provisionar avisa.
+webapp_conferir_limpeza() {
+    local env=$1 usuario=$2 p bk
+    local -a dirs=()
+    IFS=: read -ra dirs <<<"$(valor_env "$env" LIMPEZA_LOGS_DIRS)"
+    bk=$(valor_env "$env" BACKUP_DIR)
+    [[ -n $bk ]] && dirs+=("${bk%/}/tmp")
+    for p in "${dirs[@]}"; do
+        [[ -n $p ]] || continue
+        if [[ ! -d $p ]]; then
+            printf 'limpeza: %s não existe (LIMPEZA_LOGS_DIRS ou BACKUP_DIR do webapp.env): a limpeza dos arquivos falharia\n' "$p"
+        elif ! setpriv --reuid="$usuario" --regid="$usuario" --init-groups -- test -w "$p" -a -x "$p" 2>/dev/null; then
+            printf 'limpeza: %s não é gravável pelo %s (é de %s): a limpeza dos arquivos falharia todo dia — esvazie LIMPEZA_LOGS_DIRS/BACKUP_DIR no webapp.env (o padrão; virada.md DV16)\n' \
+                "$p" "$usuario" "$(stat -c %U "$p")"
+        fi
+    done
+}
+
 # webapp_chat_escrita WEBAPP_ENV — a ReadWritePaths da tarefa chat-retencao:
 # SÓ a pasta dos anexos do chat, <UPLOADS_DIR>/chat/attachments (a rotina
 # apaga os anexos das mensagens vencidas e das excluídas; webapp/docs/
@@ -648,6 +672,53 @@ webapp_manutencao_escrita() {
     fi
     [[ $st =~ ^/[A-Za-z0-9._/-]+$ && $st != / && $st != *..* ]] || erro "STORAGE_DIR: caminho inválido '$st'"
     printf 'ReadWritePaths=-%s/uploads/manutencao\n' "${st%/}"
+}
+
+# webapp_api_escrita WEBAPP_ENV MODO UPLOADS — as linhas ReadWritePaths da
+# unit da API (o marcador WEBAPP_ESCRITA de systemd/unificar-webapp.service),
+# conforme o modo (webapp/docs/virada.md V14):
+#  - php (até o dia D, e de novo no R2 até a manhã de D+1): o Node grava só
+#    onde divide com o PHP ou onde é dono — uploads/layouts e
+#    uploads/documentos (UPLOADS), a raiz privada da Manutenção
+#    (webapp_manutencao_escrita) e as duas raízes do RH (webapp_rh_escrita
+#    "api");
+#  - sem-php (o Node é o dono dos dados; plano §8.3): uploads/ inteira
+#    (UPLOADS) e <STORAGE_DIR>/uploads — nunca a storage/ inteira: logs/,
+#    cache/, backups/ e as sessões do PHP ficam do usuário do PHP, congelados,
+#    até a limpeza de D+1. O "-" deixa a unit subir sem a pasta.
+webapp_api_escrita() {
+    local env=$1 modo=$2 up=${3%/} st
+    [[ $up =~ ^/[A-Za-z0-9._/-]+$ && $up != / && $up != *..* ]] || erro "pasta de uploads inválida '$up'"
+    case $modo in
+        php)
+            printf 'ReadWritePaths=%s/layouts %s/documentos\n' "$up" "$up"
+            webapp_manutencao_escrita "$env"
+            webapp_rh_escrita "$env" api
+            ;;
+        sem-php)
+            st=$(valor_env "$env" STORAGE_DIR)
+            if [[ -z $st ]]; then
+                printf 'ReadWritePaths=%s\n' "$up"
+                printf '# STORAGE_DIR vazio no webapp.env: sem a raiz privada (storage/uploads), o Node\n# recusa os arquivos privados da Manutenção e do RH.\n'
+                return 0
+            fi
+            [[ $st =~ ^/[A-Za-z0-9._/-]+$ && $st != / && $st != *..* ]] || erro "STORAGE_DIR: caminho inválido '$st'"
+            printf 'ReadWritePaths=%s -%s/uploads\n' "$up" "${st%/}"
+            ;;
+        *) erro "webapp_api_escrita: modo inválido '$modo'" ;;
+    esac
+}
+
+# webapp_api_cpu MODO — a linha de CPU da unit da API (marcador WEBAPP_CPU):
+# com o PHP, CPUWeight=50 (gerar PDF é CPU pura; o PHP, que atende o hospital
+# inteiro, tem prioridade); sem o PHP o Node É o portal: o peso padrão do
+# systemd (100), sem linha.
+webapp_api_cpu() {
+    case $1 in
+        php) printf 'CPUWeight=50\n' ;;
+        sem-php) printf '# CPUWeight: o padrão do systemd (100) — sem o PHP-FPM, o Node atende o portal inteiro.\n' ;;
+        *) erro "webapp_api_cpu: modo inválido '$1'" ;;
+    esac
 }
 
 # RH: as três pastas em que a limpeza de órfãos procura (documents,

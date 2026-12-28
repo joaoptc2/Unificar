@@ -268,10 +268,47 @@ describe('contexto ESTÁTICO × telas do canal de denúncias (parte c do RH)', (
     expect(tudo).not.toContain('/canal');
     expect(tudo).not.toContain('198.51.100.9');
 
-    // Controle: fora do canal, o contexto estático registra o pedido (o
-    // captador funciona).
-    await get('/app/intranet/documentos');
-    expect(linhasDeLog.join('')).toContain('/app/intranet/documentos');
+    // Controle: fora do contexto estático (a API), o pedido é registrado (o
+    // captador funciona). O contexto estático inteiro é silencioso desde a
+    // etapa 11 (V16), então o controle não pode ser uma tela.
+    await get('/app/api/healthz');
+    expect(linhasDeLog.join('')).toContain('/app/api/healthz');
+  });
+
+  // Etapa 11 (webapp/docs/virada.md V16; DR221): o que a tela do canal
+  // carrega junto com ela não deixa linha de log nem o IP no Redis.
+  it('os arquivos do app e as folhas da marca não geram linha de log, e o teto por IP não guarda o endereço', async () => {
+    linhasDeLog.length = 0;
+    const urls = [
+      '/app/assets/app-abc123.js',
+      '/app/marca.css',
+      '/app/marca-sessao.css',
+      '/app/css-livre.css',
+      '/app/tema-inicial.js',
+      '/app/manifest.webmanifest',
+      '/app/',
+      '/app/rh/denuncias/1',
+    ];
+    for (const url of urls) {
+      const r = await get(url);
+      expect(r.statusCode, url).toBe(200);
+    }
+    const tudo = linhasDeLog.join('');
+    expect(tudo).toBe('');
+    expect(tudo).not.toContain('198.51.100.9');
+    // As folhas da marca contam pedidos por endereço no Redis: a chave é uma
+    // impressão (HMAC com segredo do processo), nunca o endereço em claro.
+    const prefixo = amb.deps.config.REDIS_PREFIX;
+    const chaves = await amb.deps.redis.keys(`${prefixo}rl:estatico:*`);
+    expect(chaves.length).toBeGreaterThan(0);
+    for (const c of chaves) {
+      expect(c).not.toContain('198.51.100.9');
+      // a chave do @fastify/rate-limit por rota é "<método><caminho>-<chave>"
+      expect(c).toMatch(/-[0-9a-f]{32}$/);
+    }
+    // Controle: a API continua no log.
+    await get('/app/api/healthz');
+    expect(linhasDeLog.join('')).toContain('/app/api/healthz');
   });
 
   it('só nomes de tela: arquivo, subpasta, maiúscula ou vazio é 404 sem o shell (e sem log)', async () => {

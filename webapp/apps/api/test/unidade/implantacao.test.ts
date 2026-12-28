@@ -56,7 +56,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Administracao, Chat, Documentos, Manutencao, Nucleo, RH } from '@unificar/shared';
+import { Administracao, Chat, Documentos, Enfermagem, Manutencao, Nucleo, RH } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
 import { MODULOS } from '../../src/modulos';
 import { fontesDeImagem } from '../../src/nucleo/documentos/pagina';
@@ -217,12 +217,18 @@ describe('deploy/vps/webapp/versoes.conf', () => {
 describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
   const conf = ler('nginx/unificar-app.conf');
 
-  it('o corpo máximo em /app/ é o maior que a API aceita (salvar documento)', () => {
+  it('etapa 11 (V17): /app/ em 1 MB; o maior corpo da API (salvar documento da Intranet, 72 MB) só na rota dela', () => {
     const blocoApp = conf.slice(
       conf.indexOf('location ^~ /app/ {'),
       conf.indexOf('location @unificar_app_fora'),
     );
-    expect(/client_max_body_size (\d+)m;/.exec(blocoApp)?.[1]).toBe(
+    // o primeiro client_max_body_size do bloco de fora (antes de qualquer location aninhado)
+    const deFora = blocoApp.slice(0, blocoApp.indexOf('    location /app/api/ {'));
+    expect(/\n {4}client_max_body_size (\d+)m;/.exec(deFora)?.[1]).toBe('1');
+    const intranet = /location ~ \^\/app\/api\/intranet\/documentos\(\/\[0-9\]\+\)\?\$ \{([\s\S]*?)\}/.exec(
+      conf,
+    );
+    expect(/client_max_body_size (\d+)m;/.exec(intranet?.[1] ?? '')?.[1]).toBe(
       String(LIMITE_CORPO_GRAVACAO / 1024 / 1024),
     );
   });
@@ -253,25 +259,26 @@ describe('Nginx × importação da Enfermagem (carga1-08)', () => {
   const rotas = readFileSync(new URL('../../src/modulos/enfermagem/rotas.ts', import.meta.url), 'utf8');
   const temBlocoProprio = /location[^{\n]*\/app\/api\/enfermagem/.test(conf);
 
-  it('sem bloco próprio até a etapa 11, a rota herda o corpo de /app/; quem recusa acima de 6 MiB é o Node', () => {
-    const blocoApp = conf.slice(
-      conf.indexOf('location ^~ /app/ {'),
-      conf.indexOf('location @unificar_app_fora'),
-    );
-    const herdado = Number(/client_max_body_size (\d+)m;/.exec(blocoApp)?.[1]) * 1024 * 1024;
-    expect(temBlocoProprio).toBe(false);
+  it('etapa 11 (V17): bloco próprio — a importação com o teto do Node (6 MiB) e o resto em 1 MB, com o 413 em JSON', () => {
+    expect(temBlocoProprio).toBe(true);
+    expect(
+      /^ {4}location \/app\/api\/enfermagem\/ \{\n[^\n]*\n {8}client_max_body_size 1m;/m.test(conf),
+    ).toBe(true);
+    const imp = /location = \/app\/api\/enfermagem\/importacao \{([\s\S]*?)\}/.exec(conf)?.[1] ?? '';
+    expect(Number(/client_max_body_size (\d+)m;/.exec(imp)?.[1]) * 1024 * 1024).toBe(TETO_PEDIDO_IMPORTACAO);
     expect(TETO_PEDIDO_IMPORTACAO).toBe(6 * 1024 * 1024);
-    expect(TETO_PEDIDO_IMPORTACAO).toBeLessThan(herdado);
+    expect(imp).toMatch(/error_page 413 = @unificar_enfermagem_grande;/);
+    const grande = /location @unificar_enfermagem_grande \{([\s\S]*?)\n\}/.exec(conf)?.[1] ?? '';
+    expect(grande).toContain(`"mensagem":"${Enfermagem.MENSAGENS_ENFERMAGEM.arquivoGrande}"`);
   });
 
-  it('o documento e os comentários dizem o limite que o Nginx preparado tem (não um "6 MiB na rota" que não existe)', () => {
+  it('o documento e os comentários dizem o limite que o Nginx tem (6 MiB na rota, desde a etapa 11)', () => {
     const linha = doc.split('\n').find((l) => l.startsWith('| Arquivo da importação'))!;
     expect(linha).toBeDefined();
-    if (!temBlocoProprio) {
-      expect(linha).not.toMatch(/Nginx 6 MiB na rota/);
-      expect(linha).toMatch(/etapa 11/);
-      expect(rotas).not.toMatch(/o Nginx usa 6 MiB|o Nginx faz o mesmo com 6 MiB/);
-    }
+    expect(linha).toMatch(/Nginx 6 MiB na rota/);
+    expect(rotas).toMatch(/O Nginx usa 6 MiB na rota/);
+    expect(rotas).toMatch(/o Nginx faz o mesmo com 6 MiB/);
+    expect(rotas).not.toMatch(/fica para a\s+\* etapa 11|o Nginx só na etapa 11/);
   });
 });
 
@@ -832,20 +839,49 @@ describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () 
 });
 
 describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', () => {
-  it('grava só em uploads/layouts, uploads/documentos, na raiz privada da Manutenção e nas raízes do RH (a linha do webapp_rh_escrita)', () => {
+  it('grava pelo modo (webapp_api_escrita, V14): com o PHP, uploads/layouts, uploads/documentos e as raízes da Manutenção e do RH; sem o PHP, uploads/ e storage/uploads', () => {
     const unit = ler('systemd/unificar-webapp.service');
-    expect(unit.match(/^ReadWritePaths=.*$/gm)).toEqual([
-      'ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@',
-    ]);
-    // a terceira, do STORAGE_DIR do webapp.env, na linha seguinte (webapp_manutencao_escrita);
-    // a linha do RH (etapa 6a) vem logo depois, preenchida pelo provisionar e pelo ensaio
-    // com o webapp_rh_escrita "api" (o mesmo webapp.env)
-    expect(unit).toMatch(
-      /^ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@\n@@MANUTENCAO_ESCRITA@@\n@@RH_ESCRITA@@$/m,
-    );
-    expect(ler('provisionar.sh')).toMatch(/escrita_rh=\$\(webapp_rh_escrita "\$WEBAPP_ENV" api\)/);
-    expect(ler('provisionar.sh')).toMatch(/RH_ESCRITA="\$escrita_rh"/);
-    expect(unit).toMatch(/^ProtectSystem=strict$/m);
+    expect(unit.match(/^ReadWritePaths=.*$/gm)).toBeNull();
+    expect(unit).toMatch(/^ProtectSystem=strict\n@@WEBAPP_ESCRITA@@$/m);
+    expect(unit).toMatch(/^@@WEBAPP_CPU@@$/m);
+    expect(unit).not.toMatch(/^CPUWeight=/m);
+    const prov = ler('provisionar.sh');
+    expect(prov).toMatch(/escrita=\$\(webapp_api_escrita "\$WEBAPP_ENV" "\$MODO_PHP" "\$RAIZ\/uploads"\)/);
+    expect(prov).toMatch(/WEBAPP_ESCRITA="\$escrita" WEBAPP_CPU="\$cpu"/);
+    const dir = mkdtempSync(join(tmpdir(), 'escrita-env-'));
+    const rodar = (codigo: string, env: string) =>
+      spawnSync(
+        'bash',
+        ['-c', `source "$1"; source "$2"; ${codigo}`, 'bash',
+        fileURLToPath(new URL('lib/comum.sh', VPS)), fileURLToPath(new URL('lib/webapp.sh', VPS)), env], // prettier-ignore
+        { encoding: 'utf8' },
+      );
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(
+        env,
+        'STORAGE_DIR=/srv/unificar/portal/storage\nUPLOADS_DIR=/srv/unificar/portal/uploads\n',
+      );
+      const php = rodar('webapp_api_escrita "$3" php /srv/unificar/portal/uploads', env);
+      expect(php.status).toBe(0);
+      expect(php.stdout.match(/^ReadWritePaths=.*$/gm)).toEqual([
+        'ReadWritePaths=/srv/unificar/portal/uploads/layouts /srv/unificar/portal/uploads/documentos',
+        'ReadWritePaths=-/srv/unificar/portal/storage/uploads/manutencao',
+        'ReadWritePaths=-/srv/unificar/portal/storage/uploads/rh -/srv/unificar/portal/uploads/rh',
+      ]);
+      const sem = rodar('webapp_api_escrita "$3" sem-php /srv/unificar/portal/uploads', env);
+      expect(sem.status).toBe(0);
+      // nunca a storage/ inteira: logs, cache, backups e as sessões do PHP ficam de fora
+      expect(sem.stdout.match(/^ReadWritePaths=.*$/gm)).toEqual([
+        'ReadWritePaths=/srv/unificar/portal/uploads -/srv/unificar/portal/storage/uploads',
+      ]);
+      expect(rodar('webapp_api_cpu php', env).stdout).toBe('CPUWeight=50\n');
+      expect(rodar('webapp_api_cpu sem-php', env).stdout).not.toMatch(/^CPUWeight/m);
+      expect(rodar('webapp_api_escrita "$3" outro /srv/unificar/portal/uploads', env).status).not.toBe(0);
+      expect(rodar('webapp_api_escrita "$3" sem-php /srv/../etc', env).status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('a raiz privada da Manutenção: SÓ <STORAGE_DIR>/uploads/manutencao (com "-"), nenhuma sem STORAGE_DIR, caminho estranho recusado', () => {
@@ -880,7 +916,7 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     const prov = ler('provisionar.sh');
     expect(prov).toContain('STORAGE_DIR="$RAIZ/storage"');
     expect(prov).toMatch(/\[\[ \$\(webapp_valor STORAGE_DIR\) == "\$RAIZ\/storage" \]\]/);
-    expect(prov).toContain('MANUTENCAO_ESCRITA="$escrita_man"');
+    expect(prov).toContain('WEBAPP_ESCRITA="$escrita"');
     expect(ler('ensaio/ensaio-local.sh')).toContain('STORAGE_DIR="$RAIZ/storage"');
   });
 
@@ -2220,9 +2256,8 @@ describe('Conta e Administração no servidor (etapa 3, porte-administracao.md "
   });
 
   it('nenhuma unit nova do Node grava fora dos uploads; só a conferência do backup ganha a pasta do estado', () => {
-    expect(ler('systemd/unificar-webapp.service')).toMatch(
-      /^ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@$/m,
-    );
+    expect(ler('systemd/unificar-webapp.service')).toMatch(/^@@WEBAPP_ESCRITA@@$/m);
+    expect(ler('lib/webapp.sh')).toMatch(/printf 'ReadWritePaths=%s -%s\/uploads\\n' "\$up" "\$\{st%\/\}"/);
     expect(ler('systemd/unificar-restic-check.service')).toMatch(
       /^ReadWritePaths=.*-@@BACKUP_COMPROVANTE_DIR@@/m,
     );

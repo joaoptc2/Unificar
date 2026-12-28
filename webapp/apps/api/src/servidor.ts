@@ -203,7 +203,9 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
     },
     { prefix: `${config.BASE_PATH}/api` },
   );
-  await app.register(contextoEstatico, { prefix: config.BASE_PATH });
+  // Sem log nenhum (etapa 11, webapp/docs/virada.md V16): os arquivos do app
+  // e as folhas da marca, que a tela do canal de denúncias carrega junto.
+  await app.register(contextoEstatico, { prefix: config.BASE_PATH, logLevel: 'silent' });
 
   return app;
 }

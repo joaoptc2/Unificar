@@ -90,10 +90,11 @@ export const TRAVA_IMPORTACAO = 'unificar:enfermagem:importacao';
 
 /**
  * Teto do pedido da importação antes de ler o corpo: o arquivo de 5 MiB e a
- * folga do multipart. Quem recusa é o Node (conferirTamanho): o Nginx
- * preparado ainda não tem limite próprio para /app/api/enfermagem (herda os
- * 72 MB do bloco /app/); o client_max_body_size de 6 MiB na rota fica para a
- * etapa 11 (docs/porte-enfermagem.md §12, carga1-08).
+ * folga do multipart. O Nginx usa 6 MiB na rota (o bloco
+ * "= /app/api/enfermagem/importacao" do unificar-app.conf, etapa 11; o resto
+ * de /app/api/enfermagem/ em 1 MB) e responde o mesmo 413 em JSON; o Node
+ * confere de novo pelo Content-Length (conferirTamanho), antes de ler o corpo
+ * (docs/porte-enfermagem.md §12, carga1-08; webapp/docs/virada.md V17).
  */
 export const TETO_PEDIDO_IMPORTACAO = 6 * 1024 * 1024;
 
@@ -1060,7 +1061,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       .send(Buffer.from(`\uFEFF${E.MODELO_CSV.linhas.map(linhaCsv).join('')}`, 'utf8'));
   });
 
-  /** Pedido acima do teto: 413 antes de ler o corpo, pelo Content-Length (o Nginx só na etapa 11, carga1-08). */
+  /** Pedido acima do teto: 413 antes de ler o corpo, pelo Content-Length (o Nginx faz o mesmo com 6 MiB na rota, carga1-08). */
   async function conferirTamanho(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
     const tamanho = Number(req.headers['content-length'] ?? 0);
     if (tamanho > TETO_PEDIDO_IMPORTACAO) {

@@ -10,8 +10,16 @@
  * Cache: arquivos com hash no nome (assets/) são imutáveis; index.html, o
  * service worker e o manifesto revalidam sempre — é assim que uma versão
  * nova chega ao celular de quem instalou o app.
+ *
+ * Sem log (etapa 11, webapp/docs/virada.md V16; DR221): o contexto inteiro
+ * é registrado com logLevel 'silent' (servidor.ts) — os arquivos que a tela
+ * do canal de denúncias carrega junto com ela (o build, as folhas da marca,
+ * o tema inicial, o manifesto, o service worker) não deixam a linha
+ * "incoming request" com o IP e o caminho, que apontaria para o canal logo
+ * depois de uma tela que não está no log. E o teto por IP das folhas da
+ * marca guarda no Redis uma impressão do endereço, não o endereço.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
@@ -46,11 +54,18 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
 
   // Teto por IP das rotas que leem a marca (revisão 1, carga1-02): alto, para
   // não barrar o hospital atrás de um NAT; os arquivos do build não contam.
+  // A chave no Redis é o HMAC do endereço com um segredo sorteado a cada
+  // partida do processo e nunca gravado (etapa 11, V16): a tela do canal
+  // carrega as folhas da marca, e a chave com o IP ficaria um minuto no
+  // Redis ao lado da hora do pedido. A impressão serve só para contar; sem o
+  // segredo (que morre com o processo), não volta ao endereço.
+  const segredoDaContagem = randomBytes(32);
   await app.register(rateLimit, {
     global: false,
     redis,
     nameSpace: 'rl:estatico:',
-    keyGenerator: (req) => ipDoCliente(req.ip),
+    keyGenerator: (req) =>
+      createHmac('sha256', segredoDaContagem).update(ipDoCliente(req.ip)).digest('hex').slice(0, 32),
     errorResponseBuilder: (_req, ctx) => ({
       statusCode: ctx.statusCode,
       erro: 'muitas_requisicoes',
