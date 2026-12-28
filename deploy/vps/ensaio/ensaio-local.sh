@@ -2886,7 +2886,7 @@ migracoes_do_d_no_ensaio() {
     n_d=$(find "$WEBAPP_BASE/atual/sql/migrations/node" -maxdepth 1 -name '*.sql' -type f 2>/dev/null | wc -l)
     [[ $n_d -gt 0 ]] || erro "a versão construída não tem sql/migrations/node (webapp_construir)"
     ok "a versão traz $n_d migrações do D em sql/migrations/node"
-    if mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_WEBAPP'@'localhost'" | grep '`rh_schedules`' | grep -q 'vacation_id'; then
+    if mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_WEBAPP'@'localhost'" | grep -F 'rh_schedules` TO' | grep -q 'vacation_id'; then
         aviso "o usuário do Node já tem GRANT em vacation_id antes das migrações do D"
     else
         ok "antes das migrações do D: nenhum GRANT da origem migracao-do-d (pulado com aviso, sem falhar)"
@@ -2912,7 +2912,7 @@ migracoes_do_d_no_ensaio() {
     local sql
     sql=$(webapp_sql_privilegios "$VPS/mariadb/webapp-privilegios.txt" "$DB" "$DB_USUARIO_WEBAPP" 1 exigir)
     mariadb <<<"$sql"
-    mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_WEBAPP'@'localhost'" | grep '`rh_schedules`' | grep -q 'vacation_id' \
+    mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_WEBAPP'@'localhost'" | grep -F 'rh_schedules` TO' | grep -q 'vacation_id' \
         || erro "o passo pós-migração não deu o GRANT de rh_schedules.vacation_id"
     ok "passo pós-migração (exigir): o usuário do Node tem o GRANT de rh_schedules.vacation_id"
 }
