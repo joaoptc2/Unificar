@@ -646,7 +646,13 @@ fi
 # aqui, com o dono certo, é o que faz a tela e o cron concordarem sobre onde
 # os pacotes estão (o README manda fixar backup.path no config.php também).
 pasta_app "$BACKUPS_DIR" 0750
-arvore "$BACKUPS_DIR" 0750 0640
+# As pastas do root dentro dela ficam como estão (0700/0600 do root): o
+# retrato da virada e as guardas da contingência R2 (virada/, com o dump do
+# banco, a cópia do unificar.env e a cópia do canal de denúncias) e os dumps
+# de antes de publicar. Sem a poda, o permissoes.sh do T0 (passo 8) e o do R2
+# (passo 5) as davam ao usuário do PHP com 0640 (achado do ensaio do R2,
+# virada.md V37).
+arvore "$BACKUPS_DIR" 0750 0640 "$BACKUPS_DIR/virada" "$BACKUPS_DIR/antes-de-publicar"
 
 # ---- configuração fora da raiz servida ---------------------------------------
 # Pasta do root (o site só lê): aqui o root pode agir direto, porque nem o

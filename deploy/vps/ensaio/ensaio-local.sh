@@ -3904,8 +3904,10 @@ r2() {
     # O navegador que usou o app: o service worker ativo e um favorito.
     local perfil=$RUN/r2-perfil
     rm -rf -- "$perfil"
-    saida=$(cd "$REPO/webapp/apps/web" && node "$AQUI/r2-navegador.mjs" instalar "$URL" "$perfil" 2>&1 | tail -1) || true
+    (cd "$REPO/webapp/apps/web" && node "$AQUI/r2-navegador.mjs" instalar "$URL" "$perfil") >"$LOG/r2-navegador.log" 2>&1 || true
+    saida=$(tail -1 "$LOG/r2-navegador.log")
     printf '    navegador no D: %s\n' "$saida"
+    [[ $saida == '{'* ]] || tail -8 "$LOG/r2-navegador.log" | sed 's/^/    | /'
     if [[ $saida == *'"controlada":true'* ]]; then ok "navegador com o service worker do app controlando /app/ e o favorito"; else aviso "o service worker do app não ficou ativo"; rc=1; fi
     # Uma correção publicada depois do D: o código servido muda (ensaiada aqui
     # na pasta do código; o passo 9 republica o commit da virada).
@@ -3920,8 +3922,9 @@ r2() {
     passo "2 parar o Node (executor php, a unit) e as cópias de antes do D de volta"
     ex php --confirmar || rc=1
     parar_node
-    (umask 077; cp -p "$pr/config/unificar.env" "$envv"; printf 'R2_ACRESCIMOS=1\n' >>"$envv")
-    if [[ $(sed -n 's/^PHP_PUBLICAR=//p' "$envv" | tail -1) == 1 ]] && ! kill -0 "$(cat "$RUN/webapp.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+    install -o root -g root -m 0600 "$pr/config/unificar.env" "$envv"
+    printf 'R2_ACRESCIMOS=1\n' >>"$envv"
+    if [[ $(sed -n 's/^PHP_PUBLICAR=//p' "$envv" | tail -1) == 1 ]] && ! node_no_ar; then
         ok "Node parado; unificar.env do retrato de volta (PHP_PUBLICAR=1), com R2_ACRESCIMOS=1"
     else
         aviso "Node no ar ou unificar.env fora do modo PHP"; rc=1
@@ -3966,7 +3969,7 @@ PERM
     else
         aviso "no banco restaurado: $n_node migração(ões) node/, coluna do D $col, nota do D $nota, executor $exe"; rc=1
     fi
-    if ! kill -0 "$(cat "$RUN/webapp.pid" 2>/dev/null || echo 0)" 2>/dev/null; then ok "o Node continua parado (a restauração não o religou)"; else aviso "o Node voltou"; rc=1; fi
+    if ! node_no_ar; then ok "o Node continua parado (a restauração não o religou)"; else aviso "o Node voltou"; rc=1; fi
     passo "5 os arquivos do retrato (rsync --delete) e o dono do PHP"
     if [[ ! -e $RAIZ/uploads/chat/attachments/r2-depois-do-d-$m.bin && $(stat -c %U "$RAIZ/storage/uploads/rh/complaints") == "$USUARIO_APP" ]]; then
         ok "o anexo gravado depois do D não sobrou; storage/uploads/rh/complaints de volta ao $USUARIO_APP"
@@ -4072,8 +4075,10 @@ PERM
         aviso "o endereço antigo ainda vai ao app"; rc=1
     fi
     rm -f "$RUN/r2-cab"
-    saida=$(cd "$REPO/webapp/apps/web" && node "$AQUI/r2-navegador.mjs" conferir "$URL" "$perfil" 2>&1 | tail -1) || true
+    (cd "$REPO/webapp/apps/web" && node "$AQUI/r2-navegador.mjs" conferir "$URL" "$perfil") >>"$LOG/r2-navegador.log" 2>&1 || true
+    saida=$(tail -1 "$LOG/r2-navegador.log")
     printf '    navegador depois do R2: %s\n' "$saida"
+    [[ $saida == '{'* ]] || tail -8 "$LOG/r2-navegador.log" | sed 's/^/    | /'
     if [[ $saida == *'"noPhp":true'* ]]; then ok "o navegador que usou o app (service worker e favorito) caiu no PHP"; else aviso "o navegador que usou o app não chegou ao PHP"; rc=1; fi
     rm -rf -- "$perfil" "$jar"
     sleep 1
@@ -4190,6 +4195,13 @@ IMIT
     if [[ $cod -eq 0 ]]; then ok "o app de pé depois da limpeza: smoke sem PHP verde"; else grep FALHA "$LOG/smoke-limpeza.log" | sed 's/^/    /' | head -15; aviso "smoke depois da limpeza com falhas"; rc=1; fi
     rm -f -- "$envl"
     return $rc
+}
+
+# node_no_ar — o Node do ensaio está rodando (o pid anotado responde)?
+node_no_ar() {
+    local pid
+    pid=$(cat "$RUN/webapp.pid" 2>/dev/null || true)
+    [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null
 }
 
 # Os dois ganchos da limpeza no ensaio (a imitação do systemctl e a do
