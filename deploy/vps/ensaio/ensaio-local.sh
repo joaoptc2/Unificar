@@ -3257,8 +3257,9 @@ instalado() {
         aviso "smoke-test do PHP: $(tail -1 "$LOG/smoke-instalado.log")"; grep FALHA "$LOG/smoke-instalado.log" | head -5; rc=1
     fi
     msg "Trocar para publicar (WEBAPP_PUBLICAR=1): a mesma versão, sem reconstruir"
-    saida=$(webapp 2>&1) || rc=1
-    if grep -q 'já construída' <<<"$saida"; then ok "a versão foi reaproveitada (não reconstruiu)"; else aviso "a troca reconstruiu a versão"; rc=1; fi
+    # Fora de um $(...): o Node sobe em segundo plano e fica no ar depois.
+    webapp >"$LOG/webapp-publicar.log" 2>&1 || rc=1
+    if grep -q 'já construída' "$LOG/webapp-publicar.log"; then ok "a versão foi reaproveitada (não reconstruiu)"; else aviso "a troca reconstruiu a versão"; rc=1; fi
     return $rc
 }
 
@@ -3271,10 +3272,11 @@ tarefa_uma() {
 virada() {
     local rc=0 tempos=$LOG/virada-tempos.tsv envv=$ETC/unificar-virada.env senha=$ETC/restic.senha
     [[ -S $SOCK ]] || erro "o ensaio não está no ar com o PHP (rode: $0 subir)"
-    if [[ ! -f $RUN/webapp.pid ]] || ! kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then
-        erro "o Node do ensaio não está no ar (rode: $0 webapp)"
-    fi
+    [[ -f $WEBAPP_BASE/atual/api/dist/index.js ]] || erro "rode '$0 webapp' antes (falta a versão construída)"
     [[ -f $ETC/systemd/unificar-tarefa@.service ]] || erro "rode '$0 tarefas' antes (as units das tarefas)"
+    if [[ ! -f $RUN/webapp.pid ]] || ! kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then
+        subir_node_na_caixa
+    fi
     : >"$tempos"
     local nome_passo="" inicio_passo=0
     fim_passo() {
