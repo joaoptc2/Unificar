@@ -3,14 +3,15 @@
  * Levantamento dos privilégios do usuário do banco do Node (etapa 11,
  * webapp/docs/virada.md V8 e §5; migracao-total.md §6, item 24).
  *
- *   node scripts/levantar-privilegios.mjs --relatorio <arquivo.md> -- <comando...>
+ *   node scripts/levantar-privilegios.mjs --relatorio <arquivo.md> [--trava-email 0|1] -- <comando...>
  *   # por exemplo, o e2e inteiro com a API no usuário-sonda:
  *   node scripts/levantar-privilegios.mjs --relatorio /caminho/relatorio.md -- pnpm --filter @unificar/web e2e
  *
  * 1. Cria um usuário-sonda no banco de TESTE (DB_NAME, que precisa ter
  *    "test" no nome) com EXATAMENTE os GRANT de
  *    deploy/vps/mariadb/webapp-privilegios.txt e as visões de
- *    webapp-visoes.sql (com a trava MAIL_LOCK=1, como no VPS; a origem
+ *    webapp-visoes.sql (com a trava do e-mail da API do comando,
+ *    --trava-email 0|1, padrão MAIL_LOCK ou 0, a do e2e local; a origem
  *    "migracao-do-d" só se a coluna já existe, como o webapp_sql_privilegios).
  * 2. Liga, SÓ enquanto o comando roda, as estatísticas por usuário do MariaDB
  *    (userstat) e o general_log em tabela, e devolve os dois ao estado de antes
@@ -52,6 +53,15 @@ const comando = separador >= 0 ? args.slice(separador + 1) : [];
 const iRel = opcoes.indexOf('--relatorio');
 const relatorio = iRel >= 0 ? opcoes[iRel + 1] : '';
 const banco = process.env.DB_NAME ?? 'unificar_webapp_test';
+// A trava do e-mail da API que o comando sobe (MAIL_LOCK; a do e2e local é 0,
+// a do VPS e do ensaio, 1): com 1, a visão de configurações sai sem as chaves
+// do SMTP, como o webapp_sql_privilegios faz.
+const iTrava = opcoes.indexOf('--trava-email');
+const travaEmail = iTrava >= 0 ? opcoes[iTrava + 1] : (process.env.MAIL_LOCK ?? '0');
+if (travaEmail !== '0' && travaEmail !== '1') {
+  console.error('--trava-email precisa ser 0 ou 1');
+  process.exit(2);
+}
 if (!relatorio || comando.length === 0) {
   console.error('uso: node scripts/levantar-privilegios.mjs --relatorio <arquivo.md> -- <comando...>');
   process.exit(2);
@@ -126,7 +136,7 @@ const colunas = new Set(
 );
 const visoes = readFileSync(VISOES, 'utf8')
   .split('\n')
-  .filter((l) => !l.includes('-- só com MAIL_LOCK=0'))
+  .filter((l) => travaEmail === '0' || !l.includes('-- só com MAIL_LOCK=0'))
   .join('\n');
 let grants = `CREATE USER '${sonda}'@'localhost' IDENTIFIED BY '${senha}';\n${visoes}\n`;
 const concedidas = [];
@@ -214,7 +224,12 @@ const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const padrao = {
   SELECT: (t) => new RegExp(`\\b(?:FROM|JOIN)\\s+\`?${esc(t)}\`?(?:\\s|$|,|\\))`, 'i'),
   INSERT: (t) => new RegExp(`\\bINSERT\\s+(?:IGNORE\\s+)?INTO\\s+\`?${esc(t)}\`?\\b`, 'i'),
-  UPDATE: (t) => new RegExp(`\\bUPDATE\\s+\`?${esc(t)}\`?\\b`, 'i'),
+  // O INSERT ... ON DUPLICATE KEY UPDATE (a gravação das visões de configurações) também pede UPDATE.
+  UPDATE: (t) =>
+    new RegExp(
+      `\\bUPDATE\\s+\`?${esc(t)}\`?\\b|\\bINSERT\\s+(?:IGNORE\\s+)?INTO\\s+\`?${esc(t)}\`?\\b[^]*\\bON\\s+DUPLICATE\\s+KEY\\s+UPDATE\\b`,
+      'i',
+    ),
   DELETE: (t) => new RegExp(`\\bDELETE\\s+(?:[a-z_]+\\s+)?FROM\\s+\`?${esc(t)}\`?\\b`, 'i'),
 };
 const semUso = [];

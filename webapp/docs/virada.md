@@ -66,7 +66,7 @@ requisitos neste documento:
 | **V5**  | Migração do D `004_notificacoes_indice_da_deduplicacao.sql`: o índice `idx_notif_dedup (user_id, module, title, created_at)` que serve às duas conferências de "aviso já dado" — o conselho do RH (`user_id IN`, `module`, `title`, `link`, `created_at`) e a repetição dos avisos da Manutenção (`user_id`, `module`, `type`, `link`, `title`, faixa de `created_at`); no Drizzle e no `schema-confere`; comentários das duas rotinas atualizados                                                                                                                                                                                                                  | `sql/migrations/node/004_...`, `packages/db/src/schema/nucleo.ts`, `apps/api/src/modulos/rh/rotinaParteB.ts`, `apps/api/src/modulos/manutencao/rotina.ts`                                                                             | integração `migracoes-do-d` (60 mil notificações: o EXPLAIN FORMAT=JSON das duas consultas usa `idx_notif_dedup` com `user_id, module, title, created_at`); idempotente                                                                                                                                                                                                                                      |
 | **V6**  | Origem nova `migracao-do-d` na `webapp-privilegios.txt` para tabela ou colunas que só nascem nas migrações do D: o `webapp_sql_privilegios` dá a linha se a tabela e todas as colunas já existem e a pula com aviso se não (instalação de T-7; e depois do D um provisionar comum não perde o GRANT no `REVOKE ALL`); a etapa nova `privilegios` do `provisionar.sh` (só pedida por nome: `--somente privilegios`) é o passo pós-migração, que **exige** as linhas do D; origem desconhecida continua recusada; o helper de privilégios e o `usuario-do-banco` entendem a origem (linhas somadas por tabela)                                                        | `deploy/vps/lib/webapp.sh` (`webapp_sql_privilegios`), `deploy/vps/provisionar.sh` (`webapp_banco`, `etapa_privilegios`), `apps/api/test/apoio/privilegios.ts`                                                                        | `implantacao` (antes da coluna: pulada com aviso; `exigir`: erro; depois: o GRANT da coluna; origem inventada recusada; o passo pós-migração no provisionar); `usuario-do-banco` (a linha do D só cita colunas que nascem numa migração de `node/` e não estão no `sql/` do PHP)                                                                                                                             |
 | **V7**  | Aparência no usuário do banco do Node: `brand_themes` por coluna (`SELECT(id,name,description,values_json,is_snapshot)`, `INSERT(name,description,values_json,is_snapshot,created_by)`, `UPDATE(applied_at)`, `DELETE`); a visão `unificar_webapp_configuracoes` enxerga `brand.%`; `doc_hospitals` `SELECT(id,name,is_active,deleted_at)`; `TABELAS_FORA_DO_NODE` vazio no checkup (sem "Faltam tabelas")                                                                                                                                                                                                                                                          | `deploy/vps/mariadb/webapp-privilegios.txt`, `deploy/vps/mariadb/webapp-visoes.sql`, `apps/api/src/admin/checkup.ts`                                                                                                                  | `usuario-do-banco` ("Aparência ... com esse usuário": salvar a marca, imagem e retirada, temas — salvar, listar, valores, aplicar, excluir —, unidades e restaurar, todos 200 com o usuário restrito; o checkup procura todas as tabelas do schema); `aparencia-revisao1` (o GRANT por coluna)                                                                                                               |
-| **V8**  | Levantamento dos privilégios: ver a [§5](#5-os-privilégios-do-node)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `webapp/scripts/levantar-privilegios.mjs`                                                                                                                                                                                             | ver a §5                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **V8**  | Levantamento dos privilégios com um usuário-sonda que começa com a lista: o que o banco recusa e o que é usado (userstat e `general_log` só durante o comando, no banco de teste) e o que fica sem uso; resultado na [§5](#5-os-privilégios-do-node). **Parcial**: a rodada do e2e inteiro está feita (0 recusas); os cortes ficam para depois da rodada com as rotinas (DV9)                                                                                                                                                                                                                                                                                       | `webapp/scripts/levantar-privilegios.mjs`                                                                                                                                                                                             | e2e inteiro com a API na sonda: 0 `command denied` em 599 testes; relatório na §5                                                                                                                                                                                                                                                                                                                            |
 | **V9**  | A comparação do `schema-confere` (cada tabela do Drizzle × `information_schema`: colunas, ordem, tipo, nulidade, índices declarados, colação `utf8mb4_unicode_ci` — `utf8mb4_bin` só nas colunas JSON do MariaDB — e, nas tabelas conferidas por inteiro, padrões, índices exatos, chave primária e chaves estrangeiras) é uma função compartilhada, usada pelos testes do vitest e pelo comando de produção `dist/schema-confere.js`; o atalho `sudo unificar-schema-confere` (conta de DDL; saída só com nomes; código 0/1) e o `--estrutura ARQUIVO.sql` (T-7: o dump `--no-data` da produção num banco descartável, com as do D aplicadas, conferido e apagado) | `packages/db/src/conferir.ts`, `apps/api/src/schemaConfere.ts`, `apps/api/scripts/build.mjs`, `deploy/vps/schema-confere.sh`, `deploy/vps/provisionar.sh` (`webapp_operador`), `deploy/vps/lib/webapp.sh` (`webapp_comando_operador`) | `schema-confere*` (os testes passam pela função; a colação de todas as tabelas; `conferirSchema` sem diferença no banco do app e com as do D no banco dos diferenciais); integração `schema-confere-comando` (0 no banco do app; 1 nomeando a coluna alterada de propósito; 1 no banco sem as do D; 3 sem a conta); `implantacao` (o `--estrutura` recusa dump com `USE`/`CREATE DATABASE` ou com dados)     |
 | **V10** | Medição das migrações do D: aplica uma a uma, com uma conta descartável que tem exatamente o GRANT da conta de DDL do servidor (nunca root), sobre um banco semeado com o volume das medições (`--semear`: 400 mil pedidos do Meu espaço, 200 mil notificações de 20 gestores, 20 mil registros e 20 mil compromissos do RH com o padrão do CID, 20 mil férias com o bloco antigo) e imprime o tempo de cada uma e o do `schema-confere`; o mesmo script serve ao nível 3 (sem `--semear`, na cópia do `unificar-restaurar-ensaio --manter`)                                                                                                                        | `deploy/vps/medir-migracoes-do-d.sh`                                                                                                                                                                                                  | rodado localmente (nível 1), tempos na [§4](#4-as-migrações-do-d); recusa banco sem "test"/"teste"/"ensaio" e `--semear` fora de banco de teste (conferido à mão; `shellcheck`)                                                                                                                                                                                                                              |
 | **V11** | Consulta só de leitura `sql/consultas/virada-dados-producao.sql` (T-7 e T0): só contagens por conferência, tabela e coluna, sem valor — flags fora de 0/1, datas zeradas ou inválidas, texto com dupla codificação, hash fora de `$2y$` (e custo diferente de 12), JSON inválido, caminho de arquivo fora do formato, as chaves de `settings` que o Node usa (`security.session_epoch`, `default_hospital_id`, `mail.*`, `cleanup.%_days` fora de dígitos, marca e tema, `cron.last_run_at`) e contas do e-mail pessoal com segurança "nenhuma"                                                                                                                     | `sql/consultas/virada-dados-producao.sql`                                                                                                                                                                                             | integração `virada-dados-consulta` (rodada pelo cliente `mariadb`: banco limpo → tudo 0, com um nome em caixa alta com "Ã"; cada caso semeado acende só a sua linha; o valor semeado nunca aparece na saída; só `SELECT` e `SET`)                                                                                                                                                                            |
@@ -84,6 +84,7 @@ requisitos neste documento:
 | **DV6** | O `schema-confere` no servidor é um comando de produção no `dist/` (a mesma função dos testes), pela conta de DDL; em T-7 roda sobre a estrutura da produção (`--estrutura`, dump `--no-data` num banco descartável, com as do D aplicadas). Não se leva o dump a uma máquina com o vitest (a outra opção da §8.11, passo 10).                                                                                                                                                                                                                                  | Levar o dump para fora: o dump sem dados não tem dado pessoal, mas tem a estrutura inteira, e o tempo do caminho entraria na janela.                                                                                                           |
 | **DV7** | A conferência de arquivos roda como o dono de `uploads/` (o usuário do PHP antes do D, o do Node depois do modo "sem PHP"), com a conta de DDL só para ler; nunca como root.                                                                                                                                                                                                                                                                                                                                                                                    | Como root: leria tudo sem depender das permissões, mas o código do Node rodaria com privilégio.                                                                                                                                                |
 | **DV8** | Os prazos de guarda gravados pelo Node (DA7) e a visão de contas sem administradores (§10, item 7; DA2) ficam como hoje no levantamento dos privilégios: a visão de configurações continua aceitando `cleanup.audit_days` e `cleanup.doc_history_days` como a tela do PHP, e a de contas continua sem enxergar administradores.                                                                                                                                                                                                                                 | DA7 fechado: a visão só aceita do Node valores que não encurtam a guarda (uma linha a mais na visão e um teste). Visão de contas com administradores: a troca de senha de admin passa a exigir a senha atual e o 2FA na rota.                  |
+| **DV9** | O levantamento dos privilégios (V8) não corta nada nesta rodada: o e2e não percorre as rotinas, o primeiro login pelo Moodle, a caixa de e-mail pessoal, o Assistente nem a anonimização, que usam linhas que ele marcou como "sem uso"; cortar por ele quebraria esses fluxos no VPS. Os cortes esperam a rodada com as rotinas e esses fluxos na sonda.                                                                                                                                                                                                       | Cortar já o que o e2e não usa: a API recusaria as rotinas e esses fluxos com "command denied" no VPS.                                                                                                                                          |
 
 ## 4. As migrações do D
 
@@ -118,7 +119,74 @@ retrato de antes delas.
 
 ## 5. Os privilégios do Node
 
-(Levantamento do V8: a preencher com o resultado da ferramenta.)
+**A ferramenta (V8).** `webapp/scripts/levantar-privilegios.mjs` cria um
+usuário-sonda no banco de teste com **exatamente** os GRANT da
+`webapp-privilegios.txt` (e as visões, com a trava do e-mail da API do
+comando), liga o `userstat` e o `general_log` em tabela só enquanto o
+comando roda, roda o comando com `E2E_API_DB_USER` (a API do e2e na sonda;
+o `preparar.ts` e os testes com o `DB_USER`), conta as recusas do banco à
+sonda (`USER_STATISTICS.ACCESS_DENIED`) e confere cada privilégio da lista
+contra as instruções da sonda (operação por tabela; coluna como palavra
+numa instrução da sonda que cita a tabela naquela operação; o `INSERT ... ON
+DUPLICATE KEY UPDATE` conta como `UPDATE`). No fim apaga a sonda, esvazia o
+`general_log` e devolve as variáveis ao que eram. O relatório leva só nomes
+e contagens.
+
+**Rodada de 28/12/2026 (e2e inteiro, nível 1).**
+`node scripts/levantar-privilegios.mjs --relatorio <arquivo> -- pnpm
+--filter @unificar/web run e2e`, no banco do app (com as migrações do D):
+
+| Medida                                      | Resultado                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Recusas do banco à sonda (`command denied`) | **0**                                                                                                                                                                                                                                                                                                                                                                             |
+| e2e                                         | 599 passaram, 2 falharam, 49 não rodaram (os seguintes de um arquivo em série depois da falha). As 2 não são de privilégio: a configuração do servidor de e-mail pela tela (a sonda foi criada com a visão sem as chaves do SMTP, a trava do VPS; a API do e2e local roda com `MAIL_LOCK=0` — a ferramenta ganhou `--trava-email`) e um passo de tela da importação da Enfermagem |
+| Instruções da sonda analisadas              | 97 636                                                                                                                                                                                                                                                                                                                                                                            |
+| Linhas da lista concedidas                  | 131 de 131                                                                                                                                                                                                                                                                                                                                                                        |
+| Privilégios sem uso no e2e                  | 101 (abaixo, por motivo)                                                                                                                                                                                                                                                                                                                                                          |
+
+**Os 101 sem uso no e2e, por motivo** (nenhum foi cortado nesta rodada,
+DV9):
+
+- **Rotinas (tarefas agendadas), que o e2e não dispara** — conferidas com
+  o usuário restrito pelo `usuario-do-banco.test.ts` (limpeza, fila,
+  rotinas dos módulos): as visões `unificar_webapp_auditoria_vencida`,
+  `unificar_webapp_fila_vencida`, `unificar_webapp_historico_doc_vencido`
+  e `unificar_webapp_fila_anonimizada` (SELECT, DELETE); `mail_queue`
+  (UPDATE e as colunas do envio); `mail_tests`; `password_resets` (DELETE);
+  as marcas de aviso (`rh_expirations.notified_*`,
+  `rh_employee_vaccines.*_notified_at`, `rh_announcements.emailed_at`,
+  `rh_surveys.emailed_at`); `chat_messages`, `chat_message_attachments` e
+  `chat_presence` (a retenção e a presença); `ia_uso`.
+- **Gravações das visões por `INSERT ... ON DUPLICATE KEY UPDATE`** (falso
+  "sem uso" desta rodada, corrigido na ferramenta depois dela):
+  `unificar_webapp_configuracoes` (SELECT, UPDATE, DELETE).
+- **Fluxos que o e2e não percorre** — o primeiro login pelo Moodle
+  (`users` INSERT de `auth_source` e `moodle_user_id`; a visão de contas no
+  vínculo), a caixa de e-mail pessoal e o Assistente (`meu_email_contas`,
+  `ia_uso`, ligados atrás de interruptor), exclusões físicas que o e2e não
+  faz (`plan_plan_items`, `plan_board_cards`, `rh_vacations`,
+  `rh_recruitment_jobs`, `rh_onboarding_templates`, `meu_formularios`...),
+  a anonimização LGPD do RH (os UPDATE e DELETE das tabelas da ficha) e os
+  cadastros da Manutenção que só a integração cobre (`man_sectors`,
+  `man_equipment_categories`, `man_parts` UPDATE).
+- **Colunas lidas só em telas ou relatórios que o e2e não abre** —
+  `created_by`, `created_at`, `template_id`, `file_size`, `file_type`,
+  `added_at` e afins em tabelas de Documentos, Planejamento, Manutenção e
+  RH.
+
+As restrições de segurança da lista continuam como estão e foram conferidas
+nesta rodada sem recusa: sem `DELETE` onde a exclusão é lógica; o canal de
+denúncias sem `DELETE` e sem `UPDATE` nas mensagens (o `INSERT` das
+mensagens com o id sorteado); a ciência dos documentos sem ler o IP; as
+visões de contas e de configurações (DV8). As `enf_*` continuam por coluna,
+como a etapa 5 as levantou, sem recusa no e2e.
+
+**O que falta para fechar o V8** (para a rodada 2 da etapa): repetir a
+rodada com `--trava-email 0` e com as integrações das rotinas e do Moodle
+rodando com a sonda (um comando que suba a API na sonda para elas), e só
+então cortar da lista o que continuar sem uso, cada corte com o
+`usuario-do-banco` e o e2e verdes de novo, ou justificar a linha por
+comentário.
 
 ## 6. Conferências de dados, estrutura e arquivos
 
@@ -209,7 +277,7 @@ Cada item com o padrão aplicado e o que muda se a resposta for outra.
 | **§10, item 12** — saída de rede IMAP/SMTP do VPS                 | IMAP e SMTP de qualquer host público, com a saída fechada até `MEU_EMAIL_SAIDA=1` (DMS3)                                                                            | sem saída: o e-mail pessoal fica desligado no D                                                                                                                                                               |
 | **§10, item 4** — congelar o PHP                                  | decidido em 24/12/2026 (nenhuma correção no PHP); a exceção "publicar o PHP só para levar uma migração tolerada" não é usada: as quatro migrações do porte vão no D | usar a exceção levaria alguma das quatro antes do D (espelhada no `sql/`), com backup e aprovação caso a caso                                                                                                 |
 | **DA7** — prazos de guarda gravados pelo Node                     | como hoje (DV8)                                                                                                                                                     | fechar: a visão de configurações só aceita valores que não encurtam a guarda                                                                                                                                  |
-| **DV1 a DV8** desta etapa                                         | os padrões da [§3](#3-decisões-padrão-aplicado)                                                                                                                     | o que cada uma diz                                                                                                                                                                                            |
+| **DV1 a DV9** desta etapa                                         | os padrões da [§3](#3-decisões-padrão-aplicado)                                                                                                                     | o que cada uma diz                                                                                                                                                                                            |
 | As demais da §10 e as DR/DM/DA/DMS/D/PE ainda abertas             | o padrão aplicado de cada uma (nos portes)                                                                                                                          | o que cada uma diz                                                                                                                                                                                            |
 
 O que o dono (ou a TI, com a ordem dele) **faz** antes do D, do que este
@@ -220,4 +288,29 @@ a linha de base dos arquivos (§6).
 
 - **28/12/2026 — grupo banco-e-dados** (branch `migracao/etapa11-virada`):
   V1 a V7 e V9 a V12 feitos, com testes; nível 1 da medição das migrações do
-  D na §4. V8 (o levantamento dos privilégios) na §5.
+  D na §4. V8 (o levantamento dos privilégios) parcial: a rodada do e2e
+  inteiro com a sonda (0 recusas) na §5; os cortes, depois da rodada com as
+  rotinas (DV9).
+  - Suíte da API com os dois bancos (projetos `app` e `diferencial`, numa
+    rodada inteira): 4 043 testes verdes e 4 falhas, as quatro desta etapa e
+    corrigidas (a restauração com as do D na subpasta, a linha
+    `migracao-do-d` somada na conferência da §8 do RH e o "retorno" que
+    aplicar um tema grava, apagado no teste do usuário do banco), com os três
+    arquivos reconferidos depois; os 113 arquivos de diferencial no banco sem
+    as do D, 1 690 testes verdes. Os pacotes `shared`, `db`, `documentos` e
+    `diagramas`, verdes.
+  - Ensaio local (`ensaio-local.sh subir`, `webapp`, `webapp-testar` com os
+    e2e da Aparência): no `webapp`, o passo 10 do runbook inteiro — a versão
+    traz as 4 em `sql/migrations/node`; antes delas, nenhum GRANT da origem
+    `migracao-do-d` (pulado com aviso, sem falhar); `unificar-migrar
+--aplicar` com a conta de DDL, as 4 OK; `unificar-schema-confere` 0 em
+    1,1 s e 1 nomeando `meu_notas.ensaio_sobra` com a coluna a mais; o passo
+    pós-migração deu o GRANT de `rh_schedules.vacation_id`. No
+    `webapp-testar`, os 96 e2e da Aparência com o usuário de produção: 73
+    passaram, 5 falharam, nenhuma recusa do banco (as falhas da Aparência
+    "até a etapa 11" eram os GRANT de `brand_themes`, agora dados). As 5 que
+    ficam não são de privilégio: o envio de imagem da marca
+    (`uploads/branding` sem gravação pelo Node enquanto a pasta é do PHP — a
+    pasta passa ao Node no modo "sem PHP" do `permissoes.sh`, de outro grupo
+    desta etapa) e a troca de tema e o contraste nos temas escuros (para o
+    grupo do Nginx e das folhas da marca conferir).
