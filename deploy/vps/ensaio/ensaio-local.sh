@@ -941,7 +941,27 @@ ENV
 # pasta servida. Os passos com sudo/systemctl ficam de fora (não há systemd
 # aqui), mas são os mesmos comandos que o sudoers validado acima libera.
 publicar() {
-    local clone=$EB/repo conf=$EB/publicar.conf
+    # "sem-php" (V19, depois do subcomando virada): PHP=0 no publicar.conf e o
+    # php do PATH e o PHP_BIN trocados por um alarme que só anota se for
+    # chamado — o modo sem PHP não pode abrir nenhum processo do PHP.
+    local modo=${1:-php}
+    # shellcheck disable=SC2031  # o PATH mudado em outro subshell não é este
+    local clone=$EB/repo conf=$EB/publicar.conf php_conf=$PHP_BIN caminho=$PATH alarme=$RUN/sem-php-bin
+    if [[ $modo == sem-php ]]; then
+        rm -rf -- "$alarme"; install -d -m 0755 "$alarme"
+        : >"$RUN/php-chamado"; chmod 0666 "$RUN/php-chamado"
+        local nome
+        for nome in php "php$PHP_VERSAO" php8.4 php8.3; do
+            printf '#!/bin/sh
+echo "%s $*" >>%q
+exit 1
+' "$nome" "$RUN/php-chamado" >"$alarme/$nome"
+            chmod 0755 "$alarme/$nome"
+        done
+        php_conf=$alarme/php
+        # shellcheck disable=SC2031
+        caminho=$alarme:$PATH
+    fi
     # O publicar.sh, a lib e o filtro instalado são lidos do repositório pelo deploy.
     conferir_leitura "$USUARIO_DEPLOY" "$VPS/publicar.sh" "$VPS/lib/webapp.sh" "$VPS/publicar.filtro"
     msg "Clone do repositório em $clone (como no VPS: $USUARIO_DEPLOY é o dono)"
@@ -969,12 +989,13 @@ REPO=$clone
 RAMO=main
 DOMINIO=$DOMINIO:$PORTA_HTTPS
 PHP_VERSAO=$PHP_VERSAO
-PHP_BIN=$PHP_BIN
+PHP_BIN=$php_conf
 USUARIO_APP=$USUARIO_APP
 USUARIO_DEPLOY=$USUARIO_DEPLOY
 # O app novo ligado, como no VPS com WEBAPP_PUBLICAR=1: a simulação passa
 # pelo passo 2b (build) e diz o que faria.
 WEBAPP=1
+PHP=$([[ $modo == sem-php ]] && echo 0 || echo 1)
 WEBAPP_BASE=$WEBAPP_BASE
 WEBAPP_PORTA=$WEBAPP_PORTA
 NODE_DIR=$NODE_DIR
@@ -982,7 +1003,28 @@ PNPM_CJS=$PNPM_CJS
 PW_BROWSERS=$PW_BROWSERS
 CONF
     chmod 0644 "$conf"
-    msg "unificar-publicar --simular --ref ${alvo:0:7} (como $USUARIO_DEPLOY)"
+    msg "unificar-publicar --simular --ref ${alvo:0:7} (como $USUARIO_DEPLOY; modo $modo)"
+    if [[ $modo == sem-php ]]; then
+        local saida_pub rc_pub=0
+        saida_pub=$(sudo -u "$USUARIO_DEPLOY" env PATH="$caminho" UNIFICAR_PUBLICAR_CONF="$conf" \
+            HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" UNIFICAR_WEBAPP_LIB="$VPS/lib/webapp.sh" \
+            bash "$VPS/publicar.sh" --simular --ref "$alvo" 2>&1) || rc_pub=$?
+        printf '%s\n' "$saida_pub" | grep -E 'Modo SEM PHP|^ +[0-9]+b?\. |Nada foi alterado' | sed 's/^ */    /'
+        if [[ $rc_pub -ne 0 ]]; then
+            printf '%s\n' "$saida_pub" | tail -5 | sed 's/^/    /'; aviso "publicar --simular no modo sem PHP saiu com $rc_pub"; return 1
+        fi
+        if [[ -s $RUN/php-chamado ]]; then
+            aviso "o publicar no modo sem PHP chamou o PHP: $(head -3 "$RUN/php-chamado" | tr '\n' ';')"; return 1
+        fi
+        ok "nenhum processo do PHP (o alarme no PATH e no PHP_BIN não foi chamado)"
+        if grep -q 'unificar-backup --dump-publicar' <<<"$saida_pub" && grep -q 'unificar-migrar --aplicar' <<<"$saida_pub" \
+            && ! grep -qE 'php -l|migrate\.php|backup\.php|reload do php' <<<"$saida_pub"; then
+            ok "os passos do modo sem PHP: dump 0600 pelo unificar-backup, migrações pelo unificar-migrar, sem php -l nem reload do FPM"
+        else
+            aviso "os passos do publicar no modo sem PHP não são os esperados"; return 1
+        fi
+        return 0
+    fi
     sudo -u "$USUARIO_DEPLOY" env UNIFICAR_PUBLICAR_CONF="$conf" HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
         UNIFICAR_WEBAPP_LIB="$VPS/lib/webapp.sh" bash "$VPS/publicar.sh" --simular --ref "$alvo"
     # O primeiro deploy leva a versão da hospedagem, que pode ser anterior a
@@ -3733,6 +3775,7 @@ case ${1:-} in
         PHP_PUBLICAR_ENSAIO=0
         webapp_testar || rc=1
         backup || rc=1
+        publicar sem-php || rc=1
         parar
         exit $rc ;;
     *) sed -n '11,51p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;

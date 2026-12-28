@@ -3025,7 +3025,16 @@ sudo deploy/vps/ensaio/ensaio-local.sh webapp-testar  # depois do virada: e2e se
 # ou tudo de uma vez: ensaio-local.sh tudo-virada --recriar-banco
 ```
 
-Depois do `virada`, os subcomandos seguintes (`webapp-testar`, `backup`)
-ficam no modo sem PHP: o e2e roda com `E2E_SEM_PHP=1` (o anexo e o emoji do
-chat e os envios de arquivo do RH de volta; o teste que entra no PHP é
-pulado) e o backup confere o snapshot sem o `webapp.env`.
+O `virada` roda também o passo 19 técnico (o canal com 413 e, com o Node
+fora por instantes, 502 nas telas, nos arquivos e na API sem rastro: nada no
+access log nem no error log, com os controles de uma rota comum nos dois) e
+imprime o tempo de cada passo. Depois dele, os subcomandos seguintes
+(`webapp-testar`, `backup`) ficam no modo sem PHP: o e2e roda com
+`E2E_SEM_PHP=1` (o anexo e o emoji do chat e os envios de arquivo do RH de
+volta; o teste que entra no PHP é pulado), o `conferir-telas.sh --sem-php`
+entra pelo app, o backup confere o aviso do cofre, o snapshot sem o
+`webapp.env` e o dump 0600, e o `restaurar-ensaio.sh` confere a APP_KEY. No
+fim do `tudo-virada`, o `publicar.sh --simular` com `PHP=0` e o `php` do PATH
+(e o `PHP_BIN`) trocados por um alarme: nenhum processo do PHP, e os passos
+do modo sem PHP (o dump pelo `unificar-backup --dump-publicar` e as migrações
+pelo `unificar-migrar`).
