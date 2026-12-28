@@ -20,8 +20,11 @@
 #  arquivo vai para o git; aquele, nunca.
 #
 #  Etapas: sistema swap usuarios firewall ssh fail2ban atualizacoes pastas
-#          php mariadb banco instalar webapp nginx scripts sudoers systemd
-#          restic certificado resumo
+#          php mariadb banco instalar webapp privilegios nginx scripts sudoers
+#          systemd restic certificado resumo
+#  (privilegios só roda pedida por nome: é o passo pós-migração do dia D,
+#  depois do "unificar-migrar --aplicar" das migrações do D —
+#  webapp/docs/virada.md, V6)
 #
 #  O INSTALADOR (o install.php do PHP, nunca uma rota pública) é a etapa
 #  instalar: só com --instalar, só num banco SEM tabelas — aplica o schema e
@@ -609,8 +612,12 @@ webapp_redis() {
     ok "Redis só em localhost, com senha (PONG)"
 }
 
+# webapp_banco [DO_D] — o usuário do Node e os GRANT da webapp-privilegios.txt.
+# DO_D: "auto" (o padrão: as linhas "migracao-do-d" entram se a tabela e as
+# colunas já existem, senão ficam para depois) ou "exigir" (a etapa
+# privilegios, o passo pós-migração do runbook; webapp/docs/virada.md V6).
 webapp_banco() {
-    local senha n
+    local do_d=${1:-auto} senha n
     senha=$(webapp_valor DB_PASSWORD)
     [[ -n $senha ]] || erro "DB_PASSWORD vazio no $WEBAPP_ENV"
     [[ $DB_USUARIO_WEBAPP =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "DB_USUARIO_WEBAPP inválido"
@@ -631,7 +638,7 @@ SQL
     local trava
     trava=$(webapp_valor MAIL_LOCK)
     [[ $trava == 0 ]] || trava=1
-    sql=$(webapp_sql_privilegios "$AQUI/mariadb/webapp-privilegios.txt" "$DB_NOME" "$DB_USUARIO_WEBAPP" "$trava")
+    sql=$(webapp_sql_privilegios "$AQUI/mariadb/webapp-privilegios.txt" "$DB_NOME" "$DB_USUARIO_WEBAPP" "$trava" "$do_d")
     mariadb <<<"$sql"
     ok "usuário $DB_USUARIO_WEBAPP@localhost com $(grep -c '^GRANT' <<<"$sql") tabelas de $DB_NOME (webapp-privilegios.txt), nenhuma outra; MAIL_LOCK=$trava na visão de configurações"
 }
@@ -649,9 +656,12 @@ webapp_operador() {
     install -m 0644 "$AQUI/lib/webapp.sh" /usr/local/lib/unificar/webapp.sh
     install -m 0755 "$AQUI/migrar.sh" /usr/local/sbin/unificar-migrar
     install -m 0755 "$AQUI/contas.sh" /usr/local/sbin/unificar-contas
+    # Os da virada (etapa 11, webapp/docs/virada.md V9 e V12): só leitura.
+    install -m 0755 "$AQUI/schema-confere.sh" /usr/local/sbin/unificar-schema-confere
+    install -m 0755 "$AQUI/arquivos-conferir.sh" /usr/local/sbin/unificar-arquivos-conferir
     webapp_contas_do_operador "$DB_NOME" "$DB_USUARIO_MIGRACOES" "$MIGRACOES_ENV" \
         "$DB_USUARIO_CONTAS" "$CONTAS_ENV" "$AQUI/mariadb/contas-privilegios.txt"
-    ok "unificar-migrar e unificar-contas (como $USUARIO_CLI; senhas em $MIGRACOES_ENV e $CONTAS_ENV, root 0600)"
+    ok "unificar-migrar, unificar-contas, unificar-schema-confere e unificar-arquivos-conferir (senhas em $MIGRACOES_ENV e $CONTAS_ENV, root 0600)"
 }
 
 webapp_unit() {
@@ -861,6 +871,20 @@ etapa_webapp() {
     fi
     webapp_unit
     webapp_tarefas
+}
+
+# etapa_privilegios — o passo pós-migração do dia D (webapp/docs/virada.md,
+# runbook T0, passo 10; V6): depois do "sudo unificar-migrar --aplicar" das
+# migrações do D, refaz os GRANT do usuário do Node exigindo as linhas
+# "migracao-do-d" da webapp-privilegios.txt (tabela ou coluna que falte é
+# erro: a migração não foi aplicada). Só roda quando pedida por nome
+# (--somente privilegios): fora dela, a etapa webapp já dá esses GRANT assim
+# que as colunas existem e pula, com aviso, as que ainda não existem.
+etapa_privilegios() {
+    [[ ",$SOMENTE," == *",privilegios,"* ]] || return 0
+    [[ $WEBAPP_PUBLICAR == 1 ]] || erro "a etapa privilegios é do app novo (WEBAPP_PUBLICAR=1 no $ENV_ARQ)"
+    msg "Privilégios do usuário do Node depois das migrações do D"
+    webapp_banco exigir
 }
 
 etapa_nginx() {
@@ -1140,7 +1164,7 @@ etapa_resumo() {
 
 # ============================================================================
 for e in sistema swap usuarios firewall ssh fail2ban atualizacoes pastas php mariadb banco instalar \
-         webapp nginx scripts sudoers systemd restic certificado resumo; do
+         webapp privilegios nginx scripts sudoers systemd restic certificado resumo; do
     if quer "$e" || [[ $e == resumo ]]; then
         "etapa_$e"
     fi

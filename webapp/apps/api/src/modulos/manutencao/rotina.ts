@@ -103,7 +103,8 @@ const TEXTO_BYTES = Manutencao.LIMITES_GESTAO_MANUTENCAO.colunas.textoBytes;
  * A conferência "este gestor já tem o mesmo aviso hoje?" (MA222). carga1-02:
  * o dia vai como faixa de `created_at` (`>= CURDATE() AND < CURDATE() + 1
  * dia`, o mesmo resultado de `DATE(created_at) = CURDATE()`), para o índice
- * `(user_id, module, type, created_at)` da etapa 11 ler só as linhas de hoje;
+ * `idx_notif_dedup` (user_id, module, title, created_at; migração do D 004,
+ * etapa 11) ler só as linhas de hoje;
  * com o DATE() o índice parava no tipo e lia todo o histórico do gestor
  * daquele tipo, a cada aviso de cada rodada.
  */

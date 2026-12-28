@@ -18,7 +18,8 @@
  *    nos três modos da fila.
  */
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -188,15 +189,23 @@ describe('contraste do layout do e-mail (AD84)', () => {
 describe('rotina das atualizações de banco (AD94–AD101): migrate.php × migracoes, numa cópia cada', () => {
   const A = nomeDaCopia('migphp');
   const B = nomeDaCopia('mignode');
+  // O que o PHP enxerga: só os .sql de cima de sql/migrations. As do D
+  // (sql/migrations/node/, etapa 11, V1) são só do Node e ficam de fora da
+  // comparação; o teste delas é o integracao/migracoes-do-d.test.ts.
+  let pastaDoPhp = '';
 
   beforeAll(() => {
     copiarBanco(A);
     copiarBanco(B);
+    pastaDoPhp = mkdtempSync(join(tmpdir(), 'mig-php-'));
+    for (const f of readdirSync(join(RAIZ, 'sql/migrations')))
+      if (f.endsWith('.sql')) copyFileSync(join(RAIZ, 'sql/migrations', f), join(pastaDoPhp, f));
   }, 120_000);
 
   afterAll(() => {
     apagarBanco(A);
     apagarBanco(B);
+    if (pastaDoPhp) rmSync(pastaDoPhp, { recursive: true, force: true });
   });
 
   async function estado(nome: string) {
@@ -258,7 +267,7 @@ describe('rotina das atualizações de banco (AD94–AD101): migrate.php × migr
       const banco = bancoDaCopia(nome);
       try {
         await banco.db.execute(
-          sql`DELETE FROM schema_migrations WHERE filename IN (SELECT filename FROM (SELECT filename FROM schema_migrations ORDER BY filename DESC LIMIT 6) x)`,
+          sql`DELETE FROM schema_migrations WHERE filename IN (SELECT filename FROM (SELECT filename FROM schema_migrations WHERE filename NOT LIKE 'node/%' ORDER BY filename DESC LIMIT 6) x)`,
         );
       } finally {
         await banco.encerrar();
@@ -277,10 +286,14 @@ describe('rotina das atualizações de banco (AD94–AD101): migrate.php × migr
         DB_NAME: B,
         MIGRACOES_DB_USER: process.env.DB_USER ?? 'root',
         MIGRACOES_DB_PASSWORD: process.env.DB_PASSWORD ?? '',
-        MIGRACOES_DIR: join(RAIZ, 'sql/migrations'),
+        MIGRACOES_DIR: pastaDoPhp,
       },
     });
-    const semData = (s: string) => s.replace(/ {2}\(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\)/g, '  (data)');
+    // A pasta lida (o cabeçalho) é a cópia só com as de cima (etapa 11): fica de fora.
+    const semData = (s: string) =>
+      s
+        .replace(/ {2}\(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\)/g, '  (data)')
+        .replace(/^Migrações em .*$/m, 'Migrações em (pasta)');
     expect(node.status, node.stdout + node.stderr).toBe(php.status);
     expect(semData(node.stdout)).toBe(semData(php.stdout));
     expect(php.stdout).toContain('== ');
@@ -303,7 +316,7 @@ describe('rotina das atualizações de banco (AD94–AD101): migrate.php × migr
               DB_SOCKET: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
               DB_NAME: banco,
               MIGRACOES_DB_USER: process.env.DB_USER ?? 'root',
-              MIGRACOES_DIR: join(RAIZ, 'sql/migrations'),
+              MIGRACOES_DIR: pastaDoPhp,
             },
           }).stdout;
     expect(semData(st(['--status'], B, false))).toBe(semData(st(['--status'], A, true)));

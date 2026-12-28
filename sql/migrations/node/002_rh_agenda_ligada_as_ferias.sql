@@ -13,16 +13,18 @@
 --  (exceção do plano, migracao-total.md §2, itens 1 e 4) e espelhá-la em
 --  sql/schema.sql e sql/modules/rh.sql, fora do webapp/. O PHP toleraria a
 --  coluna (os INSERT INTO rh_schedules têm lista de colunas e os SELECT *
---  só ganhariam um campo), conferido na DR109. Espera aqui, em
---  webapp/packages/db/migracoes-do-d/, até a etapa 11 fechar a lista das
---  migrações do D e levá-la para sql/migrations/node/, junto com: o código do
---  app que grava e lê a coluna (ferias.ts e anonimizacao.ts continuam
+--  só ganhariam um campo), conferido na DR109. Desde a etapa 11 está em
+--  sql/migrations/node/ (a pasta das migrações do D, que o PHP não enxerga),
+--  junto com: o código do app que grava e lê a coluna (ferias.ts liga, move e
+--  apaga o bloco pela coluna; ferias.ts e anonimizacao.ts continuam
 --  reconhecendo o título antigo nas linhas que o preenchimento não ligar), a
 --  coluna no schema Drizzle (rh_schedules) e no schema-confere, o GRANT da
---  coluna em deploy/vps/mariadb/webapp-privilegios.txt e a classificação da
---  coluna no anonimizador da cópia (scripts/anonimizar-copia.php). Roda no dia
---  da virada, depois que o PHP para de gravar (migracao-total.md §8.11, passo
---  10), com o tempo medido no nível 3 do ensaio.
+--  coluna em deploy/vps/mariadb/webapp-privilegios.txt (origem
+--  "migracao-do-d", dado depois das migrações do D) e a classificação da
+--  coluna no anonimizador da cópia (scripts/anonimizar-copia.php). Roda no
+--  dia da virada, pelo executor do Node com a conta de DDL, depois que o PHP
+--  para de gravar (passo 10 do runbook, webapp/docs/virada.md), com o tempo
+--  medido no ensaio.
 --
 --  Idempotente: a coluna, o índice e a chave só entram se faltarem, e o
 --  preenchimento só toca as linhas ainda sem a coluna. O id vem do fim exato

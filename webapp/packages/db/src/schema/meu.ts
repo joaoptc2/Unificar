@@ -161,6 +161,9 @@ export const meuSolicitacoes = mysqlTable(
     index('fk_meu_sol_tarefa').on(t.tarefaId),
     index('idx_meu_sol_de').on(t.remetenteId, t.situacao, t.createdAt),
     index('idx_meu_sol_para').on(t.destinatarioId, t.situacao, t.createdAt),
+    // Migração do D 003 (PDMS30; etapa 11, V3): as contagens por formulário
+    // de "Meus formulários" e da abertura, gravação e exclusão.
+    index('idx_meu_sol_form').on(t.formularioId),
   ],
 );
 

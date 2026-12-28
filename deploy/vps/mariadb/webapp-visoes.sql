@@ -86,7 +86,13 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_redefinicoes` AS
 --  invadido não redireciona os e-mails (inclusive os de recuperação de
 --  senha). A linha marcada "só com MAIL_LOCK=0" é tirada pelo
 --  webapp_sql_privilegios (lib/webapp.sh) quando o webapp.env tem
---  MAIL_LOCK=1. Nunca security.%, cron.executor nem brand.%.
+--  MAIL_LOCK=1. Nunca security.% nem cron.executor.
+--
+--  Aparência (etapa 4; publicada na etapa 11, webapp/docs/virada.md V7 e
+--  porte-aparencia.md §3.8): brand.% — a marca, a marca por unidade
+--  (brand.unit.<id>.*), brand.theme_id e as imagens (uploads/branding/...),
+--  gravadas pela tela de Aparência com o INSERT ... ON DUPLICATE KEY UPDATE de
+--  sempre (org_name já estava).
 --
 --  Meu espaço (etapa 8, porte-meu-espaco.md): a marca d'água dos lembretes
 --  da agenda (meu.lembretes.ate, gravada pela tarefa meu-lembretes na mesma
@@ -110,6 +116,7 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
       OR setting_key LIKE 'mail.layout.%'
       OR setting_key LIKE 'mail.inbox.%'
       OR setting_key LIKE 'rh.birthdays.%' -- RH parte (c): o cartaz dos aniversariantes (RHC80)
+      OR setting_key LIKE 'brand.%' -- Aparência (etapa 11, V7): a marca, as unidades, o tema aplicado
       -- Meu espaço e Assistente (etapa 8): início — a marca d'água da tarefa
       -- meu-lembretes (DMS1) e a Administração › Assistente (MS134, DMS6)
       OR setting_key IN ('meu.lembretes.ate', 'ia.ativo', 'ia.chave', 'ia.modelo', 'ia.teto_centavos', 'ia.modelos')

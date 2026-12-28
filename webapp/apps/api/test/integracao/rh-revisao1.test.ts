@@ -43,7 +43,7 @@ const P = 'rh6r_';
 const SENHA = 'Senha@Forte1';
 const RHAPI = `${API}/rh`;
 const MIGRACAO_CID = new URL(
-  '../../../../packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql',
+  '../../../../../sql/migrations/node/001_rh_cid_fora_do_historico_e_da_agenda.sql',
   import.meta.url,
 );
 

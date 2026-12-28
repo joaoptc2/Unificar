@@ -9,84 +9,17 @@
  * aqui, falha o teste em vez de virar um erro em produção.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { SQL, is, type Column } from 'drizzle-orm';
-import { MySqlDialect, getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
+import { getTableConfig } from 'drizzle-orm/mysql-core';
 import {
-  brandThemes,
-  chatChannelCategories,
-  chatChannelFavorites,
-  chatChannelMembers,
-  chatChannels,
-  chatCustomEmojis,
-  chatMentions,
-  chatMessageAttachments,
-  chatMessageReactions,
-  chatMessages,
-  chatPresence,
+  colacoesErradas,
+  compararChaves,
+  compararColunas,
+  compararIndices,
+  compararPadroes,
+  conferirSchema,
   criarBanco,
-  docDocumentAcknowledgments,
-  docDocumentCategories,
-  docDocumentHistory,
-  docDocumentVersions,
-  docDocuments,
-  docHospitals,
-  docIndicatorActions,
-  docIndicatorData,
-  docIndicatorDataValues,
-  docIndicatorVariables,
-  docIndicators,
-  docSectors,
-  docUserSectors,
-  enfCirurgias,
-  enfMedicos,
-  enfProcedimentos,
-  enfTentativas,
-  intraDocumentVersions,
-  intraDocuments,
-  intraLayouts,
-  mailQueue,
-  mailTests,
-  manCleaningExecutions,
-  manCleaningSchedules,
-  manEquipment,
-  manEquipmentCalibrations,
-  manEquipmentCategories,
-  manHospitals,
-  manInspectionExecutions,
-  manInspectionRoutes,
-  manMaintenancePlans,
-  manOsHistory,
-  manOsParts,
-  manParts,
-  manQrLocations,
-  manSectors,
-  manServiceOrders,
-  manStockMovements,
-  manTechnicians,
-  notifications,
-  passwordResets,
-  planBoardCards,
-  planBoardColumns,
-  planBoardMembers,
-  planBoards,
-  planCardComments,
-  planDiagramVersions,
-  planDiagrams,
-  planPlanItems,
-  planPlans,
-  planTemplates,
-  rhEmployeeVaccines,
-  rhExpirationHistory,
-  rhRequests,
-  rhRewardRedemptions,
-  rhRewards,
-  rhShiftTemplates,
-  rhShifts,
-  rhVacations,
-  rhVaccineRequests,
-  rhVaccines,
-  schema,
-  schemaMigrations,
+  TABELAS_CONFERIDAS_POR_INTEIRO,
+  TABELAS_DO_SCHEMA,
   TABELAS_RH_PARTE_C,
   // Meu espaço e Assistente (etapa 8): a lista das tabelas deles
   TABELAS_MEU,
@@ -105,21 +38,7 @@ afterAll(async () => {
   await banco.encerrar();
 });
 
-interface ColunaBanco {
-  COLUMN_NAME: string;
-  COLUMN_TYPE: string;
-  IS_NULLABLE: 'YES' | 'NO';
-}
-
-/** Tipo do banco sem largura de exibição (int(10) → int) e com BOOLEAN = tinyint(1). */
-function tipoDoBanco(columnType: string): string {
-  if (columnType === 'tinyint(1)') return 'boolean';
-  return columnType.replace(/^(tinyint|smallint|int|bigint)\(\d+\)/, '$1');
-}
-
-const tabelas = Object.values(schema as Record<string, unknown>).filter(
-  (v): v is MySqlTable => typeof v === 'object' && v !== null && Symbol.for('drizzle:IsDrizzleTable') in v,
-);
+const tabelas = TABELAS_DO_SCHEMA;
 
 describe('schema Drizzle × information_schema', () => {
   it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2), do núcleo, da Manutenção (parte a), do Planejamento, da Aparência, da Administração, da Enfermagem, do chat e do RH (partes a e b)', () => {
@@ -239,24 +158,25 @@ describe('schema Drizzle × information_schema', () => {
   for (const tabela of tabelas) {
     const cfg = getTableConfig(tabela);
     it(`${cfg.name}: mesmas colunas, tipos e nulidade`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`,
-        [cfg.name],
-      );
-      const doBanco = (linhas as ColunaBanco[]).map((c) => ({
-        nome: c.COLUMN_NAME,
-        tipo: tipoDoBanco(c.COLUMN_TYPE),
-        nulo: c.IS_NULLABLE === 'YES',
-      }));
-      const doSchema = cfg.columns.map((c) => ({
-        nome: c.name,
-        tipo: c.getSQLType(),
-        nulo: !c.notNull,
-      }));
-      expect(doSchema).toEqual(doBanco);
+      const c = await compararColunas(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
   }
+
+  // Etapa 11 (virada.md V9): a colação de toda tabela do schema e de cada
+  // coluna de texto (utf8mb4_bin só nas colunas JSON do MariaDB).
+  it('colação utf8mb4_unicode_ci em todas as tabelas e colunas de texto', async () => {
+    const erradas: string[] = [];
+    for (const t of tabelas)
+      for (const c of await colacoesErradas(banco.pool, t)) erradas.push(`${getTableConfig(t).name}.${c}`);
+    expect(erradas).toEqual([]);
+  });
+
+  // Etapa 11 (virada.md V9): a comparação inteira, a mesma do comando de
+  // produção (dist/schema-confere.js), não acha diferença no banco do app.
+  it('conferirSchema (o comando de produção): nenhuma diferença no banco do app', async () => {
+    expect(await conferirSchema(banco.pool)).toEqual([]);
+  });
 
   it('a conexão usa o fuso -03:00 e a collation das tabelas', async () => {
     const [linhas] = await banco.pool.query(
@@ -302,215 +222,66 @@ describe('schema Drizzle × information_schema', () => {
  * do PHP: o updated_at do quadro gravado à mão nas ações de cartão).
  */
 describe('tabelas do piloto, de Documentos, do núcleo, da Manutenção, do Planejamento, da Aparência, do chat e do RH (parte b): padrões, índices e chaves estrangeiras', () => {
-  const dialeto = new MySqlDialect();
-  const piloto = [
-    intraLayouts,
-    intraDocuments,
-    intraDocumentVersions,
-    // Documentos, parte 1: as regras de ON DELETE/ON UPDATE contam — o CASCADE
-    // leva versões, linha do tempo e ciência junto com o documento (que só é
-    // apagado de verdade fora do sistema: a exclusão é lógica), o SET NULL de
-    // sector_id não dispara na exclusão lógica do setor (PD2) e a chave única
-    // (document_id, user_id, cycle) é o INSERT IGNORE da ciência repetida.
-    docHospitals,
-    docSectors,
-    docUserSectors,
-    docDocumentCategories,
-    docDocuments,
-    docDocumentVersions,
-    docDocumentHistory,
-    docDocumentAcknowledgments,
-    docIndicators,
-    docIndicatorVariables,
-    docIndicatorData,
-    docIndicatorDataValues,
-    docIndicatorActions,
-    // Núcleo (etapas 0 e 1 da migração total).
-    notifications,
-    mailQueue,
-    mailTests,
-    passwordResets,
-    // Manutenção, parte (a) (docs/porte-manutencao.md, §10): o CASCADE leva o
-    // histórico e as peças junto com a OS, o RESTRICT de man_os_parts.part_id
-    // impede excluir peça usada, o SET NULL solta equipamento, setor,
-    // categoria e pessoas, e as chaves únicas de asset_code, os_number e do
-    // token do local são a garantia atômica contra duplicados (MA16, MA46).
-    manHospitals,
-    manSectors,
-    manEquipmentCategories,
-    manEquipment,
-    manServiceOrders,
-    manOsHistory,
-    manParts,
-    manOsParts,
-    manStockMovements,
-    manTechnicians,
-    manQrLocations,
-    manMaintenancePlans,
-    manEquipmentCalibrations,
-    // Parte (b) (§18.10): o SET NULL solta checklist, setor e pessoa da
-    // execução de limpeza; o CASCADE leva as inspeções com a rota (DM108).
-    manCleaningSchedules,
-    manCleaningExecutions,
-    manInspectionRoutes,
-    manInspectionExecutions,
-    // Planejamento (etapa 9 da migração total).
-    planTemplates,
-    planPlans,
-    planPlanItems,
-    planBoards,
-    planBoardMembers,
-    planBoardColumns,
-    planBoardCards,
-    planCardComments,
-    planDiagrams,
-    planDiagramVersions,
-    // Aparência (etapa 4; docs/porte-aparencia.md, §9): a chave única do nome
-    // é o que recusa dois temas com o mesmo nome, e o padrão 0 de is_snapshot
-    // é o que faz um tema gravado sem a coluna entrar como tema próprio. A
-    // chave estrangeira fk_brand_theme_user só existe nos bancos migrados
-    // (014), não no banco recém-criado: aqui ela não aparece dos dois lados.
-    brandThemes,
-    // Conta e Administração (etapa 3): o padrão de applied_at é o que marca
-    // a hora quando o comando de migrações insere só o nome e a nota.
-    schemaMigrations,
-    // Enfermagem (etapa 5, docs/porte-enfermagem.md §10): o CASCADE leva as
-    // tentativas junto com a cirurgia (EF53), o SET NULL de created_by deixa a
-    // linha quando o usuário sai, e as chaves únicas dos nomes (sem caixa nem
-    // acento, pela collation) são o INSERT IGNORE / ON DUPLICATE KEY das
-    // listas (EF60, EF79, EF81).
-    enfProcedimentos,
-    enfMedicos,
-    enfCirurgias,
-    enfTentativas,
-    // Comunicação (etapa 10, docs/porte-chat.md §9): o CASCADE leva membros,
-    // mensagens, reações, anexos, menções e favoritos junto com o canal (e as
-    // respostas junto com a raiz, o que a rotina de retenção usa); as chaves
-    // únicas são o INSERT IGNORE de membros, reações e favoritos; category_id
-    // e pinned_by não têm chave estrangeira.
-    chatPresence,
-    chatChannelCategories,
-    chatChannels,
-    chatChannelMembers,
-    chatMessages,
-    chatMessageReactions,
-    chatMessageAttachments,
-    chatMentions,
-    chatCustomEmojis,
-    chatChannelFavorites,
-    // RH, parte (b) (docs/porte-rh.md §27): o CASCADE leva o histórico de
-    // renovação com o vencimento, as férias, as escalas, os registros e os
-    // pedidos de vacina com o funcionário (e registros e pedidos com a vacina
-    // do catálogo); o SET NULL solta setor, modelo, quem aprovou, quem criou e
-    // a dose ligada ao pedido; a chave única de rh_vaccines.key é a garantia
-    // contra duas vacinas com a mesma chave (DR123); swap_with_id, verified_by
-    // e closed_by não têm chave estrangeira; os padrões (planejada, agendado,
-    // aberta, verified 1, applies_to_all 1) são o que faz uma linha gravada
-    // pelo PHP ou pelo Node sem a coluna valer igual nos dois.
-    rhExpirationHistory,
-    rhVacations,
-    rhShiftTemplates,
-    rhShifts,
-    rhVaccines,
-    rhRequests,
-    rhRewards,
-    rhRewardRedemptions,
-    rhEmployeeVaccines,
-    rhVaccineRequests,
-  ];
-
-  /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
-  function padraoDoBanco(v: string | null): string | null {
-    if (v === null || v === 'NULL') return null;
-    if (v === 'current_timestamp()') return 'CURRENT_TIMESTAMP';
-    return v.replace(/^'(.*)'$/, '$1');
-  }
-
-  function padraoDoSchema(c: Column): string | null {
-    const d: unknown = c.default;
-    if (d === undefined || d === null) return null;
-    if (is(d, SQL)) return dialeto.sqlToQuery(d).sql.toUpperCase();
-    if (typeof d === 'boolean') return d ? '1' : '0';
-    if (typeof d === 'number' || typeof d === 'string') return String(d);
-    throw new Error(`padrão de tipo inesperado na coluna ${c.name}`);
-  }
+  // A lista é a do comando de produção (TABELAS_CONFERIDAS_POR_INTEIRO, em
+  // src/conferir.ts, com os comentários de cada grupo); as do Meu espaço e
+  // da parte (c) do RH são conferidas nos testes delas.
+  const deOutroArquivo = new Set<string>([...TABELAS_MEU, ...TABELAS_RH_PARTE_C]);
+  const piloto = TABELAS_CONFERIDAS_POR_INTEIRO.filter((t) => !deOutroArquivo.has(getTableConfig(t).name));
 
   for (const tabela of piloto) {
     const cfg = getTableConfig(tabela);
 
     it(`${cfg.name}: mesmos padrões e auto_increment`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT COLUMN_NAME, COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`,
-        [cfg.name],
-      );
-      const doBanco = (linhas as { COLUMN_NAME: string; COLUMN_DEFAULT: string | null; EXTRA: string }[]).map(
-        (c) => ({
-          nome: c.COLUMN_NAME,
-          padrao: padraoDoBanco(c.COLUMN_DEFAULT),
-          autoIncremento: c.EXTRA.includes('auto_increment'),
-        }),
-      );
-      const doSchema = cfg.columns.map((c) => ({
-        nome: c.name,
-        padrao: padraoDoSchema(c),
-        autoIncremento: 'autoIncrement' in c && c.autoIncrement === true,
-      }));
-      expect(doSchema).toEqual(doBanco);
+      const c = await compararPadroes(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
 
     it(`${cfg.name}: mesmos índices (nome, unicidade e colunas)`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT INDEX_NAME AS nome, NON_UNIQUE = 0 AS unico,
-                GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS colunas
-           FROM information_schema.STATISTICS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME <> 'PRIMARY'
-          GROUP BY INDEX_NAME, NON_UNIQUE ORDER BY INDEX_NAME`,
-        [cfg.name],
-      );
-      // Ordenados dos dois lados pela mesma comparação: o ORDER BY do banco
-      // põe "hosp_del" antes de "hospital" ('_' < 'i'), o localeCompare não.
-      const doBanco = (linhas as { nome: string; unico: number; colunas: string }[])
-        .map((i) => ({
-          nome: i.nome,
-          unico: Number(i.unico) === 1,
-          colunas: i.colunas,
-        }))
-        .sort((a, b) => a.nome.localeCompare(b.nome));
-      const doSchema = cfg.indexes
-        .map((i) => ({
-          nome: i.config.name,
-          unico: i.config.unique === true,
-          colunas: i.config.columns.map((c) => (c as Column).name).join(','),
-        }))
-        .sort((a, b) => a.nome.localeCompare(b.nome));
-      expect(doSchema).toEqual(doBanco);
+      const c = await compararIndices(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
 
     it(`${cfg.name}: mesmas chaves estrangeiras (coluna, destino e regras)`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT k.COLUMN_NAME AS coluna, k.REFERENCED_TABLE_NAME AS tabela,
-                k.REFERENCED_COLUMN_NAME AS colunaDestino, r.DELETE_RULE AS aoExcluir, r.UPDATE_RULE AS aoAtualizar
-           FROM information_schema.REFERENTIAL_CONSTRAINTS r
-           JOIN information_schema.KEY_COLUMN_USAGE k
-             ON k.CONSTRAINT_SCHEMA = r.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = r.CONSTRAINT_NAME
-            AND k.TABLE_NAME = r.TABLE_NAME
-          WHERE r.CONSTRAINT_SCHEMA = DATABASE() AND r.TABLE_NAME = ? ORDER BY k.COLUMN_NAME`,
-        [cfg.name],
-      );
-      const doSchema = cfg.foreignKeys
-        .map((fk) => {
-          const ref = fk.reference();
-          return {
-            coluna: ref.columns.map((c) => c.name).join(','),
-            tabela: getTableConfig(ref.foreignTable).name,
-            colunaDestino: ref.foreignColumns.map((c) => c.name).join(','),
-            aoExcluir: (fk.onDelete ?? 'restrict').toUpperCase(),
-            aoAtualizar: (fk.onUpdate ?? 'restrict').toUpperCase(),
-          };
-        })
-        .sort((a, b) => a.coluna.localeCompare(b.coluna));
-      expect(doSchema).toEqual(linhas);
+      const c = await compararChaves(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
   }
+});
+
+/**
+ * Etapa 11 (virada.md V2 e V9): no banco SEM as migrações do D (o dos
+ * diferenciais, criado por scripts/bancos-de-teste.mjs), o schema-confere
+ * reprova, nomeando o que cada migração do D cria — a garantia de que o
+ * banco do app (onde os testes acima passam) tem as migrações aplicadas.
+ * Sem DB_NAME_DIFERENCIAL, nada a conferir.
+ */
+const BANCO_SEM_AS_DO_D = process.env.DB_NAME_DIFERENCIAL ?? '';
+describe.skipIf(BANCO_SEM_AS_DO_D === '')('sem as migrações do D, o schema-confere reprova', () => {
+  const semAsDoD = criarBanco({
+    ...(process.env.DB_HOST
+      ? { host: process.env.DB_HOST, port: Number(process.env.DB_PORT ?? 3306) }
+      : { socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock' }),
+    user: process.env.DB_USER ?? 'root',
+    password: process.env.DB_PASSWORD ?? '',
+    database: BANCO_SEM_AS_DO_D,
+  });
+
+  afterAll(async () => {
+    await semAsDoD.encerrar();
+  });
+
+  it('a coluna da 002 e os índices da 003 e da 004 aparecem nas diferenças, e nada mais', async () => {
+    const dif = await conferirSchema(semAsDoD.pool);
+    expect(dif).toEqual(
+      expect.arrayContaining([
+        { tabela: 'rh_schedules', aspecto: 'colunas', nomes: ['vacation_id'] },
+        { tabela: 'rh_schedules', aspecto: 'indicesDeclarados', nomes: ['idx_rh_sched_vacation'] },
+        { tabela: 'meu_solicitacoes', aspecto: 'indices', nomes: ['idx_meu_sol_form'] },
+        { tabela: 'notifications', aspecto: 'indices', nomes: ['idx_notif_dedup'] },
+      ]),
+    );
+    expect(new Set(dif.map((d) => d.tabela))).toEqual(
+      new Set(['rh_schedules', 'meu_solicitacoes', 'notifications']),
+    );
+  });
 });

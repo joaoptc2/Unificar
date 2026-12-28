@@ -338,8 +338,10 @@ export const LIMPADORES: Limpador[] = [
   // ── Parte (b) (docs/porte-rh.md §26, RHB66) ───────────────────────────
   // Férias: ficam períodos, dias, abono, parcela e situação (estatística); a
   // observação sai e o bloco na agenda perde o nome, mantendo o fim exato
-  // " [vac:N]" que liga o bloco às férias (DR109). Roda depois do
-  // limparTitulos da agenda e reescreve o título inteiro do bloco.
+  // " [vac:N]" do título. O bloco é o ligado pela coluna vacation_id
+  // (migração do D 002, DR109; etapa 11, V4) ou, nos antigos sem a ligação,
+  // o do fim exato do título. Roda depois do limparTitulos da agenda e
+  // reescreve o título inteiro do bloco.
   async (t, f) => {
     if (!(await existeTabela(t, 'rh_vacations'))) return [];
     await t.execute(sql`UPDATE rh_vacations SET notes = NULL WHERE employee_id = ${f.id}`);
@@ -350,7 +352,8 @@ export const LIMPADORES: Limpador[] = [
       const id = Number(v.id);
       await t.execute(sql`
         UPDATE rh_schedules SET title = ${RH.tituloDoBlocoDeFerias(TEXTO_ANONIMIZADO, id)}
-         WHERE employee_id = ${f.id} AND title LIKE ${RH.likeDoBlocoDeFerias(id)}`);
+         WHERE employee_id = ${f.id}
+           AND (vacation_id = ${id} OR (vacation_id IS NULL AND title LIKE ${RH.likeDoBlocoDeFerias(id)}))`);
     }
     return [];
   },

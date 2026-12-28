@@ -6,7 +6,8 @@
  * (docs/porte-administracao.md §3.4): dist/migracoes.js (as atualizações de
  * banco) e dist/contas.js (as contas de administrador), e o reenvio em
  * massa da senha padrão do RH (dist/rh-senhas-reenviar.js, docs/porte-rh.md
- * DR20), ESM para o
+ * DR20), e os da virada (etapa 11): dist/schema-confere.js e
+ * dist/arquivos-conferir.js, ESM para o
  * Node 22, com os pacotes do workspace (@unificar/shared, @unificar/db)
  * embutidos — eles são TypeScript puro e não têm build próprio. As
  * dependências do npm ficam de fora (são instaladas no servidor com
@@ -26,6 +27,10 @@ for (const [entrada, saida] of [
   ['src/migracoes.ts', 'dist/migracoes.js'],
   ['src/contas.ts', 'dist/contas.js'],
   ['src/rhSenhasReenviar.ts', 'dist/rh-senhas-reenviar.js'],
+  // Etapa 11 (webapp/docs/virada.md V9 e V12): o schema-confere e a
+  // conferência dos arquivos referenciados, que rodam no servidor na virada.
+  ['src/schemaConfere.ts', 'dist/schema-confere.js'],
+  ['src/arquivosConferir.ts', 'dist/arquivos-conferir.js'],
 ]) {
   await build({
     entryPoints: [entrada],

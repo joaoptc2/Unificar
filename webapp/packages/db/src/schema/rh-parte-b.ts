@@ -23,8 +23,8 @@
  *
  * rh_requests (pedido de férias pelo funcionário, coluna vacation_id) é
  * declarada com a parte (c), dona das solicitações ao RH (DR129); a coluna
- * vacation_id de rh_schedules (DR109) só entra quando a migração dela for
- * aplicada (lista de migrações do D), e então o schema-confere a cobra aqui.
+ * vacation_id de rh_schedules (DR109) entra com a migração do D 002 (etapa 11,
+ * V4) e está declarada em rhSchedules (rh.ts), cobrada pelo schema-confere.
  */
 import { sql } from 'drizzle-orm';
 import {
@@ -90,8 +90,10 @@ export const rhExpirationHistory = mysqlTable(
 
 /**
  * Férias (RHB34 a RHB43). start_date/end_date nulos numa "planejada" sem
- * datas; o bloco na agenda (rh_schedules) é ligado pelo título
- * `Ferias: <nome> [vac:<id>]` até a coluna vacation_id existir (DR109).
+ * datas; o bloco na agenda (rh_schedules) é ligado pela coluna
+ * rh_schedules.vacation_id (migração do D 002, DR109); as linhas antigas que
+ * o preenchimento não ligou continuam reconhecidas pelo título
+ * `Ferias: <nome> [vac:<id>]`.
  */
 export const rhVacations = mysqlTable(
   'rh_vacations',

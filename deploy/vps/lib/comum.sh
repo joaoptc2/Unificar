@@ -254,7 +254,9 @@ escrever_estado_backup() {
 # publicada: rode o unificar-migrar antes de liberar o uso) e quantas sobram
 # (snapshot de uma versão mais nova). Só avisa — nunca aplica nem bloqueia; a
 # saída leva só contagens. Os nomes que começam com ponto ficam de fora, como
-# no glob('*.sql') do PHP e no unificar-migrar.
+# no glob('*.sql') do PHP e no unificar-migrar. As migrações do D (subpasta
+# node/, etapa 11; gravadas como "node/<arquivo>") contam também, como no
+# unificar-migrar.
 comparar_migracoes() {
     local banco=$1 pasta=$2 aplicadas arquivos faltam sobram total
     if [[ -z $pasta || ! -d $pasta ]]; then
@@ -265,7 +267,12 @@ comparar_migracoes() {
         aviso "o banco restaurado não tem schema_migrations: rode 'sudo unificar-migrar --status' antes de liberar o uso"
         return 0
     fi
-    arquivos=$(find "$pasta" -maxdepth 1 -type f -name '*.sql' ! -name '.*' -printf '%f\n' | LC_ALL=C sort)
+    arquivos=$({
+        find "$pasta" -maxdepth 1 -type f -name '*.sql' ! -name '.*' -printf '%f\n'
+        if [[ -d $pasta/node ]]; then
+            find "$pasta/node" -maxdepth 1 -type f -name '*.sql' ! -name '.*' -printf 'node/%f\n'
+        fi
+    } | LC_ALL=C sort)
     aplicadas=$(LC_ALL=C sort <<<"$aplicadas")
     total=$(grep -c . <<<"$arquivos" || true)
     faltam=$(LC_ALL=C comm -23 <(grep . <<<"$arquivos" || true) <(grep . <<<"$aplicadas" || true) | wc -l)

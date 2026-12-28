@@ -34,7 +34,7 @@ const L = Meu.LIMITES_MEU;
 // 16/12/2026 15:30 em São Paulo (UTC−3).
 const AGORA = new Date(Date.UTC(2026, 11, 16, 18, 30, 0));
 const MIGRACAO_INDICE = new URL(
-  '../../../../packages/db/migracoes-do-d/003_meu_solicitacoes_indice_do_formulario.sql',
+  '../../../../../sql/migrations/node/003_meu_solicitacoes_indice_do_formulario.sql',
   import.meta.url,
 );
 
@@ -259,6 +259,9 @@ describe('carga2-03: índice de meu_solicitacoes.formulario_id (migração do D)
     for (const t of ['users', 'meu_formularios', 'meu_solicitacoes']) {
       await raiz.query(`CREATE TABLE \`${nome}\`.\`${t}\` LIKE \`${origem}\`.\`${t}\``);
     }
+    // O banco do app já tem a migração do D (etapa 11, V2): a cópia volta ao
+    // "antes" dela, para o teste ver o índice entrar.
+    await raiz.query(`ALTER TABLE \`${nome}\`.meu_solicitacoes DROP INDEX IF EXISTS idx_meu_sol_form`);
     separado = criarBanco({
       socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
       user: process.env.DB_USER ?? 'root',

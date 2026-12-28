@@ -532,6 +532,9 @@ const CATALOGO = [
     'rh_announcement_reads'   => ['apagar' => 'quem leu cada comunicado e quando'],
     'rh_expirations'          => ['apagar' => 'vencimentos (ASO, conselho, documentos) de cada pessoa: ' . HIST],
     'rh_expiration_history'   => ['apagar' => 'renovações dos vencimentos apagados'],
+    // A tabela sai inteira, com todas as colunas — inclusive a vacation_id que a
+    // migração do D 002 acrescenta (sql/migrations/node/, etapa 11): nada a
+    // classificar nela, numa cópia de antes ou de depois do D.
     'rh_schedules'            => ['apagar' => 'agenda do RH (retorno de atestado, férias, vencimentos, turmas — a turma sem funcionário guardava a data verdadeira do treinamento de cada pessoa): ' . HIST],
     'rh_shifts'               => ['apagar' => 'escalas (a escala 12x36 e a virada do mês entregavam o setor e o deslocamento): ' . HIST],
     'rh_shift_templates'      => ['manter' => ['name' => ESTR, 'color' => ESTR]],

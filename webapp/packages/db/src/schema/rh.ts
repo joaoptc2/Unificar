@@ -37,6 +37,8 @@ import {
 } from 'drizzle-orm/mysql-core';
 import { flagPhp } from './flag';
 import { users } from './nucleo';
+// Só dentro das referências (preguiçosas): o import circular com rh-parte-b não pesa.
+import { rhVacations } from './rh-parte-b';
 
 const agora = sql`CURRENT_TIMESTAMP`;
 
@@ -324,6 +326,14 @@ export const rhSchedules = mysqlTable(
     expirationId: int('expiration_id', { unsigned: true }).references(() => rhExpirations.id, {
       onDelete: 'set null',
     }),
+    /**
+     * As férias do bloco (DR109; migração do D 002, etapa 11, V4): a chave
+     * apaga o bloco junto com as férias. Nula nos compromissos comuns e nos
+     * blocos antigos que o preenchimento não ligou (férias já apagadas).
+     */
+    vacationId: int('vacation_id', { unsigned: true }).references(() => rhVacations.id, {
+      onDelete: 'cascade',
+    }),
     color: varchar('color', { length: 7 }).default('#0d6efd'),
     createdBy: int('created_by', { unsigned: true }).references(() => users.id, { onDelete: 'set null' }),
     createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
@@ -334,6 +344,7 @@ export const rhSchedules = mysqlTable(
     index('idx_rh_sched_employee').on(t.employeeId),
     index('fk_rh_sched_expiration').on(t.expirationId),
     index('fk_rh_sched_creator').on(t.createdBy),
+    index('idx_rh_sched_vacation').on(t.vacationId),
   ],
 );
 

@@ -20,7 +20,7 @@ import { ClienteImap, CredencialRecusada, ErroImap } from '../../src/modulos/meu
 import { apagarCertificado, gerarCertificado, type Certificado } from '../apoio/smtpFalso';
 
 const DOCS = new URL('../../../../docs/', import.meta.url);
-const MIGRACOES_DO_D = new URL('../../../../packages/db/migracoes-do-d/', import.meta.url);
+const MIGRACOES_DO_D = new URL('../../../../../sql/migrations/node/', import.meta.url);
 const doc = (nome: string) => readFileSync(new URL(nome, DOCS), 'utf8');
 
 describe('verif-seg-01: a credencial recusada é distinta da conversa que caiu', () => {

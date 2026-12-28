@@ -72,8 +72,10 @@ export function tabelasDoSchema(): string[] {
  * O information_schema só mostra a esse usuário as tabelas com algum
  * privilégio, então o checkup não as procura — senão acusaria "Faltam ...
  * tabela(s)" e mandaria aplicar migrações que não faltam (revisão da junção
- * da etapa 3, rev3-02). brand_themes: os privilégios entram com a Aparência do
- * app na etapa 11 (porte-aparencia.md §3.8). As rh_* da parte (a) ganharam os
+ * da etapa 3, rev3-02). brand_themes ficou aqui até a etapa 11, que deu os
+ * privilégios dela (porte-aparencia.md §3.8; virada.md V7): desde então a
+ * lista está vazia, e o checkup procura todas as tabelas do schema. As rh_*
+ * da parte (a) ganharam os
  * privilégios na etapa Publicar do RH (porte-rh.md §16) e voltaram à conta.
  * As cinco rh_* novas da parte (b) (porte-rh.md §27) ficaram fora até a
  * etapa da API da parte (b), que deu os privilégios delas (§26, §29).
@@ -81,7 +83,7 @@ export function tabelasDoSchema(): string[] {
  * `schema` já com os privilégios da lista (porte-meu-espaco.md §15), então
  * nunca estiveram aqui; o checkup as procura desde a etapa Deploy deles.
  */
-export const TABELAS_FORA_DO_NODE: readonly string[] = ['brand_themes'];
+export const TABELAS_FORA_DO_NODE: readonly string[] = [];
 
 /** As tabelas que o checkup procura: as do schema, menos as que o Node não enxerga. */
 export function tabelasEsperadas(): string[] {

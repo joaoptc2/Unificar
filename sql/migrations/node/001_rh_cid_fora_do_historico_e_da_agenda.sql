@@ -15,12 +15,13 @@
 --
 --  É do D porque o PHP não deve aplicá-la: o PHP de produção continua
 --  gravando o CID até o D, e uma limpeza antes do D seria refeita pelo
---  próprio PHP no atestado seguinte. Espera aqui, em
---  webapp/packages/db/migracoes-do-d/, até a etapa 11 fechar a lista das
---  migrações do D e levá-la para sql/migrations/node/ (a pasta que o plano
---  reserva para elas; esta frente não escreve fora de webapp/ e deploy/vps/). Roda no dia da virada,
---  depois que o PHP para de gravar (migracao-total.md §8.11, passo 10), com o
---  tempo medido no nível 3 do ensaio (lista das migrações do D, etapa 11).
+--  próprio PHP no atestado seguinte. Desde a etapa 11 está em
+--  sql/migrations/node/, a pasta das migrações do D: o PHP não a enxerga
+--  (nem o migrate.php, nem a tela de Atualizações dele) e o executor do Node
+--  (sudo unificar-migrar --aplicar, conta de DDL) a aplica no dia da virada,
+--  depois que o PHP para de gravar (passo 10 do runbook, webapp/docs/virada.md;
+--  migracao-total.md §8.11), com o tempo medido no ensaio (virada.md, tabela
+--  das migrações do D).
 --
 --  Idempotente: a segunda execução não acha mais o padrão. Só troca a parte
 --  do CID; a frase, os dias e a data de retorno (estatística, PDR11) ficam.

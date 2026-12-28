@@ -280,6 +280,10 @@ export async function passoVencimentos(
         // Serializa as rodadas por funcionário: a conferência e o aviso ficam juntos.
         await t.execute(sql`SELECT id FROM rh_employees WHERE id = ${funcionario} FOR UPDATE`);
         if (quem.length === 0) return 0;
+        // A conferência usa o idx_notif_dedup (user_id, module, title,
+        // created_at; migração do D 004, etapa 11, V5): antes dele, só o
+        // idx_notif_user servia, e cada conselho lia todas as notificações
+        // dos destinatários (porte-rh.md §31.3).
         const ja = new Set(
           linhas<{ user_id: number }>(
             await t.execute(sql`

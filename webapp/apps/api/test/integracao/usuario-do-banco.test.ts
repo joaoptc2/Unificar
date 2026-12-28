@@ -67,7 +67,7 @@
  * é recusado.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,6 +115,7 @@ import { limparPercursoRhParteC, percorrerRhParteC } from '../apoio/rh-banco-par
 // parte (d): início
 import { limparPercursoRhD, percorrerRhParteD } from '../apoio/rh-parte-d-banco';
 // parte (d): fim
+import { colunasCitadas, juntarPorTabela, ORIGENS, type OrigemDoPrivilegio } from '../apoio/privilegios';
 import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
@@ -139,7 +140,7 @@ const TABELAS_DA_PARTE_B = new Set([
 interface Linha {
   tabela: string;
   privilegios: string;
-  origem: 'drizzle' | 'sql-opcional' | 'visao';
+  origem: OrigemDoPrivilegio;
 }
 
 /**
@@ -221,7 +222,47 @@ describe('a lista de privilégios do Node', () => {
       .map((l) => l.tabela)
       .sort();
     expect(daLista).toEqual(tabelasDrizzle);
-    expect(new Set(lista.map((l) => l.tabela)).size).toBe(lista.length);
+    // uma linha por tabela; a "migracao-do-d" é a única que repete a tabela (V6)
+    const principais = lista.filter((l) => l.origem !== 'migracao-do-d');
+    expect(new Set(principais.map((l) => l.tabela)).size).toBe(principais.length);
+    const doD = lista.filter((l) => l.origem === 'migracao-do-d');
+    expect(new Set(doD.map((l) => l.tabela)).size).toBe(doD.length);
+  });
+
+  it('origem "migracao-do-d" (etapa 11, V6): só o que nasce numa migração de sql/migrations/node/, de tabela do schema', () => {
+    const doD = lista.filter((l) => l.origem === 'migracao-do-d');
+    expect(doD.map((l) => l.tabela)).toEqual(['rh_schedules']);
+    const textoDoD = readdirSync(new URL('node/', MIGRACOES))
+      .filter((f) => f.endsWith('.sql'))
+      .map((f) => readFileSync(new URL(`node/${f}`, MIGRACOES), 'utf8'))
+      .join('\n');
+    // o CREATE TABLE da tabela no sql/ do PHP (schema.sql e sql/modules), que não tem as do D
+    const sqlDoPhp = [
+      '../schema.sql',
+      ...readdirSync(new URL('../modules/', MIGRACOES)).map((f) => `../modules/${f}`),
+    ]
+      .filter((f) => f.endsWith('.sql'))
+      .map((f) => readFileSync(new URL(f, MIGRACOES), 'utf8'))
+      .join('\n');
+    const criacao = (t: string) =>
+      new RegExp(`CREATE TABLE (?:IF NOT EXISTS )?\`?${t}\`? \\(([^]*?)\\) ENGINE`).exec(sqlDoPhp)?.[1] ?? '';
+    for (const l of doD) {
+      expect(tabelasDrizzle, l.tabela).toContain(l.tabela);
+      const cols = colunasCitadas(l.privilegios);
+      expect(cols.length, `${l.tabela}: a linha do D é por coluna`).toBeGreaterThan(0);
+      for (const c of cols) {
+        expect(textoDoD, `${l.tabela}.${c} nasce numa migração do D`).toMatch(new RegExp(`\\b${c}\\b`));
+        expect(criacao(l.tabela), `CREATE TABLE ${l.tabela} no sql/ do PHP`).not.toBe('');
+        expect(criacao(l.tabela), `${l.tabela}.${c} não está no sql/ do PHP`).not.toMatch(
+          new RegExp(`^\\s*\`?${c}\`?\\s`, 'm'),
+        );
+      }
+    }
+    // a 002 (vacation_id): o bloco de férias é criado com ela e achado por ela; ninguém a altera
+    expect(juntarPorTabela(doD).get('rh_schedules')).toEqual({
+      SELECT: ['vacation_id'],
+      INSERT: ['vacation_id'],
+    });
   });
 
   it('o checkup não procura as tabelas do schema que a lista deixa sem acesso ("-") (rev3-02)', () => {
@@ -253,7 +294,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('núcleo: settings só por leitura direta, a auditoria sem os detalhes, a fila sem reescrever a mensagem', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     expect(daLista.get('settings')).toEqual({ SELECT: 'tabela' });
     expect(daLista.get('unificar_webapp_configuracoes')).toEqual({
       SELECT: ['setting_key'],
@@ -288,7 +329,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('Conta e Administração: o Node não cria nem promove administrador, e o resto é por coluna', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     const users = daLista.get('users')!;
     for (const c of ['is_admin', 'two_factor_secret', 'two_factor_enabled', 'id'])
       expect(users.INSERT, `users INSERT(${c})`).not.toContain(c);
@@ -317,12 +358,14 @@ describe('a lista de privilégios do Node', () => {
     const semTrava = sqlDasVisoes(false).join('\n');
     expect(comTrava).not.toContain("'mail.host'");
     expect(semTrava).toContain("'mail.host'");
-    for (const proibida of ['security.', 'cron.executor', 'brand.']) expect(semTrava).not.toContain(proibida);
+    for (const proibida of ['security.', 'cron.executor']) expect(semTrava).not.toContain(proibida);
+    // Aparência (etapa 11, virada.md V7): a marca grava pela visão
+    expect(comTrava).toContain("setting_key LIKE 'brand.%'");
   });
 
   it('só concede SELECT, INSERT, UPDATE e DELETE (nada de DDL, GRANT ou FILE)', () => {
     for (const l of lista) {
-      expect(['drizzle', 'sql-opcional', 'visao']).toContain(l.origem);
+      expect(ORIGENS).toContain(l.origem);
       if (l.privilegios !== '-') expect(() => privilegiosSql(l.privilegios)).not.toThrow();
     }
     expect(() => privilegiosSql('SELECT,DROP')).toThrow();
@@ -332,7 +375,7 @@ describe('a lista de privilégios do Node', () => {
 
   it('toda coluna citada existe na tabela do schema Drizzle (um erro de digitação derrubaria o GRANT no VPS)', () => {
     for (const l of lista) {
-      if (l.origem !== 'drizzle' || l.privilegios === '-') continue;
+      if ((l.origem !== 'drizzle' && l.origem !== 'migracao-do-d') || l.privilegios === '-') continue;
       for (const [op, cols] of Object.entries(porOperacao(l.privilegios))) {
         if (cols === 'tabela') continue;
         for (const c of cols)
@@ -343,7 +386,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('Documentos: só por coluna, sem exclusão física onde ela é lógica, sem reescrever a história', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     const docs = ['doc_documents', 'doc_document_versions', 'doc_document_history', 'doc_document_acknowledgments',
       'doc_document_categories', 'doc_sectors', 'doc_user_sectors', 'doc_hospitals', 'doc_indicators', 'notifications']; // prettier-ignore
     for (const t of docs)
@@ -382,7 +425,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('carga1-04: Planejamento por coluna, sem DELETE onde a exclusão é lógica, sem regravar quem criou', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     const tabelas = ['plan_templates', 'plan_plans', 'plan_plan_items', 'plan_boards', 'plan_board_members',
       'plan_board_columns', 'plan_board_cards', 'plan_card_comments', 'plan_diagrams', 'plan_diagram_versions']; // prettier-ignore
     for (const t of tabelas) {
@@ -402,7 +445,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('Enfermagem (carga1-04/05): só por coluna, sem ler quem gravou, tentativas só acrescentadas', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     const todas = (t: string) => [...colunasDoSchema.get(t)!].sort();
     for (const t of ['enf_cirurgias', 'enf_tentativas', 'enf_procedimentos', 'enf_medicos']) {
       const ops = daLista.get(t)!;
@@ -435,7 +478,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('Comunicação: só por coluna, sem DELETE onde não há exclusão física, sem reescrever autor, canal ou data', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     const usadas = ['chat_channels', 'chat_channel_members', 'chat_messages', 'chat_message_reactions',
       'chat_message_attachments', 'chat_mentions', 'chat_channel_categories', 'chat_custom_emojis',
       'chat_channel_favorites', 'chat_presence']; // prettier-ignore
@@ -466,7 +509,7 @@ describe('a lista de privilégios do Node', () => {
   });
 
   it('RH (parte a): por coluna, sem ler o IP de quem assinou, sem reescrever a história nem o autor', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     // As tabelas que a parte (b) lê e grava seguem a §26 (o teste seguinte); as regras daqui são as da parte (a).
     const rh = lista.filter(
       (l) =>
@@ -535,7 +578,7 @@ describe('a lista de privilégios do Node', () => {
 
   // parte (d): início
   it('RH (parte d, §8): solicitações e resgates sem reescrever autor, funcionário nem custo; resgate não se apaga', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     const sol = daLista.get('rh_requests')!;
     for (const c of ['employee_id', 'type', 'vacation_id', 'requested_by', 'created_at'])
       expect(sol.UPDATE, `rh_requests.${c}`).not.toContain(c);
@@ -552,7 +595,7 @@ describe('a lista de privilégios do Node', () => {
   // parte (d): fim
 
   it('RH (parte b, §26): sem reescrever id, autor nem data de criação; histórico de renovação só acrescenta; modelos de turno só leitura', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     for (const t of TABELAS_DA_PARTE_B) {
       const l = lista.find((x) => x.tabela === t);
       expect(l, `${t} na lista`).toBeDefined();
@@ -603,7 +646,7 @@ describe('a lista de privilégios do Node', () => {
 
   // parte (c) do RH: início (docs/porte-rh-parte-c.md §8 e §16)
   it('RH (parte c): tabelas do schema Drizzle, por coluna, e o canal de denúncias só com o que a abertura, a consulta e a comissão usam', () => {
-    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const daLista = juntarPorTabela(lista);
     // as 16 tabelas da parte (c) estão no objeto `schema` (o checkup e a lista as percorrem)
     for (const t of TABELAS_RH_PARTE_C) expect(tabelasDrizzle, t).toContain(t);
     for (const t of TABELAS_RH_PARTE_C) {
@@ -658,12 +701,22 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       sql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ${BANCO}`,
     )) as unknown as [{ t: string }[]];
     const nomes = new Set(existentes.map((e) => e.t));
+    const [cols] = (await db.execute(
+      sql`SELECT CONCAT(table_name, '.', column_name) AS c FROM information_schema.columns WHERE table_schema = ${BANCO}`,
+    )) as unknown as [{ c: string }[]];
+    const colunas = new Set(cols.map((c) => c.c));
     // as visões antes dos GRANT, como o webapp_sql_privilegios (pdf2-04)
     for (const comando of sqlDasVisoes(trava)) await db.execute(sql.raw(comando));
     for (const v of VISOES_CRIADAS) nomes.add(v);
     await db.execute(sql.raw(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${usuarioBanco}'@'localhost'`));
     for (const l of lerLista()) {
       if (l.privilegios === '-' || sem.includes(l.tabela) || !nomes.has(l.tabela)) continue;
+      // "migracao-do-d" (V6): só com a tabela e as colunas já criadas (o modo "auto")
+      if (
+        l.origem === 'migracao-do-d' &&
+        !colunasCitadas(l.privilegios).every((c) => colunas.has(`${l.tabela}.${c}`))
+      )
+        continue;
       await db.execute(
         sql.raw(
           `GRANT ${privilegiosSql(l.privilegios)} ON \`${BANCO}\`.\`${l.tabela}\` TO '${usuarioBanco}'@'localhost'`,
@@ -794,7 +847,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await expect(
       conexao.query("INSERT INTO settings (setting_key, setting_value) VALUES ('mail.host', 'x')"),
     ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
-    for (const chave of ['mail.host', 'security.session_epoch', 'cron.executor', 'brand.logo']) {
+    for (const chave of ['mail.host', 'security.session_epoch', 'cron.executor', 'cron.secret']) {
       await expect(
         conexao.query(
           'INSERT INTO unificar_webapp_configuracoes (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
@@ -2794,6 +2847,90 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         (SELECT id FROM users WHERE username = ${`${P}enfadm`})`);
       if (estavaAtivo === false) await definirModuloAtivo(db, 'enfermagem', false);
       if (estavaAtivo === null) await db.execute(sql`DELETE FROM modules WHERE slug = 'enfermagem'`);
+    }
+  });
+
+  it('Aparência (etapa 11, virada.md V7) com esse usuário: marca, imagem, temas, aplicar, excluir e unidade', async () => {
+    const db = raiz.deps.banco.db;
+    const AP = `${API}/aparencia`;
+    const [antes] = (await db.execute(
+      sql`SELECT setting_key AS k, setting_value AS v FROM settings WHERE setting_key LIKE 'brand.%' OR setting_key = 'org_name'`,
+    )) as unknown as [{ k: string; v: string | null }[]];
+    // o cartão das unidades só aparece com duas ou mais unidades ativas
+    const ativas = async () =>
+      (
+        (await db.execute(
+          sql`SELECT id FROM doc_hospitals WHERE deleted_at IS NULL AND is_active = 1 ORDER BY id`,
+        )) as unknown as [{ id: number }[]]
+      )[0].map((l) => Number(l.id));
+    const criadas: number[] = [];
+    while ((await ativas()).length < 2) {
+      await db.execute(
+        sql`INSERT INTO doc_hospitals (name, is_active) VALUES (${`${P}Unidade ${criadas.length}`}, 1)`,
+      );
+      criadas.push(
+        Number(
+          (
+            (await db.execute(sql`SELECT MAX(id) AS id FROM doc_hospitals`)) as unknown as [{ id: number }[]]
+          )[0][0]!.id,
+        ),
+      );
+    }
+    const unidade = (await ativas())[0]!;
+    await criarUsuario(db, {
+      username: `${P}aparencia`,
+      hash: await gerarHashSenha('Senha@Forte1'),
+      admin: true,
+      email: `${P}aparencia@example.com`,
+    });
+    await limparTentativas(raiz.deps);
+    const sessao = (await entrar(restrito.app, `${P}aparencia`, 'Senha@Forte1')).sessao as Sessao;
+    const pedir = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown) => {
+      const r = await restrito.app.inject({
+        method,
+        url: `${AP}${url}`,
+        ...comSessao(sessao, payload === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+      });
+      expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+      return r;
+    };
+    try {
+      await pedir('GET', '');
+      // salvar a marca (brand.% pela visão de configurações)
+      await pedir('PUT', '', { home_subtitle: `${P}subtítulo` });
+      const [salvo] = (await db.execute(
+        sql`SELECT setting_value AS v FROM settings WHERE setting_key = 'brand.home_subtitle'`,
+      )) as unknown as [{ v: string }[]];
+      expect(salvo[0]?.v).toBe(`${P}subtítulo`);
+      // a imagem (uploads/branding) e a retirada dela
+      const m = multipart({}, { arquivo: { nome: 'l.png', tipo: 'image/png', bytes: PNG_1PX } });
+      const img = await restrito.app.inject({
+        method: 'POST',
+        url: `${AP}/imagens/logo`,
+        ...comSessao(sessao, m.headers),
+        payload: m.payload,
+      });
+      expect(img.statusCode, img.body.slice(0, 300)).toBe(200);
+      await pedir('DELETE', '/imagens/logo');
+      // temas: salvar, listar, aplicar (UPDATE applied_at e brand.theme_id) e excluir
+      const tema = (await pedir('POST', '/temas', { nome: `${P}tema` })).json<{ id: number }>();
+      expect((await pedir('GET', '/temas')).body).toContain(`${P}tema`);
+      await pedir('GET', `/temas/${tema.id}/valores`);
+      await pedir('POST', `/temas/${tema.id}/aplicar`);
+      await pedir('DELETE', `/temas/${tema.id}`);
+      // unidades: a lista (id e nome de doc_hospitals) e a cor de uma
+      expect((await pedir('GET', '/unidades')).body).toContain(`"id":${unidade}`);
+      await pedir('PUT', `/unidades/${unidade}`, { primary: '#0d5c8f' });
+      await pedir('POST', '/restaurar', { manterImagens: true });
+    } finally {
+      await db.execute(
+        sql`DELETE FROM settings WHERE setting_key LIKE 'brand.%' OR setting_key = 'org_name'`,
+      );
+      for (const l of antes)
+        await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${l.k}, ${l.v})`);
+      await db.execute(sql`DELETE FROM brand_themes WHERE name LIKE ${`${P}%`}`);
+      for (const id of criadas) await db.execute(sql`DELETE FROM doc_hospitals WHERE id = ${id}`);
     }
   });
   it('Documentos (parte 2) com esse usuário: indicadores, lançamentos, importação, exportação, planos, painel e a tarefa de vencimento', async () => {

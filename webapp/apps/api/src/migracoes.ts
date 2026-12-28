@@ -8,6 +8,13 @@
  *   node dist/migracoes.js --aplicar         # aplica as pendentes (para no primeiro erro)
  *   node dist/migracoes.js --marcar-todas    # instalação nova (provisionar.sh)
  *
+ * Duas pastas (etapa 11, V1; migracao-total.md §2, item 1): a MIGRACOES_DIR
+ * (sql/migrations, as que o PHP também aplica) e a subpasta node/ dela (as
+ * migrações do D, que o PHP não enxerga), nessa ordem; as da subpasta entram
+ * em schema_migrations como `node/<arquivo>`. O --marcar-todas (instalação
+ * nova, banco criado do sql/schema.sql, que não tem as do D) marca só as de
+ * cima e deixa as do D pendentes, para o --aplicar seguinte rodá-las.
+ *
  * Conecta com a conta de DDL do servidor (MIGRACOES_DB_USER e
  * MIGRACOES_DB_PASSWORD, de /etc/unificar/migracoes.env, root 0600), nunca
  * com a do Node; o banco e o socket vêm do webapp.env. Segura
@@ -32,7 +39,13 @@ import { createConnection, type Connection } from 'mysql2/promise';
 import { z } from 'zod';
 import { Administracao, Nucleo } from '@unificar/shared';
 import { jsonComoPhp } from './nucleo/auditoria';
-import { arquivosDeMigracao, dividirSql, esquecerPendencia, lerArquivoDeMigracao } from './admin/migracoes';
+import {
+  arquivosDeMigracao,
+  dividirSql,
+  ehMigracaoDoD,
+  esquecerPendencia,
+  lerArquivoDeMigracao,
+} from './admin/migracoes';
 
 const A = Administracao;
 const USO = 'uso: node dist/migracoes.js --status | --aplicar | --marcar-todas';
@@ -187,7 +200,10 @@ export async function principal(
     try {
       if (opcoes.has('--marcar-todas')) {
         await garantirTabela(c);
-        for (const f of arquivos) {
+        // As do D (node/) não estão no sql/schema.sql de uma instalação nova:
+        // ficam pendentes, para o --aplicar seguinte (V1).
+        const doD = arquivos.filter(ehMigracaoDoD);
+        for (const f of arquivos.filter((a) => !ehMigracaoDoD(a))) {
           await c.query(
             `INSERT INTO schema_migrations (filename, notes) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE applied_at = applied_at`,
@@ -195,6 +211,8 @@ export async function principal(
           );
         }
         saida('Todas as migrações foram marcadas como aplicadas.');
+        if (doD.length > 0)
+          saida(`As ${doD.length} migrações do D (node/) ficaram pendentes: aplique com --aplicar.`);
         await esquecerAvisoDoTopo(a, saida);
         return SAIDA_MIGRACOES.ok;
       }

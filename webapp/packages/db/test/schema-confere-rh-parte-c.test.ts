@@ -18,8 +18,7 @@
  * tempo.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { SQL, is, type Column } from 'drizzle-orm';
-import { MySqlDialect, getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
+import { getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import {
   TABELAS_RH_PARTE_C,
   criarBanco,
@@ -40,6 +39,11 @@ import {
   rhSurveyResponses,
   rhSurveys,
   schema,
+  compararChavePrimaria,
+  compararChaves,
+  compararColunas,
+  compararIndices,
+  compararPadroes,
 } from '../src';
 
 const banco = criarBanco({
@@ -74,30 +78,6 @@ const TABELAS: MySqlTable[] = [
   rhOnboardingProgress,
 ];
 
-const dialeto = new MySqlDialect();
-
-/** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
-function padraoDoBanco(v: string | null): string | null {
-  if (v === null || v === 'NULL') return null;
-  if (v === 'current_timestamp()') return 'CURRENT_TIMESTAMP';
-  return v.replace(/^'(.*)'$/, '$1');
-}
-
-function padraoDoSchema(c: Column): string | null {
-  const d: unknown = c.default;
-  if (d === undefined || d === null) return null;
-  if (is(d, SQL)) return dialeto.sqlToQuery(d).sql.toUpperCase();
-  if (typeof d === 'boolean') return d ? '1' : '0';
-  if (typeof d === 'number' || typeof d === 'string') return String(d);
-  throw new Error(`padrão de tipo inesperado na coluna ${c.name}`);
-}
-
-/** Tipo do banco sem largura de exibição (int(10) → int) e com BOOLEAN = tinyint(1). */
-function tipoDoBanco(columnType: string): string {
-  if (columnType === 'tinyint(1)') return 'boolean';
-  return columnType.replace(/^(tinyint|smallint|int|bigint)\(\d+\)/, '$1');
-}
-
 describe('RH parte (c): schema Drizzle × information_schema', () => {
   it('a lista TABELAS_RH_PARTE_C é a das tabelas declaradas, e todas existem no banco', async () => {
     const nomes = TABELAS.map((t) => getTableConfig(t).name).sort();
@@ -123,102 +103,31 @@ describe('RH parte (c): schema Drizzle × information_schema', () => {
   for (const tabela of TABELAS) {
     const cfg = getTableConfig(tabela);
 
+    // As comparações são as do schema-confere de produção (src/conferir.ts;
+    // etapa 11, virada.md V9).
     it(`${cfg.name}: mesmas colunas, tipos e nulidade`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`,
-        [cfg.name],
-      );
-      const doBanco = (linhas as { COLUMN_NAME: string; COLUMN_TYPE: string; IS_NULLABLE: string }[]).map(
-        (c) => ({
-          nome: c.COLUMN_NAME,
-          tipo: tipoDoBanco(c.COLUMN_TYPE),
-          nulo: c.IS_NULLABLE === 'YES',
-        }),
-      );
-      const doSchema = cfg.columns.map((c) => ({ nome: c.name, tipo: c.getSQLType(), nulo: !c.notNull }));
-      expect(doSchema).toEqual(doBanco);
+      const c = await compararColunas(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
 
     it(`${cfg.name}: mesmos padrões e auto_increment`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT COLUMN_NAME, COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`,
-        [cfg.name],
-      );
-      const doBanco = (linhas as { COLUMN_NAME: string; COLUMN_DEFAULT: string | null; EXTRA: string }[]).map(
-        (c) => ({
-          nome: c.COLUMN_NAME,
-          padrao: padraoDoBanco(c.COLUMN_DEFAULT),
-          autoIncremento: c.EXTRA.includes('auto_increment'),
-        }),
-      );
-      const doSchema = cfg.columns.map((c) => ({
-        nome: c.name,
-        padrao: padraoDoSchema(c),
-        autoIncremento: 'autoIncrement' in c && c.autoIncrement === true,
-      }));
-      expect(doSchema).toEqual(doBanco);
+      const c = await compararPadroes(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
 
     it(`${cfg.name}: mesmos índices (nome, unicidade e colunas)`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT INDEX_NAME AS nome, NON_UNIQUE = 0 AS unico,
-                GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS colunas
-           FROM information_schema.STATISTICS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME <> 'PRIMARY'
-          GROUP BY INDEX_NAME, NON_UNIQUE ORDER BY INDEX_NAME`,
-        [cfg.name],
-      );
-      const doBanco = (linhas as { nome: string; unico: number; colunas: string }[])
-        .map((i) => ({ nome: i.nome, unico: Number(i.unico) === 1, colunas: i.colunas }))
-        .sort((a, b) => a.nome.localeCompare(b.nome));
-      const doSchema = cfg.indexes
-        .map((i) => ({
-          nome: i.config.name,
-          unico: i.config.unique === true,
-          colunas: i.config.columns.map((c) => (c as Column).name).join(','),
-        }))
-        .sort((a, b) => a.nome.localeCompare(b.nome));
-      expect(doSchema).toEqual(doBanco);
+      const c = await compararIndices(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
 
     it(`${cfg.name}: mesma chave primária`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS colunas
-           FROM information_schema.STATISTICS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = 'PRIMARY'`,
-        [cfg.name],
-      );
-      const composta = cfg.primaryKeys[0]?.columns.map((c) => c.name);
-      const simples = cfg.columns.filter((c) => c.primary).map((c) => c.name);
-      expect((composta ?? simples).join(',')).toBe((linhas as { colunas: string }[])[0]?.colunas);
+      const c = await compararChavePrimaria(banco.pool, tabela);
+      expect(c.doSchema).toBe(c.doBanco);
     });
 
     it(`${cfg.name}: mesmas chaves estrangeiras (coluna, destino e regras)`, async () => {
-      const [linhas] = await banco.pool.query(
-        `SELECT k.COLUMN_NAME AS coluna, k.REFERENCED_TABLE_NAME AS tabela,
-                k.REFERENCED_COLUMN_NAME AS colunaDestino, r.DELETE_RULE AS aoExcluir, r.UPDATE_RULE AS aoAtualizar
-           FROM information_schema.REFERENTIAL_CONSTRAINTS r
-           JOIN information_schema.KEY_COLUMN_USAGE k
-             ON k.CONSTRAINT_SCHEMA = r.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = r.CONSTRAINT_NAME
-            AND k.TABLE_NAME = r.TABLE_NAME
-          WHERE r.CONSTRAINT_SCHEMA = DATABASE() AND r.TABLE_NAME = ? ORDER BY k.COLUMN_NAME`,
-        [cfg.name],
-      );
-      const doSchema = cfg.foreignKeys
-        .map((fk) => {
-          const ref = fk.reference();
-          return {
-            coluna: ref.columns.map((c) => c.name).join(','),
-            tabela: getTableConfig(ref.foreignTable).name,
-            colunaDestino: ref.foreignColumns.map((c) => c.name).join(','),
-            aoExcluir: (fk.onDelete ?? 'restrict').toUpperCase(),
-            aoAtualizar: (fk.onUpdate ?? 'restrict').toUpperCase(),
-          };
-        })
-        .sort((a, b) => a.coluna.localeCompare(b.coluna));
-      expect(doSchema).toEqual(linhas);
+      const c = await compararChaves(banco.pool, tabela);
+      expect(c.doSchema).toEqual(c.doBanco);
     });
   }
 

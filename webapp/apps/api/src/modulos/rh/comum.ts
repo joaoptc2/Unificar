@@ -242,9 +242,10 @@ export function chaveDuplicada(erro: unknown, chave: string): boolean {
  * 1): a ficha e a impressão mostram o histórico a quem tem só
  * employees.view, e o app já não grava o CID (XR2). Até a virada o PHP de
  * produção continua gravando; a migração do dia da virada
- * (webapp/packages/db/migracoes-do-d/001_rh_cid_fora_do_historico_e_da_agenda.sql,
- * que a etapa 11 leva para sql/migrations/node/) limpa o que ficou no banco
- * com a mesma expressão.
+ * (sql/migrations/node/001_rh_cid_fora_do_historico_e_da_agenda.sql, desde a
+ * etapa 11; webapp/docs/virada.md, V3) limpa o que ficou no banco com a mesma
+ * expressão. O corte na leitura continua: um banco restaurado de antes do D
+ * (contingência R2 e volta ao app) ainda traz o CID até a migração rodar.
  */
 const AFASTAMENTO_COM_CID =
   /^(Afastado por atestado médico de \d+ dia\(s\)) \(CID .*\)(\. Retorno previsto: \d{2}\/\d{2}\/\d{4}\.)$/s;

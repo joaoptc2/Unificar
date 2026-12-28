@@ -4,6 +4,14 @@
  * PHP (Core\Migrations), com o mesmo split, os mesmos códigos tolerados e as
  * mesmas notas.
  *
+ * Duas pastas (migracao-total.md §2, item 1; etapa 11, V1): `sql/migrations/`,
+ * as que o PHP também aplica, e `sql/migrations/node/`, as migrações do D (as
+ * que o PHP não tolera ou que só o app novo aplica). O PHP não enxerga a
+ * subpasta (o glob de Migrations::files() não desce); aqui se leem as duas, a
+ * de cima primeiro, e as da subpasta entram em schema_migrations com o nome
+ * `node/<arquivo>` (nunca colidem com as de cima nem confundem o PHP, que só
+ * compara os nomes dos arquivos dele).
+ *
  * A API só LÊ (a tela de Atualizações, o aviso de pendência no topo e o
  * checkup): o usuário do banco do Node não tem DDL (plano §6 item 16). Quem
  * aplica é o comando `node dist/migracoes.js` (src/migracoes.ts), com a conta
@@ -84,26 +92,51 @@ export function dividirSql(texto: string): string[] {
 export interface ArquivosDeMigracao {
   /** A pasta existe? Ausente ≠ vazia (Migrations::temSql). */
   pastaEncontrada: boolean;
-  /** Os .sql em ordem natural (natsort). */
+  /**
+   * Os .sql em ordem natural (natsort): primeiro os de cima, depois os da
+   * subpasta das migrações do D, com o prefixo `node/` (V1).
+   */
   arquivos: string[];
 }
 
-/** Migrations::files + temSql (N/Migrations.php:66-85). */
+/** A subpasta das migrações do D, dentro de sql/migrations (V1). */
+export const SUBPASTA_DO_D = 'node';
+const PREFIXO_DO_D = `${SUBPASTA_DO_D}/`;
+
+/** A migração é do D (está na subpasta node/)? */
+export const ehMigracaoDoD = (arquivo: string): boolean => arquivo.startsWith(PREFIXO_DO_D);
+
+/** O glob('*.sql') + natsort do PHP numa pasta: na ordem do strnatcmp (fid1-01). */
+function sqlDaPasta(pasta: string): string[] {
+  return A.ordenarComoNatsort(
+    readdirSync(pasta).filter((f) => f.endsWith('.sql') && statSync(join(pasta, f)).isFile()),
+  );
+}
+
+/**
+ * Migrations::files + temSql (N/Migrations.php:66-85), mais a subpasta
+ * `node/` (V1): as de cima primeiro, depois as do D como `node/<arquivo>`.
+ * Subpasta ausente: só as de cima (o caso de antes da etapa 11).
+ */
 export function arquivosDeMigracao(pasta: string): ArquivosDeMigracao {
   if (pasta === '' || !existsSync(pasta) || !statSync(pasta).isDirectory()) {
     return { pastaEncontrada: false, arquivos: [] };
   }
-  // O glob('*.sql') + natsort do PHP: sem os ocultos, na ordem do strnatcmp (fid1-01).
-  const arquivos = A.ordenarComoNatsort(
-    readdirSync(pasta).filter((f) => f.endsWith('.sql') && statSync(join(pasta, f)).isFile()),
-  );
-  return { pastaEncontrada: true, arquivos };
+  const sub = join(pasta, SUBPASTA_DO_D);
+  const doD =
+    existsSync(sub) && statSync(sub).isDirectory() ? sqlDaPasta(sub).map((f) => `${PREFIXO_DO_D}${f}`) : [];
+  return { pastaEncontrada: true, arquivos: [...sqlDaPasta(pasta), ...doD] };
 }
 
-/** O conteúdo de um arquivo de migração (só pelo nome: nada de caminho de fora da pasta). */
+/**
+ * O conteúdo de um arquivo de migração, só pelo nome (`x.sql` ou
+ * `node/x.sql`): nada de caminho de fora da pasta nem de outra subpasta.
+ */
 export function lerArquivoDeMigracao(pasta: string, arquivo: string): string | null {
-  const nome = basename(arquivo);
-  const caminho = join(pasta, nome);
+  const doD = ehMigracaoDoD(arquivo);
+  const nome = basename(doD ? arquivo.slice(PREFIXO_DO_D.length) : arquivo);
+  if (nome !== (doD ? arquivo.slice(PREFIXO_DO_D.length) : arquivo)) return null;
+  const caminho = doD ? join(pasta, SUBPASTA_DO_D, nome) : join(pasta, nome);
   return existsSync(caminho) && statSync(caminho).isFile() ? readFileSync(caminho, 'utf8') : null;
 }
 

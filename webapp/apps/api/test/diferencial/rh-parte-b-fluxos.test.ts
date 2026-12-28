@@ -369,9 +369,14 @@ describe('férias', () => {
     expect(await auditoriaDesde(desde, ['f', idApp], { employee_id: ['e', emp[3]!] })).toEqual(auditPhp);
     const bloco = async (id: number) =>
       await q(sql`SELECT * FROM rh_schedules WHERE title LIKE ${RH.likeDoBlocoDeFerias(id)}`);
-    expect((await bloco(idApp)).map((l) => sem(l, ['title', 'employee_id']))).toEqual(
-      (await bloco(idPhp)).map((l) => sem(l, ['title', 'employee_id'])),
+    // Divergência da migração do D 002 (DR109; etapa 11, virada.md DV2): o
+    // app liga o bloco pela coluna vacation_id, o PHP a deixa nula.
+    const ligacao = async (id: number) => (await bloco(id)).map((l) => l.vacation_id);
+    expect((await bloco(idApp)).map((l) => sem(l, ['title', 'employee_id', 'vacation_id']))).toEqual(
+      (await bloco(idPhp)).map((l) => sem(l, ['title', 'employee_id', 'vacation_id'])),
     );
+    expect(await ligacao(idApp)).toEqual([idApp]);
+    expect(await ligacao(idPhp)).toEqual([null]);
     expect((await bloco(idApp))[0]?.title).toBe(RH.tituloDoBlocoDeFerias(`${P}Pessoa 3`, idApp));
 
     // Interoperação.
@@ -395,9 +400,10 @@ describe('férias', () => {
     ).toEqual(
       sem((await q(sql`SELECT * FROM rh_vacations WHERE id = ${idPhp}`))[0], ['employee_id', 'approved_at']),
     );
-    expect((await bloco(idApp)).map((l) => sem(l, ['title', 'employee_id']))).toEqual(
-      (await bloco(idPhp)).map((l) => sem(l, ['title', 'employee_id'])),
+    expect((await bloco(idApp)).map((l) => sem(l, ['title', 'employee_id', 'vacation_id']))).toEqual(
+      (await bloco(idPhp)).map((l) => sem(l, ['title', 'employee_id', 'vacation_id'])),
     );
+    expect(await ligacao(idApp)).toEqual([idApp]);
 
     desde = await ultimoAudit();
     await cliente.postar(`${PHP_RH}vacations&action=delete`, { id: String(idPhp) });

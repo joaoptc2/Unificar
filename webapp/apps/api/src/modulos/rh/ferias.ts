@@ -7,9 +7,12 @@
  * RHB42) e `decidirFerias` (a tela Solicitações, RHB43). Rotas sob
  * {BASE_PATH}/api/rh.
  *
- * Ligação férias ↔ agenda (DR109): até o D, pelo título exato "Ferias: {nome}
- * [vac:{id}]" — o formato do PHP, que continua lendo e gravando; a coluna
- * `rh_schedules.vacation_id` entra pela migração do D (lista da etapa 11).
+ * Ligação férias ↔ agenda (DR109): pela coluna `rh_schedules.vacation_id`
+ * (migração do D 002, etapa 11, V4), com a chave que apaga o bloco junto com
+ * as férias. O título continua "Ferias: {nome} [vac:{id}]" (o que a agenda
+ * mostra desde o PHP), e um bloco antigo sem a coluna (gravado pelo PHP e não
+ * ligado pelo preenchimento da migração) continua reconhecido pelo fim exato
+ * do título (XR109).
  * Excluir apaga SÓ o bloco destas férias (XR109; o PHP levava os de outras,
  * PDR105). A decisão sempre sincroniza a agenda (XR110, DR117). Validações no
  * cadastro e na edição (XR108, DR116); funcionário com valor inativo (XR107).
@@ -108,10 +111,19 @@ export async function feriasSobrepostas(
 // Bloco na agenda (RHB40, RHB41; DR109, XR109)
 // ---------------------------------------------------------------------------
 
-/** Apaga o bloco DESTAS férias na agenda (o título exato com " [vac:{id}]"). */
+/**
+ * O bloco DESTAS férias na agenda: o ligado pela coluna (V4) ou, sem a
+ * ligação, o de título exato com " [vac:{id}]" (o antigo, XR109). Um bloco
+ * ligado a OUTRAS férias nunca entra, mesmo que o título tenha sido editado
+ * na agenda e termine igual.
+ */
+export const blocoDasFerias = (idFerias: number) =>
+  sql`(vacation_id = ${idFerias} OR (vacation_id IS NULL AND title LIKE ${RH.likeDoBlocoDeFerias(idFerias)}))`;
+
+/** Apaga o bloco DESTAS férias na agenda (pela coluna ou, nos antigos, pelo título). */
 export async function apagarBlocoDeFerias(t: Db, idFerias: number, soCompromisso = false): Promise<number> {
   const r = await t.execute(sql`
-    DELETE FROM rh_schedules WHERE title LIKE ${RH.likeDoBlocoDeFerias(idFerias)}${
+    DELETE FROM rh_schedules WHERE ${blocoDasFerias(idFerias)}${
       soCompromisso ? sql` AND event_type = 'compromisso'` : sql``
     }`);
   return (r as unknown as [{ affectedRows: number }])[0].affectedRows;
@@ -119,7 +131,9 @@ export async function apagarBlocoDeFerias(t: Db, idFerias: number, soCompromisso
 
 /**
  * syncSchedule: sem início ou fim, nada; senão apaga o bloco destas férias e
- * cria "Ferias: {nome} [vac:{id}]" na data de início (um dia só, DR118).
+ * cria "Ferias: {nome} [vac:{id}]" na data de início (um dia só, DR118),
+ * ligado pela coluna vacation_id (V4). Editar as férias move o bloco assim
+ * (apaga e cria na data nova).
  */
 export async function sincronizarBlocoDeFerias(
   t: Db,
@@ -132,9 +146,9 @@ export async function sincronizarBlocoDeFerias(
   const f = await lerFuncionario(t, dados.employee_id);
   const C = RH.BLOCO_FERIAS_NA_AGENDA;
   await t.execute(sql`
-    INSERT INTO rh_schedules (employee_id, title, event_date, end_time, event_type, color, created_by)
+    INSERT INTO rh_schedules (employee_id, title, event_date, end_time, event_type, vacation_id, color, created_by)
     VALUES (${dados.employee_id}, ${RH.tituloDoBlocoDeFerias(f?.nome ?? '', idFerias)}, ${dados.start_date}, NULL,
-            ${C.tipo}, ${C.cor}, ${por})`);
+            ${C.tipo}, ${idFerias}, ${C.cor}, ${por})`);
 }
 
 // ---------------------------------------------------------------------------

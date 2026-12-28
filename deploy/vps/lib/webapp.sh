@@ -173,6 +173,16 @@ privilegios_sql() {
 # sem as chaves do servidor SMTP (porte-administracao.md §3.7, DA5) e um
 # Node invadido não redireciona os e-mails. Com 0, a tela de e-mail grava o
 # servidor pela visão, como o PHP sem o mail.lock.
+#
+# DO_D (etapa 11, webapp/docs/virada.md V6): as linhas de origem
+# "migracao-do-d" dão privilégio em tabela ou coluna que só existe depois das
+# migrações do D (sql/migrations/node/). Com "auto" (o padrão), cada uma entra
+# se a tabela e TODAS as colunas citadas já existem no banco, e é pulada com
+# aviso se não (a instalação de T-7 vem antes das migrações do D; e depois do
+# D um provisionar comum continua dando esses GRANT, em vez de perdê-los no
+# REVOKE ALL). Com "exigir" (o passo pós-migração do runbook:
+# provisionar.sh --somente privilegios), faltar tabela ou coluna é erro: a
+# migração do D que a cria não foi aplicada.
 webapp_visoes_sql() {
     local visoes=$1 trava=${2:-1}
     [[ $trava == 0 || $trava == 1 ]] || erro "MAIL_LOCK precisa ser 0 ou 1 (está '$trava')"
@@ -184,14 +194,16 @@ webapp_visoes_sql() {
 }
 
 webapp_sql_privilegios() {
-    local lista=$1 banco=$2 usuario=$3 trava=${4:-1}
+    local lista=$1 banco=$2 usuario=$3 trava=${4:-1} do_d=${5:-auto}
     [[ -f $lista ]] || erro "lista de privilégios não encontrada: $lista"
     [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ && $usuario =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "banco/usuário inválidos"
+    [[ $do_d == auto || $do_d == exigir ]] || erro "modo das migrações do D inválido: $do_d (auto ou exigir)"
     local visoes
     visoes=$(dirname -- "$lista")/webapp-visoes.sql
     [[ -f $visoes ]] || erro "visões do usuário do Node não encontradas: $visoes"
-    local existentes
+    local existentes colunas
     existentes=$(mariadb -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$banco'")
+    colunas=$(mariadb -N -B -e "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns WHERE table_schema='$banco'")
     printf 'USE \x60%s\x60;\n' "$banco"
     webapp_visoes_sql "$visoes" "$trava"
     printf '\n'
@@ -200,9 +212,23 @@ webapp_sql_privilegios() {
     while read -r tabela privs origem _resto; do
         [[ -z $tabela || $tabela == \#* ]] && continue
         [[ $tabela =~ ^[a-z0-9_]+$ ]] || erro "nome de tabela inválido na lista: $tabela"
-        [[ $origem == drizzle || $origem == sql-opcional || $origem == visao ]] || erro "origem inválida para $tabela: $origem"
+        [[ $origem == drizzle || $origem == sql-opcional || $origem == visao || $origem == migracao-do-d ]] || erro "origem inválida para $tabela: $origem"
         [[ $privs == - ]] && continue
-        if [[ $origem != visao ]] && ! grep -qxF -- "$tabela" <<<"$existentes"; then
+        if [[ $origem == migracao-do-d ]]; then
+            # Tabela ou colunas que só nascem nas migrações do D (V6).
+            local falta="" col
+            grep -qxF -- "$tabela" <<<"$existentes" || falta="a tabela $tabela"
+            if [[ -z $falta ]]; then
+                for col in $(grep -oE '\([a-z0-9_,]+\)' <<<"$privs" | tr -d '()' | tr ',' '\n' | sort -u); do
+                    grep -qxF -- "$tabela.$col" <<<"$colunas" || falta+="${falta:+, }a coluna $tabela.$col"
+                done
+            fi
+            if [[ -n $falta ]]; then
+                [[ $do_d == exigir ]] && erro "falta $falta em $banco: a migração do D que a cria não foi aplicada (sudo unificar-migrar --status)"
+                aviso "falta $falta em $banco (antes das migrações do D): o GRANT dela fica para o passo pós-migração (provisionar.sh --somente privilegios)"
+                continue
+            fi
+        elif [[ $origem != visao ]] && ! grep -qxF -- "$tabela" <<<"$existentes"; then
             if [[ $origem == sql-opcional ]]; then
                 aviso "tabela $tabela não existe em $banco (módulo não instalado): sem privilégio nela"
                 continue
@@ -737,7 +763,9 @@ webapp_comando_operador() {
     shift 2
     [[ ${1:-} == -- ]] && shift
     : "${NODE_DIR:?}" "${WEBAPP_ATUAL:?}" "${WEBAPP_ENV:?}" "${USUARIO_CLI:?}"
-    case $comando in migracoes | contas) ;; *) erro "comando do operador desconhecido: $comando" ;; esac
+    # schema-confere e arquivos-conferir: os da virada (etapa 11,
+    # webapp/docs/virada.md V9 e V12), só leitura, com a conta de DDL.
+    case $comando in migracoes | contas | schema-confere | arquivos-conferir) ;; *) erro "comando do operador desconhecido: $comando" ;; esac
     local js=$WEBAPP_ATUAL/api/dist/$comando.js
     [[ -f $js ]] || erro "a versão publicada não tem dist/$comando.js ($js): publique uma versão da etapa 3 (unificar-publicar)."
     [[ -f $WEBAPP_ENV ]] || erro "não achei $WEBAPP_ENV (o app novo está instalado? provisionar.sh --somente webapp)"
@@ -749,7 +777,7 @@ webapp_comando_operador() {
     done
     id "$USUARIO_CLI" >/dev/null 2>&1 || erro "o usuário $USUARIO_CLI não existe: rode 'provisionar.sh --somente webapp'."
     local -a vars=()
-    for chave in DB_SOCKET DB_HOST DB_PORT DB_NAME MIGRACOES_DIR REDIS_URL REDIS_PREFIX APP_NAME; do
+    for chave in DB_SOCKET DB_HOST DB_PORT DB_NAME MIGRACOES_DIR REDIS_URL REDIS_PREFIX APP_NAME UPLOADS_DIR STORAGE_DIR; do
         v=$(valor_env "$WEBAPP_ENV" "$chave")
         [[ -n $v ]] && vars+=("$chave=$v")
     done

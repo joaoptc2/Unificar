@@ -23,8 +23,13 @@
 #  Formato: tabela, privilégios separados por vírgula ("-" = nenhum; colunas
 #  entre parênteses = só essas colunas), e a origem: "drizzle" (tabela do
 #  schema), "sql-opcional" (SQL à mão; a tabela pode não existir numa
-#  instalação sem o módulo — o provisionar.sh pula e avisa) ou "visao"
-#  (criada por webapp-visoes.sql, aplicado antes destes GRANT).
+#  instalação sem o módulo — o provisionar.sh pula e avisa), "visao"
+#  (criada por webapp-visoes.sql, aplicado antes destes GRANT) ou
+#  "migracao-do-d" (tabela ou colunas que só nascem nas migrações do D,
+#  sql/migrations/node/; etapa 11, webapp/docs/virada.md V6): uma linha a mais
+#  da tabela, só com o que é do D. Antes das migrações do D o provisionar.sh
+#  pula a linha e avisa (a instalação de T-7); depois delas a dá, e o passo
+#  pós-migração do runbook (provisionar.sh --somente privilegios) a exige.
 #
 #  Uma rota nova que grave numa tabela que não está aqui falha com "command
 #  denied" no ensaio local (o e2e roda com este usuário). É de propósito.
@@ -202,8 +207,10 @@ doc_document_acknowledgments SELECT(id,document_id,user_id,cycle,document_versio
 doc_document_categories   SELECT(id,name,description,icon,sort_order,is_active),INSERT(id,name,description,icon,sort_order,is_active,created_at),UPDATE(name,description,icon,sort_order,is_active),DELETE drizzle
 doc_sectors               SELECT(id,hospital_id,name,code,description,is_active,deleted_at),INSERT(id,hospital_id,name,code,description,is_active,created_at,updated_at,deleted_at),UPDATE(name,code,description,is_active,updated_at,deleted_at) drizzle
 doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,created_at),DELETE drizzle
-# A marca por unidade só vale com mais de uma unidade ativa (nucleo/marca.ts).
-doc_hospitals             SELECT(is_active,deleted_at)   drizzle
+# A marca por unidade só vale com mais de uma unidade ativa (nucleo/marca.ts);
+# o cartão das unidades da Aparência lista id e nome (etapa 11, V7;
+# porte-aparencia.md §3.8).
+doc_hospitals             SELECT(id,name,is_active,deleted_at) drizzle
 
 # ---- Documentos, parte 2 (webapp/docs/porte-documentos-parte2.md, §8) ----
 # Indicadores, variáveis, lançamentos, valores das variáveis e planos de
@@ -283,15 +290,18 @@ plan_diagrams             SELECT(id,title,description,kind,data,thumbnail_svg,pl
 plan_diagram_versions     SELECT(id,diagram_id,version,title,data,note,created_by,created_at),INSERT(id,diagram_id,version,title,data,note,created_by,created_at) drizzle
 
 # ---- Aparência (etapa 4, webapp/docs/porte-aparencia.md) ------------------
-# Temas salvos do portal: a API da Aparência lê e grava (rotas /aparencia/temas),
-# mas a Aparência do app só é publicada na etapa 11, e os privilégios entram
-# com ela. Planejados (porte-aparencia.md §3.8), por coluna:
+# Temas salvos do portal: a API da Aparência lê e grava (rotas /aparencia/temas).
+# Os privilégios entraram na etapa 11 (webapp/docs/virada.md V7), os
+# planejados na porte-aparencia.md §3.8, por coluna:
 # SELECT(id, name, description, values_json, is_snapshot) — applied_at só é
 # escrito —, INSERT(name, description, values_json, is_snapshot, created_by)
 # — o INSERT do app cita só estas, como o PHP; id, created_at e applied_at
-# ficam com o padrão da tabela —, UPDATE(applied_at) e DELETE. Conferido com
-# um usuário de banco só com esse GRANT (integracao/aparencia-revisao1.test.ts).
-brand_themes              -                              drizzle
+# ficam com o padrão da tabela —, UPDATE(applied_at) e DELETE (a exclusão de
+# um tema é física, como no PHP, e a poda dos retornos também). Conferido com
+# um usuário de banco só com esse GRANT (integracao/aparencia-revisao1.test.ts
+# e os gestos da Aparência em usuario-do-banco.test.ts). A marca grava pela
+# visão unificar_webapp_configuracoes (brand.%, webapp-visoes.sql).
+brand_themes              SELECT(id,name,description,values_json,is_snapshot),INSERT(name,description,values_json,is_snapshot,created_by),UPDATE(applied_at),DELETE drizzle
 # ---- Enfermagem / CCIH (etapa 5, webapp/docs/porte-enfermagem.md §8) -----
 # Dado de saúde: só as colunas que as rotas usam, levantadas pelo próprio
 # MariaDB (usuario-do-banco.test.ts roda todos os gestos da Enfermagem com
@@ -418,6 +428,7 @@ rh_expirations            SELECT(id,employee_id,type,title,description,issue_dat
 # vencimentos automáticos e (parte b) a tela da agenda, o bloco de férias
 # e a exclusão do evento do vencimento excluído.
 rh_schedules              SELECT(id,employee_id,title,description,event_date,event_time,end_time,event_type,expiration_id,color,created_by),INSERT(employee_id,title,description,event_date,event_time,end_time,event_type,expiration_id,color,created_by),UPDATE(employee_id,title,description,event_date,event_time,end_time,event_type,color),DELETE drizzle
+rh_schedules              SELECT(vacation_id),INSERT(vacation_id) migracao-do-d
 rh_employee_scores        SELECT(id,points,category,reason,created_at,employee_id,created_by),INSERT(employee_id,points,reason,category,created_by),UPDATE(reason,category),DELETE drizzle
 rh_employee_compliments   SELECT(id,message,compliment_from,created_at,employee_id,created_by),INSERT(employee_id,message,compliment_from,created_by),UPDATE(message,compliment_from),DELETE drizzle
 rh_training_catalog       SELECT(id,title,description,category,hours,mandatory,validity_months,active,department_id),INSERT(title,description,category,hours,mandatory,validity_months,department_id) drizzle
@@ -471,8 +482,11 @@ rh_rewards                SELECT(id,name,description,points_cost,stock,image_pat
 # rh_expirations.renewed e rh_vaccines.sources. A vacinação lia com
 # "SELECT *" e passou a ler com a lista explícita (vacinas/servico.ts): com
 # SELECT por coluna, "*" falha assim que a tabela ganha uma coluna nova.
-# Coluna nova que o código passe a ler (a vacation_id de rh_schedules, na
-# lista da etapa 11, por exemplo) entra aqui junto com o código.
+# Coluna nova que o código passe a ler entra aqui junto com o código. A
+# vacation_id de rh_schedules (migração do D 002, DR109; etapa 11, V4) está
+# na sua linha "migracao-do-d", logo abaixo da da tabela: o bloco de férias
+# é criado com ela (INSERT) e achado por ela no DELETE e no UPDATE da
+# anonimização (SELECT, que o WHERE pede); nenhum código a altera (sem UPDATE).
 rh_expiration_history     SELECT(id,expiration_id,old_expiry_date,new_expiry_date,notes,renewed_by,created_at),INSERT(expiration_id,old_expiry_date,new_expiry_date,notes,renewed_by) drizzle
 rh_vacations              SELECT(id,employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,approved_by,approved_at,notes,created_by),INSERT(employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,notes,created_by),UPDATE(employee_id,period_start,period_end,start_date,end_date,days,sold_days,installment,status,approved_by,approved_at,notes),DELETE drizzle
 rh_shift_templates        SELECT(id,name,work_hours,rest_hours,color,active) drizzle

@@ -390,10 +390,19 @@ describe('solicitações', () => {
     expect(sem(rApp2, ['employee_id', 'requested_by', 'vacation_id', 'responded_at'])).toEqual(
       sem(rPhp2, ['employee_id', 'requested_by', 'vacation_id', 'responded_at']),
     );
+    // vacation_id: a divergência da migração do D 002 (DR109; etapa 11,
+    // virada.md DV2) — o bloco do app nasce ligado às férias pela coluna.
     const agenda = async (f: number) =>
       (await q(sql`SELECT * FROM rh_schedules WHERE title LIKE ${RH.likeDoBlocoDeFerias(f)}`)).map((l) =>
-        sem(l, ['title', 'employee_id', 'created_by']),
+        sem(l, ['title', 'employee_id', 'created_by', 'vacation_id']),
       );
+    expect(
+      (
+        await q(
+          sql`SELECT vacation_id FROM rh_schedules WHERE title LIKE ${RH.likeDoBlocoDeFerias(idFerias)}`,
+        )
+      ).map((l) => l.vacation_id),
+    ).toEqual([idFerias]);
     // XR110 (PDR109): pela tela Solicitações o PHP não refaz o bloco da agenda;
     // o app decide pelo serviço único da parte (b), que sempre sincroniza.
     expect(await agenda(Number(vPhp!.id))).toEqual([]);

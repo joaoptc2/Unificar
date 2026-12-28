@@ -3,7 +3,7 @@
  * achadas no fechamento, cada uma com o teste que falha sem a correção.
  *
  *  - DR109: a migração do D que liga o bloco de férias da agenda às férias
- *    (`webapp/packages/db/migracoes-do-d/002_rh_agenda_ligada_as_ferias.sql`)
+ *    (`sql/migrations/node/002_rh_agenda_ligada_as_ferias.sql`, desde a etapa 11)
  *    estava prometida na DR109 e não tinha sido escrita. Aqui ela roda numa
  *    cópia do banco: liga só pelo fim exato " [vac:N]" (o bloco das férias 7
  *    não pega o das férias 71), deixa o órfão sem ligação, é idempotente, a
@@ -34,7 +34,7 @@ const SENHA = 'Senha@Forte1';
 const RHAPI = `${API}/rh`;
 const B = RH.MENSAGENS_RH_B;
 const MIGRACAO_VACATION_ID = new URL(
-  '../../../../packages/db/migracoes-do-d/002_rh_agenda_ligada_as_ferias.sql',
+  '../../../../../sql/migrations/node/002_rh_agenda_ligada_as_ferias.sql',
   import.meta.url,
 );
 

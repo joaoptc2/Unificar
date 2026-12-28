@@ -1,0 +1,30 @@
+-- ============================================================================
+--  004 (migração do D, núcleo): índice da deduplicação dos avisos
+--
+--  Etapa 11 (webapp/docs/virada.md, V5 e DV5). Duas rotinas do app novo
+--  conferem, antes de avisar, se o mesmo aviso já foi dado:
+--    - o aviso de conselho do RH (rotinaParteB.ts; porte-rh.md §31.3):
+--      user_id IN (...), module = 'rh', title, link IN (...),
+--      created_at >= início da janela;
+--    - a repetição dos avisos da Manutenção (manutencao/rotina.ts,
+--      consultaDoAvisoDeHoje; porte-manutencao.md §18.17): user_id, module,
+--      type, link, title e a faixa de created_at do dia.
+--  Só com idx_notif_user (user_id, read_at), cada conferência lia todas as
+--  notificações das pessoas (no RH, a segunda rodada de 79 s ia quase toda
+--  nisso, com 76 mil notificações). Um índice só serve às duas: user_id e
+--  module por igualdade, o título por igualdade nas duas (o RH não filtra o
+--  tipo, por isso o título no lugar do tipo que a porte-manutencao previa) e
+--  a faixa de created_at no fim. Conferido por EXPLAIN nas duas consultas
+--  (webapp/apps/api/test/integracao/migracoes-do-d.test.ts).
+--
+--  É do D porque ir antes pediria a migração em sql/migrations e o espelho
+--  em sql/schema.sql, publicando o PHP só para levá-la (migracao-total.md §2,
+--  itens 1 e 4); o PHP toleraria o índice (nenhuma consulta muda). Está em
+--  sql/migrations/node/ (a pasta das migrações do D, que o PHP não enxerga) e
+--  o executor do Node a aplica no passo 10 do runbook (webapp/docs/virada.md),
+--  com o tempo medido no ensaio.
+--
+--  Idempotente: o índice só entra se faltar.
+-- ============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_notif_dedup ON notifications (user_id, module, title, created_at);

@@ -13,11 +13,12 @@
 --  O PHP toleraria o índice (nenhuma consulta muda), mas ir antes do D pediria
 --  a migração em sql/migrations e o espelho em sql/modules/meu.sql, fora do
 --  webapp/ (as frentes de porte não escrevem lá; migracao-total.md §2, item 1,
---  e §8.11). Espera aqui, em webapp/packages/db/migracoes-do-d/, até a etapa
---  11 fechar a lista das migrações do D e levá-la para sql/migrations/node/,
---  junto com o índice no schema Drizzle (meuSolicitacoes, `idx_meu_sol_form`)
---  e no schema-confere. Antes da virada o app não atende ninguém, então não há
---  janela em que o app novo rode sem o índice.
+--  e §8.11). Desde a etapa 11 está em sql/migrations/node/ (a pasta das
+--  migrações do D, que o PHP não enxerga), com o índice no schema Drizzle
+--  (meuSolicitacoes, `idx_meu_sol_form`) e no schema-confere; o executor do
+--  Node a aplica no passo 10 do runbook (webapp/docs/virada.md). Antes da
+--  virada o app não atende ninguém, então não há janela em que o app novo
+--  rode sem o índice.
 --
 --  Idempotente: o índice só entra se faltar. Em 400 mil linhas, menos de 1 s
 --  (medir no nível 3 do ensaio, sobre o volume real).

@@ -2527,3 +2527,181 @@ describe('parte (c) do RH, revisão 2: Redis sem OBJECT/MONITOR, comissão fora 
   });
 });
 // parte (c) do RH: fim
+
+describe('etapa 11, banco e dados no servidor (webapp/docs/virada.md V1, V6, V9 e V12)', () => {
+  const libs = [fileURLToPath(new URL('lib/comum.sh', VPS)), fileURLToPath(new URL('lib/webapp.sh', VPS))];
+  const lib = (codigo: string, args: string[] = [], ambiente: Record<string, string> = {}) =>
+    spawnSync('bash', ['-c', `source "$1"; source "$2"; shift 2; ${codigo}`, 'bash', ...libs, ...args], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...ambiente },
+    });
+
+  /**
+   * Uma pasta com uma lista de privilégios, as visões e um "mariadb" de
+   * mentira que responde as duas consultas ao information_schema do
+   * webapp_sql_privilegios (as tabelas e as colunas do banco).
+   */
+  function cenario(linhas: string[], colunas: string[]) {
+    const pasta = mkdtempSync(join(tmpdir(), 'v6-priv-'));
+    mkdirSync(join(pasta, 'bin'));
+    writeFileSync(join(pasta, 'webapp-privilegios.txt'), `${linhas.join('\n')}\n`);
+    writeFileSync(join(pasta, 'webapp-visoes.sql'), '-- nenhuma visão neste cenário\n');
+    const tabelas = [...new Set(colunas.map((c) => c.split('.')[0]))];
+    writeFileSync(
+      join(pasta, 'bin', 'mariadb'),
+      `#!/bin/sh\ncase "$*" in\n  *CONCAT*) printf '%s\\n' ${colunas.map((c) => `'${c}'`).join(' ')} ;;\n  *) printf '%s\\n' ${tabelas.map((t) => `'${t}'`).join(' ')} ;;\nesac\n`,
+      { mode: 0o755 },
+    );
+    const rodar = (doD = 'auto') =>
+      lib(
+        'webapp_sql_privilegios "$1" banco_v6 usuario_v6 1 "$2"',
+        [join(pasta, 'webapp-privilegios.txt'), doD],
+        {
+          PATH: `${join(pasta, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        },
+      );
+    return { pasta, rodar };
+  }
+  const LISTA = [
+    'rh_schedules              SELECT(id,title),INSERT(title),DELETE drizzle',
+    'rh_schedules              SELECT(vacation_id),INSERT(vacation_id) migracao-do-d',
+  ];
+
+  it('V6: a origem "migracao-do-d" é pulada com aviso antes das migrações do D e dada depois', () => {
+    const antes = cenario(LISTA, ['rh_schedules.id', 'rh_schedules.title']);
+    const depois = cenario(LISTA, ['rh_schedules.id', 'rh_schedules.title', 'rh_schedules.vacation_id']);
+    try {
+      const a = antes.rodar();
+      expect(a.status, a.stderr).toBe(0);
+      expect(a.stdout).toContain(
+        'GRANT SELECT (`id`, `title`), INSERT (`title`), DELETE ON `banco_v6`.`rh_schedules`',
+      );
+      expect(a.stdout).not.toContain('vacation_id');
+      expect(a.stderr).toContain(
+        'falta a coluna rh_schedules.vacation_id em banco_v6 (antes das migrações do D)',
+      );
+      // o passo pós-migração exige: antes delas, é erro
+      const exigir = antes.rodar('exigir');
+      expect(exigir.status).not.toBe(0);
+      expect(exigir.stderr).toContain('a migração do D que a cria não foi aplicada');
+      for (const modo of ['auto', 'exigir']) {
+        const d = depois.rodar(modo);
+        expect(d.status, d.stderr).toBe(0);
+        expect(d.stdout).toContain(
+          'GRANT SELECT (`vacation_id`), INSERT (`vacation_id`) ON `banco_v6`.`rh_schedules`',
+        );
+      }
+      expect(depois.rodar('outro').stderr).toContain('modo das migrações do D inválido');
+    } finally {
+      rmSync(antes.pasta, { recursive: true, force: true });
+      rmSync(depois.pasta, { recursive: true, force: true });
+    }
+  });
+
+  it('V6: origem desconhecida continua recusada, e a lista do repositório só usa as origens conhecidas', () => {
+    const c = cenario(['rh_schedules SELECT(id) inventada'], ['rh_schedules.id']);
+    try {
+      const r = c.rodar();
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('origem inválida para rh_schedules: inventada');
+    } finally {
+      rmSync(c.pasta, { recursive: true, force: true });
+    }
+    const origens = new Set(
+      ler('mariadb/webapp-privilegios.txt')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l !== '' && !l.startsWith('#'))
+        .map((l) => l.split(/\s+/)[2]),
+    );
+    for (const o of origens) expect(['drizzle', 'migracao-do-d', 'sql-opcional', 'visao']).toContain(o);
+    expect(origens).toContain('migracao-do-d');
+  });
+
+  it('V6: o provisionar tem o passo pós-migração (--somente privilegios), que exige as linhas do D', () => {
+    const p = ler('provisionar.sh');
+    expect(p).toMatch(
+      /^etapa_privilegios\(\) \{\n {4}\[\[ ",\$SOMENTE," == \*",privilegios,"\* \]\] \|\| return 0$/m,
+    );
+    expect(p).toMatch(/^ {4}webapp_banco exigir$/m);
+    expect(p).toMatch(/webapp privilegios nginx/);
+    expect(p).toContain(
+      'webapp_sql_privilegios "$AQUI/mariadb/webapp-privilegios.txt" "$DB_NOME" "$DB_USUARIO_WEBAPP" "$trava" "$do_d"',
+    );
+  });
+
+  it('V1: a restauração conta as migrações do D (node/) contra schema_migrations', () => {
+    const pasta = mkdtempSync(join(tmpdir(), 'v1-restaura-'));
+    try {
+      mkdirSync(join(pasta, 'migracoes', 'node'), { recursive: true });
+      mkdirSync(join(pasta, 'bin'));
+      writeFileSync(join(pasta, 'migracoes', '001_a.sql'), '');
+      writeFileSync(join(pasta, 'migracoes', 'node', '001_d.sql'), '');
+      writeFileSync(join(pasta, 'bin', 'mariadb'), "#!/bin/sh\nprintf '%s\\n' '001_a.sql'\n", {
+        mode: 0o755,
+      });
+      const r = lib('comparar_migracoes banco_v1 "$1"', [join(pasta, 'migracoes')], {
+        PATH: `${join(pasta, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+      });
+      expect(r.status).toBe(0);
+      expect(r.stderr).toContain('faltam 1 migração(ões) da versão publicada');
+    } finally {
+      rmSync(pasta, { recursive: true, force: true });
+    }
+  });
+
+  it('V9/V12: os comandos da virada são do operador, só leitura, e os atalhos chamam o comando certo', () => {
+    expect(ler('lib/webapp.sh')).toMatch(
+      /case \$comando in migracoes \| contas \| schema-confere \| arquivos-conferir\) ;;/,
+    );
+    expect(ler('lib/webapp.sh')).toMatch(/for chave in DB_SOCKET .* UPLOADS_DIR STORAGE_DIR; do/);
+    expect(ler('schema-confere.sh')).toMatch(/webapp_comando_operador schema-confere "\$MIGRACOES_ENV" --$/m);
+    expect(ler('arquivos-conferir.sh')).toMatch(
+      /webapp_comando_operador arquivos-conferir "\$MIGRACOES_ENV" --$/m,
+    );
+    // a conferência de arquivos roda como o dono de uploads/, nunca como root
+    expect(ler('arquivos-conferir.sh')).toMatch(/^USUARIO_CLI=\$dono$/m);
+    const p = ler('provisionar.sh');
+    expect(p).toContain('install -m 0755 "$AQUI/schema-confere.sh" /usr/local/sbin/unificar-schema-confere');
+    expect(p).toContain(
+      'install -m 0755 "$AQUI/arquivos-conferir.sh" /usr/local/sbin/unificar-arquivos-conferir',
+    );
+    const build = readFileSync(new URL('../../scripts/build.mjs', import.meta.url), 'utf8');
+    expect(build).toContain("['src/schemaConfere.ts', 'dist/schema-confere.js']");
+    expect(build).toContain("['src/arquivosConferir.ts', 'dist/arquivos-conferir.js']");
+  });
+
+  it.skipIf(process.getuid?.() !== 0)(
+    'V9: --estrutura recusa um dump com USE/CREATE DATABASE ou com dados, antes de criar qualquer coisa',
+    () => {
+      const pasta = mkdtempSync(join(tmpdir(), 'v9-estrutura-'));
+      try {
+        const rodar = (conteudo: string) => {
+          writeFileSync(join(pasta, 'dump.sql'), conteudo);
+          return spawnSync(
+            'bash',
+            [fileURLToPath(new URL('schema-confere.sh', VPS)), '--estrutura', join(pasta, 'dump.sql')],
+            {
+              encoding: 'utf8',
+              env: { PATH: process.env.PATH ?? '/usr/bin:/bin', UNIFICAR_LIB: libs[0]! },
+            },
+          );
+        };
+        const comUse = rodar('CREATE TABLE t (id INT);\nUSE `producao`;\n');
+        expect(comUse.status).not.toBe(0);
+        expect(comUse.stderr).toContain('USE ou CREATE/DROP DATABASE');
+        const comDados = rodar('CREATE TABLE t (id INT);\nINSERT INTO t VALUES (1);\n');
+        expect(comDados.status).not.toBe(0);
+        expect(comDados.stderr).toContain('gere o dump com --no-data');
+        expect(
+          spawnSync('bash', [fileURLToPath(new URL('schema-confere.sh', VPS)), '--outra'], {
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH ?? '/usr/bin:/bin', UNIFICAR_LIB: libs[0]! },
+          }).stderr,
+        ).toContain('uso: unificar-schema-confere');
+      } finally {
+        rmSync(pasta, { recursive: true, force: true });
+      }
+    },
+  );
+});

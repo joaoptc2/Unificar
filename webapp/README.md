@@ -73,19 +73,40 @@ banco (no banco local: `admin` / `Admin@12345`).
 
 ### Banco e Redis dos testes
 
-Os testes de integração, schema, diferenciais e o e2e usam o banco
-`unificar_webapp_test`:
+Dois bancos (etapa 11, [`docs/virada.md`](docs/virada.md), V2):
+
+- o **banco do app** (`DB_NAME`, padrão `unificar_webapp_test`): o do
+  `scripts/banco-local.php` mais as migrações do D (`sql/migrations/node/`)
+  aplicadas pelo executor do Node, como depois da virada. Nele rodam o
+  `schema-confere` (`packages/db`), a integração e a unidade da API e o e2e;
+- o **banco dos diferenciais** (`DB_NAME_DIFERENCIAL`, padrão
+  `<DB_NAME>_dif`): só o do `banco-local.php`, sem as migrações do D — o
+  esquema do PHP de produção, onde o PHP roda como especificação. O
+  `apps/api/vitest.config.ts` roda `test/diferencial` nele (projeto
+  `diferencial`, depois do projeto `app`); os dois diferenciais cujo ponto a
+  migração do D 002 muda (o bloco de férias ligado pela coluna) rodam no
+  banco do app, com a divergência declarada (DV2).
+
+Para recriar os dois (o nome precisa ter "test"):
 
 ```bash
-php ../scripts/banco-local.php unificar_webapp_test --recriar
+node scripts/bancos-de-teste.mjs              # ou: pnpm bancos:teste
+node scripts/bancos-de-teste.mjs --app        # só o do app
+node scripts/bancos-de-teste.mjs --diferencial
 ```
+
+O `schema-confere` reprova no banco sem as migrações do D (o teste
+"sem as migrações do D, o schema-confere reprova" confere isso contra o
+`DB_NAME_DIFERENCIAL`), e o `e2e/preparar.ts` para antes de começar se o banco
+do e2e não tiver todas elas.
 
 Por padrão conectam pelo socket `/run/mysqld/mysqld.sock` como `root` sem
 senha (o arranjo do ambiente local). Para outro ambiente, exporte
 `DB_HOST`/`DB_PORT` (ou `DB_SOCKET`), `DB_USER`, `DB_PASSWORD`, `DB_NAME` e
-`REDIS_URL`. O Redis é usado com um prefixo de chaves aleatório por execução,
-apagado no fim. Os testes diferenciais chamam o `php` do PATH (ou `PHP_BIN`)
-com `UNIFICAR_DB_NAME=unificar_webapp_test`; os de fluxo e de
+`REDIS_URL` (e `DB_NAME_DIFERENCIAL`). O Redis é usado com um prefixo de
+chaves aleatório por execução, apagado no fim. Os testes diferenciais chamam o
+`php` do PATH (ou `PHP_BIN`) com `UNIFICAR_DB_NAME` no banco dos diferenciais;
+os de fluxo e de
 interoperação sobem também o PHP de verdade (`php -S` numa porta livre, na
 raiz do repositório, ou, nos de Documentos, numa raiz pública temporária que
 divide o `uploads/` com a API) e fazem login nele como uma pessoa faria.
@@ -204,7 +225,8 @@ modelos "E2E ..." de uma execução anterior. Os
 fila, perfil, 2FA com o código calculado no teste, usuários, ficha, grupos,
 módulos, configurações, atualizações, checkup, backup e as abas do E-mail,
 contra o SMTP falso dos testes (`apps/api/test/apoio/smtpFalso.ts`) e o
-`scripts/imap_falso.py` em 127.0.0.1 (porta `E2E_PORT + 21`). Para eles a API
+`scripts/imap_falso.py` em 127.0.0.1 (numa porta livre que o sistema escolhe,
+a porta 0). Para eles a API
 do e2e recebe `MIGRACOES_DIR` (as migrações do repositório) e `BACKUP_ESTADO`
 (um `estado.json` na pasta temporária do e2e), e o prefixo do Redis da API
 fica em `E2E_REDIS_PREFIX` (definido pelo `playwright.config.ts` quando

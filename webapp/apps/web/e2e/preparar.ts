@@ -39,7 +39,9 @@ import { prepararRhParteC } from './apoio/rhParteC';
 // parte (d): início
 import { prepararRhParteD } from './apoio/rhParteD';
 // parte (d): fim
-import { limparAdministracao } from './apoio/administracao';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { limparAdministracao, MIGRACOES_E2E } from './apoio/administracao';
 import { abrirBanco } from './apoio/banco';
 import { limparChat } from './apoio/chat';
 import { CONTAS } from './apoio/contas';
@@ -75,6 +77,18 @@ export default async function preparar(): Promise<void> {
     )) as unknown as [{ password_hash: string }[]];
     const hash = admins[0]?.password_hash;
     if (!hash) throw new Error("O banco do e2e precisa do usuário 'admin' (scripts/banco-local.php).");
+    // O banco do app tem as migrações do D (sql/migrations/node/; etapa 11,
+    // webapp/docs/virada.md V2): sem elas a API grava colunas que não existem
+    // e a tela de Atualizações acusa pendência. Recriar: node scripts/bancos-de-teste.mjs.
+    const doD = readdirSync(join(MIGRACOES_E2E, 'node')).filter((f) => f.endsWith('.sql'));
+    const [marcadas] = (await pool.query(
+      "SELECT filename FROM schema_migrations WHERE filename LIKE 'node/%'",
+    )) as unknown as [{ filename: string }[]];
+    const faltam = doD.filter((f) => !marcadas.some((m) => m.filename === `node/${f}`));
+    if (faltam.length > 0)
+      throw new Error(
+        `O banco do e2e não tem ${faltam.length} migração(ões) do D (sql/migrations/node/): recrie com "node scripts/bancos-de-teste.mjs".`,
+      );
 
     for (const conta of Object.values(CONTAS)) {
       if (conta.usuario === 'admin') continue;

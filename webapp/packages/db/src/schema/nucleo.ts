@@ -183,7 +183,16 @@ export const notifications = mysqlTable(
     readAt: datetime('read_at', { mode: 'string' }),
     createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
   },
-  (t) => [index('idx_notif_user').on(t.userId, t.readAt)],
+  (t) => [
+    index('idx_notif_user').on(t.userId, t.readAt),
+    // Migração do D 004 (etapa 11, V5; sql/migrations/node/): a conferência
+    // "este aviso já foi dado?" do conselho do RH (user_id IN, module, title,
+    // link, created_at; rotinaParteB.ts) e a da repetição dos avisos da
+    // Manutenção (user_id, module, type, link, title, faixa de created_at;
+    // manutencao/rotina.ts). O título no lugar do tipo serve às duas: o RH
+    // não filtra o tipo, e na Manutenção o título também vai por igualdade.
+    index('idx_notif_dedup').on(t.userId, t.module, t.title, t.createdAt),
+  ],
 );
 
 /**
