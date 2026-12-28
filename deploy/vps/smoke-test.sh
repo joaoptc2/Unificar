@@ -63,7 +63,7 @@
 #                       Sem url-base ("smoke-test.sh --tarefas"), só isso.
 #                       No modo sem PHP, também: unificar-cron.timer
 #                       desligado e TODOS os timers do Node ligados.
-#    --sem-php          O modo "sem PHP" da virada (webapp/docs/virada.md V18):
+#    --sem-php          O modo "sem PHP" da virada (webapp/docs/virada.md V19):
 #                       as conferências do app (--app) passam a ser as
 #                       principais e as do PHP saem; entram: "/" → 302 para
 #                       /app/, "/index.php?..." → 302 (nunca 301 enquanto vale
@@ -349,7 +349,7 @@ conferir_tarefas() {
             falha "chat-retencao: complemento anexos.conf ausente ou com outra gravação ('${rw_chat:-nenhuma}'): sudo provisionar.sh --somente webapp"
         fi
     fi
-    # Sem o PHP (V21): o cron.php nunca volta (timer desligado) e as rotinas
+    # Sem o PHP (V22): o cron.php nunca volta (timer desligado) e as rotinas
     # são todas do Node (executor node e cada timer ligado). Sem o systemd no
     # ar (o ensaio local), "ligado" é o link em timers.target.wants.
     if [[ $SEM_PHP -eq 1 ]]; then
@@ -461,7 +461,7 @@ if [[ $SO_TAREFAS -eq 1 ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Modo sem PHP (V18): a entrada do portal é o app; os endereços antigos vão
+# Modo sem PHP (V19): a entrada do portal é o app; os endereços antigos vão
 # ao tradutor com 302 (nunca 301 enquanto a contingência vale, §8.7).
 conferir_entrada_sem_php() {
     titulo "1. O portal responde sem o PHP ($BASE)"
@@ -659,7 +659,7 @@ for caminho in \
     "/uploads/../config/config.php" "/assets/..%2fconfig/config.example.php" "/%63ore/bootstrap.php"; do
     negado "$caminho"
 done
-# Sem o PHP (V15): as pastas públicas ANTIGAS da Manutenção (fotos de OS,
+# Sem o PHP (V16): as pastas públicas ANTIGAS da Manutenção (fotos de OS,
 # certificados) e a foto do brinde fora das imagens.
 if [[ $SEM_PHP -eq 1 ]]; then
     for caminho in /uploads/manutencao/os_photos/x.jpg /uploads/manutencao/calibrations/x.pdf \
@@ -1118,7 +1118,7 @@ if [[ $APP -eq 1 ]]; then
         -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
     if [[ $COD == 413 ]]; then ok "o resto da API do chat com 2 MB → 413 (1 MB, o limite da API)"; else falha "criar canal com 2 MB → HTTP $COD (esperado 413)"; fi
     rm -f "$TMP/2mb.bin"
-    # Enfermagem (etapa 11, V17): a importação com 6 MiB na rota (o
+    # Enfermagem (etapa 11, V18): a importação com 6 MiB na rota (o
     # TETO_PEDIDO_IMPORTACAO do Node) e o resto da API dela com 1 MB.
     head -c 6291455 /dev/zero >"$TMP/6mb.bin"
     buscar "$BASE/app/api/enfermagem/importacao" -X POST -H "Origin: $BASE" \
@@ -1562,7 +1562,7 @@ if [[ $APP -eq 1 ]]; then
         sleep 1
         if grep -qF "smoke-app-$m" "$LOG_ACESSO"; then ok "pedido comum a /app/ registrado (o log certo está sendo lido)"; else falha "pedido a /app/api/healthz NÃO apareceu em $LOG_ACESSO"; fi
         if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal (sem rastro, bilhete ou telas /app/canal/) apareceu no access log"; else ok "nenhum pedido do canal foi registrado (sem rastro com e sem a barra, bilhete, telas)"; fi
-        # Etapa 11 (V16, DR221): a tela do canal COMPLETA — o que ela carrega
+        # Etapa 11 (V17, DR221): a tela do canal COMPLETA — o que ela carrega
         # junto (os arquivos do build citados no shell, o service worker e o
         # workbox, as folhas da marca, o tema inicial, o manifesto e os ícones)
         # e as telas da comissão — não deixa linha no access log nem no error

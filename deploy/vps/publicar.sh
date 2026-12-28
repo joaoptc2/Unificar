@@ -43,7 +43,7 @@
 #  com o mesmo commit reaproveita a versão (não reconstrói).
 #
 #  MODO SEM PHP (PHP=0 no publicar.conf, depois da virada; webapp/docs/
-#  virada.md V18): nenhum processo do PHP. Sem o passo 2 (php -l); o 3 é o
+#  virada.md V19): nenhum processo do PHP. Sem o passo 2 (php -l); o 3 é o
 #  dump do banco pelo "unificar-backup --dump-publicar" (0600, do root); o 6
 #  são as migrações pelo executor do Node com a conta de DDL ("unificar-migrar
 #  --aplicar", as duas pastas, com a versão nova já no link "atual" e o Node
@@ -91,7 +91,7 @@ main() {
     source "$CONF"
     : "${BASE:?}" "${RAIZ:?}" "${REPO:?}" "${PHP_BIN:?}" "${PHP_VERSAO:?}" "${USUARIO_APP:?}" "${DOMINIO:?}"
     local ramo=${RAMO:-main}
-    # Modo sem PHP (PHP=0 no publicar.conf; virada.md V18).
+    # Modo sem PHP (PHP=0 no publicar.conf; virada.md V19).
     local sem_php=0
     case ${PHP:-1} in
         0) sem_php=1 ;;

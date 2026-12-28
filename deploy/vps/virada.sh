@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
 #  PLATAFORMA UNIFICADA — os comandos da virada (dia D), do runbook
-#  (webapp/docs/virada.md §7 e §8; requisitos V21 e V22)
+#  (webapp/docs/virada.md §7 e §8; requisitos V22 e V23)
 #
 #  Instalado pelo provisionar.sh como /usr/local/sbin/unificar-virada. Roda
 #  como root. NADA aqui grava sem --aplicar: sem ela, cada subcomando só
@@ -344,7 +344,7 @@ retrato() {
 }
 
 # ---------------------------------------------------------------------------
-# manutencao liga|desliga|estado — a página de manutenção (V22). Ligada: um
+# manutencao liga|desliga|estado — a página de manutenção (V23). Ligada: um
 # arquivo na pasta de acesso que o site inclui no nível do servidor, ANTES do
 # desvio do canal; 503 para tudo, com a página estática do bloco
 # @unificar_manutencao (sem access log, error_log em /dev/null), menos para os

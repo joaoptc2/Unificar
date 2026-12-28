@@ -15,7 +15,7 @@
 #                       registrou DURANTE a conferência e reprova se houver
 #                       Fatal, Warning ou exceção não tratada
 #    --sem-php          o modo "sem PHP" da virada (webapp/docs/virada.md
-#                       V19): entra pelo app (POST /app/api/auth/login) e abre
+#                       V20): entra pelo app (POST /app/api/auth/login) e abre
 #                       as telas do app — o shell em /app/<tela> e a chamada
 #                       de API que cada tela faz ao abrir (200 em JSON, com a
 #                       sessão). Sem a opção, as telas do PHP (o modo do R2).
@@ -128,7 +128,7 @@ if [[ -n $LOG_PHP && -f $LOG_PHP ]]; then
     linhas_antes=$(wc -l <"$LOG_PHP")
 fi
 
-# ---- Sem o PHP: o app (V19) ----------------------------------------------------
+# ---- Sem o PHP: o app (V20) ----------------------------------------------------
 if [[ $SEM_PHP -eq 1 ]]; then
     ORIGEM=${BASE%%/app*}
     cod=$("${CURL[@]}" "$ORIGEM/app/")

@@ -48,7 +48,7 @@
 #    sessões do PHP           unificar 0700
 #
 #  MODO "SEM PHP" (PHP_PUBLICAR=0 no unificar.env; etapa 11, plano §8.3 e
-#  webapp/docs/virada.md V13): o dono dos DADOS passa a ser o usuário do Node
+#  webapp/docs/virada.md V14): o dono dos DADOS passa a ser o usuário do Node
 #  (unificar-webapp); nenhum arquivo muda de lugar nem de nome.
 #    storage/                 unificar:<Node> 0710  o Node só atravessa até
 #                                            storage/uploads; logs/, cache/ e

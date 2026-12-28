@@ -11,7 +11,7 @@
  * service worker e o manifesto revalidam sempre — é assim que uma versão
  * nova chega ao celular de quem instalou o app.
  *
- * Sem log (etapa 11, webapp/docs/virada.md V16; DR221): o contexto inteiro
+ * Sem log (etapa 11, webapp/docs/virada.md V17; DR221): o contexto inteiro
  * é registrado com logLevel 'silent' (servidor.ts) — os arquivos que a tela
  * do canal de denúncias carrega junto com ela (o build, as folhas da marca,
  * o tema inicial, o manifesto, o service worker) não deixam a linha
@@ -55,7 +55,7 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
   // Teto por IP das rotas que leem a marca (revisão 1, carga1-02): alto, para
   // não barrar o hospital atrás de um NAT; os arquivos do build não contam.
   // A chave no Redis é o HMAC do endereço com um segredo sorteado a cada
-  // partida do processo e nunca gravado (etapa 11, V16): a tela do canal
+  // partida do processo e nunca gravado (etapa 11, V17): a tela do canal
   // carrega as folhas da marca, e a chave com o IP ficaria um minuto no
   // Redis ao lado da hora do pedido. A impressão serve só para contar; sem o
   // segredo (que morre com o processo), não volta ao endereço.

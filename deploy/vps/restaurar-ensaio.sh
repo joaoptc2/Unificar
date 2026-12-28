@@ -19,7 +19,7 @@
 #      meio desse intervalo;
 #    - a quantidade de arquivos restaurados bate com a do snapshot;
 #    - o config.php voltou e é PHP válido (no modo sem PHP: a APP_KEY do
-#      webapp.env é a app.key dele — virada.md V19).
+#      webapp.env é a app.key dele — virada.md V20).
 #
 #  Backup que nunca foi restaurado é esperança, não backup: rode uma vez por
 #  mês (README, "Restauração") e anote o tempo que levou — é o seu RTO real.
@@ -145,7 +145,7 @@ fi
 
 cfg=$PASTA$CONFIG_DIR/config.php
 if modo_sem_php "$ENV_ARQ"; then
-    # Sem o PHP (V19): o que importa é a APP_KEY do webapp.env (a cópia do
+    # Sem o PHP (V20): o que importa é a APP_KEY do webapp.env (a cópia do
     # cofre; o webapp.env não vai no snapshot) decifrar o que o banco
     # restaurado guarda — é a mesma app.key do config.php que voltou. Sem o
     # PHP para ler o config.php, a conferência é pelo texto da linha da chave.

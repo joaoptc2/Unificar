@@ -270,12 +270,12 @@ describe('contexto ESTÁTICO × telas do canal de denúncias (parte c do RH)', (
 
     // Controle: fora do contexto estático (a API), o pedido é registrado (o
     // captador funciona). O contexto estático inteiro é silencioso desde a
-    // etapa 11 (V16), então o controle não pode ser uma tela.
+    // etapa 11 (V17), então o controle não pode ser uma tela.
     await get('/app/api/healthz');
     expect(linhasDeLog.join('')).toContain('/app/api/healthz');
   });
 
-  // Etapa 11 (webapp/docs/virada.md V16; DR221): o que a tela do canal
+  // Etapa 11 (webapp/docs/virada.md V17; DR221): o que a tela do canal
   // carrega junto com ela não deixa linha de log nem o IP no Redis.
   it('os arquivos do app e as folhas da marca não geram linha de log, e o teto por IP não guarda o endereço', async () => {
     linhasDeLog.length = 0;

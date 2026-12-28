@@ -217,7 +217,7 @@ describe('deploy/vps/webapp/versoes.conf', () => {
 describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
   const conf = ler('nginx/unificar-app.conf');
 
-  it('etapa 11 (V17): /app/ em 1 MB; o maior corpo da API (salvar documento da Intranet, 72 MB) só na rota dela', () => {
+  it('etapa 11 (V18): /app/ em 1 MB; o maior corpo da API (salvar documento da Intranet, 72 MB) só na rota dela', () => {
     const blocoApp = conf.slice(
       conf.indexOf('location ^~ /app/ {'),
       conf.indexOf('location @unificar_app_fora'),
@@ -259,7 +259,7 @@ describe('Nginx × importação da Enfermagem (carga1-08)', () => {
   const rotas = readFileSync(new URL('../../src/modulos/enfermagem/rotas.ts', import.meta.url), 'utf8');
   const temBlocoProprio = /location[^{\n]*\/app\/api\/enfermagem/.test(conf);
 
-  it('etapa 11 (V17): bloco próprio — a importação com o teto do Node (6 MiB) e o resto em 1 MB, com o 413 em JSON', () => {
+  it('etapa 11 (V18): bloco próprio — a importação com o teto do Node (6 MiB) e o resto em 1 MB, com o 413 em JSON', () => {
     expect(temBlocoProprio).toBe(true);
     expect(
       /^ {4}location \/app\/api\/enfermagem\/ \{\n[^\n]*\n {8}client_max_body_size 1m;/m.test(conf),
@@ -839,7 +839,7 @@ describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () 
 });
 
 describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', () => {
-  it('grava pelo modo (webapp_api_escrita, V14): com o PHP, uploads/layouts, uploads/documentos e as raízes da Manutenção e do RH; sem o PHP, uploads/ e storage/uploads', () => {
+  it('grava pelo modo (webapp_api_escrita, V15): com o PHP, uploads/layouts, uploads/documentos e as raízes da Manutenção e do RH; sem o PHP, uploads/ e storage/uploads', () => {
     const unit = ler('systemd/unificar-webapp.service');
     expect(unit.match(/^ReadWritePaths=.*$/gm)).toBeNull();
     expect(unit).toMatch(/^ProtectSystem=strict\n@@WEBAPP_ESCRITA@@$/m);

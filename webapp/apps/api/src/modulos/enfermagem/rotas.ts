@@ -94,7 +94,7 @@ export const TRAVA_IMPORTACAO = 'unificar:enfermagem:importacao';
  * "= /app/api/enfermagem/importacao" do unificar-app.conf, etapa 11; o resto
  * de /app/api/enfermagem/ em 1 MB) e responde o mesmo 413 em JSON; o Node
  * confere de novo pelo Content-Length (conferirTamanho), antes de ler o corpo
- * (docs/porte-enfermagem.md §12, carga1-08; webapp/docs/virada.md V17).
+ * (docs/porte-enfermagem.md §12, carga1-08; webapp/docs/virada.md V18).
  */
 export const TETO_PEDIDO_IMPORTACAO = 6 * 1024 * 1024;
 

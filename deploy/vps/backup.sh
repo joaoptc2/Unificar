@@ -11,7 +11,7 @@
 #      unificar-backup --listar     # snapshots existentes
 #      unificar-backup --dump-publicar  # só o dump do banco, 0600, antes de
 #                                   # publicar no modo sem PHP (o publicar.sh
-#                                   # chama pelo sudo; virada.md V18)
+#                                   # chama pelo sudo; virada.md V19)
 #
 #  O QUE ENTRA EM CADA SNAPSHOT (um snapshot = um momento coerente):
 #    banco/<DB>.sql            mariadb-dump --single-transaction --routines
@@ -94,7 +94,7 @@ RAIZ=${RAIZ:-$BASE/portal}
 CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
 TRABALHO=${BACKUP_TRABALHO:-/var/lib/unificar/backup-trabalho}
 
-# --dump-publicar (modo sem PHP; virada.md V18): o dump do banco antes de uma
+# --dump-publicar (modo sem PHP; virada.md V19): o dump do banco antes de uma
 # publicação, no lugar do scripts/backup.php do PHP. Só o banco, num arquivo
 # 0600 do root numa pasta 0700 do root em <BACKUPS_DIR>/antes-de-publicar;
 # ficam os 5 mais novos. Não usa o restic (a cópia externa é a do backup
@@ -244,7 +244,7 @@ for p in "$RAIZ/uploads" "$RAIZ/storage" "$CONFIG_DIR"; do
     if [[ -d $p ]]; then caminhos+=("$p"); else aviso "pasta não existe, fica de fora: $p"; fi
 done
 # O webapp.env (APP_KEY e SESSION_SECRET do app novo) nunca entra: vive no
-# cofre de senhas, como o unificar.env (virada.md V19). A linha de aviso
+# cofre de senhas, como o unificar.env (virada.md V20). A linha de aviso
 # lembra disso a cada backup no modo sem PHP, em que a APP_KEY do webapp.env é
 # a única cópia viva da chave fora do config.php do PHP.
 if modo_sem_php "$ENV_ARQ"; then

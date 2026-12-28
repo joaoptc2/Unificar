@@ -142,7 +142,7 @@ OOMPolicy=continue
 # /app é recusado e o download dos arquivos privados dá 404 até lá.
 #
 # MODO "SEM PHP" (etapa 11, PHP_PUBLICAR=0 no unificar.env; webapp/docs/
-# virada.md V14): o Node é o dono dos dados (permissoes.sh sem PHP) e as
+# virada.md V15): o Node é o dono dos dados (permissoes.sh sem PHP) e as
 # linhas acima viram UMA: uploads/ inteira e <STORAGE_DIR>/uploads (as raízes
 # privadas da Manutenção e do RH, com a área de espera do canal) — nunca a
 # storage/ inteira (logs/, cache/, backups/ e as sessões do PHP ficam do

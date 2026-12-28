@@ -13,9 +13,9 @@
 #   4. SÓ com o app novo ligado (WEBAPP_PUBLICAR=1): reiniciar o
 #      unificar-webapp, que é como a versão nova entra no ar. Desligado, a
 #      linha abaixo do marcador é um comentário.
-#  No modo "sem PHP" da virada (PHP_PUBLICAR=0; webapp/docs/virada.md V20)
+#  No modo "sem PHP" da virada (PHP_PUBLICAR=0; webapp/docs/virada.md V21)
 #  saem o item 1 e, do item 3, o PHP-FPM e o cron.php; o publicar sem PHP
-#  (V18) ganha, no lugar do backup e das migrações do PHP, o dump do banco
+#  (V19) ganha, no lugar do backup e das migrações do PHP, o dump do banco
 #  antes de publicar (unificar-backup --dump-publicar, como root, num
 #  arquivo 0600 dele) e as migrações pelo executor do Node com a conta de
 #  DDL (unificar-migrar --aplicar) — os dois exatamente com esses argumentos.

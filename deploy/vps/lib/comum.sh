@@ -213,7 +213,7 @@ executor_desligar_tarefas_do_node() {
     done
 }
 
-# ---- Modo "sem PHP" da virada (etapa 11, webapp/docs/virada.md V13–V15) ----
+# ---- Modo "sem PHP" da virada (etapa 11, webapp/docs/virada.md V13–V16) ----
 
 # modo_sem_php ARQUIVO_ENV — sai com 0 quando o unificar.env diz PHP_PUBLICAR=0
 # (o modo "sem PHP" da virada: o Node é o portal inteiro, o PHP-FPM fica
@@ -239,7 +239,7 @@ valor_env_arquivo() {
 }
 
 # nginx_modo PHP_PUBLICAR — o que muda no site do Nginx entre os dois modos
-# (V15), para o provisionar.sh e o ensaio preencherem os MESMOS modelos do
+# (V16), para o provisionar.sh e o ensaio preencherem os MESMOS modelos do
 # mesmo jeito: em NGINX_MODO_ENTRADA, o modelo do trecho dos pontos de
 # entrada ("/", "/index.php" e o desvio do canal); em NGINX_MODO_LOG, o
 # formato do access log (sem o PHP, só o caminho: m/page/a/action eram as
@@ -266,7 +266,7 @@ nginx_modo() {
 # PHP_BIN — as três partes variáveis do sudoers do deploy (sudoers/
 # unificar-deploy), em SUDOERS_SERVICOS, SUDOERS_PHP_CLI e SUDOERS_WEBAPP,
 # para o provisionar.sh e o ensaio (que valida o modelo com o visudo -c) as
-# preencherem do mesmo jeito (V20).
+# preencherem do mesmo jeito (V21).
 sudoers_do_modo() {
     local php=$1 webapp=$2 deploy=$3 app=$4 versao=$5 bin=$6
     # shellcheck disable=SC2034  # lidas por quem chama

@@ -676,7 +676,7 @@ webapp_manutencao_escrita() {
 
 # webapp_api_escrita WEBAPP_ENV MODO UPLOADS — as linhas ReadWritePaths da
 # unit da API (o marcador WEBAPP_ESCRITA de systemd/unificar-webapp.service),
-# conforme o modo (webapp/docs/virada.md V14):
+# conforme o modo (webapp/docs/virada.md V15):
 #  - php (até o dia D, e de novo no R2 até a manhã de D+1): o Node grava só
 #    onde divide com o PHP ou onde é dono — uploads/layouts e
 #    uploads/documentos (UPLOADS), a raiz privada da Manutenção

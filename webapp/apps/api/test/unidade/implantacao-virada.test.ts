@@ -1,5 +1,5 @@
 /**
- * O deploy da virada (etapa 11, webapp/docs/virada.md V13–V22): os modos
+ * O deploy da virada (etapa 11, webapp/docs/virada.md V13–V23): os modos
  * "instalado sem publicar" e "sem PHP" do deploy/vps, conferidos pelo texto
  * dos modelos e pelas funções do lib/*.sh rodadas de verdade. O ensaio local
  * (deploy/vps/ensaio/ensaio-local.sh virada) prova o conjunto no Nginx, no
@@ -58,7 +58,7 @@ async function rotasDaApi(): Promise<RouteOptions[]> {
   return rotas;
 }
 
-describe('Nginx: cada prefixo da API com o seu client_max_body_size (etapa 11, V17)', () => {
+describe('Nginx: cada prefixo da API com o seu client_max_body_size (etapa 11, V18)', () => {
   const conf = ler('nginx/unificar-app.conf');
   /** Os blocos location do Nginx que cuidam de /app/api/<prefixo>..., com o limite de cada um. */
   // O corpo de cada bloco vai até o próximo "location" ou "}" (o limite
@@ -115,7 +115,7 @@ describe('Nginx: cada prefixo da API com o seu client_max_body_size (etapa 11, V
   });
 });
 
-describe('Nginx dos dois modos (V15) e a página de manutenção (V22)', () => {
+describe('Nginx dos dois modos (V16) e a página de manutenção (V23)', () => {
   const site = ler('nginx/unificar.conf');
   const entradaPhp = ler('nginx/unificar-entrada-php.conf');
   const entradaNode = ler('nginx/unificar-entrada-node.conf');
@@ -180,7 +180,7 @@ describe('Nginx dos dois modos (V15) e a página de manutenção (V22)', () => {
     expect(html).not.toMatch(/<script|https?:\/\/(?!www\.w3)/i);
   });
 
-  it('os arquivos do app e as telas da comissão do canal saem sem access log e sem error log (V16)', () => {
+  it('os arquivos do app e as telas da comissão do canal saem sem access log e sem error log (V17)', () => {
     const app = ler('nginx/unificar-app.conf');
     const estaticos =
       /location ~ \^\/app\/\(\?:\(\?:assets\|fontes\|icones\)[^{]*\{([\s\S]*?)\n {4}\}/.exec(app)?.[1] ?? '';
@@ -203,7 +203,7 @@ describe('Nginx dos dois modos (V15) e a página de manutenção (V22)', () => {
   });
 });
 
-describe('provisionar, sudoers, publicar e smoke nos dois modos (V13, V18, V20)', () => {
+describe('provisionar, sudoers, publicar e smoke nos dois modos (V13, V19, V21)', () => {
   const prov = ler('provisionar.sh');
 
   it('o provisionar aceita instalado, recusa sem PHP sem o app publicado e recusa as tarefas sem o app publicado', () => {

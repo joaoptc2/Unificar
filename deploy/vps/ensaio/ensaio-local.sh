@@ -90,7 +90,7 @@ export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
 # a porta 3103 e tudo o que é do root em $EB/opt (no VPS, /opt/unificar).
 USUARIO_WEBAPP=unificar-webapp
 GRUPO_DOCUMENTOS=unificar-documentos
-# O modo do ensaio (etapa 11, webapp/docs/virada.md V13–V22): 1 = com o PHP (o
+# O modo do ensaio (etapa 11, webapp/docs/virada.md V13–V23): 1 = com o PHP (o
 # de hoje e do R2), 0 = sem o PHP (o subcomando "virada" grava 0 em
 # $EB/etc/modo-php, e os subcomandos seguintes o leem). Os modelos são os
 # mesmos da produção, preenchidos pelas mesmas funções (nginx_modo,
@@ -475,7 +475,7 @@ validar_producao() {
     install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     # A unit do app novo com os valores de produção. NODE_BIN: um node que
     # exista NESTA máquina (o verify confere o executável), como o PHP_BIN.
-    # Nos dois modos (webapp_api_escrita e webapp_api_cpu; V14): o de hoje e o
+    # Nos dois modos (webapp_api_escrita e webapp_api_cpu; V15): o de hoje e o
     # sem PHP, cada um num arquivo que o verify carrega.
     local mp
     for mp in php sem-php; do
@@ -1242,7 +1242,7 @@ SQL
     ok "pelo Nginx: $URL/app/ → Node ($cod no /healthz)"
 }
 
-# renderizar_unit_webapp — a unit do Node do ensaio, pelo modo (V14): com o
+# renderizar_unit_webapp — a unit do Node do ensaio, pelo modo (V15): com o
 # PHP, as pastas divididas; sem o PHP, uploads/ e storage/uploads.
 renderizar_unit_webapp() {
     local mp=php
@@ -1383,7 +1383,7 @@ conferir_webapp_isolamento() {
     else
         ok "o Node escuta só em 127.0.0.1:$WEBAPP_PORTA"
     fi
-    # Sem o PHP (V13), uploads/chat/attachments é do Node: sai da lista.
+    # Sem o PHP (V14), uploads/chat/attachments é do Node: sai da lista.
     local nao_le=("$CONFIG_DIR/config.php" "$ETC/webapp.env" "$RAIZ/storage/logs" "$EB/backups")
     [[ $PHP_PUBLICAR_ENSAIO == 0 ]] || nao_le+=("$RAIZ/uploads/chat/attachments")
     for f in "${nao_le[@]}"; do
@@ -2421,10 +2421,8 @@ rede_meu() {
     fi
     renderizar "$VPS/systemd/unificar-webapp.service" "$RUN/unificar-webapp-meu.service" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
-        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
-        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
-        MANUTENCAO_ESCRITA="$(webapp_manutencao_escrita "$ETC/webapp.env")" \
-        RH_ESCRITA="$(webapp_rh_escrita "$ETC/webapp.env" api)" \
+        NODE_BIN="$NODE_DIR/bin/node" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_ESCRITA="$(webapp_api_escrita "$ETC/webapp.env" php "$RAIZ/uploads")" WEBAPP_CPU="$(webapp_api_cpu php)" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M WEBAPP_REDE="$rede" || true
     install -d -m 0755 "$unit_dir"; mv -f "$RUN/unificar-webapp-meu.service" "$unit_dir/unificar-webapp.service"
     if SYSTEMD_UNIT_PATH="$unit_dir:" systemd-analyze verify "$unit_dir/unificar-webapp.service"; then
@@ -3167,18 +3165,17 @@ administracao() {
     if [[ $rede == *'IPAddressDeny=any'* && $rede == *10.254.25.26* ]]; then ok "saída negada por padrão, liberada para o servidor da caixa (10.254.25.26)"; else aviso "rede da API sem o IMAP"; rc=1; fi
     renderizar "$VPS/systemd/unificar-webapp.service" "$RUN/unificar-webapp-rede.service" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
-        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
-        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
-        RH_ESCRITA="$(webapp_rh_escrita "$ETC/webapp.env" api)" \
+        NODE_BIN="$NODE_DIR/bin/node" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_ESCRITA="$(webapp_api_escrita "$ETC/webapp.env" php "$RAIZ/uploads")" WEBAPP_CPU="$(webapp_api_cpu php)" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M WEBAPP_REDE="$rede" || true
     install -d -m 0755 "$RUN/units-rede"; mv -f "$RUN/unificar-webapp-rede.service" "$RUN/units-rede/unificar-webapp.service"
     if SYSTEMD_UNIT_PATH="$RUN/units-rede:" systemd-analyze verify "$RUN/units-rede/unificar-webapp.service"; then ok "systemd-analyze verify da unit com essa rede"; else aviso "systemd-analyze verify reclamou"; rc=1; fi
-    # A primeira linha é a das duas pastas compartilhadas; a segunda, a das
-    # raízes do RH (etapa 6a, docs/porte-rh.md §16).
-    if grep -q '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" \
-        && [[ $(grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" | head -1) == "ReadWritePaths=$RAIZ/uploads/layouts $RAIZ/uploads/documentos" ]] \
-        && [[ $(grep -c '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service") -le 2 ]] \
-        && ! grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" | tail -n +2 | grep -vq "^ReadWritePaths=-$RAIZ/storage/uploads/rh -$RAIZ/uploads/rh\$"; then
+    # As linhas de gravação são as do modo PHP (webapp_api_escrita, etapa 11
+    # V15): as duas pastas compartilhadas, a raiz da Manutenção e as raízes do
+    # RH (etapa 6a, docs/porte-rh.md §16) — a rede não muda nada delas.
+    if [[ $(grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service") \
+        == "$(webapp_api_escrita "$ETC/webapp.env" php "$RAIZ/uploads" | grep '^ReadWritePaths=')" ]] \
+        && [[ $(grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" | head -1) == "ReadWritePaths=$RAIZ/uploads/layouts $RAIZ/uploads/documentos" ]]; then
         ok "ReadWritePaths da API sem mudança (uploads/layouts, uploads/documentos e as raízes do RH): a etapa só LÊ o estado do backup e do smoke"
     else
         aviso "ReadWritePaths da API mudou"; rc=1
@@ -3220,7 +3217,7 @@ administracao() {
 }
 
 # ---------------------------------------------------------------------------
-# Etapa 11 (webapp/docs/virada.md V13–V23): o modo "instalado sem publicar" e
+# Etapa 11 (webapp/docs/virada.md V13–V24): o modo "instalado sem publicar" e
 # o T0 do runbook no modo "sem PHP", na ordem, cronometrado.
 
 # como_web COMANDO... — como o usuário do Nginx (www-data), para conferir o
@@ -3336,7 +3333,7 @@ ENV
     local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o "$RUN/corpo-virada" -w '%{http_code}')
     local cod saida m
 
-    # ---- T-1: as pré-condições (V21) ------------------------------------------
+    # ---- T-1: as pré-condições (V22) ------------------------------------------
     passo "T-1 unificar-virada conferir (as faltas apontadas, depois tudo certo)"
     local wtmp=$RUN/webapp-conferir.env
     cp -p "$ETC/webapp.env" "$wtmp"
@@ -3359,7 +3356,7 @@ ENV
     cod=0; saida=$(V conferir 2>&1) || cod=$?
     if [[ $cod -eq 0 ]]; then ok "conferir com tudo certo: código 0"; else printf '%s\n' "$saida" | grep FALTA | sed 's/^/    /'; aviso "conferir: código $cod"; rc=1; fi
 
-    # ---- 1. Página de manutenção (V22), no modo PHP ---------------------------
+    # ---- 1. Página de manutenção (V23), no modo PHP ---------------------------
     passo "1 página de manutenção ligada (modo PHP), com 127.0.0.1 na lista"
     testar_manutencao() {
         local modo=$1 u n503=0 m2 antes_a antes_e
@@ -3417,7 +3414,7 @@ ENV
     fi
     ok "sessões do PHP e do /app apagadas"
 
-    # ---- 8. permissoes.sh sem PHP (V13) --------------------------------------
+    # ---- 8. permissoes.sh sem PHP (V14) --------------------------------------
     passo "8 permissoes.sh sem PHP (o Node dono dos dados)"
     # Amostras: um arquivo em cada tipo de pasta (fictícios, sem dado de pessoa).
     install -d "$RAIZ/uploads/manutencao/os_photos" "$RAIZ/uploads/rh/rewards"
@@ -3518,7 +3515,7 @@ ENV
     printf 'memoria-node-mb\t%s\n' "${mem:-0}" >>"$tempos"
     ok "memória do Node (e do Chromium, se aberto) depois do smoke: ${mem:-?} MB"
 
-    # ---- 15. rotinas à mão e timers (V21) ------------------------------------
+    # ---- 15. rotinas à mão e timers (V22) ------------------------------------
     passo "15 rotinas à mão (unificar-virada rotinas --aplicar) e timers ligados"
     smtp_de_teste
     saida=$(V rotinas --aplicar 2>&1) || rc=1
@@ -3603,7 +3600,7 @@ case ${1:-} in
     virada) virada ;;
     tarefa-uma) shift; tarefa_uma "$@" ;;
     tudo-virada)
-        # O T-7 e o T0 da virada no ensaio (V23): o Node instalado sem
+        # O T-7 e o T0 da virada no ensaio (V24): o Node instalado sem
         # publicar, as tarefas, a virada para o modo sem PHP, o e2e sem os
         # desvios de convivência (ENSAIO_E2E_ARGS escolhe a parte) e o backup
         # no modo sem PHP.

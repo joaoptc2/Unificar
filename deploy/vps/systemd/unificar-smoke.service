@@ -7,7 +7,7 @@
 #  conferindo que nada sai nem executa) e grava o resultado no SMOKE_ESTADO
 #  (só data, ok/problema e contagens; 0644), que o checkup do app mostra em
 #  "Exposição das pastas" (porte-administracao.md AD103; webapp/docs/
-#  virada.md V21). Com o PHP no ar, o timer fica instalado e desligado.
+#  virada.md V22). Com o PHP no ar, o timer fica instalado e desligado.
 #
 #  Roda como root (as iscas são gravadas como o dono de cada pasta), fala só
 #  com este servidor (--ip 127.0.0.1, com o nome do portal no SNI) e grava só

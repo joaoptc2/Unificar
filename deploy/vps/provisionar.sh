@@ -44,7 +44,7 @@
 #  README "Tarefas agendadas do app novo") — DESLIGADAS até o dia da virada
 #  (TAREFAS_NODE=0): quem roda as rotinas continua sendo o cron.php.
 #
-#  A VIRADA (etapa 11, webapp/docs/virada.md V13–V21) tem dois modos a mais:
+#  A VIRADA (etapa 11, webapp/docs/virada.md V13–V22) tem dois modos a mais:
 #   - WEBAPP_PUBLICAR=instalado ("instalado sem publicar", desde T-7): a
 #     etapa webapp instala tudo do Node (Node, pnpm, Chromium, Redis, o
 #     webapp.env, o usuário do banco com os GRANT sem as linhas do D, os
@@ -158,7 +158,7 @@ DOWNLOADS_CACHE=/var/cache/unificar-downloads
 [[ $PHP_PUBLICAR == 0 || $PHP_PUBLICAR == 1 ]] || erro "PHP_PUBLICAR precisa ser 0 ou 1 (está '$PHP_PUBLICAR')"
 # Sem o PHP, o portal é o Node publicado: os dois desligados não atendem ninguém.
 [[ $PHP_PUBLICAR == 1 || $WEBAPP_PUBLICAR == 1 ]] \
-    || erro "PHP_PUBLICAR=0 (o modo sem PHP) só com WEBAPP_PUBLICAR=1: sem os dois, ninguém atende o portal (webapp/docs/virada.md V20)."
+    || erro "PHP_PUBLICAR=0 (o modo sem PHP) só com WEBAPP_PUBLICAR=1: sem os dois, ninguém atende o portal (webapp/docs/virada.md V21)."
 # webapp_instalado: o Node está nesta máquina (instalado sem publicar ou publicado).
 WEBAPP_INSTALADO=0
 [[ $WEBAPP_PUBLICAR != 0 ]] && WEBAPP_INSTALADO=1
@@ -176,7 +176,7 @@ TAREFAS_NODE=${TAREFAS_NODE:-0}
 # rotinas continuam com o cron.php; virada.md V13).
 [[ $TAREFAS_NODE == 0 || $WEBAPP_PUBLICAR == 1 ]] \
     || erro "TAREFAS_NODE=1 só com WEBAPP_PUBLICAR=1 (está '$WEBAPP_PUBLICAR'): instalado sem publicar, quem roda as rotinas é o cron.php."
-# O diretório da página de manutenção (unificar-virada manutencao; V22).
+# O diretório da página de manutenção (unificar-virada manutencao; V23).
 MANUTENCAO_DIR=/usr/local/share/unificar/manutencao
 # Redes do SMTP liberadas para a fila-email no lugar de resolver o servidor
 # na hora (vazio = resolver; "qualquer" = sem filtro de endereço).
@@ -375,7 +375,7 @@ APT
 }
 
 etapa_php() {
-    # Modo sem PHP (V20): o PHP-FPM parado e desativado; pacote, pool,
+    # Modo sem PHP (V21): o PHP-FPM parado e desativado; pacote, pool,
     # config.php e as sessões ficam (desligado, não removido) até a limpeza
     # de D+1 — o R2 só religa (PHP_PUBLICAR=1 e esta etapa de novo).
     if [[ $PHP_PUBLICAR == 0 ]]; then
@@ -730,7 +730,7 @@ webapp_unit() {
     # diagnóstico de portas, teste de recebimento rodam no processo da API);
     # com o Moodle ligado, a saída fica aberta (lib/webapp.sh).
     rede=$(webapp_rede_da_api "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
-    # Onde o Node grava, pelo modo (lib/webapp.sh, webapp_api_escrita; V14):
+    # Onde o Node grava, pelo modo (lib/webapp.sh, webapp_api_escrita; V15):
     # com o PHP, uploads/layouts e uploads/documentos, a raiz privada da
     # Manutenção (do STORAGE_DIR do webapp.env) e as duas raízes do RH (do
     # STORAGE_DIR e do UPLOADS_DIR); sem o PHP, uploads/ e storage/uploads.
@@ -1011,7 +1011,7 @@ etapa_nginx() {
     fi
     # Os pontos de entrada ("/", "/index.php" e o desvio do canal), o formato
     # do access log e as pastas antigas da Manutenção, pelo modo (lib/comum.sh,
-    # nginx_modo; virada.md V15): com o PHP, o de hoje; sem o PHP, "/" → /app/,
+    # nginx_modo; virada.md V16): com o PHP, o de hoje; sem o PHP, "/" → /app/,
     # "/index.php" → o tradutor no Node, o canal antigo → a tela nova sem log.
     nginx_modo "$PHP_PUBLICAR"
     local trecho_entrada=/etc/nginx/snippets/unificar-entrada.conf
@@ -1019,7 +1019,7 @@ etapa_nginx() {
         NGINX_PHP="$trecho_php" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
         mudou=1
     fi
-    # A página de manutenção (unificar-virada manutencao liga|desliga; V22).
+    # A página de manutenção (unificar-virada manutencao liga|desliga; V23).
     install -d -m 0755 "$MANUTENCAO_DIR"
     if ! cmp -s "$AQUI/nginx/manutencao.html" "$MANUTENCAO_DIR/manutencao.html"; then
         install -m 0644 "$AQUI/nginx/manutencao.html" "$MANUTENCAO_DIR/manutencao.html"
@@ -1127,7 +1127,7 @@ etapa_scripts() {
     install -m 0755 "$AQUI/conferir-telas.sh" /usr/local/bin/unificar-conferir-telas
     install -m 0755 "$AQUI/executor.sh" /usr/local/sbin/unificar-executor
     install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
-    # A virada (etapa 11, webapp/docs/virada.md V21 e V22): conferir,
+    # A virada (etapa 11, webapp/docs/virada.md V22 e V23): conferir,
     # contagens, retrato, a página de manutenção e as rotinas à mão.
     install -m 0755 "$AQUI/virada.sh" /usr/local/sbin/unificar-virada
     # Configuração do publicar.sh: só o que não é segredo (o deploy não lê o
@@ -1147,7 +1147,7 @@ USUARIO_DEPLOY=$USUARIO_DEPLOY
 # instalado = constrói e ativa a versão sem reiniciar nada (T-7 da virada).
 WEBAPP=$WEBAPP_PUBLICAR
 # PHP no ar (1) ou o modo sem PHP da virada (0): sem php -l, backup por dump,
-# migrações pelo executor do Node, sem reload do PHP-FPM (virada.md V18).
+# migrações pelo executor do Node, sem reload do PHP-FPM (virada.md V19).
 PHP=$PHP_PUBLICAR
 WEBAPP_BASE=$WEBAPP_BASE
 WEBAPP_PORTA=$WEBAPP_PORTA
@@ -1178,7 +1178,7 @@ etapa_sudoers() {
 
 etapa_systemd() {
     msg "systemd: cron.php de hora em hora, backup diário, restic check semanal, smoke diário"
-    # Sem o PHP (V20 e V21): o unificar-cron.timer só fica desabilitado com
+    # Sem o PHP (V21 e V22): o unificar-cron.timer só fica desabilitado com
     # cron.executor = node — o provisionar recusa a ordem errada (desligar o
     # PHP com as rotinas ainda dele as deixaria sem ninguém).
     if [[ $PHP_PUBLICAR == 0 ]]; then
@@ -1210,7 +1210,7 @@ etapa_systemd() {
     executor_ajustar_cron_do_php "$DB_NOME" "$RAIZ" "$CONFIG_DIR"
     # A sonda de exposição do PHP (o checkup dele) sai com o PHP: no lugar, o
     # smoke-test --raiz diário, que grava o SMOKE_ESTADO que o checkup do app
-    # lê (porte-administracao.md AD103; virada.md V21). Com o PHP, o timer
+    # lê (porte-administracao.md AD103; virada.md V22). Com o PHP, o timer
     # fica instalado e desligado (o smoke --raiz roda à mão e no publicar).
     if [[ $PHP_PUBLICAR == 0 ]]; then
         systemctl enable --now unificar-smoke.timer >/dev/null 2>&1 \
