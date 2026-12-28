@@ -1304,10 +1304,18 @@ if [[ $APP -eq 1 ]]; then
     if [[ -n $RAIZ && -d $RAIZ/storage/uploads/manutencao ]]; then
         USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
         m=$RAIZ/storage/uploads/manutencao
-        for d in "$RAIZ/storage" "$RAIZ/storage/uploads"; do
+        # Sem o PHP (V14), storage/uploads inteira é do Node (0750); storage/
+        # continua do site com a travessia do Node nos dois modos.
+        travessias=("$RAIZ/storage" "$RAIZ/storage/uploads")
+        [[ $SEM_PHP -eq 1 ]] && travessias=("$RAIZ/storage")
+        for d in "${travessias[@]}"; do
             info=$(stat -c '%G %a' "$d")
             if [[ $info == "$USUARIO_WEBAPP 710" ]]; then ok "${d#"$RAIZ"/}: grupo $USUARIO_WEBAPP, 0710 (o Node só atravessa)"; else falha "${d#"$RAIZ"/}: '$info' (esperado '$USUARIO_WEBAPP 710': sudo unificar-permissoes)"; fi
         done
+        if [[ $SEM_PHP -eq 1 ]]; then
+            info=$(stat -c '%U:%G %a' "$RAIZ/storage/uploads")
+            if [[ $info == "$USUARIO_WEBAPP:$USUARIO_WEBAPP 750" ]]; then ok "storage/uploads: do $USUARIO_WEBAPP, 0750 (sem o PHP, inteira do Node)"; else falha "storage/uploads: '$info' (esperado '$USUARIO_WEBAPP:$USUARIO_WEBAPP 750' no modo sem PHP: sudo unificar-permissoes)"; fi
+        fi
         info=$(stat -c '%U %a' "$m")
         if [[ $info == "$USUARIO_WEBAPP 750" ]]; then ok "storage/uploads/manutencao: do $USUARIO_WEBAPP, 0750"; else falha "storage/uploads/manutencao: '$info' (esperado '$USUARIO_WEBAPP 750': sudo unificar-permissoes)"; fi
         ruins=$(find "$m" \( -not -user "$USUARIO_WEBAPP" -o -perm /o=rwx \) -print 2>/dev/null | head -5 || true)

@@ -272,7 +272,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
           if (dup) throw new RecusaChat(422, 'repetido', M.emojiRepetido(nome));
           if (form.descartado) throw new RecusaChat(422, 'arquivo', M.emojiGrande(TETO_EMOJI_EM_TEXTO));
           if (!form.arquivo) throw new RecusaChat(422, 'arquivo', M.nenhumArquivo);
-          guardado = await validarEGuardar(form.arquivo, pasta, token, { soImagens: true });
+          guardado = await validarEGuardar(form.arquivo, pasta, token, { soImagens: true, publica: true });
           temporario = null;
           const ctx = autenticado(req);
           const id = idInserido(

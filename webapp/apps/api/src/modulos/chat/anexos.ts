@@ -9,7 +9,7 @@
  * conteúdo.
  */
 import { constants } from 'node:fs';
-import { access, stat, unlink } from 'node:fs/promises';
+import { access, chmod, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Chat } from '@unificar/shared';
@@ -101,12 +101,18 @@ export interface ArquivoGuardado {
  * Upload::handle depois de recebido: valida pelo perfil (tamanho, MIME real ×
  * extensão, imagem decodificável) e grava com o nome sorteado. Em erro, o
  * temporário é apagado e sai a mensagem do PHP (422).
+ *
+ * `publica` (os emojis): o arquivo sai 0644. O temporário do envio nasce
+ * 0640 e o link mantém o modo; o Nginx serve `uploads/chat/emojis/` direto do
+ * disco (urlDoEmoji), e sem o PHP (etapa 11, virada.md V14) a pasta é do Node
+ * e o www-data só lê o que for de "outros", como nas imagens da marca
+ * (nucleo/aparencia/imagens.ts). Os anexos continuam 0640 (só pela API).
  */
 export async function validarEGuardar(
   arquivo: ArquivoRecebido,
   pasta: string,
   token: (nome: string) => string,
-  opcoes: { soImagens?: boolean } = {},
+  opcoes: { soImagens?: boolean; publica?: boolean } = {},
 ): Promise<ArquivoGuardado> {
   const v = await PERFIL_CHAT.validar(arquivo, { soImagens: opcoes.soImagens === true });
   if (v.erros.length > 0) {
@@ -114,6 +120,15 @@ export async function validarEGuardar(
     throw new RecusaChat(422, 'arquivo', v.erros[0]!);
   }
   const gravado = await gravarAtomico(pasta, arquivo.temporario, () => PERFIL_CHAT.nomeNoDisco(v.extensao));
+  if (opcoes.publica === true) {
+    try {
+      await chmod(gravado.caminho, 0o644);
+    } catch (e) {
+      // Sem a leitura para "outros" o Nginx não serviria a imagem: não grava.
+      await apagarSemErro(gravado.caminho);
+      throw e;
+    }
+  }
   return {
     token: token(gravado.nome),
     nomeOriginal: mbSubstr(basenamePhp(arquivo.nome), 250),

@@ -7,7 +7,7 @@
  * e "digitando" no Redis (XC8), anexos só para membros, busca, configuração,
  * tetos e LGPD (nenhum texto de mensagem no log nem na auditoria).
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -1209,6 +1209,9 @@ describe('busca, pessoas e configuração (CH35–CH40)', () => {
     expect(emoji.url).toMatch(/^\/uploads\/chat\/emojis\/[0-9a-f]{32}\.png$/);
     const arquivo = join(uploads, emoji.url.slice('/uploads/'.length));
     expect(existsSync(arquivo)).toBe(true);
+    // Servido pelo Nginx direto do disco: legível por "outros" (o www-data),
+    // também com a pasta do Node no modo sem PHP (etapa 11, virada.md V14).
+    expect(statSync(arquivo).mode & 0o777).toBe(0o644);
     const [row] = await uma<{ id: number }>(
       sql`SELECT id FROM chat_custom_emojis WHERE name = 'chat10r_festa_boa'`,
     );

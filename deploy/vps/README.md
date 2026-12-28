@@ -43,6 +43,7 @@ sistema atrás desses mesmos modelos antes de qualquer coisa tocar a produção.
 18. [Diagnóstico](#18-diagnóstico)
 19. [Depois: a convivência com o Node](#19-depois-a-convivência-com-o-node)
 20. [App novo (/app): publicação opcional do Node](#20-app-novo-app-publicação-opcional-do-node)
+21. [A virada: instalado sem publicar e o modo sem PHP](#21-a-virada-instalado-sem-publicar-e-o-modo-sem-php)
 
 ---
 
@@ -1137,7 +1138,8 @@ canal sem rastro fora dos dois logs e `X-Forwarded-For $remote_addr`.
 > antes do dia da virada (`WEBAPP_PUBLICAR=0`): publicar seria pôr os dois
 > sistemas para atender ao mesmo tempo. `WEBAPP_PUBLICAR=1` fica para o VPS
 > de testes. Na produção, o Node é instalado sem publicar uma semana antes
-> (um modo novo, a escrever) e o Nginx troca de uma vez no dia da virada. A
+> (`WEBAPP_PUBLICAR=instalado`, seção 21) e o Nginx troca de uma vez no dia
+> da virada (`PHP_PUBLICAR=0`, seção 21). A
 > convivência de Documentos descrita abaixo (pasta dividida com o PHP-FPM,
 > cron no PHP, Node sem e-mail) vale só no ambiente de testes durante o porte
 > ([`webapp/docs/migracao-total.md`](../../webapp/docs/migracao-total.md),
@@ -2579,7 +2581,7 @@ o sal (os bilhetes não gastos deixam de valer e a tela pede outro).
   no portal); a leitura do comunicado não espera mais o despacho. Nada a
   configurar.
 
-**Risco que fica (DR221, para a etapa 11)**: as telas do canal saem dos
+**Risco que ficava (DR221, fechado na etapa 11 — seção 21)**: as telas do canal saem dos
 logs, mas os arquivos que elas carregam não — `/app/assets/...`, as folhas
 da marca, o manifesto e o `sw.js` entram no access log do Nginx (pelo bloco
 comum do app) e no log do Node (o "incoming request" do contexto estático),
@@ -2857,8 +2859,11 @@ sudo deploy/vps/ensaio/ensaio-local.sh parar
 
 `ENSAIO_E2E_ARGS` (opcional) passa ao Playwright do `webapp-testar` os
 argumentos para rodar só parte do e2e — por exemplo, as specs da parte (d) do
-RH que não enviam arquivo (as raízes do RH são do PHP até a etapa 11):
+RH que não enviam arquivo no modo com o PHP (as raízes do RH são do PHP até a
+virada):
 `ENSAIO_E2E_ARGS='--no-deps --project=rh rh-parte-d --grep-invert=imagem|comprovante'`.
+Depois do subcomando `virada` (o modo sem PHP, seção 21) o desvio não é mais
+preciso: `ENSAIO_E2E_ARGS='--no-deps --project=chromium --project=rh aparencia chat rh-'`.
 Vazio, o e2e inteiro.
 
 O repositório tem de estar numa pasta que o usuário `deploy` atravesse (o
@@ -2926,3 +2931,101 @@ O que o ensaio **não** imita (não há systemd no contêiner): `MemoryMax`,
 são conferidos pelo `systemd-analyze verify`/`security`, e os namespaces que
 o Chromium usa, pelos processos. O perfil AppArmor é compilado pelo
 `apparmor_parser` (sem carregar: o contêiner não tem AppArmor no kernel).
+
+---
+
+## 21. A virada: instalado sem publicar e o modo sem PHP
+
+> **Etapa 11 (28/12/2026).** O runbook do dia D passo a passo (T-7, T-1, T0 e
+> D+1, com o tempo de cada passo medido no ensaio), a contingência R2 até a
+> manhã de D+1 e a limpeza de D+1 estão em
+> [`webapp/docs/virada.md`](../../webapp/docs/virada.md) §7 a §9, com os
+> requisitos V13 a V24 e as decisões DV10 a DV24. Aqui fica só o que cada
+> modo muda nos scripts desta pasta.
+
+Três chaves do `/etc/unificar/unificar.env` dizem o modo:
+
+| Chave | Valores | O que muda |
+|---|---|---|
+| `WEBAPP_PUBLICAR` | `0` (padrão), `instalado`, `1` | `instalado`: tudo do Node na máquina (Node, pnpm, Chromium, Redis, `webapp.env`, o usuário do banco sem as linhas `migracao-do-d`, os comandos, a unit e as tarefas), com a unit **parada e desativada**, as tarefas desligadas e o site sem `/app/` (404); o `unificar-publicar` constrói a versão e só troca o link `atual`. `1`: publicado |
+| `PHP_PUBLICAR` | `1` (padrão), `0` | `0`: o modo **sem PHP** do dia D (só com `WEBAPP_PUBLICAR=1`) |
+| `TAREFAS_NODE` | `0` (padrão), `1` | `1`: os timers das tarefas do Node ligados (só com `WEBAPP_PUBLICAR=1`) |
+
+A ordem é a do runbook: hoje `0/1/0`; de T-7 ao T0 `instalado/1/0`; no T0,
+depois do retrato e do `unificar-executor node --confirmar`, `1/0/0`; depois
+das rotinas rodadas à mão (passo 15), `1/0/1`. O `provisionar.sh` recusa
+`PHP_PUBLICAR=0` e `TAREFAS_NODE=1` sem o app publicado, e a etapa systemd do
+modo sem PHP recusa enquanto o `cron.executor` não for `node`.
+`WEBAPP_INSTALADO_LOCAL=1` (desligado por padrão) sobe a unit do modo
+instalado só no `127.0.0.1`, para o ensaio nível 3 na máquina da produção.
+
+### O que o modo sem PHP muda em cada script
+
+| Script | Sem o PHP (`PHP_PUBLICAR=0`) | Com o PHP (hoje e o R2) |
+|---|---|---|
+| `provisionar.sh` | etapa php: o FPM `disable --now` (pacote, pool e `config.php` ficam até a limpeza); nginx: o site sem PHP; systemd: `unificar-cron.timer` desligado e `unificar-smoke.timer` ligado (diário às 05:10, o `smoke-test --raiz` gravando o `SMOKE_ESTADO` do checkup no lugar da sonda do PHP); sudoers sem o reload do FPM e sem o PHP como o usuário do site; `publicar.conf` com `PHP=0`; instala o `unificar-virada` | como antes; trocar de modo nos dois sentidos é idempotente (o modo PHP religa o FPM mesmo sem mudança de configuração) |
+| `permissoes.sh` | o dono dos dados é o `unificar-webapp`: `storage/uploads` inteira 0750/0640 (as privadas do RH com `complaints/.espera`, a Manutenção); em `uploads/`, as públicas 0755/0644 e as privadas (anexos do chat, documentos, as privadas antigas do RH) 0750/0640 sem a travessia do www-data; o grupo `unificar-documentos` deixa de ser usado; `storage/logs`, `cache` e `backups` ficam do usuário do PHP, congelados até a limpeza | o dono volta ao usuário do PHP, com as mesmas travas (link recusado, `chown -h`, `chmod` como o dono) |
+| units | `unificar-webapp.service` grava em `uploads/` e `<STORAGE_DIR>/uploads` (nunca a `storage/` inteira), sem `CPUWeight=50`, `MemoryMax` pela variável `WEBAPP_MEMORIA_MAX`; os complementos das tarefas com as pastas do modo | as pastas de hoje (layouts, documentos, as raízes da Manutenção e do RH) e `CPUWeight=50` |
+| Nginx | o trecho `unificar-entrada-node.conf`: `/` → 302 `/app/`; `/index.php?…` → a rota pública do tradutor no Node (302, **nunca 301** enquanto o R2 vale); o canal antigo → 302 para a tela nova, sem a query e sem log; `.php` nunca executa; o log só com o caminho (sem `m=`/`page=`); `/uploads/manutencao/` inteira negada; `uploads/rh/rewards` só imagem | o trecho `unificar-entrada-php.conf` de hoje (o `unificar-php.conf` fica para o R2) |
+| `publicar.sh` (`PHP=0` no `publicar.conf`) | sem `php -l`; o dump por `unificar-backup --dump-publicar` (0600, os 5 mais novos); as migrações pelo `unificar-migrar --aplicar` (as duas pastas); sem reload do FPM; o Node reiniciado com `/healthz` conferido; `--simular` mostra os passos | o de hoje; no R2, `--ref <commit da virada> --sem-migracao --sem-webapp --sem-backup --sem-smoke` |
+| `smoke-test.sh` | lê o modo do `unificar.env` (como root) ou `--sem-php`: as conferências do app sem `--app` e as novas (`/` → 302, `/index.php` → 302, `.php` não executa, FPM fora, canal antigo sem log); `--tarefas` confere o `unificar-cron.timer` desligado e todos os timers do Node ligados | sem `--app`, igual a antes |
+| `backup.sh`, `restaurar-ensaio.sh`, `conferir-telas.sh` | o `webapp.env` (APP_KEY, SESSION_SECRET) nunca vai à cópia externa (vive no cofre); tudo 0600/0700 do root; o `restaurar-ensaio.sh` confere a APP_KEY no lugar do `php -l`; `conferir-telas.sh --sem-php` abre as telas do app | como antes |
+
+Todos os limites de corpo da API ficam por prefixo no `unificar-app.conf`
+(o padrão de `/app/` e de `/app/api/` em 1 MB; a importação da Enfermagem em
+6 MiB; layouts, Intranet, Planejamento e Aparência com o teto do Node), nos
+dois modos; um teste reprova prefixo de rota do Node sem bloco próprio.
+
+### `unificar-virada`
+
+```bash
+sudo unificar-virada conferir                 # pré-condições de T-7 e T-1 (só lê; sai 1 se falta algo)
+sudo unificar-virada contagens [--aplicar]    # linhas por tabela (.tsv 0600)
+sudo unificar-virada retrato [--aplicar]      # T0, passos 3 e 6: backup com o id do snapshot, dump extra,
+                                              # arquivos e bytes por pasta, cópias 0600 do unificar.env,
+                                              # do publicar.conf e do Nginx em <BACKUPS_DIR>/virada/<data>/
+sudo unificar-virada manutencao liga --ip 127.0.0.1 --ip <IP da TI> --aplicar
+sudo unificar-virada manutencao desliga --aplicar
+sudo unificar-virada rotinas [--aplicar]      # T0, passo 15: cada tarefa do Node uma vez, com o registro
+```
+
+Nada grava sem `--aplicar`; a saída só tem contagens, ids e nomes de tabela
+ou pasta. A página de manutenção vale nos dois modos (o passo 1 do T0 roda
+com o PHP; o R2.1, sem): 503 estático para tudo, o canal sem linha no access
+log nem no error log, e os IPs exatos da lista passam (a TI e os
+usuários-chave conferem antes de abrir).
+
+### Canal sem rastro (DR221) e as cópias com as denúncias (DR218)
+
+O risco descrito na seção 20 (DR221) fica fechado nos dois modos: os
+arquivos do app que as telas do canal carregam (build, fontes, ícones,
+`sw.js`, manifesto, folhas da marca) e as telas da comissão saem num bloco
+com `access_log off` e `error_log /dev/null` dentro do `^~ /app/`, e o
+contexto estático do Node roda com `logLevel: 'silent'` (o teto por IP das
+folhas da marca guarda no Redis só a impressão HMAC do endereço). As cópias
+com as denúncias em claro (DR218): o dump e os arquivos de trabalho 0600 do
+root e a cópia externa cifrada pelo restic, com a retenção do repositório
+(o prazo curto é decisão do dono, `virada.md` §10).
+
+### Voltar ao PHP (R2, até a manhã de D+1)
+
+`PHP_PUBLICAR=1`, `TAREFAS_NODE=0` (as cópias do `unificar.env` e do
+`publicar.conf` que o `retrato` guardou), o banco e os arquivos do retrato,
+`unificar-permissoes` no modo PHP e `provisionar.sh --somente
+php,nginx,systemd,sudoers,scripts`. A ordem exata, com o executor e o
+`ACCOUNT LOCK`, está em `virada.md` §8. Depois da limpeza de D+1 o modo PHP
+sai destes scripts (`virada.md` §9).
+
+### Ensaio
+
+```bash
+sudo deploy/vps/ensaio/ensaio-local.sh instalado    # o T-7: build presente, unit parada, /app/ 404, smoke do PHP verde
+sudo deploy/vps/ensaio/ensaio-local.sh virada       # o T0 na ordem do runbook, cronometrado (depois de webapp e tarefas)
+sudo deploy/vps/ensaio/ensaio-local.sh webapp-testar  # depois do virada: e2e sem os desvios de convivência
+# ou tudo de uma vez: ensaio-local.sh tudo-virada --recriar-banco
+```
+
+Depois do `virada`, os subcomandos seguintes (`webapp-testar`, `backup`)
+ficam no modo sem PHP: o e2e roda com `E2E_SEM_PHP=1` (o anexo e o emoji do
+chat e os envios de arquivo do RH de volta; o teste que entra no PHP é
+pulado) e o backup confere o snapshot sem o `webapp.env`.

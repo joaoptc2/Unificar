@@ -30,7 +30,7 @@ async function rotasDaApi(): Promise<RouteOptions[]> {
   const rotas: RouteOptions[] = [];
   const deps = criarDependencias(configDeTeste());
   // O onRoute do próprio servidor pega o núcleo; os módulos entram por ele também.
-  const mods = MODULOS.map((m) =>
+  const mods = MODULOS.map((m): (typeof MODULOS)[number] =>
     m.rotas
       ? {
           ...m,
@@ -141,6 +141,14 @@ describe('Nginx dos dois modos (V16) e a página de manutenção (V23)', () => {
     expect(canal).toMatch(/return 302 \/app\/canal\/denuncia;/);
     expect(canal).not.toMatch(/\$args;|\$is_args|\$request_uri/);
     expect(entradaNode).not.toMatch(/return 301|permanent/);
+  });
+
+  it('sem o PHP: o /index.php leva o HSTS do Nginx, não o do Node (os degraus do HSTS_SEGUNDOS)', () => {
+    const tradutor = /location = \/index\.php \{([\s\S]*?)\n\}/.exec(entradaNode)?.[1] ?? '';
+    expect(tradutor).toMatch(/^ {4}proxy_hide_header Strict-Transport-Security;$/m);
+    expect(tradutor).toMatch(
+      /^ {4}add_header Strict-Transport-Security "max-age=@@HSTS_SEGUNDOS@@" always;$/m,
+    );
   });
 
   it('nginx_modo escolhe o trecho, o formato do log e a regra das pastas antigas da Manutenção', () => {
@@ -294,6 +302,57 @@ describe('provisionar, sudoers, publicar e smoke nos dois modos (V13, V19, V21)'
     expect(svc).toMatch(/^ReadWritePaths=@@RAIZ@@ -@@SMOKE_ESTADO_DIR@@$/m);
     expect(svc).toMatch(/^ProtectSystem=strict$/m);
     expect(ler('systemd/unificar-smoke.timer')).toMatch(/^OnCalendar=\*-\*-\* 05:10:00$/m);
+  });
+
+  it('permissoes.sh sem PHP: a árvore do Node com pastas podadas não para no meio e apaga o temporário velho (V14)', () => {
+    // O -delete liga o -depth; com -prune no mesmo find, o GNU find recusa e
+    // sai com 1, e o set -e parava o permissoes.sh antes de uploads/ inteira
+    // passar ao Node (achado do ensaio da etapa 11).
+    const texto = ler('permissoes.sh');
+    const funcao = /^arvore_webapp\(\) \{[\s\S]*?^\}$/m.exec(texto)?.[0];
+    const chown = /^CHOWN_TOLERANTE='[\s\S]*?^exit \$r'$/m.exec(texto)?.[0];
+    const chmod = /^CHMOD_TOLERANTE='[\s\S]*?^exit \$r'$/m.exec(texto)?.[0];
+    expect(funcao && chown && chmod).toBeTruthy();
+    const dir = mkdtempSync(join(tmpdir(), 'arvore-webapp-'));
+    try {
+      const r = spawnSync(
+        'bash',
+        [
+          '-c',
+          `set -euo pipefail
+           como_webapp() { "$@"; }
+           USUARIO_WEBAPP=$(id -un)
+           ${chown}
+           ${chmod}
+           ${funcao}
+           d=$1
+           mkdir -m 0700 "$d/pub" "$d/priv"
+           printf x >"$d/pub/a.jpg"; chmod 0600 "$d/pub/a.jpg"
+           printf x >"$d/priv/b.bin"; chmod 0600 "$d/priv/b.bin"
+           printf x >"$d/pub/.envio-velho.part"; touch -d '-3 hours' "$d/pub/.envio-velho.part"
+           printf x >"$d/pub/.envio-novo.part"
+           arvore_webapp "$d" 0755 0644 "$d/priv"
+           echo fim
+           stat -c '%n %a' "$d/pub" "$d/pub/a.jpg" "$d/priv" "$d/priv/b.bin" | sed "s#^$d/##"
+           ls -A "$d/pub"`,
+          'bash',
+          dir,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(r.stderr).not.toMatch(/-prune does nothing/);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain('fim');
+      expect(r.stdout).toMatch(/^pub 755$/m);
+      expect(r.stdout).toMatch(/^pub\/a\.jpg 644$/m);
+      // A podada fica como estava (o permissoes.sh a trata à parte, 0750/0640).
+      expect(r.stdout).toMatch(/^priv 700$/m);
+      expect(r.stdout).toMatch(/^priv\/b\.bin 600$/m);
+      expect(r.stdout).not.toContain('.envio-velho.part');
+      expect(r.stdout).toContain('.envio-novo.part');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('modo_sem_php lê o PHP_PUBLICAR do arquivo sem executá-lo e recusa valor estranho', () => {

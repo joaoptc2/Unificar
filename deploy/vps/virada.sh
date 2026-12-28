@@ -85,6 +85,8 @@ com_systemd() { [[ -d /run/systemd/system ]]; }
 
 # nginx_testar_e_recarregar — "nginx -t" e reload (o do ensaio, com -c, por
 # VIRADA_NGINX_CONF). Sai com 1 se o teste reprovar (nada é recarregado).
+# O reload volta antes de os workers novos assumirem: a espera curta no fim
+# faz o "curl" de conferência logo depois já ver a mudança.
 nginx_testar_e_recarregar() {
     if [[ -n ${VIRADA_NGINX_CONF:-} ]]; then
         nginx -t -q -c "$VIRADA_NGINX_CONF" || return 1
@@ -93,6 +95,7 @@ nginx_testar_e_recarregar() {
         nginx -t -q || return 1
         systemctl reload nginx
     fi
+    sleep 2
 }
 
 # ---------------------------------------------------------------------------

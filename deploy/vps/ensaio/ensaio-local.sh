@@ -878,23 +878,43 @@ BACKUP_TRABALHO=$EB/trabalho
 PHP_BIN=$PHP_BIN
 MONITOR_URL=http://127.0.0.1:18099/ping-ensaio
 BACKUP_COMPROVANTE=$EB/backup-comprovante/ultimo.json
+PHP_PUBLICAR=$PHP_PUBLICAR_ENSAIO
+WEBAPP_ENV=$ETC/webapp.env
 ENV
     )
     chown root:root "$envarq"
     # Arquivos de mentira nas pastas de dados, para a restauração ter o que
-    # conferir além do banco (um público, dois privados).
-    install -d -o "$USUARIO_APP" -g "$USUARIO_APP" -m 0770 "$RAIZ/storage/uploads/rh/documents"
+    # conferir além do banco (um público, dois privados), do dono do modo.
+    local dono=$USUARIO_APP
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] && dono=$USUARIO_WEBAPP
+    install -d -o "$dono" -g "$dono" -m 0750 "$RAIZ/storage/uploads/rh/documents"
     head -c 4096 /dev/urandom >"$RAIZ/storage/uploads/rh/documents/ensaio-atestado.pdf"
     head -c 2048 /dev/urandom >"$RAIZ/uploads/chat/attachments/ensaio-anexo.bin"
     head -c 1024 /dev/urandom >"$RAIZ/uploads/branding/ensaio-logo.png"
-    chown "$USUARIO_APP:$USUARIO_APP" "$RAIZ/storage/uploads/rh/documents/ensaio-atestado.pdf" \
+    chown "$dono:$dono" "$RAIZ/storage/uploads/rh/documents/ensaio-atestado.pdf" \
         "$RAIZ/uploads/chat/attachments/ensaio-anexo.bin" "$RAIZ/uploads/branding/ensaio-logo.png"
     local rc=0
     msg "backup.sh (dentro da caixa da unificar-backup.service + o repositório local)"
     install -d -m 0700 "$EB/restic-repo"
     UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh \
         executar_na_caixa unificar-backup.service root "$EB/restic-repo" -- \
-        /usr/bin/env UNIFICAR_ENV="$envarq" UNIFICAR_LIB="$VPS/lib/comum.sh" "$EB/sbin/unificar-backup" || rc=1
+        /usr/bin/env UNIFICAR_ENV="$envarq" UNIFICAR_LIB="$VPS/lib/comum.sh" "$EB/sbin/unificar-backup" >"$LOG/backup-1.log" 2>&1 || rc=1
+    cat "$LOG/backup-1.log"
+    if [[ $PHP_PUBLICAR_ENSAIO == 0 ]]; then
+        # O modo sem PHP (V20, DV19): o aviso do cofre, o snapshot sem o
+        # webapp.env e o dump do trabalho 0600 (o backup.sh roda com umask 077).
+        msg "backup no modo sem PHP: o webapp.env fora da cópia externa"
+        if grep -q 'modo sem PHP: o /etc/unificar/webapp.env' "$LOG/backup-1.log"; then ok "o backup avisa que o webapp.env vive no cofre"; else aviso "o backup no modo sem PHP não deu o aviso do webapp.env"; rc=1; fi
+        if RESTIC_REPOSITORY=$EB/restic-repo RESTIC_PASSWORD_FILE=$senha RESTIC_CACHE_DIR=$EB/restic-cache restic ls latest 2>/dev/null | grep -q 'webapp\.env'; then
+            aviso "o snapshot tem um webapp.env"; rc=1
+        else
+            ok "o snapshot não tem o webapp.env (APP_KEY e SESSION_SECRET ficam no cofre)"
+        fi
+        local modo_dump
+        modo_dump=$(RESTIC_REPOSITORY=$EB/restic-repo RESTIC_PASSWORD_FILE=$senha RESTIC_CACHE_DIR=$EB/restic-cache \
+            restic ls --long latest 2>/dev/null | awk -v a="/banco/$DB.sql" 'index($0, a) { print $1; exit }')
+        if [[ $modo_dump == -rw------- ]]; then ok "o dump do banco no snapshot: $modo_dump (0600)"; else aviso "o dump do banco no snapshot: '${modo_dump:-ausente}' (esperado -rw-------)"; rc=1; fi
+    fi
     msg "Segundo backup (incremental: quase nada novo sobe)"
     UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" 2>&1 | grep -E 'Added to the repo|snapshot .* saved|concluído' | sed 's/^/      /' || rc=1
     if grep -q 'GET /ping-ensaio ' "$LOG/monitor.log"; then ok "o monitoramento recebeu o ping"; else aviso "o ping de monitoramento não chegou"; rc=1; fi
@@ -1297,6 +1317,11 @@ webapp_testar() {
     SMOKE_ESTADO=$EB/smoke/ultimo.json UNIFICAR_ENV=/nao-existe \
         bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
         --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app --app-porta "$WEBAPP_PORTA" "${modo_smoke[@]}" "$URL" || rc=1
+    if [[ $PHP_PUBLICAR_ENSAIO == 0 ]]; then
+        # O conferir-telas do modo sem PHP (V20): entra pelo app e abre as telas.
+        msg "Login como admin e as telas do app (conferir-telas.sh --sem-php)"
+        UNIFICAR_SENHA='Admin@12345' bash "$VPS/conferir-telas.sh" --ip 127.0.0.1 -k --sem-php "$URL" || rc=1
+    fi
 
     conferir_webapp_isolamento || rc=1
     if [[ $PHP_PUBLICAR_ENSAIO == 0 ]]; then
@@ -3356,7 +3381,13 @@ ENV
     cp -p "$ETC/webapp.env" "$wtmp"
     sed -i -e 's#^APP_URL=.*#APP_URL=https://outro.ensaio.test#' -e 's#^MOODLE_ENABLED=.*#MOODLE_ENABLED=1#' -e 's#^MOODLE_URL=.*#MOODLE_URL=#' "$wtmp"
     mariadb "$DB" -e "REPLACE INTO settings (setting_key, setting_value) VALUES ('ia.ativo', '1'), ('meu.email.ativo', '1')"
-    cod=0; saida=$(WEBAPP_ENV=$wtmp V conferir 2>&1) || cod=$?
+    # O WEBAPP_ENV vem do unificar.env (o carregar_env do virada.sh o lê por
+    # cima do ambiente): um unificar.env de passagem apontando para a cópia.
+    local envv_ok=$envv
+    envv=$RUN/unificar-conferir.env
+    (umask 077; sed "s#^WEBAPP_ENV=.*#WEBAPP_ENV=$wtmp#" "$envv_ok" >"$envv")
+    cod=0; saida=$(V conferir 2>&1) || cod=$?
+    rm -f "$envv"; envv=$envv_ok
     printf '%s\n' "$saida" | grep -E 'FALTA' | sed 's/^/    /'
     if [[ $cod -eq 1 && $saida == *"APP_URL do webapp.env diferente"* && $saida == *"MOODLE_URL vazio"* \
         && $saida == *"Assistente LIGADO"* && $saida == *"e-mail pessoal LIGADO"* ]]; then
@@ -3449,8 +3480,12 @@ ENV
             WEBAPP_PUBLICAR=1 PHP_PUBLICAR="$1" USUARIO_WEBAPP="$USUARIO_WEBAPP" GRUPO_DOCUMENTOS="$GRUPO_DOCUMENTOS" \
             bash "$VPS/permissoes.sh"
     }
-    permissoes_sem_php 0 | tail -1 | sed 's/^/    /' || rc=1
-    local esperado linha alvo e w=$USUARIO_WEBAPP a=$USUARIO_APP
+    local esperado linha alvo e w=$USUARIO_WEBAPP a=$USUARIO_APP perm_saida
+    if perm_saida=$(permissoes_sem_php 0 2>&1); then
+        printf '%s\n' "$perm_saida" | tail -1 | sed 's/^/    /'
+    else
+        printf '%s\n' "$perm_saida" | tail -5 | sed 's/^/    /'; aviso "o permissoes.sh sem PHP saiu com erro"; rc=1
+    fi
     for esperado in \
         "storage|$a:$w 710" "storage/logs|$a:$a 770" "storage/uploads|$w:$w 750" \
         "storage/uploads/rh/complaints|$w:$w 750" "storage/uploads/rh/complaints/.espera|$w:$w 750" \
@@ -3472,12 +3507,16 @@ ENV
     if [[ $(stat -c %U /etc) == root ]]; then ok "/etc continua do root"; else aviso "/etc mudou de dono"; rc=1; fi
     rm -f "$RAIZ/uploads/rh/photos"; mv "$RAIZ/uploads/rh/photos.real" "$RAIZ/uploads/rh/photos"
     # O modo PHP (o R2) devolve o dono ao usuário do PHP; e de volta ao sem PHP.
-    permissoes_sem_php 1 >/dev/null || rc=1
+    if ! perm_saida=$(permissoes_sem_php 1 2>&1); then
+        printf '%s\n' "$perm_saida" | tail -5 | sed 's/^/    /'; aviso "o permissoes.sh no modo PHP (R2) saiu com erro"; rc=1
+    fi
     for alvo in storage/uploads/rh/complaints uploads/chat/attachments uploads/rh/rewards; do
         linha=$(stat -c '%U' "$RAIZ/$alvo")
         if [[ $linha == "$a" ]]; then ok "modo PHP (R2): $alvo de volta ao $a"; else aviso "modo PHP (R2): $alvo é de $linha"; rc=1; fi
     done
-    permissoes_sem_php 0 >/dev/null || rc=1
+    if ! perm_saida=$(permissoes_sem_php 0 2>&1); then
+        printf '%s\n' "$perm_saida" | tail -5 | sed 's/^/    /'; aviso "o permissoes.sh sem PHP (de volta) saiu com erro"; rc=1
+    fi
 
     # ---- 10. Nginx, systemd e sudoers sem PHP; migrações do D; GRANT; a unit --
     passo "10a Nginx, units e sudoers no modo sem PHP (sem o socket do FPM)"
@@ -3537,11 +3576,12 @@ ENV
     smtp_de_teste
     saida=$(V rotinas --aplicar 2>&1) || rc=1
     printf '%s\n' "$saida" | grep -E '^ +ok |AVISO' | sed 's/^ */    /'
-    if grep -qiE '@|example\.com|fictício' <<<"$saida"; then aviso "o registro das rotinas tem nome ou e-mail"; rc=1; else ok "o registro das rotinas sem nome nem e-mail"; fi
+    # O nome da unit (unificar-tarefa@<nome>, na dica do journalctl) não conta.
+    if grep -qiE '@|example\.com|fictício' <<<"${saida//unificar-tarefa@/unificar-tarefa-}"; then aviso "o registro das rotinas tem nome ou e-mail"; rc=1; else ok "o registro das rotinas sem nome nem e-mail"; fi
     install -d -m 0755 "$ETC/systemd/timers.target.wants"
     local t
     for t in "$ETC"/systemd/unificar-tarefa@*.timer; do ln -sfn "$t" "$ETC/systemd/timers.target.wants/$(basename "$t")"; done
-    cod=0; UNIFICAR_ENV=$envv UNIFICAR_SYSTEMD_DIR=$ETC/systemd UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor \
+    cod=0; UNIFICAR_ENV=$envv UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_SYSTEMD_DIR=$ETC/systemd UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor \
         USUARIO_WEBAPP=$USUARIO_WEBAPP bash "$VPS/smoke-test.sh" --tarefas >"$LOG/smoke-tarefas-virada.log" 2>&1 || cod=$?
     if [[ $cod -eq 0 ]]; then ok "smoke --tarefas no modo sem PHP: $(tail -1 "$LOG/smoke-tarefas-virada.log")"; else grep FALHA "$LOG/smoke-tarefas-virada.log" | sed 's/^/    /'; aviso "smoke --tarefas reprovou"; rc=1; fi
 
@@ -3550,12 +3590,16 @@ ENV
     testar_manutencao "modo sem PHP"
     V contagens --aplicar | sed 's/^/    /' || rc=1
     V manutencao desliga --aplicar || rc=1
-    cod=$(curl -sk --noproxy '*' --interface 127.0.0.2 --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/" || true)
+    for _ in 1 2 3; do
+        cod=$(curl -sk --noproxy '*' --interface 127.0.0.2 --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/" || true)
+        [[ $cod == 302 ]] && break
+        sleep 1
+    done
     if [[ $cod == 302 ]]; then ok "manutenção desligada: / de fora → 302"; else aviso "/ de fora → HTTP $cod"; rc=1; fi
     fim_passo
 
     msg "Tempos do T0 no ensaio (ms; vão para o virada.md)"
-    column -t -s $'\t' "$tempos" | sed 's/^/    /'
+    awk -F'\t' '{ printf "    %-100s %s\n", $1, $2 }' "$tempos"
     return $rc
 }
 

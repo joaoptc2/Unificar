@@ -338,7 +338,10 @@ arvore_webapp() {
         poda+=(-path "$p" -prune -o)
     done
     local temp=( \( -type f \( -name '.envio-*.part' -o -name '.saude-*.part' \) \) )
-    find "$dir" -ignore_readdir_race "${poda[@]}" "${temp[@]}" -mmin +120 -delete -o -true >/dev/null
+    # Sem a poda: o -delete liga o -depth, e com -prune junto o find recusa
+    # tudo e sai com 1 (o set -e pararia o script no meio de uploads/). Apagar
+    # o temporário velho também nas pastas podadas não abre nada.
+    find "$dir" -ignore_readdir_race "${temp[@]}" -mmin +120 -delete
     find "$dir" -ignore_readdir_race "${poda[@]}" "${temp[@]}" -prune -o \
         \( -not -user "$USUARIO_WEBAPP" -o -not -group "$USUARIO_WEBAPP" \) \
         -exec sh -c "$CHOWN_TOLERANTE" "$USUARIO_WEBAPP:$USUARIO_WEBAPP" {} +
