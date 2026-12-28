@@ -2940,7 +2940,7 @@ o Chromium usa, pelos processos. O perfil AppArmor é compilado pelo
 > D+1, com o tempo de cada passo medido no ensaio), a contingência R2 até a
 > manhã de D+1 e a limpeza de D+1 estão em
 > [`webapp/docs/virada.md`](../../webapp/docs/virada.md) §7 a §9, com os
-> requisitos V13 a V24 e as decisões DV10 a DV24. Aqui fica só o que cada
+> requisitos V13 a V24 e as decisões DV10 a DV25. Aqui fica só o que cada
 > modo muda nos scripts desta pasta.
 
 Três chaves do `/etc/unificar/unificar.env` dizem o modo:

@@ -1147,7 +1147,11 @@ SQL
     # de bilhetes do canal por conta e por hora cheia (RH_CANAL_BILHETES_POR_CONTA,
     # 12 na produção): o webapp-testar roda o e2e inteiro contra o mesmo Node,
     # e a conta 'func' da parte (c) passa de 12 bilhetes quando a rodada cabe
-    # numa hora cheia (o mesmo ajuste do playwright.config.ts).
+    # numa hora cheia (o mesmo ajuste do playwright.config.ts). E, como lá, a
+    # marca sem o cache de 2 s (MARCA_CACHE_MS=0: os e2e da Aparência gravam a
+    # marca direto no banco e abrem a página em seguida; pela tela, a gravação
+    # renova o cache na hora) e o teto das folhas da marca acima do e2e
+    # inteiro, todo vindo de 127.0.0.1.
     # shellcheck disable=SC2016  # código PHP, não do shell
     "$PHP_BIN" -r '
         $c = require $argv[1];
@@ -1162,6 +1166,8 @@ SQL
         $env = preg_replace("/^MAIL_TIMEOUT=.*$/m", "MAIL_TIMEOUT=5", $env, 1);
         $env = preg_replace("/^MAIL_LOCK=.*$/m", "MAIL_LOCK=1", $env, 1);
         $env = preg_replace("/^RH_CANAL_BILHETES_POR_CONTA=.*$/m", "RH_CANAL_BILHETES_POR_CONTA=200", $env, 1);
+        $env = preg_replace("/^RATE_LIMIT_ESTATICO_PER_MIN=.*$/m", "RATE_LIMIT_ESTATICO_PER_MIN=100000", $env, 1);
+        $env = preg_replace("/^MARCA_CACHE_MS=.*$/m", "MARCA_CACHE_MS=0", $env, 1);
         file_put_contents($argv[2], $env);' "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$SMTP_PORTA" "$SMTP_IP"
     if webapp_conferir_app_key "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$PHP_BIN"; then
         ok "$ETC/webapp.env (root, 0600); APP_KEY igual à app.key do config.php (webapp_conferir_app_key)"
@@ -1424,19 +1430,25 @@ conferir_webapp_isolamento() {
     else
         aviso "o usuário do Node não grava em uploads/layouts"; rc=1
     fi
-    local h
+    local h como_doc="grupo $GRUPO_DOCUMENTOS, 3770"
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] && como_doc="do $USUARIO_WEBAPP, 0750, sem o PHP"
     for h in "$RAIZ/uploads/documentos" "$RAIZ"/uploads/documentos/hospital_*; do
         if como_webapp touch "$h/.teste-$$" 2>/dev/null; then
             rm -f "$h/.teste-$$"
-            ok "o usuário do Node grava em ${h#"$RAIZ"/} (grupo $GRUPO_DOCUMENTOS, 3770)"
+            ok "o usuário do Node grava em ${h#"$RAIZ"/} ($como_doc)"
         else
             aviso "o usuário do Node não grava em ${h#"$RAIZ"/}"; rc=1
         fi
     done
+    # Com o PHP, as pastas dele: o Node não grava. Sem o PHP (V14), são do
+    # Node: ele grava (é o que os envios de arquivo do e2e acabaram de usar).
     for f in "$RAIZ/uploads/branding" "$RAIZ/uploads/chat/attachments" "$RAIZ/uploads/rh" "$RAIZ/storage/uploads"; do
         [[ -d $f ]] || continue
         if como_webapp touch "$f/.teste-$$" 2>/dev/null; then
-            rm -f "$f/.teste-$$"; aviso "o usuário do Node grava em ${f#"$RAIZ"/}"; rc=1
+            rm -f "$f/.teste-$$"
+            if [[ $PHP_PUBLICAR_ENSAIO == 0 ]]; then ok "o usuário do Node grava em ${f#"$RAIZ"/} (sem o PHP)"; else aviso "o usuário do Node grava em ${f#"$RAIZ"/}"; rc=1; fi
+        elif [[ $PHP_PUBLICAR_ENSAIO == 0 ]]; then
+            aviso "o usuário do Node NÃO grava em ${f#"$RAIZ"/} no modo sem PHP"; rc=1
         else
             ok "o usuário do Node NÃO grava em ${f#"$RAIZ"/}"
         fi
@@ -3570,6 +3582,50 @@ ENV
     mem=$(ps -o rss= -g "$(ps -o sid= -p "$(cat "$RUN/webapp.pid")" | tr -d ' ')" 2>/dev/null | awk '{s+=$1} END {print int(s/1024)}')
     printf 'memoria-node-mb\t%s\n' "${mem:-0}" >>"$tempos"
     ok "memória do Node (e do Chromium, se aberto) depois do smoke: ${mem:-?} MB"
+
+    # ---- 19 (a parte técnica). O canal com 413 e 502 provocados (V17) ---------
+    # O passo 19 do T0 pela TI: o canal não deixa linha no access log nem no
+    # error log nem quando o Nginx recusa o corpo (413) nem com o Node fora do
+    # ar (502), nas telas, nos arquivos que elas carregam e na API sem rastro.
+    # Os controles (uma rota comum) provam que os dois logs estão sendo lidos.
+    passo "19 canal com 413 e 502 provocados (o Node fora): nada nos dois logs"
+    local alog=$LOG/unificar.access.log elog=$LOG/unificar.error.log antes_a antes_e mc corpo_c novo_a novo_e u
+    mc=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    antes_a=$(stat -c %s "$alog"); antes_e=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    local cc=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}')
+    corpo_c=$RUN/corpo-canal.bin
+    truncate -s 80M "$corpo_c"
+    cod=$("${cc[@]}" -A "den-$mc" -H 'Content-Type: multipart/form-data; boundary=x' --data-binary "@$corpo_c" \
+        "$URL/app/api/sem-rastro/rh/denuncias?marca=den-$mc" || true)
+    printf '    413 na abertura da denúncia (80 MB): HTTP %s\n' "$cod"
+    cod=$("${cc[@]}" -A "ctl-$mc" -H 'Content-Type: application/json' --data-binary "@$corpo_c" "$URL/app/api/rh/ferias?marca=ctl-$mc" || true)
+    printf '    413 numa rota comum (controle): HTTP %s\n' "$cod"
+    rm -f "$corpo_c"
+    parar_node
+    for u in /app/canal/denuncia /app/canal/acompanhar /app/rh/denuncias /app/rh/denuncias/1 /app/sw.js /app/marca.css /app/assets/ensaio.js; do
+        cod=$("${cc[@]}" -A "den-$mc" "$URL$u?marca=den-$mc" || true)
+        printf '    com o Node fora, %s: HTTP %s\n' "$u" "$cod"
+    done
+    cod=$("${cc[@]}" -A "den-$mc" -X POST -H "Origin: $URL" "$URL/app/api/sem-rastro/rh/denuncias/consulta?marca=den-$mc" || true)
+    printf '    com o Node fora, POST /app/api/sem-rastro/rh/denuncias/consulta: HTTP %s\n' "$cod"
+    cod=$("${cc[@]}" -A "ctl-$mc" "$URL/app/api/rh/ferias?marca=ctl-$mc" || true)
+    printf '    com o Node fora, rota comum (controle): HTTP %s\n' "$cod"
+    subir_node_na_caixa || rc=1
+    sleep 1
+    novo_a=$(tail -c +"$((antes_a + 1))" "$alog")
+    novo_e=$(tail -c +"$((antes_e + 1))" "$elog" 2>/dev/null || true)
+    if grep -q "ctl-$mc" <<<"$novo_a" && [[ $(grep -c "ctl-$mc" <<<"$novo_e") -ge 2 ]]; then
+        ok "os controles (413 e 502 da rota comum) estão no access log e no error log (os logs certos estão sendo lidos)"
+    else
+        aviso "os controles não apareceram nos dois logs: o teste não prova nada"; rc=1
+    fi
+    if grep -q "den-$mc" <<<"$novo_a"$'\n'"$novo_e"; then
+        aviso "o canal deixou linha num dos logs:"
+        grep -h "den-$mc" <<<"$novo_a"$'\n'"$novo_e" | grep -oE '"[A-Z]+ [^" ]*|request: "[^"]*' | head -3 | sed 's/^/      /'
+        rc=1
+    else
+        ok "o canal (413, as telas, os arquivos e a API sem rastro com o Node fora) não deixou linha no access log nem no error log"
+    fi
 
     # ---- 15. rotinas à mão e timers (V22) ------------------------------------
     passo "15 rotinas à mão (unificar-virada rotinas --aplicar) e timers ligados"

@@ -1146,6 +1146,15 @@ if [[ $APP -eq 1 ]]; then
         GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
         USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
         d=$RAIZ/uploads/documentos
+        if [[ $SEM_PHP -eq 1 ]]; then
+            # Sem o PHP (V14): a pasta inteira é do Node, 0750/0640, sem o
+            # grupo dividido, o setgid nem o sticky; nada para os outros.
+            info=$(stat -c '%U:%G %a' "$d")
+            if [[ $info == "$USUARIO_WEBAPP:$USUARIO_WEBAPP 750" ]]; then ok "uploads/documentos: do $USUARIO_WEBAPP, 0750 (sem o PHP)"; else falha "uploads/documentos: '$info' (esperado '$USUARIO_WEBAPP:$USUARIO_WEBAPP 750' no modo sem PHP: sudo unificar-permissoes)"; fi
+            ruins=$(find "$d" \( -not -user "$USUARIO_WEBAPP" -o -perm /o=rwx -o \( -type d -perm /7000 \) \) -print 2>/dev/null |
+                grep -vxF -f <(printf '%s\n' "${ISCAS[@]}" "$TMP/nenhuma") | head -5 || true)
+            if [[ -z $ruins ]]; then ok "uploads/documentos: tudo do Node, nada aberto a outros, sem setgid/sticky"; else falha "em uploads/documentos, item de outro dono, aberto a outros ou com setgid/sticky: $(tr '\n' ' ' <<<"$ruins") (sudo unificar-permissoes)"; fi
+        else
         info=$(stat -c '%G %a' "$d")
         if [[ $info == "$GRUPO_DOCUMENTOS 3770" ]]; then ok "uploads/documentos: grupo $GRUPO_DOCUMENTOS, 3770"; else falha "uploads/documentos: '$info' (esperado '$GRUPO_DOCUMENTOS 3770': sudo unificar-permissoes)"; fi
         # Pastas: do grupo, com setgid e gravação para ele, nada para os
@@ -1161,6 +1170,7 @@ if [[ $APP -eq 1 ]]; then
             -o \( -type f -not \( -group "$GRUPO_DOCUMENTOS" -perm -g=r \) -not -perm -o=r \) \) -print 2>/dev/null |
             grep -vxF -f <(printf '%s\n' "${ISCAS[@]}" "$TMP/nenhuma") | head -5 || true)
         if [[ -z $ruins ]]; then ok "pastas de uploads/documentos fechadas a outros e graváveis pelo grupo; arquivos legíveis pelos dois"; else falha "em uploads/documentos, pasta sem o grupo, o setgid ou a gravação do grupo, ou aberta a outros; ou arquivo que o Node não lê: $(tr '\n' ' ' <<<"$ruins") (sudo unificar-permissoes)"; fi
+        fi
         if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
             for h in "$d" "$d"/hospital_*; do
                 [[ -d $h ]] || continue
