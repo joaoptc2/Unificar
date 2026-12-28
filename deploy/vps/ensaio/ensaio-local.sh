@@ -3230,7 +3230,7 @@ como_web() {
 # /app/ no Nginx, e o PHP servindo tudo como antes; trocar para publicar não
 # reconstrói. Depois de "webapp" (que constrói a versão).
 instalado() {
-    local rc=0 cod saida
+    local rc=0 cod
     [[ -f $WEBAPP_BASE/atual/api/dist/index.js ]] || erro "rode '$0 webapp' antes (falta a versão construída)"
     msg "T-7: instalado sem publicar — a unit parada, o site sem /app/"
     parar_node
@@ -3257,9 +3257,24 @@ instalado() {
         aviso "smoke-test do PHP: $(tail -1 "$LOG/smoke-instalado.log")"; grep FALHA "$LOG/smoke-instalado.log" | head -5; rc=1
     fi
     msg "Trocar para publicar (WEBAPP_PUBLICAR=1): a mesma versão, sem reconstruir"
-    # Fora de um $(...): o Node sobe em segundo plano e fica no ar depois.
-    webapp >"$LOG/webapp-publicar.log" 2>&1 || rc=1
-    if grep -q 'já construída' "$LOG/webapp-publicar.log"; then ok "a versão foi reaproveitada (não reconstruiu)"; else aviso "a troca reconstruiu a versão"; rc=1; fi
+    # O nome da versão é o resumo da árvore (o mesmo cálculo do "webapp"): a
+    # versão desta árvore já existe, então publicar só inclui o /app/ no site
+    # e sobe a unit — nada é construído de novo.
+    local hash nome
+    hash=$(cd "$REPO" && git -c safe.directory="$REPO" ls-files -co --exclude-standard -z -- webapp sql/migrations \
+        | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
+    nome=ensaio-$hash
+    if [[ -f $WEBAPP_BASE/versoes/$nome/VERSAO && $(readlink "$WEBAPP_BASE/atual") == "versoes/$nome" ]]; then
+        ok "a versão $nome já está construída e no link: publicar não reconstrói"
+    else
+        aviso "a versão desta árvore não está construída no link: publicar reconstruiria"; rc=1
+    fi
+    APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo >/dev/null
+    nginx -t -q -c "$ETC/nginx/nginx.conf" && nginx -s reload -c "$ETC/nginx/nginx.conf"
+    sleep 1
+    subir_node_na_caixa
+    cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/app/api/healthz" || true)
+    if [[ $cod == 200 ]]; then ok "publicado: /app/api/healthz → 200"; else aviso "publicado: /app/api/healthz → HTTP $cod"; rc=1; fi
     return $rc
 }
 
