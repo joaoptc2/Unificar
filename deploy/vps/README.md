@@ -1912,8 +1912,8 @@ deixar "pendente" uma mensagem que o servidor já aceitou: ela gastou a
 tentativa ao ser pega e sai de novo 60 min depois (a espera entre as
 tentativas, XN31) — a entrega é "pelo menos uma vez", não "exatamente uma";
 na 3ª queda com ela em voo, vira falha
-com o código `INTERROMPIDO` (nunca um laço de reenvio) na rodada seguinte do
-Node.
+com o código da interrupção (`Nucleo.FILA_EMAIL`; nunca um laço de reenvio)
+na rodada seguinte do Node.
 
 **Três trancas contra a dupla execução** (plano §8.5): o systemd não
 sobrepõe a mesma unit `oneshot`; cada comando pega
@@ -2074,18 +2074,16 @@ Node rodava com `node<tab>` e o deploy via `node\t`). Os outros só agem com
   com o PHP-FPM ou o `unificar-cron` no ar (o site inteiro cairia): no
   runbook, vem junto com o `systemctl disable --now php8.4-fpm` (§8.11,
   passo 7). As conexões abertas não caem; o `estado` mostra se sobrou alguma.
-- `php`: desliga os timers das tarefas, espera as que estiverem rodando,
-  fecha como falha `INTERROMPIDO` as mensagens da fila pendentes com 3
-  tentativas que uma queda do Node deixou reservadas (o PHP só pega as com
-  menos de 3 e as deixaria pendentes para sempre; sem o systemd, só as
-  reservadas há mais de 10 min; na saída, só a contagem; achado vc-carga-03)
-  e grava `cron.executor = php`. As pendentes que esperam a próxima
-  tentativa do Node (a marca no `reserved_at`, XN31) não precisam de nada: o
-  PHP as lê como uma reserva vencida e as pega passados 10 min da falha.
-  Desde 23/12/2026 não há retorno R1: o `php` só é usado na contingência R2,
-  duas vezes. Antes da restauração do retrato da virada, para desligar os
-  timers do Node: o que ele fecha e grava no banco de depois do D é desfeito
-  pela restauração, que volta ao retrato (de antes de o Node rodar a fila).
+- `php`: desliga os timers das tarefas, espera as que estiverem rodando e
+  grava `cron.executor = php`; a fila não é tocada (o banco do retrato volta
+  inteiro, e o acerto das mensagens que o Node já enviou é do
+  `unificar-contingencia fila`, §8.12 passo 6). Até a etapa 11 ele também
+  fechava como falha as mensagens que uma queda do Node deixara na 3ª
+  tentativa (achado vc-carga-03), o que só servia ao retorno R1 sobre o
+  banco de depois do D; saiu em 28/12/2026 com o R1.
+  O `php` só é usado na contingência R2 (até D+1), duas vezes. Antes da
+  restauração do retrato da virada, para desligar os timers do Node e o Node
+  não rodar mais nada no banco de depois do D.
   E logo depois da restauração, para gravar `cron.executor = php` no banco
   restaurado: não se conta com o valor do retrato, que traz `node` se o
   `node --confirmar` rodou antes dele (aí o `estado` sairia com 1 e um

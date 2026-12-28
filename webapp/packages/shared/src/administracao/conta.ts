@@ -89,7 +89,7 @@ export function corpoEmailRecuperacao(link: string): string {
 
 /**
  * Link no formato antigo (XA2): o PHP o atende enquanto estiver no ar e o
- * tradutor leva ao /redefinir-senha#token=. Sem prazo de retorno ao PHP
+ * tradutor leva ao /redefinir-senha#token=. Com o R1 abolido
  * (23/12/2026), depois da virada o link pode ir direto ao
  * /redefinir-senha#token=. `base` é o APP_URL sem a barra final.
  */

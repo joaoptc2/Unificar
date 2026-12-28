@@ -33,9 +33,13 @@ const semQuebra = (texto: string): boolean => !/[\r\n\0]/.test(texto);
 
 /**
  * Link no formato que o PHP grava (NC16): `index.php?...`, relativo. O app
- * novo grava sempre assim durante o prazo de retorno e traduz na hora de
- * mostrar (NC60–NC64); um caminho do app novo aqui quebraria o sino do PHP
- * num retorno.
+ * novo grava sempre assim e traduz na hora de mostrar (NC60–NC64): é o
+ * padrão aplicado desde a decisão de 23/12/2026 (o R1 abolido; virada.md
+ * DV36). Só a contingência R2 até D+1 volta ao PHP, e ela restaura o retrato,
+ * então o formato não precisa mais servir ao sino do PHP. Gravar a rota nova
+ * é opção (plano §4.3); quem a adotar troca, no mesmo commit, a régua do
+ * canal de denúncias (LINK_DO_CANAL, criterioDoCanal/DO_CANAL,
+ * ehNotificacaoDoCanal) e os testes do anonimato do sino.
  */
 export const LinkFormatoAntigo = z
   .string()

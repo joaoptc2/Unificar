@@ -65,7 +65,7 @@ ExecStart=@@NODE_BIN@@ --enable-source-maps --max-old-space-size=256 @@WEBAPP_AT
 # do MemoryMax) no meio da conversa pode deixar uma mensagem que o servidor
 # aceitou ainda "pending": ela gastou a tentativa ao ser pega e sai de novo
 # 60 min depois, a espera entre as tentativas (XN31; pelo menos uma vez; na
-# 3ª queda vira failed com INTERROMPIDO, nunca um laço de reenvio).
+# 3ª queda vira failed com o código da interrupção, nunca um laço de reenvio).
 TimeoutStartSec=55min
 # Depois do SIGTERM, o tempo para a mensagem em voo terminar: a conversa
 # com o servidor tem orçamento de 3 × mail.timeout (no máximo 3 × 60 s).

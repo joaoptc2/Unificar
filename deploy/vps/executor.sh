@@ -4,14 +4,17 @@
 #  tarefas do Node (webapp/docs/migracao-total.md §8.5, §8.11 e §8.12)
 #
 #  Instalado pelo provisionar.sh como /usr/local/sbin/unificar-executor.
-#  Roda como root. PREPARADO para o dia da virada e para o retorno; até lá o
-#  executor continua "php" e ninguém precisa rodar nada além do "estado".
+#  Roda como root. PREPARADO para o dia da virada e para a contingência R2
+#  (restaurar o retrato e voltar ao PHP), que só vale até a manhã de D+1
+#  (decisão do dono de 23/12/2026: não há retorno ao PHP depois disso); até
+#  o D o executor continua "php" e ninguém precisa rodar nada além do
+#  "estado".
 #
 #      unificar-executor                       # = estado: o que vale agora
 #      unificar-executor node --confirmar      # virada: §8.5 passos 1 e 4
 #      unificar-executor travar-php --confirmar    # virada: §8.5 passo 3
-#      unificar-executor php --confirmar       # retorno R1 (§8.12)
-#      unificar-executor destravar-php --confirmar # retorno R1
+#      unificar-executor php --confirmar       # R2 até D+1 (§8.12 passos 2 e 4)
+#      unificar-executor destravar-php --confirmar # R2 até D+1 (§8.12 passo 9)
 #
 #  O QUE CADA UM FAZ
 #    estado         settings cron.executor, os timers do PHP e do Node, o
@@ -32,12 +35,15 @@
 #                   inteiro cairia): no runbook, vem junto com o
 #                   "systemctl disable --now php8.4-fpm" (§8.11, passo 7).
 #    php            desliga os timers das tarefas do Node, espera as que
-#                   estiverem rodando, fecha como falha (INTERROMPIDO) a
-#                   mensagem da fila que derrubou a tarefa na 3ª tentativa
-#                   (o PHP não a pegaria mais: vc-carga-03) e grava
-#                   cron.executor = php.
+#                   estiverem rodando e grava cron.executor = php. No R2 roda
+#                   duas vezes: antes da restauração (para o Node não rodar
+#                   mais nada no banco de depois do D) e depois dela (o
+#                   cron.executor do banco restaurado). A fila não é tocada:
+#                   o banco do retrato volta inteiro, e o acerto das
+#                   mensagens que o Node já enviou é do
+#                   "unificar-contingencia fila" (§8.12 passo 6).
 #    destravar-php  ACCOUNT UNLOCK do usuário do PHP (antes de religar o
-#                   PHP-FPM e o unificar-cron.timer).
+#                   PHP-FPM e o unificar-cron.timer; R2, §8.12 passo 9).
 #
 #  Nada do PHP muda (nenhuma linha de código): a trava do lado dele é o
 #  ACCOUNT LOCK; a do Node é o próprio comando das tarefas, que só roda com
@@ -253,38 +259,8 @@ virar_para_node() {
     printf '      depois: TAREFAS_NODE=1 no unificar.env e provisionar.sh --somente webapp (liga os timers)\n'
 }
 
-# O last_error da linha que derrubou a tarefa da fila três vezes: o MESMO
-# texto de Nucleo.FILA_EMAIL.erroInterrompido (packages/shared; conferido pelo
-# executor-unico.test.ts).
-readonly ERRO_INTERROMPIDO='A tarefa da fila parou no meio do envio desta mensagem três vezes (falta de memória, prazo ou parada); a mensagem não foi aceita pelo servidor.'
-
-# fila_fechar_interrompidas — antes de devolver a fila ao PHP (vc-carga-03):
-# no Node, a tentativa conta ao pegar a linha (carga2-01, XN28), então a que
-# caiu na 3ª vez fica pending, attempts = 3 e reservada, e só a rodada
-# seguinte do Node a leva a failed (INTERROMPIDO). O MailQueue::process do PHP
-# reserva só attempts < 3: sem isto, ela ficaria pendente para sempre, sem
-# aparecer como falha nem como retida. Faz o que a próxima rodada do Node
-# faria. Com o systemd, as tarefas do Node já pararam (esperar_inativa): toda
-# reserva que sobrou é de uma rodada morta. Sem ele (o ensaio), só as
-# reservas vencidas (10 min), a regra do próprio Node. Na saída, só a contagem.
-fila_fechar_interrompidas() {
-    local cond n
-    cond='reserved_at IS NOT NULL'
-    [[ $TEM_SYSTEMD -eq 1 ]] || cond='reserved_at < NOW() - INTERVAL 10 MINUTE'
-    n=$(mariadb -N -B --default-character-set=utf8mb4 "$DB_NOME" -e "UPDATE mail_queue
-           SET status = 'failed', last_error = '$ERRO_INTERROMPIDO', error_code = 'INTERROMPIDO',
-               reserved_by = NULL, reserved_at = NULL
-         WHERE status = 'pending' AND attempts >= 3 AND $cond;
-        SELECT ROW_COUNT();") || erro "não consegui fechar as mensagens interrompidas da fila em $DB_NOME"
-    if [[ $n == 0 ]]; then
-        ok "fila: nenhuma mensagem interrompida pelo Node na 3ª tentativa"
-    else
-        ok "fila: $n mensagem(ns) interrompida(s) pelo Node na 3ª tentativa fechada(s) como falha (INTERROMPIDO), como a próxima rodada do Node faria"
-    fi
-}
-
 voltar_para_php() {
-    msg "Executor → PHP (retorno R1, §8.12)"
+    msg "Executor → PHP (contingência R2 até D+1, §8.12)"
     local timers=() t servicos=()
     mapfile -t timers < <(timers_do_node)
     if [[ $TEM_SYSTEMD -eq 1 && ${#timers[@]} -gt 0 ]]; then
@@ -295,7 +271,6 @@ voltar_para_php() {
     elif [[ $TEM_SYSTEMD -ne 1 ]]; then
         aviso "sem systemd nesta máquina: os timers do Node não foram tocados (ensaio)."
     fi
-    fila_fechar_interrompidas
     gravar_executor php
     printf '    próximos passos: TAREFAS_NODE=0 no unificar.env; unificar-executor destravar-php --confirmar;\n'
     printf '    systemctl enable --now php%s-fpm unificar-cron.timer\n' "$PHP_VERSAO"
@@ -319,7 +294,7 @@ travar_php() {
 }
 
 destravar_php() {
-    msg "ACCOUNT UNLOCK no usuário $DB_USUARIO do banco (retorno)"
+    msg "ACCOUNT UNLOCK no usuário $DB_USUARIO do banco (contingência R2)"
     [[ $(usuario_php_travado) != ausente ]] || erro "o usuário $DB_USUARIO@localhost não existe no MariaDB"
     mariadb -e "ALTER USER '$DB_USUARIO'@'localhost' ACCOUNT UNLOCK"
     [[ $(usuario_php_travado) == não ]] || erro "o ACCOUNT UNLOCK não pegou"

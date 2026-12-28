@@ -176,7 +176,7 @@ executor_ajustar_cron_do_php() {
     if [[ $executor == node ]]; then
         if systemctl is-enabled --quiet unificar-cron.timer 2>/dev/null; then
             systemctl disable --now unificar-cron.timer >/dev/null 2>&1 || true
-            lembrar "unificar-cron.timer DESLIGADO: cron.executor = node (as rotinas são do Node; o retorno é 'unificar-executor php')."
+            lembrar "unificar-cron.timer DESLIGADO: cron.executor = node (as rotinas são do Node; a contingência R2, até D+1, é 'unificar-executor php')."
         else
             ok "unificar-cron.timer desligado (cron.executor = node)"
         fi

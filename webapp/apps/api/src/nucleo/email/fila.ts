@@ -1,7 +1,10 @@
 /**
  * Fila de e-mail — a mesma tabela mail_queue e as mesmas regras do
- * Core\MailQueue do PHP (NC30–NC33; N/MailQueue.php), para que um retorno ao
- * PHP encontre a fila como a deixou:
+ * Core\MailQueue do PHP (NC30–NC33; N/MailQueue.php), para que no dia da
+ * virada o Node entregue a fila que o PHP deixou (as linhas pendentes e a
+ * senha cifrada pelo PHP). O PHP não volta a rodar sobre o que o Node grava
+ * (decisão de 23/12/2026, o R1 abolido); a contingência R2 restaura o retrato e acerta as
+ * enviadas pelo Node (`unificar-contingencia fila`). As regras:
  *
  *  - enfileirar grava o corpo SEM a casca (aplicada na hora do envio);
  *  - processar reserva o lote com um bilhete da rodada (10 min de reserva) e

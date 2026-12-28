@@ -2965,7 +2965,11 @@ SQL
     fi
     ex destravar-php --confirmar || rc=1
 
-    msg "7. Retorno (unificar-executor php): a tarefa volta a não fazer nada"
+    # A prova da troca do executor na contingência R2 (§8.12 passos 2 e 4): o
+    # "unificar-executor php" roda antes e depois da restauração do retrato;
+    # depois dele, nenhuma tarefa do Node grava nada. O R2 inteiro, com a
+    # restauração, é o subcomando "r2".
+    msg "7. Troca do executor no R2 (unificar-executor php): a tarefa volta a não fazer nada"
     local reg_antes
     reg_antes=$(registro fila-email)
     ex php --confirmar || rc=1
@@ -2973,7 +2977,7 @@ SQL
     if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(registro fila-email) == "$reg_antes" ]]; then
         ok "saiu com 0, 'executor é o PHP', o registro não mudou"
     else
-        aviso "depois do retorno: código $codigo"; rc=1
+        aviso "depois da troca do executor (R2): código $codigo"; rc=1
     fi
     # Um aviso a menos (como se fosse o dia seguinte): com o executor php, a
     # rotina do Node não o refaz — quem avisaria é o cron.php.
@@ -2984,7 +2988,7 @@ SQL
     if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(avisos_doc) -eq $avisos && $(registro documentos-vencimentos) == "$reg_antes" ]]; then
         ok "documentos-vencimentos: 'executor é o PHP', o aviso apagado não volta, o registro não mudou"
     else
-        aviso "documentos-vencimentos depois do retorno: código $codigo, $(avisos_doc) aviso(s) (antes $avisos)"; rc=1
+        aviso "documentos-vencimentos depois da troca do executor (R2): código $codigo, $(avisos_doc) aviso(s) (antes $avisos)"; rc=1
     fi
     # A rotina da Manutenção também não roda com o executor php: o plano
     # vencido de novo não vira OS, nada é avisado e o registro fica.

@@ -1,8 +1,9 @@
 /**
  * Raízes e tokens (docs/porte-nucleo.md §3.3, NC54, NC59). O que o banco
  * guarda é um TOKEN, não um caminho: cada perfil o lê a partir da sua pasta,
- * como o PHP do módulo lê — e o formato continua o do PHP durante o prazo de
- * retorno.
+ * como o PHP do módulo lê — e o formato continua o do PHP (virada.md DV36:
+ * os arquivos e as linhas gravados antes do D são lidos sem conversão, e o
+ * R2 até D+1 restaura o retrato, então nada aqui depende de um retorno).
  *
  * | Perfil      | Raiz física                                 | Token                          |
  * | ----------- | ------------------------------------------- | ------------------------------ |

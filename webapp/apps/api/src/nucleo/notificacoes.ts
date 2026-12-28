@@ -6,9 +6,11 @@
  * remover.
  *
  * Regras que valem em toda leitura daqui:
- *  - o link gravado continua no FORMATO ANTIGO (index.php?...), que o PHP de
- *    retorno entende; quem mostra recebe o destino traduzido
- *    (nucleo/tradutor.ts) e o link cru nunca sai do servidor (XN5);
+ *  - o link gravado continua no FORMATO ANTIGO (index.php?...), o padrão
+ *    aplicado (virada.md DV36: a régua do canal e os testes do anonimato
+ *    contam com ele; trocar pela rota nova é no mesmo commit que eles); quem
+ *    mostra recebe o destino traduzido (nucleo/tradutor.ts) e o link cru
+ *    nunca sai do servidor (XN5);
  *  - notificação do canal de denúncias (§4.7) só aparece a partir da hora
  *    cheia seguinte à gravada e nunca entra em `novas` (XN4): o segundo do
  *    aviso diria a hora da denúncia, que a hora truncada esconde. O Node só
