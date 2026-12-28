@@ -29,6 +29,7 @@ import { exigirDeclaracaoDeAcesso } from './contextos/acesso';
 import { contextoAutenticado } from './contextos/autenticado';
 import { contextoEstatico } from './contextos/estatico';
 import { contextoPublico } from './contextos/publico';
+import { contextoDosEnderecosAntigos } from './rotas/enderecosAntigos';
 import { contextoSemRastro } from './contextos/semRastro';
 import { CargaDeDocumentos, opcoesDaCarga } from './nucleo/documentos/carga';
 import { cacheDaRespostaDaApi } from './nucleo/cacheDaApi';
@@ -194,6 +195,8 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
       // declaradas sempre vencem o curinga (estático > parâmetro > curinga).
       api.all('/*', { config: { public: true } }, (_req, reply) => reply.code(404).send(NAO_ENCONTRADO_API));
       await api.register(contextoPublico, { modulos: opcoes.modulos });
+      // Os endereços antigos do PHP (/index.php?... pelo Nginx sem PHP; etapa 11, virada.md V26).
+      await api.register(contextoDosEnderecosAntigos, { modulos: opcoes.modulos });
       await api.register(contextoAutenticado, { modulos: opcoes.modulos });
       await api.register(contextoSemRastro, {
         prefix: '/sem-rastro',

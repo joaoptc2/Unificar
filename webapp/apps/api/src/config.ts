@@ -53,6 +53,19 @@ const EsquemaAmbiente = z
         message: 'UPLOADS_URL deve ser vazio, um caminho (/uploads) ou http(s)://host/caminho',
       })
       .default(''),
+    /**
+     * O código dos redirecionamentos dos endereços antigos (a rota pública do
+     * tradutor, que o Nginx chama para `/index.php?...`, e o desvio do canal
+     * de denúncias no Nginx sem PHP, que o provisionar lê daqui; etapa 11,
+     * webapp/docs/virada.md V27): 0 = 302, o padrão, até o fim da
+     * contingência R2 (manhã de D+1; um 301 o navegador guarda para sempre e
+     * prenderia em /app/ quem voltasse ao PHP); 1 = 301, na limpeza de D+1
+     * (virada.md §9): só trocar a variável e reiniciar.
+     */
+    ENDERECOS_ANTIGOS_PERMANENTE: z
+      .enum(['0', '1'], { message: 'ENDERECOS_ANTIGOS_PERMANENTE deve ser 0 (302) ou 1 (301)' })
+      .default('0')
+      .transform((v) => v === '1'),
 
     DB_HOST: z.string().default('localhost'),
     DB_PORT: z.coerce.number().int().default(3306),

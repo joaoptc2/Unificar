@@ -73,6 +73,13 @@
 #                       modo é lido do unificar.env (PHP_PUBLICAR=0) quando a
 #                       opção não vem. Sem ela (o modo PHP), igual a antes: é o
 #                       do R2 até a manhã de D+1.
+#    --enderecos-permanentes
+#                       Depois da limpeza de D+1 (ENDERECOS_ANTIGOS_PERMANENTE=1
+#                       no webapp.env; virada.md V27): no modo sem PHP, os
+#                       endereços antigos com destino exato e o canal antigo
+#                       passam a responder 301 (e um 302 vira falha). Como
+#                       root, lido do webapp.env (o WEBAPP_ENV do unificar.env,
+#                       senão /etc/unificar/webapp.env) quando a opção não vem.
 #    --log-erro ARQ     Error log do Nginx (padrão: o unificar.error.log ao lado
 #                       do --log-acesso): com --app e --log-acesso, a tela do
 #                       canal completa (tela, arquivos e API sem rastro) não
@@ -113,6 +120,7 @@ TAREFAS=0
 BASE=""
 SEM_PHP=""
 LOG_ERRO=""
+PERMANENTES=""
 
 uso() {
     sed -n '4,62p' "$0" | sed 's/^#  \{0,1\}//'
@@ -130,6 +138,7 @@ while [[ $# -gt 0 ]]; do
         --app-porta) APP_PORTA=${2:?--app-porta precisa de uma porta}; shift 2 ;;
         --tarefas) TAREFAS=1; shift ;;
         --sem-php) SEM_PHP=1; shift ;;
+        --enderecos-permanentes) PERMANENTES=1; shift ;;
         --log-erro) LOG_ERRO=${2:?--log-erro precisa de um arquivo}; shift 2 ;;
         -h|--help) uso ;;
         -*) echo "opção desconhecida: $1" >&2; uso ;;
@@ -166,6 +175,24 @@ if [[ -z $SEM_PHP ]]; then
         SEM_PHP=1
     fi
 fi
+# O código dos endereços antigos com destino exato e do canal antigo (V27):
+# a opção, senão (como root) o ENDERECOS_ANTIGOS_PERMANENTE do webapp.env.
+if [[ -z $PERMANENTES ]]; then
+    PERMANENTES=0
+    if [[ $EUID -eq 0 ]]; then
+        ENV_WEBAPP_SMOKE=/etc/unificar/webapp.env
+        if [[ -r $ENV_SMOKE ]]; then
+            v=$(sed -n 's/^WEBAPP_ENV=//p' "$ENV_SMOKE" | tail -1 | tr -d "\"'")
+            [[ -n $v ]] && ENV_WEBAPP_SMOKE=$v
+        fi
+        if [[ -r $ENV_WEBAPP_SMOKE ]] \
+            && [[ $(sed -n 's/^ENDERECOS_ANTIGOS_PERMANENTE=//p' "$ENV_WEBAPP_SMOKE" | tail -1 | tr -d "\"'") == 1 ]]; then
+            PERMANENTES=1
+        fi
+    fi
+fi
+CODIGO_ANTIGO=302; OUTRO_CODIGO=301
+[[ $PERMANENTES -eq 1 ]] && { CODIGO_ANTIGO=301; OUTRO_CODIGO=302; }
 # Sem o PHP, o app é o portal: as conferências dele são as principais.
 if [[ $SEM_PHP -eq 1 && $SO_TAREFAS -eq 0 ]]; then
     APP=1
@@ -462,7 +489,9 @@ fi
 
 # ---------------------------------------------------------------------------
 # Modo sem PHP (V19): a entrada do portal é o app; os endereços antigos vão
-# ao tradutor com 302 (nunca 301 enquanto a contingência vale, §8.7).
+# ao tradutor com 302 (nunca 301 enquanto a contingência vale, §8.7) e, depois
+# da limpeza de D+1 (--enderecos-permanentes, V27), com 301 quando o destino é
+# exato; sem destino exato, sem destino e o POST antigo, sempre 302/303.
 conferir_entrada_sem_php() {
     titulo "1. O portal responde sem o PHP ($BASE)"
     buscar "$BASE/"
@@ -475,28 +504,48 @@ conferir_entrada_sem_php() {
     for antigo in "/index.php?m=documentos" "/index.php?m=intranet&page=documents" "/index.php" "/?m=chat"; do
         buscar "$BASE$antigo"
         loc=$(cabecalho Location)
-        if [[ $COD == 301 ]]; then
-            falha "$antigo → 301 (o navegador guardaria para sempre: só 302 até o fim da contingência)"
-        elif [[ $COD == 302 && ( $loc == /app/* || $loc == "$ESQUEMA://$HOSTPORTA/app/"* ) ]]; then
-            ok "$antigo → 302 para dentro de /app/ (tradutor)"
+        if [[ $COD == "$OUTRO_CODIGO" ]]; then
+            if [[ $COD == 301 ]]; then
+                falha "$antigo → 301 (o navegador guardaria para sempre: só 302 até o fim da contingência)"
+            else
+                falha "$antigo → 302 (depois da limpeza de D+1, ENDERECOS_ANTIGOS_PERMANENTE=1, o destino exato é 301)"
+            fi
+        elif [[ $COD == "$CODIGO_ANTIGO" && ( $loc == /app/* || $loc == "$ESQUEMA://$HOSTPORTA/app/"* ) ]]; then
+            ok "$antigo → $CODIGO_ANTIGO para dentro de /app/ (tradutor)"
         else
-            falha "$antigo → HTTP $COD, Location '${loc}' (esperado 302 para /app/...: a rota pública do tradutor no Node)"
+            falha "$antigo → HTTP $COD, Location '${loc}' (esperado $CODIGO_ANTIGO para /app/...: a rota pública do tradutor no Node)"
         fi
     done
-    # O canal antigo: 302 para a tela nova, SEM protocolo nem chave.
+    # Sem destino no app: "este endereço mudou", sempre 302 (V26).
+    buscar "$BASE/index.php?m=auth&a=do_login"
+    loc=$(cabecalho Location)
+    if [[ $COD == 302 && $loc == */app/endereco-mudou ]]; then
+        ok "endereço antigo sem tela → 302 para /app/endereco-mudou"
+    else
+        falha "endereço antigo sem tela → HTTP $COD, Location '${loc}' (esperado 302 para /app/endereco-mudou)"
+    fi
+    # POST antigo: "o portal foi atualizado", 303, sem reenviar nada (V26).
+    buscar "$BASE/index.php?m=rh&page=employees&action=store" -X POST --data 'nome=smoke'
+    loc=$(cabecalho Location)
+    if [[ $COD == 303 && $loc == */app/portal-atualizado ]]; then
+        ok "POST antigo → 303 para /app/portal-atualizado"
+    else
+        falha "POST antigo → HTTP $COD, Location '${loc}' (esperado 303 para /app/portal-atualizado)"
+    fi
+    # O canal antigo: o redirecionamento para a tela nova, SEM protocolo nem chave.
     buscar "$BASE/index.php?m=rh&page=complaint_track&protocol=DEN-2026-SMOKE&key=SMOKEKEY"
     loc=$(cabecalho Location)
-    if [[ $COD == 302 && $loc == */app/canal/acompanhar && $loc != *SMOKE* && $loc != *'?'* ]]; then
-        ok "canal antigo (acompanhar) → 302 para /app/canal/acompanhar, sem a query"
+    if [[ $COD == "$CODIGO_ANTIGO" && $loc == */app/canal/acompanhar && $loc != *SMOKE* && $loc != *'?'* ]]; then
+        ok "canal antigo (acompanhar) → $CODIGO_ANTIGO para /app/canal/acompanhar, sem a query"
     else
-        falha "canal antigo (acompanhar) → HTTP $COD, Location '${loc}' (esperado 302 para /app/canal/acompanhar, sem query)"
+        falha "canal antigo (acompanhar) → HTTP $COD, Location '${loc}' (esperado $CODIGO_ANTIGO para /app/canal/acompanhar, sem query)"
     fi
     buscar "$BASE/index.php?m=rh&page=complaints&action=receipt"
     loc=$(cabecalho Location)
-    if [[ $COD == 302 && $loc == */app/canal/denuncia && $loc != *'?'* ]]; then
-        ok "canal antigo (denúncia) → 302 para /app/canal/denuncia, sem a query"
+    if [[ $COD == "$CODIGO_ANTIGO" && $loc == */app/canal/denuncia && $loc != *'?'* ]]; then
+        ok "canal antigo (denúncia) → $CODIGO_ANTIGO para /app/canal/denuncia, sem a query"
     else
-        falha "canal antigo (denúncia) → HTTP $COD, Location '${loc}' (esperado 302 para /app/canal/denuncia)"
+        falha "canal antigo (denúncia) → HTTP $COD, Location '${loc}' (esperado $CODIGO_ANTIGO para /app/canal/denuncia)"
     fi
     # .php nunca executa (nem o index.php vai ao PHP: vai ao Node).
     buscar "$BASE/cron.php"

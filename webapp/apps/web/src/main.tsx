@@ -16,7 +16,7 @@ import './estilos/telas.css';
 import './estilos/chat.css';
 import { lazy, StrictMode, Suspense, type ReactElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, useParams, useSearchParams } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, useParams, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registerSW } from 'virtual:pwa-register';
@@ -38,6 +38,7 @@ import { PreviaLayout } from './paginas/PreviaLayout';
 import { TrocarSenha } from './paginas/TrocarSenha';
 import { Perfil } from './paginas/conta/Perfil';
 import { EsqueciSenha, RedefinirSenha } from './paginas/conta/Recuperacao';
+import { AvisoDeEnderecoAntigo, EnderecoMudou, PortalAtualizado } from './paginas/publico/EnderecosAntigos';
 import { Seguranca } from './paginas/conta/Seguranca';
 import { AreaDoAdmin } from './paginas/admin/comum';
 import { Configuracoes } from './paginas/admin/Configuracoes';
@@ -286,8 +287,19 @@ const roteador = createBrowserRouter(
       // web-20: erro ao montar uma tela (pedaço que não carrega, falha
       // inesperada) cai numa página em português, com "Recarregar".
       errorElement: <ErroDaTela />,
+      // Etapa 11 (virada.md V26): o aviso do endereço antigo sem tela
+      // equivalente vale em qualquer tela, dentro e fora do shell.
+      element: (
+        <>
+          <AvisoDeEnderecoAntigo />
+          <Outlet />
+        </>
+      ),
       children: [
         { path: '/entrar', element: <Entrar /> },
+        // Os endereços antigos sem tela e o POST de um formulário antigo (virada.md V26).
+        { path: '/endereco-mudou', element: <EnderecoMudou /> },
+        { path: '/portal-atualizado', element: <PortalAtualizado /> },
         { path: '/trocar-senha', element: <TrocarSenha /> },
         // Recuperação de senha, fora do shell (docs/porte-administracao.md AD1–AD7).
         { path: '/esqueci-senha', element: <EsqueciSenha /> },

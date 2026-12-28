@@ -262,6 +262,20 @@ nginx_modo() {
     esac
 }
 
+# codigo_enderecos_antigos VALOR — o código HTTP dos redirecionamentos dos
+# endereços antigos que o Nginx responde sozinho (o desvio do canal de
+# denúncias no modo sem PHP), pelo ENDERECOS_ANTIGOS_PERMANENTE do webapp.env
+# — o mesmo que o Node lê para a rota do tradutor (virada.md V27, V29):
+# vazio ou 0 → 302, até a limpeza de D+1; 1 → 301. Outro valor é erro (o
+# Node também o recusa e não sobe).
+codigo_enderecos_antigos() {
+    case ${1:-0} in
+        0) printf '302' ;;
+        1) printf '301' ;;
+        *) erro "ENDERECOS_ANTIGOS_PERMANENTE precisa ser 0 ou 1 (está '$1')" ;;
+    esac
+}
+
 # sudoers_do_modo PHP_PUBLICAR WEBAPP_PUBLICAR DEPLOY USUARIO_APP PHP_VERSAO
 # PHP_BIN — as três partes variáveis do sudoers do deploy (sudoers/
 # unificar-deploy), em SUDOERS_SERVICOS, SUDOERS_PHP_CLI e SUDOERS_WEBAPP,

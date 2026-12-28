@@ -128,7 +128,7 @@ describe('Nginx dos dois modos (V16) e a página de manutenção (V23)', () => {
     expect(entradaNode).not.toMatch(/fastcgi/);
   });
 
-  it('sem o PHP: "/" → 302 /app/, /index.php ao tradutor do Node, o canal antigo 302 sem a query e sem log, nunca 301', () => {
+  it('sem o PHP: "/" → 302 /app/, /index.php ao tradutor do Node, o canal antigo pelo código da variável, sem a query e sem log', () => {
     expect(entradaNode).toMatch(/location = \/ \{[\s\S]*?return 302 \/app\/;/);
     expect(entradaNode).toMatch(
       /location = \/index\.php \{\n {4}proxy_pass http:\/\/127\.0\.0\.1:@@WEBAPP_PORTA@@\/app\/api\/publico\/endereco-antigo\$is_args\$args;/,
@@ -137,10 +137,58 @@ describe('Nginx dos dois modos (V16) e a página de manutenção (V23)', () => {
     expect(canal).toMatch(/internal;/);
     expect(canal).toMatch(/access_log off;/);
     expect(canal).toMatch(/error_log \/dev\/null;/);
-    expect(canal).toMatch(/return 302 \/app\/canal\/acompanhar;/);
-    expect(canal).toMatch(/return 302 \/app\/canal\/denuncia;/);
+    // O código vem do ENDERECOS_ANTIGOS_PERMANENTE do webapp.env (V27, V29):
+    // 302 até a limpeza de D+1, 301 depois; nenhum 301 escrito à mão.
+    expect(canal).toMatch(/return @@CODIGO_ENDERECOS_ANTIGOS@@ \/app\/canal\/acompanhar;/);
+    expect(canal).toMatch(/return @@CODIGO_ENDERECOS_ANTIGOS@@ \/app\/canal\/denuncia;/);
     expect(canal).not.toMatch(/\$args;|\$is_args|\$request_uri/);
     expect(entradaNode).not.toMatch(/return 301|permanent/);
+    // O modo PHP fica como está: o desvio vai ao PHP, sem o marcador.
+    expect(entradaPhp).not.toContain('@@CODIGO_ENDERECOS_ANTIGOS@@');
+  });
+
+  it('o código dos endereços antigos: 0 ou vazio → 302, 1 → 301, outro valor recusado (V27, V29)', () => {
+    expect(lib('codigo_enderecos_antigos ""').stdout).toBe('302');
+    expect(lib('codigo_enderecos_antigos 0').stdout).toBe('302');
+    expect(lib('codigo_enderecos_antigos 1').stdout).toBe('301');
+    for (const v of ['2', 'true', '301']) {
+      const r = lib(`codigo_enderecos_antigos ${v}`);
+      expect(r.status, v).not.toBe(0);
+      expect(r.stderr, v).toContain('ENDERECOS_ANTIGOS_PERMANENTE');
+    }
+    const prov = ler('provisionar.sh');
+    expect(prov).toMatch(
+      /codigo_enderecos=\$\(codigo_enderecos_antigos "\$\(webapp_valor ENDERECOS_ANTIGOS_PERMANENTE\)"\)/,
+    );
+    expect(prov).toMatch(/CODIGO_ENDERECOS_ANTIGOS="\$codigo_enderecos"/);
+    const ensaio = ler('ensaio/ensaio-local.sh');
+    expect(ensaio).toMatch(/CODIGO_ENDERECOS_ANTIGOS="\$codigo_enderecos"/);
+    expect(ler('webapp/webapp.env.modelo')).toMatch(/^ENDERECOS_ANTIGOS_PERMANENTE=0$/m);
+    // O modelo preenchido com 301 não deixa marcador e não leva a query.
+    const pasta = mkdtempSync(join(tmpdir(), 'entrada-node-'));
+    try {
+      const saida = join(pasta, 'entrada.conf');
+      const r = lib(
+        `renderizar "$1" "$2" NGINX_PHP=/x WEBAPP_PORTA=3000 HSTS_SEGUNDOS=300 CODIGO_ENDERECOS_ANTIGOS="$(codigo_enderecos_antigos 1)"`,
+        [fileURLToPath(new URL('nginx/unificar-entrada-node.conf', VPS)), saida],
+      );
+      expect(r.status, r.stderr).toBe(0);
+      const conf = readFileSync(saida, 'utf8');
+      expect(conf).toContain('return 301 /app/canal/acompanhar;');
+      expect(conf).toContain('return 301 /app/canal/denuncia;');
+      expect(conf).toContain('return 302 /app/;');
+    } finally {
+      rmSync(pasta, { recursive: true, force: true });
+    }
+  });
+
+  it('o smoke sem PHP espera o código da variável (--enderecos-permanentes ou o webapp.env)', () => {
+    const smoke = ler('smoke-test.sh');
+    expect(smoke).toContain('--enderecos-permanentes) PERMANENTES=1; shift ;;');
+    expect(smoke).toMatch(/s\/\^ENDERECOS_ANTIGOS_PERMANENTE=\/\/p/);
+    expect(smoke).toContain('CODIGO_ANTIGO=302; OUTRO_CODIGO=301');
+    expect(smoke).toContain('/app/endereco-mudou');
+    expect(smoke).toContain('/app/portal-atualizado');
   });
 
   it('sem o PHP: o /index.php leva o HSTS do Nginx, não o do Node (os degraus do HSTS_SEGUNDOS)', () => {

@@ -1,17 +1,21 @@
 /**
  * Tradutor de endereços antigos (docs/porte-nucleo.md NC60–NC64; plano da
- * migração total §4.7): recebe a query de um `index.php?...` do PHP — de um
- * link gravado em notifications.link ou, no dia da virada, de um endereço
- * pedido ao servidor (etapa 11) — e devolve o caminho da tela equivalente no
- * app, SEMPRE relativo ao próprio domínio e dentro do BASE_PATH.
+ * migração total §4.7 e §8.7; webapp/docs/virada.md V25–V27): recebe a query
+ * de um `index.php?...` do PHP — de um link gravado em notifications.link, de
+ * um favorito, de um e-mail ou de um QR impresso — e devolve o caminho da
+ * tela equivalente no app, SEMPRE relativo ao próprio domínio e dentro do
+ * BASE_PATH. Fica para sempre: os QR impressos e os links gravados não mudam.
  *
  * Uma função só, sem banco: o sino e a tela geral traduzem na hora de
- * mostrar (o link continua gravado no formato antigo e o app o traduz; sem
- * prazo de retorno ao PHP desde a decisão de 23/12/2026, migracao-total.md
- * §2.1), e a rota pública da etapa 11 usa a mesma. Cada módulo registra o
- * seu mapa pelo `enderecosAntigos` do defineModule; aqui moram só o do
- * núcleo (início, notificações, auditoria, o cadastro de layouts e a
- * Aparência, que são do núcleo).
+ * mostrar (o link continua gravado no formato antigo), e a rota pública que
+ * o Nginx chama para `/index.php?...` (rotas/enderecosAntigos.ts) usa a
+ * mesma, com o código do redirecionamento pelo ENDERECOS_ANTIGOS_PERMANENTE
+ * (302 até a limpeza de D+1, 301 depois). Cada módulo registra o seu mapa
+ * pelo `enderecosAntigos` do defineModule; aqui moram só o do núcleo
+ * (início, notificações, auditoria, o cadastro de layouts e a Aparência, que
+ * são do núcleo). A lista completa dos padrões do PHP e o destino de cada um
+ * estão em test/diferencial/gabaritos (enderecos-antigos.json e
+ * enderecos-esperados.ts), conferidos por tradutor-completo.test.ts.
  *
  * Nada que não tenha rota interna vira destino: módulo ainda não portado,
  * link de outro host, parâmetro inválido → null (a tela fica onde está). O
@@ -237,7 +241,7 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
   if (m === '' || m === 'auth') {
     const a = minusculasPhp(q.texto('a') ?? '').replace(/[^a-z0-9_]/g, '');
     // O portal inicial (docs/porte-aparencia.md §3.9). brand_css e manifest
-    // são recursos, não telas: sem destino (a rota pública da etapa 11
+    // são recursos, não telas: sem destino (a rota pública dos endereços antigos
     // responde pelo recurso novo).
     if (a === '' || a === 'portal') return { caminho: '/', exato: true };
     if (a === 'notifications') return { caminho: '/notificacoes', exato: true };

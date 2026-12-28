@@ -227,8 +227,13 @@ renderizar_tudo() {
     # Os pontos de entrada pelo modo (nginx_modo do lib/comum.sh), e a página
     # de manutenção na pasta do ensaio.
     nginx_modo "$PHP_PUBLICAR_ENSAIO"
+    # O código do desvio do canal sem PHP, do webapp.env do ensaio, como o
+    # provisionar (302 até a limpeza de D+1; virada.md V27, V29).
+    local codigo_enderecos
+    codigo_enderecos=$(codigo_enderecos_antigos "$(valor_env "$ETC/webapp.env" ENDERECOS_ANTIGOS_PERMANENTE)")
     renderizar "$VPS/nginx/$NGINX_MODO_ENTRADA" "$ETC/nginx/unificar-entrada.conf" \
-        NGINX_PHP="$ETC/nginx/unificar-php.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 || true
+        NGINX_PHP="$ETC/nginx/unificar-php.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 \
+        CODIGO_ENDERECOS_ANTIGOS="$codigo_enderecos" || true
     install -d -m 0755 "$MANUTENCAO_DIR_ENSAIO"
     install -m 0644 "$VPS/nginx/manutencao.html" "$MANUTENCAO_DIR_ENSAIO/manutencao.html"
     # O app novo entra no site do ensaio só pelo subcomando "webapp"
@@ -409,7 +414,7 @@ validar_producao() {
     renderizar "$VPS/nginx/unificar-entrada-php.conf" "$P/entrada-php.conf" \
         NGINX_PHP="$P/unificar-php.conf" HSTS_SEGUNDOS=31536000 || true
     renderizar "$VPS/nginx/unificar-entrada-node.conf" "$P/entrada-node.conf" \
-        WEBAPP_PORTA=3000 HSTS_SEGUNDOS=31536000 || true
+        WEBAPP_PORTA=3000 HSTS_SEGUNDOS=31536000 CODIGO_ENDERECOS_ANTIGOS=302 || true
     # O mesmo site com o app novo LIGADO (WEBAPP_PUBLICAR=1): o trecho do
     # proxy para o Node incluído no servidor HTTPS.
     renderizar "$VPS/nginx/unificar-app.conf" "$P/unificar-app.conf" WEBAPP_PORTA=3000 HSTS_SEGUNDOS=31536000 || true
@@ -947,6 +952,9 @@ publicar() {
     local modo=${1:-php}
     # shellcheck disable=SC2031  # o PATH mudado em outro subshell não é este
     local clone=$EB/repo conf=$EB/publicar.conf php_conf=$PHP_BIN caminho=$PATH alarme=$RUN/sem-php-bin
+    # O publicar.sh, a lib e o filtro instalado são lidos do repositório pelo
+    # deploy — conferido antes de qualquer passo que apague ou crie (carga-05).
+    conferir_leitura "$USUARIO_DEPLOY" "$VPS/publicar.sh" "$VPS/lib/webapp.sh" "$VPS/publicar.filtro"
     if [[ $modo == sem-php ]]; then
         rm -rf -- "$alarme"; install -d -m 0755 "$alarme"
         : >"$RUN/php-chamado"; chmod 0666 "$RUN/php-chamado"
@@ -962,8 +970,6 @@ exit 1
         # shellcheck disable=SC2031
         caminho=$alarme:$PATH
     fi
-    # O publicar.sh, a lib e o filtro instalado são lidos do repositório pelo deploy.
-    conferir_leitura "$USUARIO_DEPLOY" "$VPS/publicar.sh" "$VPS/lib/webapp.sh" "$VPS/publicar.filtro"
     msg "Clone do repositório em $clone (como no VPS: $USUARIO_DEPLOY é o dono)"
     rm -rf -- "$clone" "$EB/origem.git"
     # "origin" é um espelho nu do repositório, do deploy — como o GitHub
@@ -3671,6 +3677,73 @@ ENV
     else
         ok "o canal (413, as telas, os arquivos e a API sem rastro com o Node fora) não deixou linha no access log nem no error log"
     fi
+
+    # ---- 19 (o canal antigo sem PHP, V29). O desvio do Nginx ------------------
+    # O endereço antigo do canal, com protocolo e chave fictícios, volta com o
+    # redirecionamento para a tela nova sem nenhum dos dois (302 até a limpeza
+    # de D+1; 301 com ENDERECOS_ANTIGOS_PERMANENTE=1 e o Nginx regravado, como
+    # o provisionar faz), 413 num corpo grande e o mesmo redirecionamento com o
+    # Node fora (o Nginx responde sozinho); o 404 de uma rota nova do canal (a
+    # API sem rastro) também. Nada disso deixa linha nos dois logs; o controle
+    # (uma rota comum) prova que o access log está sendo lido.
+    passo "19 canal antigo sem PHP: 302/301 sem protocolo nem chave, 413, Node fora e 404, nada nos dois logs"
+    local mv cab_c="$RUN/cab-canal-antigo"
+    mv=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    antes_a=$(stat -c %s "$alog"); antes_e=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    canal_antigo() {
+        local esperado=$1 rotulo=$2 cod_c loc_c
+        cod_c=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -A "den-$mv" -D "$cab_c" -o /dev/null \
+            -w '%{http_code}' "$URL/index.php?m=rh&page=complaint_track&protocol=DEN-$mv&key=chave-$mv" || true)
+        loc_c=$(grep -i '^location:' "$cab_c" | head -1 | cut -d: -f2- | tr -d ' \r')
+        printf '    canal antigo (%s): HTTP %s, Location %s\n' "$rotulo" "$cod_c" "$loc_c"
+        if [[ $cod_c == "$esperado" && $loc_c == */app/canal/acompanhar && $loc_c != *"$mv"* && $loc_c != *'?'* ]]; then
+            ok "canal antigo ($rotulo): $esperado para /app/canal/acompanhar, sem protocolo, sem chave e sem query"
+        else
+            aviso "canal antigo ($rotulo): esperado $esperado para /app/canal/acompanhar sem a query"; rc=1
+        fi
+    }
+    regravar_entrada() {
+        APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo >/dev/null
+        if nginx -t -q -c "$ETC/nginx/nginx.conf"; then ok "nginx -t com ENDERECOS_ANTIGOS_PERMANENTE=$1: ok"; else aviso "nginx -t reprovou (ENDERECOS_ANTIGOS_PERMANENTE=$1)"; rc=1; fi
+        nginx -s reload -c "$ETC/nginx/nginx.conf"; sleep 1
+    }
+    canal_antigo 302 "ENDERECOS_ANTIGOS_PERMANENTE=0"
+    corpo_c=$RUN/corpo-canal.bin
+    truncate -s 80M "$corpo_c"
+    cod=$("${cc[@]}" -A "den-$mv" --data-binary "@$corpo_c" "$URL/index.php?m=rh&page=complaints&action=store&marca=den-$mv" || true)
+    rm -f "$corpo_c"
+    printf '    413 no envio antigo da denúncia (80 MB): HTTP %s\n' "$cod"
+    [[ $cod == 413 ]] || { aviso "esperado 413"; rc=1; }
+    cod=$("${cc[@]}" -A "den-$mv" -X POST -H "Origin: $URL" "$URL/app/api/sem-rastro/rh/inexistente-$mv" || true)
+    printf '    404 numa rota nova do canal (API sem rastro): HTTP %s\n' "$cod"
+    [[ $cod == 404 ]] || { aviso "esperado 404"; rc=1; }
+    parar_node
+    canal_antigo 302 "Node fora: o Nginx responde sozinho"
+    subir_node_na_caixa || rc=1
+    # A limpeza de D+1 (virada.md §9): a variável em 1 e o Nginx regravado → 301; e de volta.
+    if grep -q '^ENDERECOS_ANTIGOS_PERMANENTE=' "$ETC/webapp.env"; then
+        sed -i 's/^ENDERECOS_ANTIGOS_PERMANENTE=.*/ENDERECOS_ANTIGOS_PERMANENTE=1/' "$ETC/webapp.env"
+    else
+        echo 'ENDERECOS_ANTIGOS_PERMANENTE=1' >>"$ETC/webapp.env"
+    fi
+    regravar_entrada 1
+    canal_antigo 301 "ENDERECOS_ANTIGOS_PERMANENTE=1, depois da limpeza de D+1"
+    sed -i 's/^ENDERECOS_ANTIGOS_PERMANENTE=.*/ENDERECOS_ANTIGOS_PERMANENTE=0/' "$ETC/webapp.env"
+    regravar_entrada 0
+    canal_antigo 302 "de volta a 0"
+    cod=$("${cc[@]}" -A "ctl-$mv" "$URL/app/api/healthz?marca=ctl-$mv" || true)
+    sleep 1
+    novo_a=$(tail -c +"$((antes_a + 1))" "$alog")
+    novo_e=$(tail -c +"$((antes_e + 1))" "$elog" 2>/dev/null || true)
+    if grep -q "ctl-$mv" <<<"$novo_a"; then ok "o controle está no access log (o log certo está sendo lido)"; else aviso "o controle não apareceu no access log: o teste não prova nada"; rc=1; fi
+    if grep -qE "den-$mv|DEN-$mv|chave-$mv|inexistente-$mv" <<<"$novo_a"$'\n'"$novo_e"; then
+        aviso "o canal antigo deixou linha num dos logs:"
+        grep -hE "den-$mv|DEN-$mv|chave-$mv|inexistente-$mv" <<<"$novo_a"$'\n'"$novo_e" | grep -oE '"[A-Z]+ [^" ]*|request: "[^"]*' | head -3 | sed 's/^/      /'
+        rc=1
+    else
+        ok "o canal antigo (302, 301, 413, Node fora) e o 404 da API sem rastro não deixaram linha no access log nem no error log"
+    fi
+    rm -f "$cab_c"
 
     # ---- 15. rotinas à mão e timers (V22) ------------------------------------
     passo "15 rotinas à mão (unificar-virada rotinas --aplicar) e timers ligados"

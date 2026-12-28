@@ -1014,9 +1014,14 @@ etapa_nginx() {
     # nginx_modo; virada.md V16): com o PHP, o de hoje; sem o PHP, "/" → /app/,
     # "/index.php" → o tradutor no Node, o canal antigo → a tela nova sem log.
     nginx_modo "$PHP_PUBLICAR"
+    # O código do desvio do canal sem PHP: o ENDERECOS_ANTIGOS_PERMANENTE do
+    # webapp.env (302 até a limpeza de D+1, 301 depois; virada.md V27, V29).
+    local codigo_enderecos
+    codigo_enderecos=$(codigo_enderecos_antigos "$(webapp_valor ENDERECOS_ANTIGOS_PERMANENTE)")
     local trecho_entrada=/etc/nginx/snippets/unificar-entrada.conf
     if renderizar "$AQUI/nginx/$NGINX_MODO_ENTRADA" "$trecho_entrada" \
-        NGINX_PHP="$trecho_php" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
+        NGINX_PHP="$trecho_php" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS="$HSTS_SEGUNDOS" \
+        CODIGO_ENDERECOS_ANTIGOS="$codigo_enderecos"; then
         mudou=1
     fi
     # A página de manutenção (unificar-virada manutencao liga|desliga; V23).
