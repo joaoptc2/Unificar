@@ -306,6 +306,19 @@ arquivos_por_pasta() {
 # cron do PHP desligado: o backup do dia (o id do snapshot é o retrato da
 # virada), um dump extra local, as contagens, arquivos e bytes por pasta e as
 # cópias 0600 da configuração de antes do D (o R2 volta com elas).
+# marcas_do_retrato — o maior id de cada tabela que a contingência R2 corta
+# pelo retrato (0 se vazia), no formato CHAVE=valor do RETRATO.txt.
+marcas_do_retrato() {
+    local t chave n
+    for t in rh_complaints:canal_ultima_denuncia rh_complaint_messages:canal_ultima_mensagem \
+             audit_log:auditoria_ultima notifications:avisos_ultimo mail_queue:fila_ultima; do
+        chave=${t#*:}; t=${t%%:*}
+        n=$(mariadb -N -B "$DB_NOME" -e "SELECT COALESCE(MAX(id), 0) FROM \`$t\`" 2>/dev/null || echo "")
+        [[ $n =~ ^[0-9]+$ ]] || erro "não consegui ler o maior id de $t (o retrato não foi completado)"
+        printf '%s=%s\n' "$chave" "$n"
+    done
+}
+
 retrato() {
     if [[ $APLICAR -eq 0 ]]; then
         msg "retrato (SIMULAÇÃO — nada gravado; rode com --aplicar)"
@@ -325,6 +338,11 @@ retrato() {
     (
         umask 077
         printf 'snapshot=%s\nem=%s\nbanco=%s\n' "$snap" "$(date '+%F %T %z')" "$DB_NOME" >"$d/RETRATO.txt"
+        # Os últimos ids no retrato (só números): a contingência R2 separa por
+        # eles o que nasceu depois do D — as denúncias e as mensagens do canal
+        # a reinserir, a auditoria do que redigitar, os avisos e a fila
+        # (unificar-contingencia; virada.md V34).
+        marcas_do_retrato >>"$d/RETRATO.txt"
         mariadb-dump --single-transaction --quick --routines --triggers --events \
             --hex-blob --default-character-set=utf8mb4 --skip-dump-date "$DB_NOME" >"$d/$DB_NOME.sql"
         tail -n 1 "$d/$DB_NOME.sql" | grep -q '^-- Dump completed' || erro "o dump extra não terminou"

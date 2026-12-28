@@ -73,6 +73,14 @@
 #                       modo é lido do unificar.env (PHP_PUBLICAR=0) quando a
 #                       opção não vem. Sem ela (o modo PHP), igual a antes: é o
 #                       do R2 até a manhã de D+1.
+#    --r2               O modo PHP da contingência R2, com os acréscimos do
+#                       Nginx (R2_ACRESCIMOS=1; webapp/docs/virada.md V38):
+#                       /app/ e qualquer /app/... → 302 para "/" com
+#                       Clear-Site-Data e sem cache, /app/sw.js → 200 com o
+#                       service worker que se desregistra, as rotas novas do
+#                       canal → 302 para o canal do PHP sem protocolo nem
+#                       chave e (com --log-acesso) sem linha no access log nem
+#                       no error log. Não combina com --app nem --sem-php.
 #    --enderecos-permanentes
 #                       Depois da limpeza de D+1 (ENDERECOS_ANTIGOS_PERMANENTE=1
 #                       no webapp.env; virada.md V27): no modo sem PHP, os
@@ -114,6 +122,7 @@ INSEGURO=0
 HTTP_BASE=""
 RAIZ=""
 LOG_ACESSO=""
+R2=0
 APP=0
 APP_PORTA=""
 TAREFAS=0
@@ -123,7 +132,7 @@ LOG_ERRO=""
 PERMANENTES=""
 
 uso() {
-    sed -n '4,62p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,116p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -138,6 +147,7 @@ while [[ $# -gt 0 ]]; do
         --app-porta) APP_PORTA=${2:?--app-porta precisa de uma porta}; shift 2 ;;
         --tarefas) TAREFAS=1; shift ;;
         --sem-php) SEM_PHP=1; shift ;;
+        --r2) R2=1; shift ;;
         --enderecos-permanentes) PERMANENTES=1; shift ;;
         --log-erro) LOG_ERRO=${2:?--log-erro precisa de um arquivo}; shift 2 ;;
         -h|--help) uso ;;
@@ -193,6 +203,10 @@ if [[ -z $PERMANENTES ]]; then
 fi
 CODIGO_ANTIGO=302; OUTRO_CODIGO=301
 [[ $PERMANENTES -eq 1 ]] && { CODIGO_ANTIGO=301; OUTRO_CODIGO=302; }
+if [[ $R2 -eq 1 && ( $SEM_PHP -eq 1 || $APP -eq 1 ) ]]; then
+    echo "--r2 é o modo PHP da contingência: não combina com --sem-php nem com --app." >&2
+    exit 2
+fi
 # Sem o PHP, o app é o portal: as conferências dele são as principais.
 if [[ $SEM_PHP -eq 1 && $SO_TAREFAS -eq 0 ]]; then
     APP=1
@@ -202,7 +216,9 @@ if [[ -n $LOG_ACESSO && -z $LOG_ERRO ]]; then
 fi
 if [[ -n $RAIZ ]]; then
     [[ $EUID -eq 0 ]] || { echo "--raiz precisa de root (as iscas são gravadas em pastas do site)." >&2; exit 2; }
-    [[ -f $RAIZ/index.php ]] || { echo "--raiz $RAIZ não tem index.php: não é a pasta servida." >&2; exit 2; }
+    # Sem o PHP, depois da limpeza de D+1, o código PHP saiu e ficam uploads/ e storage/ (V40).
+    [[ -f $RAIZ/index.php || ( $SEM_PHP -eq 1 && -d $RAIZ/uploads ) ]] \
+        || { echo "--raiz $RAIZ não tem index.php (nem, sem o PHP, uploads/): não é a pasta servida." >&2; exit 2; }
 fi
 
 TMP=$(mktemp -d)
@@ -936,6 +952,48 @@ if [[ -n $LOG_ACESSO ]]; then
             else
                 ok "sem o PHP, a linha do log tem só o caminho (sem m=/page=)"
             fi
+        fi
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# --r2: os acréscimos do Nginx do modo PHP na contingência R2 (V38).
+if [[ $R2 -eq 1 ]]; then
+    titulo "6b. Contingência R2: /app/ volta ao PHP, o service worker se desregistra, o canal novo sem log"
+    m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    for caminho in "/app/" "/app/rh/ferias" "/app/assets/index-x.js" "/app/api/healthz"; do
+        buscar "$BASE$caminho" -A "smoke-r2-$m"
+        loc=$(cabecalho Location)
+        if [[ $COD == 302 && ( $loc == / || $loc == "$ESQUEMA://$HOSTPORTA/" ) ]] \
+            && [[ $(cabecalho Clear-Site-Data) == *cache* && $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho → 302 para / (sem cache, com Clear-Site-Data)"
+        else
+            falha "$caminho → HTTP $COD, Location '${loc}' (esperado 302 para /, no-store e Clear-Site-Data)"
+        fi
+    done
+    buscar "$BASE/app/sw.js" -A "smoke-r2-$m"
+    if [[ $COD == 200 ]] && grep -q 'r2-desregistrar' "$TMP/corpo" && grep -q 'unregister' "$TMP/corpo" \
+        && [[ $(cabecalho Cache-Control) == *no-store* && $(cabecalho Content-Type) == *javascript* ]]; then
+        ok "/app/sw.js → 200, o service worker que se desregistra (no-store, javascript)"
+    else
+        falha "/app/sw.js → HTTP $COD (esperado 200 com o service worker de desregistro)"
+    fi
+    for caminho in "/app/canal/acompanhar?protocolo=DEN-$m&chave=chave-$m" "/app/canal/denuncia" \
+                   "/app/api/sem-rastro/rh/denuncias/consulta" "/app/rh/denuncias/1"; do
+        buscar "$BASE$caminho" -A "smoke-denuncia-r2-$m"
+        loc=$(cabecalho Location)
+        if [[ $COD == 302 && $loc == *'index.php?m=rh&page=complaint_track' && $loc != *"$m"* ]]; then
+            ok "${caminho%%\?*} → 302 para o canal do PHP, sem protocolo nem chave"
+        else
+            falha "${caminho%%\?*} → HTTP $COD, Location '${loc}' (esperado 302 para o canal do PHP)"
+        fi
+    done
+    if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
+        sleep 1
+        if grep -qF "smoke-denuncia-r2-$m" "$LOG_ACESSO" || { [[ -r $LOG_ERRO ]] && grep -qF "DEN-$m" "$LOG_ERRO"; }; then
+            falha "uma rota nova do canal apareceu no access log ou no error log (modo PHP do R2)"
+        else
+            ok "as rotas novas do canal não foram registradas (nem no access log nem no error log)"
         fi
     fi
 fi

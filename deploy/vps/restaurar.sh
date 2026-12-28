@@ -12,6 +12,22 @@
 #      unificar-restaurar --sem-arquivos          # só o banco (uploads/ e storage/ ficam)
 #      unificar-restaurar --fila-email apagar     # cancelar (padrão) | apagar | manter
 #      unificar-restaurar --confirmar <banco>     # sem a pergunta (o nome do banco de produção)
+#      unificar-restaurar --contingencia [--retrato DIR] --confirmar <banco>
+#                                                 # o R2 até D+1 (passos 4 e 5 do §8.12)
+#
+#  MODO DA CONTINGÊNCIA R2 (--contingencia; webapp/docs/virada.md V37): o
+#  banco vem do DUMP EXTRA do retrato da virada (<BACKUPS_DIR>/virada/<data>/
+#  <banco>.sql, local: nada de baixar o banco da cópia externa) e os arquivos,
+#  do snapshot anotado no RETRATO.txt; recusa sem o "unificar-contingencia
+#  guardar --aplicar" (o dump de depois do D, que faz as vezes do dump de
+#  segurança) e com o unificar.env fora do modo PHP (PHP_PUBLICAR=1, o do
+#  passo 2); DROP DATABASE e CREATE DATABASE antes de importar (nenhuma
+#  tabela ou coluna criada no D, ou depois, sobra); a fila fica como veio do
+#  retrato (o acerto é do "unificar-contingencia fila"); uploads/ e storage/
+#  trocados pelos do snapshot com rsync --delete (nenhum anexo gravado depois
+#  do D sobra); o unificar-permissoes no modo PHP; NÃO religa o Node, nem os
+#  timers do Node, nem o PHP (o R2 religa o PHP no passo 9); as migrações
+#  comparadas sem as do D (node/).
 #
 #  NA ORDEM, e parando no primeiro erro antes de tocar no banco:
 #    1. lê o snapshot (o último, ou o pedido) e o restaura numa pasta de
@@ -67,12 +83,14 @@ LIB=${UNIFICAR_LIB:-/usr/local/lib/unificar/comum.sh}
 source "$LIB"
 
 uso() {
-    sed -n '10,15p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '10,17p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 recusar() { printf '\033[1;31mRECUSADO:\033[0m %s\n' "$*" >&2; exit 3; }
 
 SNAP=latest
+CONTINGENCIA=0
+RETRATO=""
 SEM_ARQUIVOS=0
 FILA=cancelar
 CONFIRMACAO=""
@@ -82,6 +100,8 @@ while [[ $# -gt 0 ]]; do
         --sem-arquivos) SEM_ARQUIVOS=1; shift ;;
         --fila-email) FILA=${2:-}; shift 2 ;;
         --confirmar) CONFIRMACAO=${2:-}; [[ -n $CONFIRMACAO ]] || uso; shift 2 ;;
+        --contingencia) CONTINGENCIA=1; shift ;;
+        --retrato) RETRATO=${2:-}; [[ -n $RETRATO ]] || uso; shift 2 ;;
         -h | --help) uso ;;
         *) printf 'opção desconhecida: %s\n' "$1" >&2; uso ;;
     esac
@@ -116,6 +136,23 @@ HIGIENE=${UNIFICAR_HIGIENE:-/usr/local/lib/unificar/restaurar-higiene.sql}
 # O bilhete da abertura de denúncia (parte c do RH) não mora no Redis desde
 # a revisão 1: é assinado com uma chave da memória do Node, e o reinício do
 # app aqui embaixo troca a chave — nenhum bilhete de antes vale depois.
+# O modo da contingência R2: o retrato da virada (o snapshot e o dump extra).
+DUMP_LOCAL=""
+if [[ $CONTINGENCIA -eq 1 ]]; then
+    BACKUPS_DIR=${BACKUPS_DIR:-$BASE/backups}
+    if [[ -z $RETRATO ]]; then
+        RETRATO=$(find "$BACKUPS_DIR/virada" -mindepth 2 -maxdepth 2 -name RETRATO.txt -printf '%h\n' 2>/dev/null | LC_ALL=C sort | tail -1)
+    fi
+    [[ -n $RETRATO && -f $RETRATO/RETRATO.txt ]] || recusar "não achei o retrato da virada (<BACKUPS_DIR>/virada/<data>/RETRATO.txt): nada foi mudado."
+    [[ $(sed -n 's/^banco=//p' "$RETRATO/RETRATO.txt" | tail -1) == "$DB_NOME" ]] || recusar "o retrato $RETRATO é de outro banco: nada foi mudado."
+    SNAP=$(sed -n 's/^snapshot=//p' "$RETRATO/RETRATO.txt" | tail -1)
+    [[ $SNAP =~ ^[0-9a-f]{8,64}$ ]] || recusar "o RETRATO.txt não tem o id do snapshot: nada foi mudado."
+    DUMP_LOCAL=$RETRATO/$DB_NOME.sql
+    [[ -s $DUMP_LOCAL ]] || recusar "falta o dump extra do retrato ($DUMP_LOCAL): nada foi mudado."
+    [[ -s $RETRATO/r2/depois-do-d.sql ]] || recusar "falta o dump de depois do D: rode 'unificar-contingencia guardar --aplicar' (passo 3) antes. Nada foi mudado."
+    [[ ${PHP_PUBLICAR:-1} == 1 ]] || recusar "o $ENV_ARQ está no modo sem PHP (PHP_PUBLICAR=${PHP_PUBLICAR:-}): volte a cópia do retrato (passo 2) antes. Nada foi mudado."
+    FILA=manter
+fi
 REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'migracoes:pendentes')
 
 inicio=$(date +%s)
@@ -136,12 +173,17 @@ install -d -m 0700 "$RESTAURACOES"
 PASTA=$RESTAURACOES/$carimbo-$id
 install -d -m 0700 "$PASTA"
 msg "Restaurando o snapshot na pasta de trabalho (conferindo cada arquivo contra o hash)"
-if [[ $SEM_ARQUIVOS -eq 1 ]]; then
+dump=""
+if [[ $CONTINGENCIA -eq 1 ]]; then
+    # Só os arquivos: o banco vem do dump extra do retrato, local.
+    restic restore "$id" --target "$PASTA/snapshot" --include "$RAIZ/uploads" --include "$RAIZ/storage" --verify >/dev/null
+    dump=$DUMP_LOCAL
+elif [[ $SEM_ARQUIVOS -eq 1 ]]; then
     restic restore "$id" --target "$PASTA/snapshot" --include "$TRABALHO/banco" --verify >/dev/null
 else
     restic restore "$id" --target "$PASTA/snapshot" --verify >/dev/null
 fi
-dump=$(find "$PASTA/snapshot" -path '*/banco/*.sql' -type f | head -1)
+[[ -n $dump ]] || dump=$(find "$PASTA/snapshot" -path '*/banco/*.sql' -type f | head -1)
 [[ -n $dump ]] || erro "o snapshot $id não tem banco/<db>.sql"
 tail -n 1 "$dump" | grep -q '^-- Dump completed' || recusar "o dump do snapshot $id não termina com '-- Dump completed' (cortado): nada foi mudado."
 if grep -qE '^(USE |CREATE DATABASE)' "$dump"; then
@@ -192,6 +234,10 @@ SEM_VOLTA=0
 religar() {
     local u
     [[ $TEM_SYSTEMD -eq 1 && ${#PARADOS[@]} -gt 0 ]] || return 0
+    if [[ $CONTINGENCIA -eq 1 ]]; then
+        aviso "contingência R2: nada foi religado (parados: ${PARADOS[*]}); o PHP volta no passo 9 do R2, o Node fica desligado."
+        return 0
+    fi
     if [[ $SEM_VOLTA -eq 1 ]]; then
         aviso "a restauração não terminou: ficaram PARADOS ${PARADOS[*]}. Confira, volte o dump de segurança se preciso e religue à mão."
         return 0
@@ -206,6 +252,11 @@ parar
 
 # ---- 4. dump de segurança --------------------------------------------------------
 SEGURANCA=$PASTA/seguranca-$DB_NOME.sql
+if [[ $CONTINGENCIA -eq 1 ]]; then
+    # O dump de depois do D (passo 3 do R2) já é a cópia do banco atual.
+    SEGURANCA=$RETRATO/r2/depois-do-d.sql
+    ok "dump de segurança: o de depois do D do passo 3 ($(du -h "$SEGURANCA" | cut -f1))"
+else
 msg "Dump de segurança do banco atual (antes de qualquer DROP TABLE)"
 if ! mariadb-dump --single-transaction --quick --routines --triggers --events --hex-blob \
         --default-character-set=utf8mb4 --skip-dump-date "$DB_NOME" >"$SEGURANCA" \
@@ -215,11 +266,19 @@ if ! mariadb-dump --single-transaction --quick --routines --triggers --events --
 fi
 chmod 0600 "$SEGURANCA"
 ok "dump de segurança de $(du -h "$SEGURANCA" | cut -f1)"
+fi
 
 # ---- 5. carga ---------------------------------------------------------------------
 msg "Carregando o dump do snapshot $id em $DB_NOME"
 SEM_VOLTA=1
 t0=$(date +%s)
+if [[ $CONTINGENCIA -eq 1 ]]; then
+    # O dump não tem CREATE DATABASE: importar por cima deixaria as tabelas
+    # (e as colunas) criadas no D, ou depois, com dados de depois do D.
+    mariadb -e "DROP DATABASE \`$DB_NOME\`; CREATE DATABASE \`$DB_NOME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" \
+        || erro "DROP/CREATE DATABASE falhou: volte o dump de depois do D (mariadb --default-character-set=utf8mb4 $DB_NOME < $SEGURANCA)"
+    ok "banco $DB_NOME recriado vazio (DROP DATABASE e CREATE DATABASE)"
+fi
 mariadb --default-character-set=utf8mb4 "$DB_NOME" <"$dump" \
     || erro "a carga falhou no meio: o banco pode estar parcial. Volte o dump de segurança: mariadb --default-character-set=utf8mb4 $DB_NOME < $SEGURANCA"
 ok "carregado em $(( $(date +%s) - t0 )) s ($(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$DB_NOME' AND table_type = 'BASE TABLE'") tabelas)"
@@ -239,8 +298,9 @@ if [[ $SEM_ARQUIVOS -eq 0 ]]; then
             aviso "$p/ não está no snapshot: ficou como estava"
         fi
     done
-    if [[ -x /usr/local/sbin/unificar-permissoes ]]; then
-        /usr/local/sbin/unificar-permissoes >/dev/null && ok "donos e modos acertados (unificar-permissoes)"
+    PERMISSOES_BIN=${UNIFICAR_PERMISSOES:-/usr/local/sbin/unificar-permissoes}
+    if [[ -x $PERMISSOES_BIN ]]; then
+        "$PERMISSOES_BIN" >/dev/null && ok "donos e modos acertados (unificar-permissoes$([[ $CONTINGENCIA -eq 1 ]] && echo ', no modo PHP'))"
     else
         aviso "unificar-permissoes não instalado: rode 'provisionar.sh --somente scripts' e depois 'unificar-permissoes'"
     fi
@@ -304,7 +364,8 @@ valor_env_simples() {
 }
 # As migrações do banco restaurado × as da versão publicada (passo 7; o
 # comparaMigracoes do PHP). Só avisa.
-comparar_migracoes "$DB_NOME" "$([[ -f $WEBAPP_ENV ]] && valor_env_simples "$WEBAPP_ENV" MIGRACOES_DIR)"
+comparar_migracoes "$DB_NOME" "$([[ -f $WEBAPP_ENV ]] && valor_env_simples "$WEBAPP_ENV" MIGRACOES_DIR)" \
+    "$([[ $CONTINGENCIA -eq 1 ]] && echo sem-node)"
 limpar_redis
 
 # ---- 9. fim ---------------------------------------------------------------------------
@@ -313,5 +374,8 @@ religar
 PARADOS=()
 duracao=$(( $(date +%s) - inicio ))
 printf '\n\033[32mRESTAURADO\033[0m: snapshot %s em %d s.\n' "$id" "$duracao"
+if [[ $CONTINGENCIA -eq 1 ]]; then
+    printf '    Contingência R2: a seguir, "unificar-executor php --confirmar" (passo 4), "unificar-contingencia fila" e "canal" (passos 6 e 7).\n'
+fi
 printf '    O dump de segurança e o snapshot restaurado estão em %s (root, 0700):\n' "$PASTA"
 printf '    CÓPIAS COMPLETAS dos dados — confira o sistema e apague: rm -rf %s\n' "$PASTA"

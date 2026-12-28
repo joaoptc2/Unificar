@@ -43,6 +43,11 @@
 #                                 # smoke --raiz --log-acesso, rotinas à mão e timers
 #                                 # (depois de "webapp" e "tarefas"); os subcomandos
 #                                 # seguintes (webapp-testar, backup) ficam no modo sem PHP
+#      ensaio-local.sh r2         # a contingência R2 inteira, cronometrada (virada.md §8, V39),
+#                                 # depois de "virada": dado gerado no app, o navegador com o
+#                                 # service worker, os passos 1 a 11 do §8.12; deixa o modo PHP
+#      ensaio-local.sh limpeza    # a limpeza de D+1 (unificar-limpeza-virada, V40), depois de
+#                                 # "virada", com o apt e o systemctl imitados
 #      ensaio-local.sh parar      # para o Nginx, o PHP-FPM e o Node do ensaio
 #      ensaio-local.sh limpar     # parar + apagar pasta, banco e usuário do banco
 #      ensaio-local.sh tudo [--recriar-banco]   # subir validar testar cron backup publicar parar
@@ -50,6 +55,8 @@
 #                                 # backup administracao parar
 #      ensaio-local.sh tudo-virada [--recriar-banco]  # subir validar webapp instalado tarefas
 #                                 # virada webapp-testar (sem PHP) backup parar
+#      ensaio-local.sh tudo-r2 [--recriar-banco]  # subir webapp instalado tarefas virada r2
+#                                 # virada limpeza parar
 #
 #  Portas altas (18080/18443) e um Nginx/FPM PRÓPRIOS (nginx -c, php-fpm -y):
 #  nada do /etc/nginx nem do /etc/php é alterado, e as portas comuns que
@@ -1832,6 +1839,7 @@ class Sessao(socketserver.StreamRequestHandler):
             self.wfile.write((t + "\r\n").encode()); self.wfile.flush()
         w("220 ensaio.test ESMTP")
         dados = False
+        para = "-"
         while True:
             linha = self.rfile.readline()
             if not linha:
@@ -1840,13 +1848,16 @@ class Sessao(socketserver.StreamRequestHandler):
                 if linha in (b".\r\n", b".\n"):
                     dados = False
                     with open(saida, "a") as f:
-                        f.write("mensagem\n")
+                        f.write("mensagem " + para + "\n")
                     w("250 2.0.0 recebida")
                 continue
             c = linha.decode("latin-1").strip().upper()
             if c.startswith("EHLO"):
                 w("250-ensaio.test"); w("250 8BITMIME")
-            elif c.startswith(("HELO", "MAIL", "RCPT", "RSET", "NOOP")):
+            elif c.startswith("RCPT"):
+                para = c.split(":", 1)[-1].strip(" <>").lower() or "-"
+                w("250 ok")
+            elif c.startswith(("HELO", "MAIL", "RSET", "NOOP")):
                 w("250 ok")
             elif c == "DATA":
                 w("354 termine com ."); dados = True
@@ -3496,6 +3507,16 @@ ENV
     sleep 1
     testar_manutencao "modo PHP"
 
+    # Para o subcomando r2 (a contingência, V39): duas mensagens pendentes no
+    # retrato — uma que o Node envia depois do D e outra reservada até amanhã
+    # (o Node não a pega), que tem de continuar pendente depois do acerto da
+    # fila. Fictícias.
+    mariadb "$DB" -e "DELETE FROM mail_queue WHERE to_email IN ('r2-enviada@example.com', 'r2-espera@example.com');
+        INSERT INTO mail_queue (to_email, subject, body_html, module, status, attempts)
+             VALUES ('r2-enviada@example.com', 'Ensaio do R2', '<p>Fictício.</p>', 'core', 'pending', 0);
+        INSERT INTO mail_queue (to_email, subject, body_html, module, status, attempts, reserved_by, reserved_at)
+             VALUES ('r2-espera@example.com', 'Ensaio do R2', '<p>Fictício.</p>', 'core', 'pending', 0, 'ensaio-r2', NOW() + INTERVAL 1 DAY);"
+
     # ---- 2–5. Cron, retrato, migrate --status, executor node -------------------
     passo "3 retrato (sem --aplicar não grava; com --aplicar: backup, dump, contagens, cópias 0600)"
     local n_antes
@@ -3788,6 +3809,403 @@ ENV
     return $rc
 }
 
+# ---------------------------------------------------------------------------
+# r2 — a contingência R2 inteira (webapp/docs/virada.md §8, V39;
+# migracao-total.md §8.12 e §8.9 nível 1), depois do "virada" (o modo sem
+# PHP): gera dado no app no "D" (denúncia com anexo e resposta, uma nota do
+# Meu espaço, um anexo gravado pelo Node, o e-mail que o Node enviou), um
+# navegador com o service worker do app e uma "correção" publicada depois do
+# D; e roda os passos 1 a 11 do §8.12 na ordem, cronometrados. Confere: o PHP
+# abre o que existia antes do D, cron.executor = php, nada do D sobra (tabela,
+# coluna, linha, arquivo), a denúncia volta com o mesmo protocolo e a mesma
+# chave e a comissão é avisada com a hora cheia, nada do canal nos dois logs,
+# o endereço antigo aberto no D volta ao PHP, o navegador que usou o app cai
+# no PHP e nenhum e-mail sai de novo. Deixa o ensaio no modo PHP (o "virada"
+# pode rodar de novo).
+r2() {
+    local rc=0 tempos=$LOG/r2-tempos.tsv envv=$ETC/unificar-virada.env
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] || erro "rode '$0 virada' antes (o R2 parte do modo sem PHP)"
+    [[ -f $envv ]] || erro "falta $envv (rode '$0 virada' antes)"
+    if [[ ! -f $RUN/webapp.pid ]] || ! kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then subir_node_na_caixa; fi
+    local pr
+    pr=$(find "$EB/backups/virada" -mindepth 2 -maxdepth 2 -name RETRATO.txt -printf '%h\n' 2>/dev/null | LC_ALL=C sort | tail -1)
+    [[ -n $pr ]] || erro "não achei o retrato da virada em $EB/backups/virada (rode '$0 virada')"
+    : >"$tempos"
+    local nome_passo="" inicio_passo=0
+    fim_passo() {
+        [[ -n $nome_passo ]] || return 0
+        printf '%s\t%s\n' "$nome_passo" "$(( ($(date +%s%N) - inicio_passo) / 1000000 ))" >>"$tempos"
+        nome_passo=""
+    }
+    passo() { fim_passo; nome_passo=$1; inicio_passo=$(date +%s%N); msg "R2 — $1"; }
+    V() {
+        env UNIFICAR_ENV="$envv" UNIFICAR_LIB="$VPS/lib/comum.sh" NGINX_ACESSO_DIR="$ACESSO_DIR" \
+            VIRADA_NGINX_CONF="$ETC/nginx/nginx.conf" VIRADA_BACKUP_BIN="$EB/sbin/unificar-backup" \
+            UNIFICAR_EXECUTOR="$EB/sbin/unificar-executor" VIRADA_PHP_BIN="$PHP_BIN" VIRADA_UNITS_DIR="$ETC/systemd" \
+            VIRADA_RODAR_TAREFA="$EB/sbin/ensaio-rodar-tarefa" VIRADA_REDIS_CONF="$ETC/outros/redis-unificar.conf" \
+            bash "$VPS/virada.sh" "$@"
+    }
+    ex() { UNIFICAR_ENV=$envv UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-executor" "$@" 2>&1 | { grep -v 'sem systemd' || true; } | sed 's/^/    | /'; return "${PIPESTATUS[0]}"; }
+    CT() { env UNIFICAR_ENV="$envv" UNIFICAR_LIB="$VPS/lib/comum.sh" bash "$VPS/contingencia.sh" "$@"; }
+    local ca=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1")
+    local cod saida alog=$LOG/unificar.access.log elog=$LOG/unificar.error.log m
+    m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+
+    # ---- No D: dado gerado no app ---------------------------------------------
+    msg "No D (modo sem PHP): dado gerado no app, o navegador com o service worker e uma correção publicada"
+    local jar=$RUN/r2-cookies csrf
+    rm -f "$jar"
+    cod=$(printf '%s' 'Admin@12345' | jq -Rs '{login: "admin", senha: .}' | "${ca[@]}" -c "$jar" -o "$RUN/r2-resp.json" \
+        -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "Origin: $URL" --data-binary @- "$URL/app/api/auth/login")
+    csrf=$(jq -r '.csrf // empty' "$RUN/r2-resp.json" 2>/dev/null || true)
+    [[ $cod == 200 && -n $csrf ]] || { aviso "login no app: HTTP $cod"; return 1; }
+    # A denúncia (bilhete, abertura com anexo, resposta do denunciante): o
+    # protocolo e a chave ficam só nestas variáveis (nunca na saída).
+    local bilhete protocolo chave
+    "${ca[@]}" -b "$jar" -o "$RUN/r2-resp.json" -X POST -H "Origin: $URL" -H "X-CSRF-Token: $csrf" "$URL/app/api/rh/denuncias/bilhete"
+    bilhete=$(jq -r '.bilhete // empty' "$RUN/r2-resp.json" 2>/dev/null || true)
+    printf '%%PDF-1.4\n%% ensaio do R2 (fictício)\n1 0 obj << >> endobj\ntrailer << >>\n%%%%EOF\n' >"$RUN/r2-anexo.pdf"
+    cod=$("${ca[@]}" -o "$RUN/r2-resp.json" -w '%{http_code}' -X POST -H "Origin: $URL" -A "r2-den-$m" \
+        -F "bilhete=$bilhete" -F categoria=fraude -F "assunto=Ensaio do R2 $m" -F consentimento=1 \
+        -F "relato=Relato fictício do ensaio da contingência R2, sem dado de pessoa nenhuma." \
+        -F "anexo=@$RUN/r2-anexo.pdf;type=application/pdf;filename=anexo.pdf" "$URL/app/api/sem-rastro/rh/denuncias" || true)
+    protocolo=$(jq -r '.protocolo // empty' "$RUN/r2-resp.json" 2>/dev/null || true)
+    chave=$(jq -r '.chave // empty' "$RUN/r2-resp.json" 2>/dev/null || true)
+    rm -f "$RUN/r2-resp.json" "$RUN/r2-anexo.pdf"
+    if [[ $cod == 201 && -n $protocolo && -n $chave ]]; then ok "denúncia aberta no app (201) com anexo"; else aviso "abertura da denúncia: HTTP $cod"; return 1; fi
+    cod=$(jq -n --arg p "$protocolo" --arg k "$chave" '{protocolo: $p, chave: $k, mensagem: "Mais um detalhe fictício do ensaio."}' \
+        | "${ca[@]}" -o /dev/null -w '%{http_code}' -X POST -H "Origin: $URL" -H 'Content-Type: application/json' -A "r2-den-$m" \
+            --data-binary @- "$URL/app/api/sem-rastro/rh/denuncias/resposta" || true)
+    if [[ $cod == 200 ]]; then ok "o denunciante respondeu pelo app"; else aviso "resposta do denunciante: HTTP $cod"; rc=1; fi
+    # Um "documento" do D: uma nota do Meu espaço pela API, e um anexo gravado pelo Node.
+    cod=$("${ca[@]}" -b "$jar" -o /dev/null -w '%{http_code}' -X POST -H "Origin: $URL" -H "X-CSRF-Token: $csrf" \
+        -H 'Content-Type: application/json' --data "{\"titulo\":\"Nota do D $m\",\"conteudo\":\"<p>Fictícia.</p>\",\"cor\":\"\"}" "$URL/app/api/meu/notas" || true)
+    if [[ $cod == 200 ]]; then ok "nota do Meu espaço gravada no D pela API"; else aviso "nota do Meu espaço: HTTP $cod"; rc=1; fi
+    install -d "$RAIZ/uploads/chat/attachments"
+    head -c 256 /dev/urandom >"$RAIZ/uploads/chat/attachments/r2-depois-do-d-$m.bin"
+    chown "$USUARIO_WEBAPP:$USUARIO_WEBAPP" "$RAIZ/uploads/chat/attachments/r2-depois-do-d-$m.bin"
+    # O e-mail que o Node enviou depois do D (pendente no retrato, V39).
+    smtp_de_teste
+    if [[ $(mariadb -N -B "$DB" -e "SELECT status FROM mail_queue WHERE to_email = 'r2-enviada@example.com' ORDER BY id DESC LIMIT 1") != sent ]]; then
+        executar_tarefa_na_caixa fila-email >/dev/null 2>&1 || true
+    fi
+    if [[ $(mariadb -N -B "$DB" -e "SELECT status FROM mail_queue WHERE to_email = 'r2-enviada@example.com' ORDER BY id DESC LIMIT 1") == sent ]]; then
+        ok "o Node enviou depois do D a mensagem que estava pendente no retrato"
+    else
+        aviso "a mensagem do retrato não saiu pelo Node"; rc=1
+    fi
+    # O endereço antigo aberto no D: 302 para o app, sem cache.
+    "${ca[@]}" -o /dev/null -D "$RUN/r2-cab" "$URL/index.php?m=documentos" || true
+    if grep -qi '^location: .*/app/' "$RUN/r2-cab" && ! grep -qiE '^(expires:|cache-control: .*max-age=[1-9])' "$RUN/r2-cab"; then
+        ok "no D, /index.php?m=documentos → 302 para /app/ sem cache (nada guardado no navegador)"
+    else
+        aviso "no D, o endereço antigo não respondeu 302 sem cache"; rc=1
+    fi
+    # O navegador que usou o app: o service worker ativo e um favorito.
+    local perfil=$RUN/r2-perfil
+    rm -rf -- "$perfil"
+    saida=$(cd "$REPO/webapp/apps/web" && node "$AQUI/r2-navegador.mjs" instalar "$URL" "$perfil" 2>&1 | tail -1) || true
+    printf '    navegador no D: %s\n' "$saida"
+    if [[ $saida == *'"controlada":true'* ]]; then ok "navegador com o service worker do app controlando /app/ e o favorito"; else aviso "o service worker do app não ficou ativo"; rc=1; fi
+    # Uma correção publicada depois do D: o código servido muda (ensaiada aqui
+    # na pasta do código; o passo 9 republica o commit da virada).
+    local corrigido=$RAIZ/core/version.php
+    [[ -f $corrigido ]] || corrigido=$RAIZ/index.php
+    printf '\n// correção publicada depois do D (ensaio do R2)\n' >>"$corrigido"
+    ok "correção publicada depois do D (o código servido mudou)"
+
+    # ---- R2 -------------------------------------------------------------------
+    passo "1 página de manutenção (modo sem PHP)"
+    V manutencao liga --ip 127.0.0.1 --aplicar >/dev/null || rc=1
+    passo "2 parar o Node (executor php, a unit) e as cópias de antes do D de volta"
+    ex php --confirmar || rc=1
+    parar_node
+    (umask 077; cp -p "$pr/config/unificar.env" "$envv"; printf 'R2_ACRESCIMOS=1\n' >>"$envv")
+    if [[ $(sed -n 's/^PHP_PUBLICAR=//p' "$envv" | tail -1) == 1 ]] && ! kill -0 "$(cat "$RUN/webapp.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+        ok "Node parado; unificar.env do retrato de volta (PHP_PUBLICAR=1), com R2_ACRESCIMOS=1"
+    else
+        aviso "Node no ar ou unificar.env fora do modo PHP"; rc=1
+    fi
+    passo "3 unificar-contingencia guardar (dump de depois do D, a cópia do canal à parte, o que redigitar e a fila)"
+    local n_antes
+    n_antes=$(find "$pr" -type f | wc -l)
+    CT guardar >/dev/null || rc=1
+    if [[ $(find "$pr" -type f | wc -l) -eq $n_antes ]]; then ok "guardar sem --aplicar: nada gravado"; else aviso "guardar sem --aplicar gravou"; rc=1; fi
+    saida=$(CT guardar --aplicar 2>&1) || { printf '%s\n' "$saida" | tail -3 | sed 's/^/    | /'; rc=1; }
+    printf '%s\n' "$saida" | grep -E 'denúncia|redigitar|guardado' | sed 's/^ */    /'
+    if [[ -z $(find "$pr/r2" -type f ! -perm 0600 -o -type f ! -user root -o -type d ! -perm 0700) && -s $pr/r2/depois-do-d.sql \
+          && -s $pr/r2/canal/denuncias.sql && $(find "$pr/r2/canal/anexos" -type f | wc -l) -ge 1 ]]; then
+        ok "arquivos 0600 (pastas 0700) do root; a cópia do canal (com o anexo) em r2/canal, separada do dump"
+    else
+        aviso "a guarda do R2 está incompleta ou com permissão errada"; rc=1
+    fi
+    if grep -qiE '@|example\.com' <<<"$saida" || grep -qF "$protocolo" <<<"$saida"; then aviso "a saída do guardar tem e-mail ou protocolo"; rc=1; else ok "saída do guardar só com contagens"; fi
+    passo "4 o banco do retrato (restaurar --contingencia: DROP/CREATE e o dump extra) e o executor php de novo"
+    cat >"$EB/sbin/ensaio-permissoes-php" <<PERM
+#!/usr/bin/env bash
+exec env UNIFICAR_ENV=/nao-existe BASE="$EB" RAIZ="$RAIZ" CONFIG_DIR="$CONFIG_DIR" SESSOES_DIR="$EB/sessoes" \\
+    BACKUPS_DIR="$EB/backups" USUARIO_APP="$USUARIO_APP" USUARIO_DEPLOY="$USUARIO_DEPLOY" \\
+    WEBAPP_PUBLICAR=1 PHP_PUBLICAR=1 USUARIO_WEBAPP="$USUARIO_WEBAPP" GRUPO_DOCUMENTOS="$GRUPO_DOCUMENTOS" \\
+    bash "$VPS/permissoes.sh"
+PERM
+    chmod 0700 "$EB/sbin/ensaio-permissoes-php"
+    local rr=(env UNIFICAR_ENV="$envv" UNIFICAR_LIB="$VPS/lib/comum.sh" WEBAPP_ENV="$ETC/webapp.env"
+        RESTAURACOES_DIR="$EB/restauracao" UNIFICAR_HIGIENE="$VPS/restaurar-higiene.sql" UNIFICAR_PERMISSOES="$EB/sbin/ensaio-permissoes-php")
+    cod=0; "${rr[@]}" bash "$VPS/restaurar.sh" --contingencia --confirmar "$DB" >"$RUN/r2-restaurar.log" 2>&1 || cod=$?
+    sed 's/^/    | /' "$RUN/r2-restaurar.log" | grep -E 'ok|AVISO|RESTAURADO|ERRO' | tail -14
+    [[ $cod -eq 0 ]] || { aviso "restaurar --contingencia saiu com $cod"; rc=1; }
+    if grep -qiE '@example|Admin@12345' "$RUN/r2-restaurar.log" || grep -qF "$protocolo" "$RUN/r2-restaurar.log"; then aviso "a saída da restauração tem dado de pessoa"; rc=1; fi
+    ex php --confirmar || rc=1
+    local n_node col nota exe
+    n_node=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM schema_migrations WHERE filename LIKE 'node/%'")
+    col=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = '$DB' AND table_name = 'rh_schedules' AND column_name = 'vacation_id'")
+    nota=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM meu_notas WHERE titulo = 'Nota do D $m'" 2>/dev/null || echo '?')
+    exe=$(ler_executor "$DB" || echo '?')
+    if [[ $n_node -eq 0 && $col -eq 0 && $nota == 0 && $exe == php ]]; then
+        ok "nada do D sobrou no banco (nenhuma migração node/, sem rh_schedules.vacation_id, sem a nota do D); cron.executor = php"
+    else
+        aviso "no banco restaurado: $n_node migração(ões) node/, coluna do D $col, nota do D $nota, executor $exe"; rc=1
+    fi
+    if ! kill -0 "$(cat "$RUN/webapp.pid" 2>/dev/null || echo 0)" 2>/dev/null; then ok "o Node continua parado (a restauração não o religou)"; else aviso "o Node voltou"; rc=1; fi
+    passo "5 os arquivos do retrato (rsync --delete) e o dono do PHP"
+    if [[ ! -e $RAIZ/uploads/chat/attachments/r2-depois-do-d-$m.bin && $(stat -c %U "$RAIZ/storage/uploads/rh/complaints") == "$USUARIO_APP" ]]; then
+        ok "o anexo gravado depois do D não sobrou; storage/uploads/rh/complaints de volta ao $USUARIO_APP"
+    else
+        aviso "sobrou arquivo de depois do D ou o dono não voltou ao PHP"; rc=1
+    fi
+    passo "6 unificar-contingencia fila (as enviadas pelo Node marcadas como enviadas)"
+    CT fila 2>&1 | grep -E 'marcaria|AVISO' | sed 's/^ */    /' || true
+    saida=$(CT fila --aplicar 2>&1) || rc=1
+    printf '%s\n' "$saida" | grep -E 'fila:' | sed 's/^ */    /'
+    local st_env st_esp
+    st_env=$(mariadb -N -B "$DB" -e "SELECT status FROM mail_queue WHERE to_email = 'r2-enviada@example.com' ORDER BY id DESC LIMIT 1")
+    st_esp=$(mariadb -N -B "$DB" -e "SELECT status FROM mail_queue WHERE to_email = 'r2-espera@example.com' ORDER BY id DESC LIMIT 1")
+    if [[ $st_env == sent && $st_esp == pending ]]; then ok "a enviada pelo Node ficou 'sent'; a pendente de antes do D continua 'pending'"; else aviso "fila: enviada $st_env, pendente $st_esp"; rc=1; fi
+    passo "7 unificar-contingencia canal (reinserção, anexo, aviso da comissão; a cópia destruída)"
+    local antes_a antes_e
+    antes_a=$(stat -c %s "$alog"); antes_e=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    CT canal 2>&1 | grep -E 'reinseriria' | sed 's/^ */    /' || true
+    saida=$(CT canal --aplicar 2>&1) || { printf '%s\n' "$saida" | tail -3 | sed 's/^/    | /'; rc=1; }
+    printf '%s\n' "$saida" | grep -E 'reinseridas|comissão|anexo|destruída' | sed 's/^ */    /'
+    local volta aviso_hora anexo_tok anexo_ok=0
+    volta=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM rh_complaints WHERE protocol = '$protocolo' AND key_hash = SHA2('$chave', 256)")
+    aviso_hora=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM notifications WHERE title = 'Nova denúncia $protocolo' AND MINUTE(created_at) = 0 AND SECOND(created_at) = 0
+        AND user_id IN (SELECT id FROM users WHERE is_admin = 1 AND active = 1)")
+    anexo_tok=$(mariadb -N -B "$DB" -e "SELECT attachment_path FROM rh_complaints WHERE protocol = '$protocolo'")
+    [[ -n $anexo_tok && -f $RAIZ/storage/uploads/rh/complaints/${anexo_tok##*/} && $(stat -c %U "$RAIZ/storage/uploads/rh/complaints/${anexo_tok##*/}") == "$USUARIO_APP" ]] && anexo_ok=1
+    if [[ $volta -eq 1 && $aviso_hora -ge 1 && $anexo_ok -eq 1 && ! -e $pr/r2/canal ]]; then
+        ok "a denúncia voltou com o mesmo protocolo e a mesma chave, o anexo na pasta (do $USUARIO_APP), a comissão avisada com a hora cheia; a cópia não existe mais"
+    else
+        aviso "canal: denúncia $volta, avisos com a hora cheia $aviso_hora, anexo $anexo_ok, cópia $([[ -e $pr/r2/canal ]] && echo existe || echo apagada)"; rc=1
+    fi
+    if grep -qF "$protocolo" <<<"$saida"; then aviso "a saída do canal tem o protocolo"; rc=1; fi
+    passo "8 Nginx no modo PHP com os acréscimos do R2"
+    echo 1 >"$MODO_ARQ"
+    PHP_PUBLICAR_ENSAIO=1
+    renderizar "$VPS/nginx/unificar-r2.conf" "$ETC/nginx/unificar-r2.conf" HSTS_SEGUNDOS=300 MANUTENCAO_DIR="$MANUTENCAO_DIR_ENSAIO" || true
+    install -m 0644 "$VPS/nginx/sw-desregistrar.js" "$MANUTENCAO_DIR_ENSAIO/sw-desregistrar.js"
+    APP_NOVO_ENSAIO="include $ETC/nginx/unificar-r2.conf;" renderizar_tudo >/dev/null
+    if nginx -t -q -c "$ETC/nginx/nginx.conf"; then ok "nginx -t do modo PHP com os acréscimos do R2: ok"; else aviso "nginx -t reprovou o modo PHP do R2"; rc=1; fi
+    nginx -s reload -c "$ETC/nginx/nginx.conf"; sleep 1
+    passo "9 destravar o PHP, o PHP-FPM no ar e o código da virada republicado; o cron do PHP"
+    ex destravar-php --confirmar || rc=1
+    "$FPM_BIN" -y "$ETC/php-fpm.conf"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S $SOCK ]] && break; sleep 0.3; done
+    if [[ -S $SOCK ]]; then ok "PHP-FPM no ar"; else aviso "o PHP-FPM não subiu"; rc=1; fi
+    local fora_do_git=$RUN/fora-do-git.filtro
+    git -c safe.directory="$REPO" -C "$REPO" ls-files --others --directory | sed 's#^#- /#' >"$fora_do_git"
+    if ! cmp -s "$corrigido" "$REPO/${corrigido#"$RAIZ"/}"; then
+        sincronizar_codigo "$REPO" "$RAIZ" --chown="$USUARIO_DEPLOY:$USUARIO_DEPLOY" --exclude-from="$fora_do_git" >/dev/null
+    fi
+    if cmp -s "$corrigido" "$REPO/${corrigido#"$RAIZ"/}"; then ok "o código servido é de novo o do commit da virada (a correção de depois do D saiu)"; else aviso "o código continua com a correção"; rc=1; fi
+    # O cron do PHP (o timer religado): nenhuma mensagem que o Node já enviou
+    # sai de novo; uma nova (o controle) sai.
+    mariadb "$DB" -e "INSERT INTO mail_queue (to_email, subject, body_html, module, status, attempts)
+        VALUES ('r2-controle@example.com', 'Ensaio do R2', '<p>Fictício.</p>', 'core', 'pending', 0)"
+    : >"$RUN/smtp-recebidas"
+    local cmd_cron
+    cmd_cron=$(grep '^ExecStart=' "$ETC/systemd/unificar-cron.service" | cut -d= -f2-)
+    # shellcheck disable=SC2086  # o ExecStart é dividido em palavras, como o systemd faz
+    executar_na_caixa unificar-cron.service "$USUARIO_APP" -- $cmd_cron >"$RUN/r2-cron.log" 2>&1 || true
+    local reenv contr
+    reenv=$(grep -c 'r2-enviada@example.com' "$RUN/smtp-recebidas" || true)
+    contr=$(grep -c 'r2-controle@example.com' "$RUN/smtp-recebidas" || true)
+    if [[ $reenv -eq 0 && $contr -ge 1 ]]; then
+        ok "o cron do PHP rodou: 0 reenvio da mensagem que o Node enviou no D (o controle saiu: $contr)"
+    else
+        aviso "cron do PHP: $reenv reenvio(s) da enviada pelo Node, $contr do controle"; rc=1
+    fi
+    mariadb "$DB" -e "DELETE FROM mail_queue WHERE to_email IN ('r2-controle@example.com', 'r2-espera@example.com', 'r2-enviada@example.com')"
+    passo "10 as chaves do Node no Redis"
+    local prefixo
+    prefixo=$(valor_env "$ETC/webapp.env" REDIS_PREFIX)
+    if [[ $prefixo =~ ^unificar-ensaio-[0-9a-f]{6}:$ ]]; then
+        redis-cli --scan --pattern "${prefixo}*" 2>/dev/null | xargs -r -n 500 redis-cli DEL >/dev/null 2>&1 || true
+        ok "chaves do prefixo do Node apagadas ($(redis-cli --scan --pattern "${prefixo}*" | wc -l) restante(s))"
+    fi
+    passo "11 smoke do modo PHP com os acréscimos do R2, conferir-telas e a manutenção desligada"
+    local m2
+    m2=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    antes_a=$(stat -c %s "$alog"); antes_e=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    cod=0; SMOKE_ESTADO=$EB/smoke/ultimo.json UNIFICAR_ENV=/nao-existe bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base nao \
+        --log-acesso "$alog" --r2 "$URL" >"$LOG/r2-smoke.log" 2>&1 || cod=$?
+    printf '    %s\n' "$(tail -1 "$LOG/r2-smoke.log")"
+    if [[ $cod -eq 0 ]]; then ok "smoke do modo PHP (--r2): verde"; else grep FALHA "$LOG/r2-smoke.log" | sed 's/^/    /' | head -12; aviso "smoke --r2 com falhas"; rc=1; fi
+    cod=0; UNIFICAR_SENHA='Admin@12345' bash "$VPS/conferir-telas.sh" --ip 127.0.0.1 -k "$URL" >"$LOG/r2-telas.log" 2>&1 || cod=$?
+    if [[ $cod -eq 0 ]]; then ok "conferir-telas do PHP: $(tail -1 "$LOG/r2-telas.log" | sed 's/\x1b\[[0-9;]*m//g')"; else tail -3 "$LOG/r2-telas.log" | sed 's/^/    | /'; aviso "conferir-telas do PHP falhou"; rc=1; fi
+    V manutencao desliga --aplicar >/dev/null || rc=1
+    fim_passo
+
+    # ---- Depois do R2: o que a contingência promete ------------------------------
+    msg "Depois do R2: a denúncia no PHP, o endereço antigo, o navegador e os logs"
+    "${ca[@]}" -o "$RUN/r2-corpo" -A "r2-den-$m2" "$URL/index.php?m=rh&page=complaint_track&protocol=$protocolo&key=$chave" || true
+    if grep -qF "$protocolo" "$RUN/r2-corpo" && ! grep -q 'não conferem' "$RUN/r2-corpo"; then
+        ok "a denúncia aberta no app no D é acompanhada no PHP com o mesmo protocolo e a mesma chave"
+    else
+        aviso "o PHP não achou a denúncia pelo protocolo e pela chave"; rc=1
+    fi
+    rm -f "$RUN/r2-corpo"
+    "${ca[@]}" -o /dev/null -D "$RUN/r2-cab" "$URL/index.php?m=documentos" || true
+    if ! grep -qi '^location: .*/app/' "$RUN/r2-cab" && grep -qE '^HTTP/[0-9.]+ (200|302)' "$RUN/r2-cab"; then
+        ok "o endereço antigo aberto no D (/index.php?m=documentos) volta ao PHP"
+    else
+        aviso "o endereço antigo ainda vai ao app"; rc=1
+    fi
+    rm -f "$RUN/r2-cab"
+    saida=$(cd "$REPO/webapp/apps/web" && node "$AQUI/r2-navegador.mjs" conferir "$URL" "$perfil" 2>&1 | tail -1) || true
+    printf '    navegador depois do R2: %s\n' "$saida"
+    if [[ $saida == *'"noPhp":true'* ]]; then ok "o navegador que usou o app (service worker e favorito) caiu no PHP"; else aviso "o navegador que usou o app não chegou ao PHP"; rc=1; fi
+    rm -rf -- "$perfil" "$jar"
+    sleep 1
+    local novo
+    novo=$(tail -c +"$((antes_a + 1))" "$alog")$'\n'$(tail -c +"$((antes_e + 1))" "$elog" 2>/dev/null || true)
+    if grep -qE "r2-den-$m2|$protocolo|$chave" <<<"$novo"; then aviso "o canal apareceu no access log ou no error log do modo PHP"; rc=1; else ok "nada do canal no access log nem no error log (o acompanhamento no PHP, as rotas novas)"; fi
+    unset protocolo chave
+    rm -rf -- "$EB/restauracao"
+
+    msg "Tempos do R2 no ensaio (ms; vão para o virada.md)"
+    awk -F'\t' '{ printf "    %-100s %s\n", $1, $2 }' "$tempos"
+    return $rc
+}
+
+# ---------------------------------------------------------------------------
+# limpeza — a limpeza de D+1 (webapp/docs/virada.md §9, V40) depois do
+# "virada" (o modo sem PHP): unificar-limpeza-virada com as pastas do sistema
+# imitadas em $EB/sistema e o apt, o dpkg-query e o systemctl trocados por
+# imitações que só anotam (o ensaio não tira o PHP da máquina). Recusa antes
+# do fim do R2 e sem --config-guardada; sem --aplicar, nada muda; com
+# --aplicar: nenhum pacote do PHP, nenhum .php servido, o usuário do PHP fora
+# do MariaDB, o tradutor e o canal em 301 e o app de pé com o smoke verde.
+limpeza_ensaio() {
+    local rc=0 envv=$ETC/unificar-virada.env envl=$ETC/unificar-limpeza.env sis=$EB/sistema cod saida
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] || erro "rode '$0 virada' antes (a limpeza é do modo sem PHP)"
+    if [[ ! -f $RUN/webapp.pid ]] || ! kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then subir_node_na_caixa; fi
+    msg "Limpeza de D+1 (unificar-limpeza-virada) no ensaio"
+    rm -rf -- "$sis"
+    install -d "$sis/etc/apt/sources.list.d" "$sis/etc/php/$PHP_VERSAO/fpm/pool.d" "$sis/run/php" \
+        "$sis/var/lib/php/sessoes-unificar" "$sis/etc/systemd/system/timers.target.wants"
+    : >"$sis/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources"
+    cp "$ETC/pool.d/unificar.conf" "$sis/etc/php/$PHP_VERSAO/fpm/pool.d/unificar.conf"
+    : >"$sis/run/php/php$PHP_VERSAO-fpm-unificar.sock"
+    : >"$sis/var/lib/php/sessoes-unificar/sess_ensaio"
+    cp "$ETC/systemd/unificar-cron.service" "$ETC/systemd/unificar-cron.timer" "$sis/etc/systemd/system/"
+    ln -sfn ../unificar-cron.timer "$sis/etc/systemd/system/timers.target.wants/unificar-cron.timer"
+    : >"$RUN/limpeza-chamadas"
+    cat >"$EB/sbin/ensaio-apt" <<IMIT
+#!/usr/bin/env bash
+echo "apt \$*" >>"$RUN/limpeza-chamadas"
+IMIT
+    cat >"$EB/sbin/ensaio-dpkg-query" <<IMIT
+#!/usr/bin/env bash
+printf 'ii  php$PHP_VERSAO-fpm\nii  php$PHP_VERSAO-cli\nii  php-common\nrc  php$PHP_VERSAO-antigo\n'
+IMIT
+    cat >"$EB/sbin/ensaio-systemctl" <<IMIT
+#!/usr/bin/env bash
+echo "systemctl \$*" >>"$RUN/limpeza-chamadas"
+case "\$*" in
+    "restart unificar-webapp") exec bash "$AQUI/ensaio-local.sh" reiniciar-node >/dev/null 2>&1 ;;
+    is-active*) exit 3 ;;
+esac
+exit 0
+IMIT
+    cat >"$EB/sbin/ensaio-provisionar" <<IMIT
+#!/usr/bin/env bash
+[[ "\$*" == "--somente nginx" ]] || { echo "ensaio: só --somente nginx" >&2; exit 2; }
+echo "provisionar \$*" >>"$RUN/limpeza-chamadas"
+exec bash "$AQUI/ensaio-local.sh" nginx-sem-php
+IMIT
+    chmod 0755 "$EB/sbin/ensaio-apt" "$EB/sbin/ensaio-dpkg-query" "$EB/sbin/ensaio-systemctl" "$EB/sbin/ensaio-provisionar"
+    L() {
+        env UNIFICAR_ENV="$envl" UNIFICAR_LIB="$VPS/lib/comum.sh" LIMPEZA_RAIZ_SISTEMA="$sis" LIMPEZA_APT="$EB/sbin/ensaio-apt" \
+            LIMPEZA_DPKG_QUERY="$EB/sbin/ensaio-dpkg-query" LIMPEZA_SYSTEMCTL="$EB/sbin/ensaio-systemctl" \
+            LIMPEZA_PROVISIONAR="$EB/sbin/ensaio-provisionar" bash "$VPS/limpeza-virada.sh" "$@"
+    }
+    escrever_envl() { (umask 077; grep -v '^R2_PRAZO=' "$envv" >"$envl"; printf 'R2_PRAZO=%s\nR2_ACRESCIMOS=0\n' "$1" >>"$envl"); }
+    escrever_envl "$(date -d '+1 day' '+%F %H:%M')"
+    cod=0; L >/dev/null 2>&1 || cod=$?
+    if [[ $cod -eq 3 ]]; then ok "antes do fim do R2 (R2_PRAZO amanhã): recusada (3)"; else aviso "antes do fim do R2: código $cod"; rc=1; fi
+    escrever_envl "$(date -d '-1 hour' '+%F %H:%M')"
+    local hash_antes hash_depois
+    hash_antes=$(find "$RAIZ" "$sis" "$CONFIG_DIR" -xdev \( -path "$RAIZ/uploads" -o -path "$RAIZ/storage/uploads" \) -prune -o -printf '%p\n' 2>/dev/null | sort | sha256sum)
+    cod=0; saida=$(L 2>&1) || cod=$?
+    printf '%s\n' "$saida" | sed 's/^/    | /' | head -12
+    hash_depois=$(find "$RAIZ" "$sis" "$CONFIG_DIR" -xdev \( -path "$RAIZ/uploads" -o -path "$RAIZ/storage/uploads" \) -prune -o -printf '%p\n' 2>/dev/null | sort | sha256sum)
+    if [[ $cod -eq 0 && $hash_antes == "$hash_depois" && ! -s $RUN/limpeza-chamadas ]]; then ok "sem --aplicar: nada mudou (nenhum arquivo, nenhum apt)"; else aviso "sem --aplicar: código $cod ou algo mudou"; rc=1; fi
+    cod=0; L --aplicar >/dev/null 2>&1 || cod=$?
+    if [[ $cod -eq 3 && -f $CONFIG_DIR/config.php ]]; then ok "--aplicar sem --config-guardada: recusada (3), o config.php ficou"; else aviso "--aplicar sem --config-guardada: código $cod"; rc=1; fi
+    local inicio=$SECONDS
+    cod=0; saida=$(L --aplicar --config-guardada 2>&1) || cod=$?
+    printf '%s\n' "$saida" | grep -E '^ +ok|LIMPEZA|AVISO|ERRO' | sed 's/^ */    /'
+    printf 'limpeza --aplicar\t%s\n' "$(( (SECONDS - inicio) * 1000 ))" >"$LOG/limpeza-tempos.tsv"
+    [[ $cod -eq 0 ]] || { aviso "limpeza --aplicar saiu com $cod"; rc=1; }
+    local n_php restos usuario
+    n_php=$(find "$RAIZ" -path "$RAIZ/uploads" -prune -o -path "$RAIZ/storage" -prune -o -type f -name '*.php' -print | wc -l)
+    restos=$(find "$RAIZ" -mindepth 1 -maxdepth 1 ! -name uploads ! -name storage | wc -l)
+    usuario=$(mariadb -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE User = '$DB_USUARIO'")
+    if grep -q "apt purge -y -q php$PHP_VERSAO-cli php$PHP_VERSAO-fpm php-common" "$RUN/limpeza-chamadas" \
+        && [[ -z $(find "$sis" -type f -o -type l) ]]; then
+        ok "apt purge dos 3 pacotes do PHP instalados (o rc ficou de fora), o PPA, o pool, o socket, as sessões e o unificar-cron.* fora"
+    else
+        aviso "pacotes ou arquivos do sistema do PHP sobraram"; rc=1
+    fi
+    if [[ $n_php -eq 0 && $restos -eq 0 && ! -e $RAIZ/storage/logs && -d $RAIZ/uploads && -d $RAIZ/storage/uploads && ! -e $CONFIG_DIR/config.php ]]; then
+        ok "o código PHP saiu (nenhum .php; ficam uploads/ e storage/uploads; storage/logs e config.php fora)"
+    else
+        aviso "código PHP: $n_php .php, $restos entrada(s) além de uploads/ e storage/"; rc=1
+    fi
+    if [[ $usuario -eq 0 ]]; then ok "o usuário do PHP ($DB_USUARIO) não existe mais no MariaDB"; else aviso "o usuário do PHP continua no MariaDB"; rc=1; fi
+    local ca=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}')
+    cod=$("${ca[@]}" "$URL/index.php?m=documentos" || true)
+    if [[ $cod == 301 ]]; then ok "/index.php?m=documentos → 301 (o tradutor depois de D+1)"; else aviso "/index.php?m=documentos → HTTP $cod (esperado 301)"; rc=1; fi
+    cod=$("${ca[@]}" "$URL/index.php?m=rh&page=complaint_track" || true)
+    if [[ $cod == 301 ]]; then ok "o canal antigo → 301"; else aviso "o canal antigo → HTTP $cod (esperado 301)"; rc=1; fi
+    local u
+    for u in /core/bootstrap.php /cron.php /index.php/x.php /modules/rh/index.php; do
+        cod=$("${ca[@]}" "$URL$u" || true)
+        if [[ $cod =~ ^(403|404)$ ]]; then ok "$u → $cod (nenhum .php servido)"; else aviso "$u → HTTP $cod"; rc=1; fi
+    done
+    cod=0; UNIFICAR_ENV=$envl bash "$VPS/smoke-test.sh" --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --sem-php --enderecos-permanentes \
+        --app-porta "$WEBAPP_PORTA" --ip 127.0.0.1 -k --http-base nao "$URL" >"$LOG/smoke-limpeza.log" 2>&1 || cod=$?
+    printf '    %s\n' "$(tail -1 "$LOG/smoke-limpeza.log")"
+    if [[ $cod -eq 0 ]]; then ok "o app de pé depois da limpeza: smoke sem PHP verde"; else grep FALHA "$LOG/smoke-limpeza.log" | sed 's/^/    /' | head -15; aviso "smoke depois da limpeza com falhas"; rc=1; fi
+    rm -f -- "$envl"
+    return $rc
+}
+
+# Os dois ganchos da limpeza no ensaio (a imitação do systemctl e a do
+# provisionar --somente nginx).
+reiniciar_node_ensaio() { parar_node; subir_node_na_caixa; }
+nginx_sem_php_ensaio() {
+    nginx_modo 0
+    renderizar "$VPS/nginx/$NGINX_MODO_ENTRADA" "$ETC/nginx/unificar-entrada.conf" \
+        NGINX_PHP="$ETC/nginx/unificar-php.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 \
+        CODIGO_ENDERECOS_ANTIGOS="$(codigo_enderecos_antigos "$(valor_env "$ETC/webapp.env" ENDERECOS_ANTIGOS_PERMANENTE)")" >/dev/null || true
+    renderizar "$VPS/nginx/unificar-app.conf" "$ETC/nginx/unificar-app.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 >/dev/null || true
+    APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo >/dev/null
+    nginx -t -q -c "$ETC/nginx/nginx.conf" && nginx -s reload -c "$ETC/nginx/nginx.conf"
+    sleep 1
+}
+
 limpar() {
     parar || true
     mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_MIGRACOES_ENS'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_CONTAS_ENS'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`; DROP DATABASE IF EXISTS \`${DB}_inst\`" || true
@@ -3844,6 +4262,10 @@ case ${1:-} in
         exit $rc ;;
     instalado) instalado ;;
     virada) virada ;;
+    r2) r2 ;;
+    limpeza) limpeza_ensaio ;;
+    reiniciar-node) reiniciar_node_ensaio ;;
+    nginx-sem-php) nginx_sem_php_ensaio ;;
     tarefa-uma) shift; tarefa_uma "$@" ;;
     tudo-virada)
         # O T-7 e o T0 da virada no ensaio (V24): o Node instalado sem
@@ -3865,5 +4287,24 @@ case ${1:-} in
         publicar sem-php || rc=1
         parar
         exit $rc ;;
-    *) sed -n '11,51p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
+    tudo-r2)
+        # A contingência R2 e a limpeza de D+1 no ensaio (V39, V40): a
+        # virada, o R2 inteiro, a virada de novo e a limpeza.
+        shift
+        rc=0
+        rm -f "$MODO_ARQ"
+        subir "$@" || rc=1
+        webapp || rc=1
+        instalado || rc=1
+        tarefas || rc=1
+        virada || rc=1
+        PHP_PUBLICAR_ENSAIO=0
+        r2 || rc=1
+        PHP_PUBLICAR_ENSAIO=1
+        virada || rc=1
+        PHP_PUBLICAR_ENSAIO=0
+        limpeza_ensaio || rc=1
+        parar
+        exit $rc ;;
+    *) sed -n '11,59p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
 esac

@@ -62,6 +62,12 @@
 #     "node"), o unificar-smoke.timer diário no lugar da sonda do PHP e o
 #     sudoers e o publicar.conf sem o PHP. PHP_PUBLICAR=1 de novo é o modo de
 #     hoje (o do R2 até a manhã de D+1): trocar nos dois sentidos é idempotente.
+#   - R2_ACRESCIMOS=1 (só na contingência R2, até a manhã de D+1; só com
+#     PHP_PUBLICAR=1 e o app não publicado): o site do modo PHP ganha os
+#     acréscimos do R2 (nginx/unificar-r2.conf, virada.md V38): as rotas
+#     novas do canal sem log para o canal do PHP, /app/ → 302 para "/" e
+#     /app/sw.js com o service worker que se desregistra. Sem a chave (o
+#     padrão), nada disso aparece.
 # ============================================================================
 set -euo pipefail
 
@@ -137,6 +143,8 @@ WEBAPP_PUBLICAR=${WEBAPP_PUBLICAR:-0}
 WEBAPP_INSTALADO_LOCAL=${WEBAPP_INSTALADO_LOCAL:-0}
 # PHP no ar (1, o padrão até o dia D e no R2) ou o modo "sem PHP" da virada (0).
 PHP_PUBLICAR=${PHP_PUBLICAR:-1}
+# Os acréscimos do Nginx do modo PHP para a contingência R2 (0 = não).
+R2_ACRESCIMOS=${R2_ACRESCIMOS:-0}
 USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
 WEBAPP_PORTA=${WEBAPP_PORTA:-3000}
 DB_USUARIO_WEBAPP=${DB_USUARIO_WEBAPP:-unificar_webapp}
@@ -156,6 +164,9 @@ DOWNLOADS_CACHE=/var/cache/unificar-downloads
     || erro "WEBAPP_PUBLICAR precisa ser 0, instalado ou 1 (está '$WEBAPP_PUBLICAR')"
 [[ $WEBAPP_INSTALADO_LOCAL == 0 || $WEBAPP_INSTALADO_LOCAL == 1 ]] || erro "WEBAPP_INSTALADO_LOCAL precisa ser 0 ou 1 (está '$WEBAPP_INSTALADO_LOCAL')"
 [[ $PHP_PUBLICAR == 0 || $PHP_PUBLICAR == 1 ]] || erro "PHP_PUBLICAR precisa ser 0 ou 1 (está '$PHP_PUBLICAR')"
+[[ $R2_ACRESCIMOS == 0 || $R2_ACRESCIMOS == 1 ]] || erro "R2_ACRESCIMOS precisa ser 0 ou 1 (está '$R2_ACRESCIMOS')"
+[[ $R2_ACRESCIMOS == 0 || ( $PHP_PUBLICAR == 1 && $WEBAPP_PUBLICAR != 1 ) ]] \
+    || erro "R2_ACRESCIMOS=1 (a contingência R2) só com PHP_PUBLICAR=1 e WEBAPP_PUBLICAR 0 ou instalado: no R2 o app novo fica desligado (webapp/docs/virada.md V38)."
 # Sem o PHP, o portal é o Node publicado: os dois desligados não atendem ninguém.
 [[ $PHP_PUBLICAR == 1 || $WEBAPP_PUBLICAR == 1 ]] \
     || erro "PHP_PUBLICAR=0 (o modo sem PHP) só com WEBAPP_PUBLICAR=1: sem os dois, ninguém atende o portal (webapp/docs/virada.md V21)."
@@ -1035,12 +1046,32 @@ etapa_nginx() {
     # houver, é apagado.
     local app_novo="# (app novo não publicado: WEBAPP_PUBLICAR=$WEBAPP_PUBLICAR no .env — /app/ cai no 404)"
     local trecho_app=/etc/nginx/snippets/unificar-app.conf
+    # Contingência R2 (R2_ACRESCIMOS=1, só no modo PHP e com o app desligado;
+    # virada.md V38): no lugar do app novo, os acréscimos do R2 e o service
+    # worker que se desregistra (servido da pasta da página de manutenção).
+    local trecho_r2=/etc/nginx/snippets/unificar-r2.conf
+    if [[ $R2_ACRESCIMOS == 1 ]]; then
+        if renderizar "$AQUI/nginx/unificar-r2.conf" "$trecho_r2" \
+            HSTS_SEGUNDOS="$HSTS_SEGUNDOS" MANUTENCAO_DIR="$MANUTENCAO_DIR"; then
+            mudou=1
+        fi
+        if ! cmp -s "$AQUI/nginx/sw-desregistrar.js" "$MANUTENCAO_DIR/sw-desregistrar.js"; then
+            install -m 0644 "$AQUI/nginx/sw-desregistrar.js" "$MANUTENCAO_DIR/sw-desregistrar.js"
+        fi
+        app_novo="include $trecho_r2;"
+        lembrar "Nginx com os acréscimos da contingência R2 (R2_ACRESCIMOS=1): saem com a chave em 0, ou na limpeza de D+1."
+    elif [[ -f $trecho_r2 || -f $MANUTENCAO_DIR/sw-desregistrar.js ]]; then
+        rm -f -- "$trecho_r2" "$MANUTENCAO_DIR/sw-desregistrar.js"
+        mudou=1
+    fi
     if [[ $WEBAPP_PUBLICAR == 1 ]]; then
         if renderizar "$AQUI/nginx/unificar-app.conf" "$trecho_app" \
             WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
             mudou=1
         fi
         app_novo="include $trecho_app;"
+    elif [[ $R2_ACRESCIMOS == 1 ]]; then
+        rm -f -- "$trecho_app"
     elif [[ -f $trecho_app ]]; then
         rm -f "$trecho_app"
         mudou=1
@@ -1135,6 +1166,10 @@ etapa_scripts() {
     # A virada (etapa 11, webapp/docs/virada.md V22 e V23): conferir,
     # contagens, retrato, a página de manutenção e as rotinas à mão.
     install -m 0755 "$AQUI/virada.sh" /usr/local/sbin/unificar-virada
+    # A contingência R2 até D+1 (V34–V36: guardar, fila, canal) e a limpeza
+    # de D+1 (V40), que recusa antes do fim do R2.
+    install -m 0755 "$AQUI/contingencia.sh" /usr/local/sbin/unificar-contingencia
+    install -m 0755 "$AQUI/limpeza-virada.sh" /usr/local/sbin/unificar-limpeza-virada
     # Configuração do publicar.sh: só o que não é segredo (o deploy não lê o
     # unificar.env, que é do root).
     cat >/etc/unificar/publicar.conf <<CONF

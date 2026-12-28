@@ -334,7 +334,7 @@ escrever_estado_backup() {
     mv -f -- "$tmp" "$arq"
 }
 
-# comparar_migracoes BANCO PASTA — as migrações aplicadas no BANCO
+# comparar_migracoes BANCO PASTA [SEM_NODE] — as migrações aplicadas no BANCO
 # (schema_migrations) × os .sql da PASTA (a sql/migrations da versão
 # publicada, MIGRACOES_DIR do webapp.env). É o Core\BackupRestore::
 # comparaMigracoes do PHP, depois de uma restauração (carga1-03 da revisão da
@@ -344,20 +344,21 @@ escrever_estado_backup() {
 # saída leva só contagens. Os nomes que começam com ponto ficam de fora, como
 # no glob('*.sql') do PHP e no unificar-migrar. As migrações do D (subpasta
 # node/, etapa 11; gravadas como "node/<arquivo>") contam também, como no
-# unificar-migrar.
+# unificar-migrar — menos com SEM_NODE = "sem-node" (o restaurar.sh
+# --contingencia, o R2: o banco do retrato é o de antes do D).
 comparar_migracoes() {
-    local banco=$1 pasta=$2 aplicadas arquivos faltam sobram total
+    local banco=$1 pasta=$2 sem_node=${3:-} aplicadas arquivos faltam sobram total
     if [[ -z $pasta || ! -d $pasta ]]; then
         aviso "a pasta das migrações da versão publicada não foi achada (MIGRACOES_DIR): confira com 'sudo unificar-migrar --status' antes de liberar o uso"
         return 0
     fi
-    if ! aplicadas=$(mariadb -N -B "$banco" -e 'SELECT filename FROM schema_migrations' 2>/dev/null); then
+    if ! aplicadas=$(mariadb -N -B "$banco" -e "SELECT filename FROM schema_migrations$([[ $sem_node == sem-node ]] && echo " WHERE filename NOT LIKE 'node/%'")" 2>/dev/null); then
         aviso "o banco restaurado não tem schema_migrations: rode 'sudo unificar-migrar --status' antes de liberar o uso"
         return 0
     fi
     arquivos=$({
         find "$pasta" -maxdepth 1 -type f -name '*.sql' ! -name '.*' -printf '%f\n'
-        if [[ -d $pasta/node ]]; then
+        if [[ -d $pasta/node && $sem_node != sem-node ]]; then
             find "$pasta/node" -maxdepth 1 -type f -name '*.sql' ! -name '.*' -printf 'node/%f\n'
         fi
     } | LC_ALL=C sort)
