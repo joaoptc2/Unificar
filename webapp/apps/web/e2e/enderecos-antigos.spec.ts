@@ -40,6 +40,17 @@ function localEsperado(padrao: string): string {
   return `${sem}${sem.includes('?') ? '&' : '?'}${AVISO}${i >= 0 ? caminho.slice(i) : ''}`;
 }
 
+/**
+ * Pelo Nginx sem PHP (o ensaio), a query que casa com o desvio do canal de
+ * denúncias ($unificar_denuncia do unificar.conf) nem chega ao tradutor: o
+ * Nginx responde sozinho, para a tela nova do canal e sem a query (V29).
+ */
+const DESVIO_DO_CANAL = /complaint|denuncia|%(?:4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9a])/i;
+function localDoCanal(consulta: string): string | null {
+  if (!SEM_PHP || !DESVIO_DO_CANAL.test(consulta)) return null;
+  return /track/i.test(consulta) ? '/app/canal/acompanhar' : '/app/canal/denuncia';
+}
+
 const ERRO_DA_TELA = 'Não foi possível abrir esta tela';
 /** As páginas "desconhecida" dos módulos (rota que o app não tem). */
 const PAGINA_DESCONHECIDA = /Página não encontrada (?:no|na|neste|nesta|em)\b/;
@@ -86,7 +97,13 @@ test('cada padrão do gabarito: o redirecionamento leva ao destino esperado, sem
     const r = await request.get(`${ENTRADA}?${consultaDoPadrao(p)}`, { maxRedirects: 0 });
     const local = r.headers()['location'] ?? '';
     const esperado = ESPERADOS[p] ?? '';
-    if (/^~?\//.test(esperado)) {
+    const canal = localDoCanal(consultaDoPadrao(p));
+    if (canal !== null) {
+      // O "return" do Nginx sai absoluto (absolute_redirect), sem a query.
+      if (r.status() !== 302 || local.replace(/^https?:\/\/[^/]+/, '') !== canal) {
+        divergentes.push(`${p}: ${r.status()} ${local}`);
+      } else if (/^~?\//.test(esperado)) destinos++;
+    } else if (/^~?\//.test(esperado)) {
       if (r.status() !== 302 || local !== localEsperado(p)) divergentes.push(`${p}: ${r.status()} ${local}`);
       else destinos++;
     } else if (r.status() === 401) {

@@ -3703,7 +3703,11 @@ ENV
         fi
     }
     regravar_entrada() {
-        APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo >/dev/null
+        # Só o trecho dos pontos de entrada, como o "provisionar --somente nginx" da limpeza.
+        nginx_modo 0
+        renderizar "$VPS/nginx/$NGINX_MODO_ENTRADA" "$ETC/nginx/unificar-entrada.conf" \
+            NGINX_PHP="$ETC/nginx/unificar-php.conf" WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 \
+            CODIGO_ENDERECOS_ANTIGOS="$(codigo_enderecos_antigos "$(valor_env "$ETC/webapp.env" ENDERECOS_ANTIGOS_PERMANENTE)")" >/dev/null || true
         if nginx -t -q -c "$ETC/nginx/nginx.conf"; then ok "nginx -t com ENDERECOS_ANTIGOS_PERMANENTE=$1: ok"; else aviso "nginx -t reprovou (ENDERECOS_ANTIGOS_PERMANENTE=$1)"; rc=1; fi
         nginx -s reload -c "$ETC/nginx/nginx.conf"; sleep 1
     }
@@ -3748,8 +3752,11 @@ ENV
     # ---- 15. rotinas à mão e timers (V22) ------------------------------------
     passo "15 rotinas à mão (unificar-virada rotinas --aplicar) e timers ligados"
     smtp_de_teste
-    saida=$(V rotinas --aplicar 2>&1) || rc=1
-    printf '%s\n' "$saida" | grep -E '^ +ok |AVISO' | sed 's/^ */    /'
+    cod=0; saida=$(V rotinas --aplicar 2>&1) || cod=$?
+    # Sem nenhuma linha "ok" (a rotina parou antes), o grep sai 1: com o pipefail
+    # o ensaio morria calado aqui. Mostra o fim da saída e segue.
+    printf '%s\n' "$saida" | { grep -E '^ +ok |AVISO' || true; } | sed 's/^ */    /'
+    if [[ $cod -ne 0 ]]; then printf '%s\n' "$saida" | tail -5 | sed 's/^/    | /'; aviso "unificar-virada rotinas saiu com $cod"; rc=1; fi
     # O nome da unit (unificar-tarefa@<nome>, na dica do journalctl) não conta.
     if grep -qiE '@|example\.com|fictício' <<<"${saida//unificar-tarefa@/unificar-tarefa-}"; then aviso "o registro das rotinas tem nome ou e-mail"; rc=1; else ok "o registro das rotinas sem nome nem e-mail"; fi
     install -d -m 0755 "$ETC/systemd/timers.target.wants"
