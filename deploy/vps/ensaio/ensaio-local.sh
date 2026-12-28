@@ -1276,6 +1276,9 @@ webapp_testar() {
     (
         cd "$REPO/webapp"
         export E2E_URL="$URL/app/" E2E_INSEGURO=1 E2E_RESOLVER="$DOMINIO:127.0.0.1" DB_NAME="$DB"
+        # Depois do "virada" (o modo sem PHP): o e2e sem os desvios de
+        # convivência e sem os testes que entram no PHP (e2e/apoio/externo.ts).
+        [[ $PHP_PUBLICAR_ENSAIO == 0 ]] && export E2E_SEM_PHP=1
         export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$DOMINIO" no_proxy="${no_proxy:+$no_proxy,}$DOMINIO"
         # ENSAIO_E2E_ARGS (opcional): os argumentos do Playwright para rodar só
         # parte do e2e (arquivos, --project; ex.: "--project=rh"); vazio, o e2e
@@ -1289,12 +1292,18 @@ webapp_testar() {
     conferir_sandbox_chromium || rc=1
 
     msg "smoke-test.sh --app contra $URL"
+    local modo_smoke=()
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] && modo_smoke=(--sem-php)
     SMOKE_ESTADO=$EB/smoke/ultimo.json UNIFICAR_ENV=/nao-existe \
         bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
-        --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app --app-porta "$WEBAPP_PORTA" "$URL" || rc=1
+        --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app --app-porta "$WEBAPP_PORTA" "${modo_smoke[@]}" "$URL" || rc=1
 
     conferir_webapp_isolamento || rc=1
-    conferir_pasta_criada_pelo_php || rc=1
+    if [[ $PHP_PUBLICAR_ENSAIO == 0 ]]; then
+        printf '    pulado: a pasta criada pelo PHP (o PHP está desligado no modo sem PHP)\n'
+    else
+        conferir_pasta_criada_pelo_php || rc=1
+    fi
     conferir_xff || rc=1
     testar_sem_rastro_error_log || rc=1
     return $rc
@@ -1374,7 +1383,10 @@ conferir_webapp_isolamento() {
     else
         ok "o Node escuta só em 127.0.0.1:$WEBAPP_PORTA"
     fi
-    for f in "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$RAIZ/storage/logs" "$RAIZ/uploads/chat/attachments" "$EB/backups"; do
+    # Sem o PHP (V13), uploads/chat/attachments é do Node: sai da lista.
+    local nao_le=("$CONFIG_DIR/config.php" "$ETC/webapp.env" "$RAIZ/storage/logs" "$EB/backups")
+    [[ $PHP_PUBLICAR_ENSAIO == 0 ]] || nao_le+=("$RAIZ/uploads/chat/attachments")
+    for f in "${nao_le[@]}"; do
         if como_webapp ls "$f" >/dev/null 2>&1 || como_webapp head -c1 "$f" >/dev/null 2>&1; then
             aviso "o usuário do Node lê $f"; rc=1
         else
